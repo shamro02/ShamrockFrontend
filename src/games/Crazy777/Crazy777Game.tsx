@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, spinRequest, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
+import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
@@ -149,7 +149,7 @@ export function Crazy777Game() {
       if (!sceneRef.current) return;
 
       try {
-        const result = await spinRequest(stake, isRespin);
+        const result = await spinRequest(stake, isRespin, user?.balance ?? 0);
         sound.startReelSpinLoop();
         await sceneRef.current.spin(
           result.reels,
@@ -162,6 +162,16 @@ export function Crazy777Game() {
         );
         sound.stopReelSpinLoop();
         setBalance(result.balance);
+
+        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+        // waits on or depends on this succeeding.
+        logSpinResult({
+          betAmount: isRespin ? 0 : stake,
+          winAmount: result.winAmount,
+          reelSymbols: [...result.reels, result.specialReel],
+          balanceAfter: result.balance,
+          tier: result.tier,
+        }).catch(() => {});
 
         // Reels 1-3 never get the backdrop/border treatment, no matter the tier — pulse only,
         // always. The bg-wash + border ("line") celebration is reserved entirely for reel 4.

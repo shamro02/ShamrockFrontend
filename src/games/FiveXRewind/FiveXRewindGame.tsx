@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { FiveXRewindScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FiveXRewindScene";
-import { getFiveXRewindConfig, spinRequest, FiveXRewindConfigResponse } from "./api";
+import { getFiveXRewindConfig, spinRequest, logSpinResult, FiveXRewindConfigResponse } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -123,12 +123,22 @@ export function FiveXRewindGame() {
     if (!sceneRef.current) return;
 
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, user?.balance ?? 0);
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding.
+      logSpinResult({
+        betAmount,
+        winAmount: result.winAmount,
+        reelSymbols: result.reels.map((s) => [s]),
+        balanceAfter: result.balance,
+        tier: result.tier,
+      }).catch(() => {});
 
       if (result.winAmount > 0) {
         sceneRef.current.setWinGlow(true);

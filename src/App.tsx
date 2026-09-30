@@ -37,6 +37,12 @@ const AdminLifeOfLuxuryRtpPage = lazy(() =>
 const AdminShamrockRtpPage = lazy(() =>
   import("./admin/AdminShamrockRtpPage").then((m) => ({ default: m.AdminShamrockRtpPage }))
 );
+const AdminCrazy777RtpPage = lazy(() =>
+  import("./admin/AdminCrazy777RtpPage").then((m) => ({ default: m.AdminCrazy777RtpPage }))
+);
+const AdminFiveXRtpPage = lazy(() =>
+  import("./admin/AdminFiveXRtpPage").then((m) => ({ default: m.AdminFiveXRtpPage }))
+);
 const AdminLiveFeedPage = lazy(() =>
   import("./admin/AdminLiveFeedPage").then((m) => ({ default: m.AdminLiveFeedPage }))
 );
@@ -197,6 +203,22 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminShamrockRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="crazy777-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminCrazy777RtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="5x-rewind-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminFiveXRtpPage />
                 </Suspense>
               }
             />

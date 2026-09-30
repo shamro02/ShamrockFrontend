@@ -12,6 +12,8 @@ const NAV = [
   { to: "/admin/sizzling-rtp", label: "Sizzling RTP", icon: Gauge },
   { to: "/admin/life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge },
   { to: "/admin/shamrock-rtp", label: "Shamrock RTP", icon: Gauge },
+  { to: "/admin/crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge },
+  { to: "/admin/5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge },
   { to: "/admin/live-feed", label: "Live Feed", icon: Radio },
 ];
 
