@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { CashMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CashMachineScene";
-import { getCashMachineConfig, spinRequest, CashMachineConfigResponse } from "./api";
+import { getCashMachineConfig, spinRequest, logSpinResult, CashMachineConfigResponse } from "./api";
 import { WinCelebration, WinTierName } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -135,12 +135,22 @@ export function CashMachineGame() {
     if (!sceneRef.current) return;
 
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, user?.balance ?? 0);
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.symbols, result.activeReels, result.respunIndexes, () => sound.playReelStop());
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding.
+      logSpinResult({
+        betAmount,
+        winAmount: result.winAmount,
+        reelSymbols: [result.symbols],
+        balanceAfter: result.balance,
+        tier: result.tier,
+      }).catch(() => {});
 
       if (result.winAmount > 0) {
         sceneRef.current.setWinGlow(true);

@@ -385,7 +385,16 @@ function inputClass(invalid = false): string {
 // service — would 404/500 on any of them. Excluded here rather than left to be discovered by a
 // broken tab click. (Crystal Clover still uses this page's own ruleTierMap/celebrationMap/
 // freeSpinsGranted JSX blocks below — those stay generic/shared, not deleted.)
-const OFFLINE_GAME_SLUGS = new Set(["buffalo-777", "sizzling-7s", "life-of-luxury", "shamrock-spin", "crazy-777", "5x-rewind"]);
+const OFFLINE_GAME_SLUGS = new Set([
+  "buffalo-777",
+  "sizzling-7s",
+  "life-of-luxury",
+  "shamrock-spin",
+  "crazy-777",
+  "5x-rewind",
+  "cash-machine",
+  "crystal-clover",
+]);
 const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => !OFFLINE_GAME_SLUGS.has(g.slug));
 
 export function AdminRtpPage() {

@@ -43,6 +43,12 @@ const AdminCrazy777RtpPage = lazy(() =>
 const AdminFiveXRtpPage = lazy(() =>
   import("./admin/AdminFiveXRtpPage").then((m) => ({ default: m.AdminFiveXRtpPage }))
 );
+const AdminCashMachineRtpPage = lazy(() =>
+  import("./admin/AdminCashMachineRtpPage").then((m) => ({ default: m.AdminCashMachineRtpPage }))
+);
+const AdminCrystalCloverRtpPage = lazy(() =>
+  import("./admin/AdminCrystalCloverRtpPage").then((m) => ({ default: m.AdminCrystalCloverRtpPage }))
+);
 const AdminLiveFeedPage = lazy(() =>
   import("./admin/AdminLiveFeedPage").then((m) => ({ default: m.AdminLiveFeedPage }))
 );
@@ -219,6 +225,22 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminFiveXRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="cash-machine-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminCashMachineRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="crystal-clover-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminCrystalCloverRtpPage />
                 </Suspense>
               }
             />

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { CrystalCloverScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CrystalCloverScene";
-import { getCrystalCloverConfig, spinRequest, CrystalCloverConfigResponse } from "./api";
+import { getCrystalCloverConfig, spinRequest, logSpinResult, CrystalCloverConfigResponse } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -157,12 +157,22 @@ export function CrystalCloverGame() {
     if (!sceneRef.current) return;
 
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, user?.balance ?? 0);
       sound.startReelSpinLoop(REEL_SPIN_SOUND_URL, REEL_SPIN_SOUND_TRIM_SECONDS);
       await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding.
+      logSpinResult({
+        betAmount,
+        winAmount: result.winAmount,
+        reelSymbols: result.grid,
+        balanceAfter: result.balance,
+        tier: result.tier,
+      }).catch(() => {});
 
       if (result.evaluation.lineWins.length > 0) {
         sceneRef.current.showWinHighlights(result.evaluation.lineWins);

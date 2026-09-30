@@ -14,6 +14,8 @@ const NAV = [
   { to: "/admin/shamrock-rtp", label: "Shamrock RTP", icon: Gauge },
   { to: "/admin/crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge },
   { to: "/admin/5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge },
+  { to: "/admin/cash-machine-rtp", label: "Cash Machine RTP", icon: Gauge },
+  { to: "/admin/crystal-clover-rtp", label: "Crystal Clover RTP", icon: Gauge },
   { to: "/admin/live-feed", label: "Live Feed", icon: Radio },
 ];
 
