@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { Mega10XPayScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Mega10XPayScene";
-import { getMega10xPayConfig, spinRequest, Mega10xPayConfigResponse } from "./api";
+import { getMega10xPayConfig, spinRequest, logSpinResult, Mega10xPayConfigResponse } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -122,13 +122,23 @@ export function Mega10XPayGame() {
     if (!sceneRef.current) return;
 
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, user?.balance ?? 0);
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, result.winAmount > 0, () => sound.playReelStop());
       sound.stopReelSpinLoop();
 
       setWinAmount(result.winAmount);
       setBalance(result.balance);
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding.
+      logSpinResult({
+        betAmount,
+        winAmount: result.winAmount,
+        reelSymbols: result.reels,
+        balanceAfter: result.balance,
+        tier: result.tier,
+      }).catch(() => {});
 
       if (result.winAmount > 0) {
         sceneRef.current.setWinGlow(true);

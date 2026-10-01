@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { VegasHitsScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/VegasHitsScene";
-import { getVegasHitsConfig, spinRequest, VegasHitsConfigResponse } from "./api";
+import { getVegasHitsConfig, spinRequest, logSpinResult, VegasHitsConfigResponse } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -146,13 +146,23 @@ export function VegasHitsGame() {
 
       try {
         const spinBetLevel = isFreeSpin ? betLevels[freeGames?.lockedBetIndex ?? betIndex] : betLevel;
-        const result = await spinRequest(spinBetLevel, isFreeSpin);
+        const result = await spinRequest(spinBetLevel, isFreeSpin, user?.balance ?? 0);
         sound.startReelSpinLoop(REEL_SPIN_SOUND_URL);
         await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
         sound.stopReelSpinLoop();
 
         setWinAmount(result.winAmount);
         setBalance(result.balance);
+
+        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+        // waits on or depends on this succeeding.
+        logSpinResult({
+          betAmount: isFreeSpin ? 0 : spinBetLevel,
+          winAmount: result.winAmount,
+          reelSymbols: result.grid,
+          balanceAfter: result.balance,
+          tier: result.tier,
+        }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0) {
           sceneRef.current.showWinHighlights(result.evaluation.winningPositions);

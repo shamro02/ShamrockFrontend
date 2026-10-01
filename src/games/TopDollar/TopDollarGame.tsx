@@ -8,6 +8,7 @@ import {
   spinRequest,
   bonusAdvanceRequest,
   bonusResolveRequest,
+  logSpinResult,
   TopDollarConfigResponse,
   PayoutRow,
   SpinResponseBonus,
@@ -116,6 +117,7 @@ interface BonusUiState {
   offerNumber: number;
   offerCount: number;
   isLastOffer: boolean;
+  reelSymbols: TopDollarSymbol[][];
 }
 
 export function TopDollarGame() {
@@ -243,12 +245,23 @@ export function TopDollarGame() {
     setWinAmount(0);
 
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, user?.balance ?? 0);
       sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
       await sceneRef.current.spin(result.reels, emptyReelIndex);
       sound.stopReelSpinLoop();
       setBalance(result.balance);
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding. A bonus trigger logs the stake now (win 0) and
+      // the credited offer separately once resolved (see handleTakeIt below) — same two-rows-
+      // per-round pattern Crazy 777/Gems Deluxe's bonus rounds already use.
+      logSpinResult({
+        betAmount,
+        winAmount: result.winAmount,
+        reelSymbols: result.reels.map((r) => r.symbols),
+        balanceAfter: result.balance,
+      }).catch(() => {});
 
       if (result.bonusTriggered) {
         const bonusResult = result as SpinResponseBonus;
@@ -271,6 +284,7 @@ export function TopDollarGame() {
           offerNumber: bonusResult.offerNumber,
           offerCount: bonusResult.offerCount,
           isLastOffer: bonusResult.isLastOffer,
+          reelSymbols: result.reels.map((r) => r.symbols),
         });
         // Fire-and-forget — the buttons are usable immediately, not gated on the line finishing.
         sound.speak(buildOfferSpeech(bonusResult.offerNumber, bonusResult.isLastOffer, bonusResult.currentOffer));
@@ -295,9 +309,17 @@ export function TopDollarGame() {
     sound.cancelSpeech();
     setBonusBusy(true);
     try {
-      const res = await bonusResolveRequest(bonus.bonusId);
+      const res = await bonusResolveRequest(bonus.bonusId, user?.balance ?? 0);
       setBalance(res.balance);
       setWinAmount(res.winAmount);
+      // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
+      // stake was already logged at trigger time, this logs the credited offer, bet 0.
+      logSpinResult({
+        betAmount: 0,
+        winAmount: res.winAmount,
+        reelSymbols: bonus.reelSymbols,
+        balanceAfter: res.balance,
+      }).catch(() => {});
       // Hide the offer buttons immediately, before the scroll even starts — otherwise they stay
       // mounted (fixed on screen) for the whole ~900ms scroll while the bonus board slides away
       // underneath them, which reads as the buttons themselves sliding down with it.
@@ -309,7 +331,7 @@ export function TopDollarGame() {
     } finally {
       setBonusBusy(false);
     }
-  }, [bonus, bonusBusy, setBalance]);
+  }, [bonus, bonusBusy, setBalance, user]);
 
   const handleTryAgain = useCallback(async () => {
     if (!bonus || bonusBusy || bonus.isLastOffer) return;

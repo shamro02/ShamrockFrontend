@@ -49,6 +49,24 @@ const AdminCashMachineRtpPage = lazy(() =>
 const AdminCrystalCloverRtpPage = lazy(() =>
   import("./admin/AdminCrystalCloverRtpPage").then((m) => ({ default: m.AdminCrystalCloverRtpPage }))
 );
+const AdminFruity777RtpPage = lazy(() =>
+  import("./admin/AdminFruity777RtpPage").then((m) => ({ default: m.AdminFruity777RtpPage }))
+);
+const AdminGemsDeluxeRtpPage = lazy(() =>
+  import("./admin/AdminGemsDeluxeRtpPage").then((m) => ({ default: m.AdminGemsDeluxeRtpPage }))
+);
+const AdminMega10XPayRtpPage = lazy(() =>
+  import("./admin/AdminMega10XPayRtpPage").then((m) => ({ default: m.AdminMega10XPayRtpPage }))
+);
+const AdminRubberDuckRtpPage = lazy(() =>
+  import("./admin/AdminRubberDuckRtpPage").then((m) => ({ default: m.AdminRubberDuckRtpPage }))
+);
+const AdminVegasHitsRtpPage = lazy(() =>
+  import("./admin/AdminVegasHitsRtpPage").then((m) => ({ default: m.AdminVegasHitsRtpPage }))
+);
+const AdminTopDollarRtpPage = lazy(() =>
+  import("./admin/AdminTopDollarRtpPage").then((m) => ({ default: m.AdminTopDollarRtpPage }))
+);
 const AdminLiveFeedPage = lazy(() =>
   import("./admin/AdminLiveFeedPage").then((m) => ({ default: m.AdminLiveFeedPage }))
 );
@@ -241,6 +259,54 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminCrystalCloverRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="fruity-777-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminFruity777RtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="gems-deluxe-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminGemsDeluxeRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="mega-10x-pay-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminMega10XPayRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="rubber-duck-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminRubberDuckRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="vegas-hits-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminVegasHitsRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="top-dollar-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminTopDollarRtpPage />
                 </Suspense>
               }
             />

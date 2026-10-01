@@ -394,6 +394,12 @@ const OFFLINE_GAME_SLUGS = new Set([
   "5x-rewind",
   "cash-machine",
   "crystal-clover",
+  "fruity-777",
+  "gems-deluxe",
+  "mega-10x-pay",
+  "rubber-duck",
+  "vegas-hits",
+  "top-dollar",
 ]);
 const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => !OFFLINE_GAME_SLUGS.has(g.slug));
 

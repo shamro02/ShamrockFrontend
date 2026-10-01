@@ -16,6 +16,12 @@ const NAV = [
   { to: "/admin/5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge },
   { to: "/admin/cash-machine-rtp", label: "Cash Machine RTP", icon: Gauge },
   { to: "/admin/crystal-clover-rtp", label: "Crystal Clover RTP", icon: Gauge },
+  { to: "/admin/fruity-777-rtp", label: "777 Fruity RTP", icon: Gauge },
+  { to: "/admin/gems-deluxe-rtp", label: "Gems Deluxe RTP", icon: Gauge },
+  { to: "/admin/mega-10x-pay-rtp", label: "Mega 10X Pay RTP", icon: Gauge },
+  { to: "/admin/rubber-duck-rtp", label: "Rubber Duck RTP", icon: Gauge },
+  { to: "/admin/vegas-hits-rtp", label: "Vegas Hits RTP", icon: Gauge },
+  { to: "/admin/top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge },
   { to: "/admin/live-feed", label: "Live Feed", icon: Radio },
 ];
 

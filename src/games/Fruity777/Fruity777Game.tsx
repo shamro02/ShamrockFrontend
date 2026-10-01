@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { FruityScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FruityScene";
-import { getFruity777Config, spinRequest, Fruity777ConfigResponse } from "./api";
+import { getFruity777Config, spinRequest, logSpinResult, Fruity777ConfigResponse } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -138,12 +138,22 @@ export function Fruity777Game() {
       try {
         sceneRef.current.setWinEffect(false);
         sound.startReelSpinLoop();
-        const result = await spinRequest(stakeBet, isFreeSpin);
+        const result = await spinRequest(stakeBet, isFreeSpin, user?.balance ?? 0);
         await sceneRef.current.spin(result.reels, () => sound.playReelStop());
         sound.stopReelSpinLoop();
 
         setWinAmount(result.winAmount);
         setBalance(result.balance);
+
+        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+        // waits on or depends on this succeeding.
+        logSpinResult({
+          betAmount: isFreeSpin ? 0 : stakeBet,
+          winAmount: result.winAmount,
+          reelSymbols: result.reels,
+          balanceAfter: result.balance,
+          tier: result.tier,
+        }).catch(() => {});
 
         if (result.winAmount > 0) {
           const winningSymbol = result.lineSymbols[1];

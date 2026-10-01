@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/RubberDuckScene";
-import { getRubberDuckConfig, spinRequest, RubberDuckConfigResponse, PayingSymbol } from "./api";
+import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse, PayingSymbol } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -125,12 +125,22 @@ export function RubberDuckGame() {
       try {
         sceneRef.current.setWinPositions([]);
         sound.startReelSpinLoop();
-        const result = await spinRequest(stakeBet, isFreeSpin);
+        const result = await spinRequest(stakeBet, isFreeSpin, user?.balance ?? 0);
         await sceneRef.current.spin(result.reels, () => sound.playReelStop());
         sound.stopReelSpinLoop();
 
         setWinAmount(result.winAmount);
         setBalance(result.balance);
+
+        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+        // waits on or depends on this succeeding.
+        logSpinResult({
+          betAmount: isFreeSpin ? 0 : stakeBet,
+          winAmount: result.winAmount,
+          reelSymbols: result.reels.map((symbol) => [symbol]),
+          balanceAfter: result.balance,
+          tier: result.tier,
+        }).catch(() => {});
 
         if (result.evaluation.positionWins.length > 0) {
           sceneRef.current.setWinPositions(result.evaluation.positionWins);
