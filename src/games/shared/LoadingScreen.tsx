@@ -14,15 +14,27 @@ interface LoadingScreenProps {
    * dismiss the screen before this is true, so the canvas is never revealed early. */
   ready: boolean;
   onDone: () => void;
+  /** Set when game initialization (WebGL context creation, asset loading) failed — shows a
+   * retry affordance instead of sitting on the progress bar forever. Previously any such
+   * failure was a silent, permanent hang: `ready` would just never become true and nothing
+   * told the player (or us) anything had gone wrong — this is what showed up as games
+   * "stuck on loading" with zero error on screen. */
+  error?: string | null;
+  onRetry?: () => void;
 }
 
-export function LoadingScreen({ title, ready, onDone }: LoadingScreenProps) {
+export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingScreenProps) {
   const [progress, setProgress] = useState(0);
   const [tipIndex, setTipIndex] = useState(0);
   const readyRef = useRef(ready);
   readyRef.current = ready;
 
   useEffect(() => {
+    // Hold the fake progress bar in place while an error is showing — it also naturally
+    // restarts from 0% once `error` clears on retry (this effect re-runs), which doubles as
+    // a visible "trying again" cue with no extra state needed.
+    if (error) return;
+
     const start = Date.now();
     const duration = 2200;
     let doneCalled = false;
@@ -51,7 +63,7 @@ export function LoadingScreen({ title, ready, onDone }: LoadingScreenProps) {
       window.clearInterval(id);
       window.clearTimeout(waitId);
     };
-  }, [onDone]);
+  }, [onDone, error]);
 
   useEffect(() => {
     const id = window.setInterval(() => setTipIndex((i) => (i + 1) % TIPS.length), 900);
@@ -63,6 +75,8 @@ export function LoadingScreen({ title, ready, onDone }: LoadingScreenProps) {
       <img
         src="/images/loadingPage.webp"
         alt=""
+        loading="eager"
+        decoding="sync"
         className="absolute inset-0 h-full w-full object-cover"
         style={{ objectPosition: "center 30%" }}
       />
@@ -72,19 +86,34 @@ export function LoadingScreen({ title, ready, onDone }: LoadingScreenProps) {
         <h1 className="text-2xl font-extrabold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
           Loading {title}
         </h1>
-        <p className="text-sm font-semibold text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
-          {TIPS[tipIndex]}
-        </p>
 
-        <div className="mt-1 w-full">
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-black/50 ring-1 ring-amber-400/30">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 transition-[width] duration-150 ease-linear"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <div className="mt-2 text-center text-xs font-bold tracking-wider text-amber-200">{progress}%</div>
-        </div>
+        {error ? (
+          <>
+            <p className="text-sm font-semibold text-rose-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">{error}</p>
+            <button
+              onClick={onRetry}
+              className="mt-1 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 px-6 py-2 text-sm font-bold text-slate-950 shadow-lg active:scale-95"
+            >
+              Retry
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-semibold text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
+              {TIPS[tipIndex]}
+            </p>
+
+            <div className="mt-1 w-full">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-black/50 ring-1 ring-amber-400/30">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 transition-[width] duration-150 ease-linear"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <div className="mt-2 text-center text-xs font-bold tracking-wider text-amber-200">{progress}%</div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -151,6 +151,10 @@ export function LifeOfLuxuryGame() {
   const [error, setError] = useState<string | null>(null);
   const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
+  // from `error` above, which is for in-game spin failures after the game has already loaded.
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
   const [fast, setFast] = useState(false);
   const [paylinesVisible, setPaylinesVisible] = useState(true);
@@ -212,17 +216,36 @@ export function LifeOfLuxuryGame() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        const scene = await LifeOfLuxuryScene.create(app);
-        if (cancelled) {
-          scene.destroy();
-          return;
+        try {
+          const scene = await LifeOfLuxuryScene.create(app);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          // Shown by default on load — before any spin, so the 15 line patterns can be
+          // visually checked against the reference diagram with no click needed. runSpin
+          // hides it again once the player actually spins (see setPaylinesVisible(false)
+          // there).
+          scene.setAllPaylinesVisible(false, PAYLINES, LINE_DOT_COLORS);
+          setReady(true);
+        } catch (err) {
+          // Scene/asset creation failed after the canvas was already mounted — tear it down
+          // fully so a retry starts from a clean slate instead of stacking a second canvas.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
         }
-        sceneRef.current = scene;
-        // Shown by default on load — before any spin, so the 15 line patterns can be visually
-        // checked against the reference diagram with no click needed. runSpin hides it again
-        // once the player actually spins (see setPaylinesVisible(false) there).
-        scene.setAllPaylinesVisible(false, PAYLINES, LINE_DOT_COLORS);
-        setReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // Previously unhandled — any WebGL context or asset-loading failure here (the most
+        // likely cause on memory/WebGL-constrained mobile browsers) just left `ready` false
+        // forever with the loading screen spinning and no error, no retry, nothing to act
+        // on. Surfacing it is what actually matters here, more than the exact message.
+        console.error("Life of Luxury: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
     return () => {
@@ -234,6 +257,12 @@ export function LifeOfLuxuryGame() {
         appRef.current = null;
       }
     };
+  }, [initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setReady(false);
+    setInitRetryKey((k) => k + 1);
   }, []);
 
   /** Cancels the infinite win-line cycle (blink + one-at-a-time rotation) and clears the canvas
@@ -738,7 +767,13 @@ export function LifeOfLuxuryGame() {
       )}
 
       {showLoadingScreen && (
-        <LoadingScreen title="Life of Luxury" ready={ready} onDone={() => setShowLoadingScreen(false)} />
+        <LoadingScreen
+          title="Life of Luxury"
+          ready={ready}
+          error={initError}
+          onRetry={retryInit}
+          onDone={() => setShowLoadingScreen(false)}
+        />
       )}
     </>
   );

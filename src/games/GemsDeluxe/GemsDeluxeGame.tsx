@@ -131,6 +131,10 @@ export function GemsDeluxeGame() {
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
+  // from `error` above, which is for in-game spin failures after the game has already loaded.
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
   const [bonus, setBonus] = useState<BonusUiState | null>(null);
   const [bonusBusy, setBonusBusy] = useState(false);
@@ -182,13 +186,31 @@ export function GemsDeluxeGame() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        const scene = await GemsDeluxeScene.create(app);
-        if (cancelled) {
-          scene.destroy();
-          return;
+        try {
+          const scene = await GemsDeluxeScene.create(app);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          setReady(true);
+        } catch (err) {
+          // Scene/asset creation failed after the canvas was already mounted — tear it down
+          // fully so a retry starts from a clean slate instead of stacking a second canvas.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
         }
-        sceneRef.current = scene;
-        setReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // Previously unhandled — any WebGL context or asset-loading failure here (the most
+        // likely cause on memory/WebGL-constrained mobile browsers) just left `ready` false
+        // forever with the loading screen spinning and no error, no retry, nothing to act
+        // on. Surfacing it is what actually matters here, more than the exact message.
+        console.error("Gems Deluxe: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
     return () => {
@@ -204,6 +226,12 @@ export function GemsDeluxeGame() {
       sound.cancelSpeech();
       sound.stopBackgroundMusic();
     };
+  }, [initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setReady(false);
+    setInitRetryKey((k) => k + 1);
   }, []);
 
   // Keeps the LCD-style BET/WIN readout baked into the reel window in sync — see
@@ -451,6 +479,8 @@ export function GemsDeluxeGame() {
         <LoadingScreen
           title="Gems Deluxe"
           ready={ready}
+          error={initError}
+          onRetry={retryInit}
           onDone={() => {
             setShowLoadingScreen(false);
             sound.startBackgroundMusic(BG_MUSIC_URL, BG_MUSIC_TRIM_END_SECONDS);

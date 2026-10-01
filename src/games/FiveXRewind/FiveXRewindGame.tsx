@@ -37,6 +37,10 @@ export function FiveXRewindGame() {
     null
   );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
+  // from `error` above, which is for in-game spin failures after the game has already loaded.
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
   const [turbo, setTurbo] = useState(false);
   // const [celebrationGifActive, setCelebrationGifActive] = useState(false);
@@ -76,13 +80,31 @@ export function FiveXRewindGame() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        const scene = await FiveXRewindScene.create(app);
-        if (cancelled) {
-          scene.destroy();
-          return;
+        try {
+          const scene = await FiveXRewindScene.create(app);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          setReady(true);
+        } catch (err) {
+          // Scene/asset creation failed after the canvas was already mounted — tear it down
+          // fully so a retry starts from a clean slate instead of stacking a second canvas.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
         }
-        sceneRef.current = scene;
-        setReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // Previously unhandled — any WebGL context or asset-loading failure here (the most
+        // likely cause on memory/WebGL-constrained mobile browsers) just left `ready` false
+        // forever with the loading screen spinning and no error, no retry, nothing to act
+        // on. Surfacing it is what actually matters here, more than the exact message.
+        console.error("5x Rewind: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
     return () => {
@@ -96,6 +118,12 @@ export function FiveXRewindGame() {
         appRef.current = null;
       }
     };
+  }, [initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setReady(false);
+    setInitRetryKey((k) => k + 1);
   }, []);
 
   const runSpin = useCallback(async () => {
@@ -327,6 +355,8 @@ export function FiveXRewindGame() {
       <LoadingScreen
         title="5x Rewind"
         ready={ready}
+        error={initError}
+        onRetry={retryInit}
         onDone={() => {
           setShowLoadingScreen(false);
           sound.startBackgroundMusic(BG_MUSIC_URL);
