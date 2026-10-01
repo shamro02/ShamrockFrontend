@@ -16,8 +16,18 @@ const LOCK_QUERY = `(orientation: portrait) and ${TOUCH_DEVICE_QUERY}`;
 /** Whether this browser can force real landscape itself (see GamePage.tsx's
  * screen.orientation.lock() attempt) — Android/Chrome-family, not iOS Safari, which has never
  * implemented the Screen Orientation API's lock() at all. Devices without it get the sensor-driven
- * fallback below instead of waiting on an API call that will never resolve. */
-const hasOrientationLockAPI = () => typeof screen !== "undefined" && "lock" in screen.orientation;
+ * fallback below instead of waiting on an API call that will never resolve.
+ *
+ * `screen.orientation` itself (not just `.lock` on it) is missing entirely on iOS Safari before
+ * 16.4 — TypeScript's DOM lib doesn't reflect that (it types the property as always present), so
+ * this has to check for it explicitly before the `in` check below, the same way GamePage.tsx
+ * already treats this property as possibly undefined. Without this guard, `"lock" in
+ * screen.orientation` throws (`in` on `undefined` is a TypeError, not `false`) on every iOS
+ * Safari < 16.4 — and since nothing in this app has an error boundary, that exception was
+ * unmounting the whole page the moment this ran (i.e. the instant a touch device opened a game
+ * in portrait), not just skipping this one feature. */
+const hasOrientationLockAPI = () =>
+  typeof screen !== "undefined" && !!screen.orientation && "lock" in screen.orientation;
 
 /** iPhone/iPod plus iPad — including modern iPadOS, whose Safari UA no longer contains "iPad" by
  * default (it reports as desktop Safari), hence the maxTouchPoints check alongside the UA one.
