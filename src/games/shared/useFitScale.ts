@@ -1,5 +1,4 @@
 import { useEffect, useState, type RefObject } from "react";
-import { useRotatedViewportSize } from "./rotatedViewport";
 
 interface FitScaleOptions {
   maxWidth?: number;
@@ -32,18 +31,14 @@ interface FitScaleOptions {
 export function useFitScale(measureRefs: RefObject<HTMLElement | null>[], options: FitScaleOptions = {}): number {
   const { maxWidth = 900, reserveRef, extraShrink = 1, fillViewport = false } = options;
   const [scale, setScale] = useState(1);
-  // Normally null — see RotatedViewportContext's own doc comment for the one case (iOS, inside
-  // LandscapeGate's CSS-rotated wrapper) where the real window dimensions are backwards for
-  // sizing purposes and this carries the swapped pair to fit against instead.
-  const rotatedViewport = useRotatedViewportSize();
 
   useEffect(() => {
     function recompute() {
       const elements = measureRefs.map((r) => r.current).filter((el): el is HTMLElement => el !== null);
       if (elements.length === 0) return;
 
-      const viewportWidth = rotatedViewport?.width ?? window.innerWidth;
-      const viewportHeight = rotatedViewport?.height ?? window.innerHeight;
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
 
       if (!fillViewport && viewportWidth > maxWidth) {
         setScale(1);
@@ -76,7 +71,7 @@ export function useFitScale(measureRefs: RefObject<HTMLElement | null>[], option
     // measureRefs/reserveRef entries are stable useRef objects; the array
     // literal itself is intentionally not a dependency (see hook doc).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maxWidth, extraShrink, fillViewport, rotatedViewport?.width, rotatedViewport?.height]);
+  }, [maxWidth, extraShrink, fillViewport]);
 
   return scale;
 }

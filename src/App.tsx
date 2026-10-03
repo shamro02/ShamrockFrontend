@@ -3,7 +3,6 @@ import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { Navbar } from "./components/Navbar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { LandscapeGate } from "./components/LandscapeGate";
 import { RequireAdmin } from "./components/RequireAdmin";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
@@ -134,9 +133,7 @@ function AppShell() {
             path="/games/:slug"
             element={
               <ProtectedRoute>
-                <LandscapeGate>
-                  <GamePage />
-                </LandscapeGate>
+                <GamePage />
               </ProtectedRoute>
             }
           />

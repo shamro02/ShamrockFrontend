@@ -2,14 +2,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
-import { TOUCH_DEVICE_QUERY } from "../components/LandscapeGate";
-
-/** screen.orientation.lock() isn't in TypeScript's bundled DOM lib (it's still non-standard —
- * Safari/iOS never implemented it at all), so it needs its own narrow type here rather than a
- * blind `any` cast. */
-type LockableScreenOrientation = ScreenOrientation & {
-  lock?: (orientation: "landscape") => Promise<void>;
-};
 
 export function GamePage() {
   const { slug } = useParams();
@@ -19,15 +11,11 @@ export function GamePage() {
 
   /**
    * Safety net for WebGL context loss — normally rare, but a real risk on mobile Safari
-   * specifically, which has a low ceiling on concurrent WebGL contexts (and, before
-   * LandscapeGate's SensorRotateGate was fixed to keep the game mounted across tilt changes
-   * instead of tearing it down and rebuilding it on every rotation wobble, was the actual cause
-   * of a real bug: repeated context creation on iPhone exhausting that ceiling and leaving
-   * nothing to recover from — the game just sat on its loading screen forever). This is a
-   * general backstop, not specific to that bug — any other cause of context loss (backgrounding,
-   * OS memory pressure, a different mobile browser's own limits) would previously hit the exact
-   * same silent, unrecoverable dead end. `webglcontextlost` bubbles, so one listener up here
-   * catches it regardless of which game/canvas underneath it fires it.
+   * specifically, which has a low ceiling on concurrent WebGL contexts. Any cause of context
+   * loss (backgrounding, OS memory pressure, a different mobile browser's own limits) would
+   * otherwise be a silent, unrecoverable dead end — the game just sits on its loading screen
+   * forever with nothing telling the player anything went wrong. `webglcontextlost` bubbles, so
+   * one listener up here catches it regardless of which game/canvas underneath it fires it.
    */
   useEffect(() => {
     setContextLost(false);
@@ -47,32 +35,13 @@ export function GamePage() {
    * a real user gesture (the tap/click that navigated here) — works on most Chrome-family
    * browsers and silently no-ops where refused (notably iOS Safari, or a stale gesture),
    * which just falls back to the normal (non-fullscreen) browser view.
-   *
-   * On a touch-primary device (phone or tablet — see TOUCH_DEVICE_QUERY; desktop is excluded
-   * regardless of window size), once fullscreen is granted, also try to force landscape via the
-   * Screen Orientation API — on Android Chrome-family browsers (phone or tablet) this actually
-   * rotates the page even if the device's own OS-level auto-rotate is switched off, which is the
-   * closest a website can get to "auto-rotate" without a native app wrapper. iOS Safari doesn't
-   * implement `lock` at all, on iPhone or iPad (feature-detected below, not just try/caught), so
-   * this silently no-ops there — LandscapeGate is what carries the rest of the way for iOS players.
    */
   useEffect(() => {
-    pageRef.current
-      ?.requestFullscreen()
-      .then(() => {
-        const orientation = screen.orientation as LockableScreenOrientation | undefined;
-        if (orientation?.lock && window.matchMedia(TOUCH_DEVICE_QUERY).matches) {
-          orientation.lock("landscape").catch(() => {
-            /* refused (e.g. some in-app browsers) — LandscapeGate's portrait prompt covers this */
-          });
-        }
-      })
-      .catch(() => {
-        /* refused without a fresh-enough gesture — the game is still fully usable, just not fullscreen */
-      });
+    pageRef.current?.requestFullscreen().catch(() => {
+      /* refused without a fresh-enough gesture — the game is still fully usable, just not fullscreen */
+    });
     return () => {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      (screen.orientation as LockableScreenOrientation | undefined)?.unlock?.();
     };
   }, [slug]);
 
