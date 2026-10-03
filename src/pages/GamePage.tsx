@@ -30,27 +30,6 @@ export function GamePage() {
   }, [slug]);
 
   /**
-   * Every game opens in fullscreen, covering the loading screen through gameplay, on any
-   * device/viewport size. Best-effort: browsers only honor requestFullscreen shortly after
-   * a real user gesture (the tap/click that navigated here) — works on most Chrome-family
-   * browsers and silently no-ops where refused (a stale gesture). `?.()` alone only guards
-   * `pageRef.current` being null — it does NOT guard `requestFullscreen` itself being missing,
-   * which it is entirely on iOS Safari (the Fullscreen API has never covered plain elements
-   * there, only <video>): calling `undefined()` throws synchronously, before any `.catch()`
-   * can run, and with no error boundary anywhere in this app that uncaught throw was
-   * unmounting the whole page — a blank screen on every iPhone, independent of anything else.
-   * The second `?.` below closes that gap by checking the method exists before calling it.
-   */
-  useEffect(() => {
-    pageRef.current?.requestFullscreen?.().catch(() => {
-      /* refused without a fresh-enough gesture — the game is still fully usable, just not fullscreen */
-    });
-    return () => {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    };
-  }, [slug]);
-
-  /**
    * Try to unlock audio right away, on the same tick as mount — the tap/click that
    * navigated onto this page is still "sticky" user activation for this document (no full
    * page reload happened, just client-side routing), so this alone is often enough for the
@@ -62,9 +41,9 @@ export function GamePage() {
    *
    * Wrapped in try/catch: resumeAudio() constructs a Web Audio AudioContext, and this call
    * happens at mount (an effect), not inside a click handler — an uncaught exception here is
-   * a render-lifecycle error, which (with no error boundary anywhere in this app) unmounts the
-   * whole page, same failure shape as the requestFullscreen bug above. Audio failing to unlock
-   * should never be able to take the rest of the game down with it.
+   * a render-lifecycle error, which (with no error boundary anywhere in this app) would unmount
+   * the whole page. Audio failing to unlock should never be able to take the rest of the game
+   * down with it.
    */
   useEffect(() => {
     const unlock = () => {
