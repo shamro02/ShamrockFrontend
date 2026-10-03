@@ -71,7 +71,7 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden bg-slate-950">
+    <div className="loading-screen-root fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden bg-slate-950">
       <img
         src="/images/loadingPage.webp"
         alt=""

@@ -33,11 +33,16 @@ export function GamePage() {
    * Every game opens in fullscreen, covering the loading screen through gameplay, on any
    * device/viewport size. Best-effort: browsers only honor requestFullscreen shortly after
    * a real user gesture (the tap/click that navigated here) — works on most Chrome-family
-   * browsers and silently no-ops where refused (notably iOS Safari, or a stale gesture),
-   * which just falls back to the normal (non-fullscreen) browser view.
+   * browsers and silently no-ops where refused (a stale gesture). `?.()` alone only guards
+   * `pageRef.current` being null — it does NOT guard `requestFullscreen` itself being missing,
+   * which it is entirely on iOS Safari (the Fullscreen API has never covered plain elements
+   * there, only <video>): calling `undefined()` throws synchronously, before any `.catch()`
+   * can run, and with no error boundary anywhere in this app that uncaught throw was
+   * unmounting the whole page — a blank screen on every iPhone, independent of anything else.
+   * The second `?.` below closes that gap by checking the method exists before calling it.
    */
   useEffect(() => {
-    pageRef.current?.requestFullscreen().catch(() => {
+    pageRef.current?.requestFullscreen?.().catch(() => {
       /* refused without a fresh-enough gesture — the game is still fully usable, just not fullscreen */
     });
     return () => {
@@ -54,10 +59,22 @@ export function GamePage() {
    * unlock on the very first interaction anywhere on the page (not tied to any specific
    * button) — no browser lets audio play with truly zero interaction ever, that's an
    * OS-level restriction no site can bypass, so this is the most permissive path there is.
+   *
+   * Wrapped in try/catch: resumeAudio() constructs a Web Audio AudioContext, and this call
+   * happens at mount (an effect), not inside a click handler — an uncaught exception here is
+   * a render-lifecycle error, which (with no error boundary anywhere in this app) unmounts the
+   * whole page, same failure shape as the requestFullscreen bug above. Audio failing to unlock
+   * should never be able to take the rest of the game down with it.
    */
   useEffect(() => {
-    resumeAudio();
-    const unlock = () => resumeAudio();
+    const unlock = () => {
+      try {
+        resumeAudio();
+      } catch {
+        /* no audio this session — the game itself is still fully playable */
+      }
+    };
+    unlock();
     document.addEventListener("pointerdown", unlock, { once: true });
     document.addEventListener("keydown", unlock, { once: true });
     return () => {
@@ -75,7 +92,7 @@ export function GamePage() {
   return (
     <div
       ref={pageRef}
-      className="flex min-h-screen w-full items-center justify-center overflow-hidden bg-black"
+      className="force-landscape-wrapper flex min-h-screen w-full items-center justify-center overflow-hidden bg-black"
     >
       <Suspense fallback={<div className="text-center text-white/70">Loading game...</div>}>
         <GameComponent />

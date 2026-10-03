@@ -1,5 +1,12 @@
 import { useEffect, useState, type RefObject } from "react";
 
+/** MUST stay byte-identical to the media query on ".force-landscape-wrapper" in index.css —
+ * that CSS rule is what actually rotates game pages into landscape on touch-primary devices
+ * held in portrait (see its own doc comment for the full explanation); this is the same
+ * condition read in JS, so the fit-scale math below knows to measure against the swapped
+ * (post-rotation) viewport dimensions instead of the raw portrait window size. */
+const FORCE_LANDSCAPE_QUERY = "(orientation: portrait) and (hover: none) and (pointer: coarse)";
+
 interface FitScaleOptions {
   maxWidth?: number;
   /** An element whose current (already mobile-styled) height is subtracted from the
@@ -31,14 +38,29 @@ interface FitScaleOptions {
 export function useFitScale(measureRefs: RefObject<HTMLElement | null>[], options: FitScaleOptions = {}): number {
   const { maxWidth = 900, reserveRef, extraShrink = 1, fillViewport = false } = options;
   const [scale, setScale] = useState(1);
+  // Whether the force-landscape CSS rotation is currently active (see FORCE_LANDSCAPE_QUERY's
+  // doc comment) — a plain media-query match, not a sensor reading, so no permission and no
+  // debounce is needed; it's already exactly as stable as the browser's own orientation state.
+  const [rotated, setRotated] = useState(() => window.matchMedia(FORCE_LANDSCAPE_QUERY).matches);
+
+  useEffect(() => {
+    const mql = window.matchMedia(FORCE_LANDSCAPE_QUERY);
+    const handleChange = () => setRotated(mql.matches);
+    handleChange();
+    mql.addEventListener("change", handleChange);
+    return () => mql.removeEventListener("change", handleChange);
+  }, []);
 
   useEffect(() => {
     function recompute() {
       const elements = measureRefs.map((r) => r.current).filter((el): el is HTMLElement => el !== null);
       if (elements.length === 0) return;
 
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
+      // When rotated, the CSS wrapper's visual footprint is the window's dimensions swapped
+      // (see index.css) — window.innerWidth/innerHeight themselves don't change under a CSS
+      // transform, only the visual presentation does, so this has to be computed explicitly.
+      const viewportWidth = rotated ? window.innerHeight : window.innerWidth;
+      const viewportHeight = rotated ? window.innerWidth : window.innerHeight;
 
       if (!fillViewport && viewportWidth > maxWidth) {
         setScale(1);
@@ -71,7 +93,7 @@ export function useFitScale(measureRefs: RefObject<HTMLElement | null>[], option
     // measureRefs/reserveRef entries are stable useRef objects; the array
     // literal itself is intentionally not a dependency (see hook doc).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maxWidth, extraShrink, fillViewport]);
+  }, [maxWidth, extraShrink, fillViewport, rotated]);
 
   return scale;
 }
