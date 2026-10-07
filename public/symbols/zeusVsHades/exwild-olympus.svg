@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6c2"/>
+      <stop offset="0.35" stop-color="#ffd24a"/>
+      <stop offset="0.7" stop-color="#d98a12"/>
+      <stop offset="1" stop-color="#7a3e05"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="0.38" cy="0.32" r="0.8">
+      <stop offset="0" stop-color="#b8f4ff"/>
+      <stop offset="0.35" stop-color="#3a8cff"/>
+      <stop offset="0.75" stop-color="#3a1fb0"/>
+      <stop offset="1" stop-color="#16064a"/>
+    </radialGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#fff27a"/>
+      <stop offset="1" stop-color="#ffb000"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="28" fill="url(#gold)"/>
+  <rect x="22" y="22" width="212" height="212" rx="22" fill="#1b1466"/>
+  <!-- meander border -->
+  <rect x="30" y="30" width="196" height="196" rx="16" fill="none" stroke="#ffd24a" stroke-width="3" stroke-dasharray="10 5"/>
+  <circle cx="128" cy="128" r="84" fill="url(#gold)" stroke="#4a2602" stroke-width="4"/>
+  <circle cx="128" cy="128" r="72" fill="url(#orb)"/>
+  <ellipse cx="102" cy="96" rx="26" ry="14" fill="#ffffff" opacity="0.35" transform="rotate(-30 102 96)"/>
+  <path d="M146 58 L96 136 L124 136 L106 200 L166 110 L136 110 L160 58 Z" fill="url(#bolt)" stroke="#6a3a02" stroke-width="4" stroke-linejoin="round" filter="url(#glow)"/>
+</svg>
