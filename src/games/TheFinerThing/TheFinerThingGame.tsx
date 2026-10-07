@@ -14,7 +14,7 @@ import {
   PaylinePattern,
   WinHighlightGroup,
 } from "./pixi/TheFinerThingScene";
-import { getTheFinerThingConfig, spinRequest, Grid } from "./api";
+import { getTheFinerThingConfig, spinRequest, logSpinResult, Grid } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
@@ -415,12 +415,23 @@ export function TheFinerThingGame() {
 
       try {
         const spinBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : bet;
-        const result = await spinRequest(spinBet, isFreeSpin);
+        const result = await spinRequest(spinBet, isFreeSpin, user?.balance ?? 0);
         await sceneRef.current.spin(result.grid);
 
         setWinAmount(result.winAmount);
         setSessionPrizes((p) => p + result.winAmount);
         setBalance(result.balance);
+
+        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+        // waits on or depends on this succeeding. winAmount includes this spin's own line/
+        // scatter win plus, on the free spin that ends a round, the round-end wild bonus.
+        logSpinResult({
+          betAmount: isFreeSpin ? 0 : spinBet,
+          winAmount: result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0),
+          reelSymbols: result.grid,
+          balanceAfter: result.balance,
+          tier: result.tier,
+        }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {
           const groups = sceneRef.current.buildWinGroups(result.evaluation.lineWins, result.evaluation.scatter.positions, LINE_COLORS);

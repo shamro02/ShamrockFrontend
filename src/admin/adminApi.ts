@@ -1270,10 +1270,6 @@ export function computeRtpPercent(config: PaytableConfig): number {
     return computeRubberDuckRtpPercent(config);
   }
 
-  if (config.gameId === "life-of-luxury" || config.gameId === "the-finer-thing") {
-    return computeLifeOfLuxuryRtpPercent(config);
-  }
-
   if (config.gameId === "5x-rewind") {
     return computeFiveXRewindRtpPercent(config);
   }
