@@ -16,11 +16,14 @@ import { fruity777Meta } from "./Fruity777/meta";
 import { mega10xPayMeta } from "./Mega10XPay/meta";
 import { vegasHitsMeta } from "./VegasHits/meta";
 import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
+import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 import { topDollarMeta } from "./TopDollar/meta";
 import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
+import { fishGameMeta } from "./FishGame/meta";
+import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 export type GameTag = "HOT" | "NEW";
@@ -155,6 +158,15 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
+    slug: theFinerThingMeta.slug,
+    name: theFinerThingMeta.name,
+    description: theFinerThingMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
+    ),
+  },
+  {
     slug: rubberDuckMeta.slug,
     name: rubberDuckMeta.name,
     description: rubberDuckMeta.description,
@@ -203,6 +215,26 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
     ),
   },
+  {
+    slug: fishGameMeta.slug,
+    name: fishGameMeta.name,
+    description: fishGameMeta.description,
+    category: "fishing",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./FishGame/FishGameGame").then((m) => ({ default: m.FishGameGame }))
+    ),
+  },
+  {
+    slug: zeusVsHadesMeta.slug,
+    name: zeusVsHadesMeta.name,
+    description: zeusVsHadesMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./ZeusVsHades/ZeusVsHadesGame").then((m) => ({ default: m.ZeusVsHadesGame }))
+    ),
+  },
   // Fishing games are still in development — these are placeholder cards (no
   // component, no route) so the category isn't empty in the lobby while they're built.
   {
@@ -242,3 +274,7 @@ export function getGameBySlug(slug: string): GameRegistryEntry | undefined {
  * no route/RTP/paytable to manage. Admin game pickers (RTP, force-outcome, earnings, live
  * feed) should use this instead of the full registry. */
 export const playableGames: GameRegistryEntry[] = gameRegistry.filter((g) => g.status !== "coming-soon");
+
+/** Playable games that use the slot-style paytable/force-outcome admin tools. Fishing games are
+ * managed separately on their own admin page (admin/AdminFishGamePage.tsx). */
+export const slotGames: GameRegistryEntry[] = playableGames.filter((g) => g.category !== "fishing");

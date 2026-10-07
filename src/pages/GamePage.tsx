@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
+import { exitFullscreenSafe, requestFullscreenSafe } from "../games/shared/fullscreen";
 
 export function GamePage() {
   const { slug } = useParams();
@@ -16,11 +17,11 @@ export function GamePage() {
    * which just falls back to the normal (non-fullscreen) browser view.
    */
   useEffect(() => {
-    pageRef.current?.requestFullscreen().catch(() => {
-      /* refused without a fresh-enough gesture — the game is still fully usable, just not fullscreen */
-    });
+    // Safe wrapper: iPhone browsers have no requestFullscreen, and calling it directly threw
+    // and blanked every game page there.
+    requestFullscreenSafe(pageRef.current);
     return () => {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      void exitFullscreenSafe();
     };
   }, [slug]);
 

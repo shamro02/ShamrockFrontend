@@ -18,7 +18,7 @@ import {
   LOL_DEFAULT_SYMBOL_PAYOUTS,
   LOL_DEFAULT_SCATTER_RULES,
 } from "./adminApi";
-import { gameRegistry } from "../games/registry";
+import { slotGames } from "../games/registry";
 
 const CELEBRATION_OPTIONS: { value: CelebrationTier | null; label: string }[] = [
   { value: null, label: "Simple Win (no overlay)" },
@@ -298,6 +298,21 @@ const GAME_TIER_IMAGE_OVERRIDES: Partial<Record<string, Partial<Record<TierKey, 
   "life-of-luxury": {
     WILD: "/symbols/lifeOfLuxury/daimond.png",
   },
+  // The Finer Thing is a replica of Life of Luxury under a new name/id — same tier keys, artwork
+  // served from its own symbols folder (frontEnd/public/symbols/theFinerThing/).
+  "the-finer-thing": {
+    AEROPLANE: "/symbols/theFinerThing/aeroplane.png",
+    BOAT: "/symbols/theFinerThing/boat.png",
+    CAR: "/symbols/theFinerThing/car.png",
+    RING: "/symbols/theFinerThing/ring.png",
+    MONEY: "/symbols/theFinerThing/money.png",
+    WATCH: "/symbols/theFinerThing/watch.png",
+    GOLD_BAR: "/symbols/theFinerThing/goldBar.png",
+    SILVER_BAR: "/symbols/theFinerThing/silverBar.png",
+    BRONZE_BAR: "/symbols/theFinerThing/bronzeBar.png",
+    COIN: "/symbols/theFinerThing/coin.png",
+    WILD: "/symbols/theFinerThing/daimond.png",
+  },
   // Rubber Duck reuses Life of Luxury's "BOAT" and Sizzling 7s' "BONUS" tier keys, but has its
   // own distinct artwork for both.
   "rubber-duck": {
@@ -386,7 +401,7 @@ function inputClass(invalid = false): string {
 }
 
 export function AdminRtpPage() {
-  const [gameId, setGameId] = useState(gameRegistry[0]?.slug ?? "");
+  const [gameId, setGameId] = useState(slotGames[0]?.slug ?? "");
   const [config, setConfig] = useState<PaytableConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveErrors, setSaveErrors] = useState<string[]>([]);
@@ -413,7 +428,7 @@ export function AdminRtpPage() {
               wildRules: res.config.wildRules ?? VH_DEFAULT_WILD_RULES,
               reelStateConfig: res.config.reelStateConfig ?? { centerRowChancePercent: 50 },
             }
-          : gameId === "life-of-luxury"
+          : (gameId === "life-of-luxury" || gameId === "the-finer-thing")
             ? {
                 ...res.config,
                 symbolPayouts: res.config.symbolPayouts ?? LOL_DEFAULT_SYMBOL_PAYOUTS,
@@ -640,7 +655,7 @@ export function AdminRtpPage() {
       />
 
       <div className="mb-4 flex gap-1 rounded-lg border border-slate-200 bg-white p-1 max-w-7xl">
-        {gameRegistry.map((g) => (
+        {slotGames.map((g) => (
           <button
             key={g.slug}
             onClick={() => setGameId(g.slug)}
@@ -1144,7 +1159,7 @@ export function AdminRtpPage() {
             </div>
           )}
 
-          {config.gameId === "life-of-luxury" && config.symbolPayouts && (
+          {(config.gameId === "life-of-luxury" || config.gameId === "the-finer-thing") && config.symbolPayouts && (
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="text-sm font-semibold text-slate-800">Symbol payouts (x line bet)</div>
               <p className="mt-1 text-xs text-slate-500">
@@ -1167,8 +1182,8 @@ export function AdminRtpPage() {
                       <tr key={symbol} className="border-t border-slate-200">
                         <td className="py-2 pr-3 font-medium text-slate-800">
                           <div className="flex items-center gap-2">
-                            {tierImage("life-of-luxury", symbol) && (
-                              <img src={tierImage("life-of-luxury", symbol)} alt="" className="h-8 w-8 rounded object-contain bg-slate-100" />
+                            {tierImage(config.gameId, symbol) && (
+                              <img src={tierImage(config.gameId, symbol)} alt="" className="h-8 w-8 rounded object-contain bg-slate-100" />
                             )}
                             {TIER_LABELS[symbol]}
                           </div>
@@ -1192,7 +1207,7 @@ export function AdminRtpPage() {
             </div>
           )}
 
-          {config.gameId === "life-of-luxury" && config.scatterRules && (
+          {(config.gameId === "life-of-luxury" || config.gameId === "the-finer-thing") && config.scatterRules && (
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="text-sm font-semibold text-slate-800">Coin scatter rules</div>
               <p className="mt-1 text-xs text-slate-500">

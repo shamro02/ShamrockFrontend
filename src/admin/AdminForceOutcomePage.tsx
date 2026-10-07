@@ -3,14 +3,14 @@ import { Zap } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, AdminUser, ForcedOutcomeEntry } from "./adminApi";
 import { formatRelativeTime } from "./format";
-import { gameRegistry } from "../games/registry";
+import { slotGames } from "../games/registry";
 
 const TIERS = ["BIG WIN", "MEGA WIN", "JACKPOT"] as const;
 
 export function AdminForceOutcomePage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [userId, setUserId] = useState("");
-  const [gameId, setGameId] = useState(gameRegistry[0]?.slug ?? "");
+  const [gameId, setGameId] = useState(slotGames[0]?.slug ?? "");
   const [targetTier, setTargetTier] = useState<(typeof TIERS)[number]>("BIG WIN");
   const [directives, setDirectives] = useState<ForcedOutcomeEntry[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -25,7 +25,7 @@ export function AdminForceOutcomePage() {
   }, []);
 
   const usernameFor = (id: string) => users.find((u) => u._id === id)?.username ?? id;
-  const gameNameFor = (id: string) => gameRegistry.find((g) => g.slug === id)?.name ?? id;
+  const gameNameFor = (id: string) => slotGames.find((g) => g.slug === id)?.name ?? id;
 
   const submit = async () => {
     if (!userId || !gameId) return;
@@ -69,7 +69,7 @@ export function AdminForceOutcomePage() {
           onChange={(e) => setGameId(e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
         >
-          {gameRegistry.map((g) => (
+          {slotGames.map((g) => (
             <option key={g.slug} value={g.slug}>
               {g.name}
             </option>

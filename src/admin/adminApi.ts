@@ -1357,7 +1357,7 @@ export function computeRtpPercent(config: PaytableConfig): number {
     return computeRubberDuckRtpPercent(config);
   }
 
-  if (config.gameId === "life-of-luxury") {
+  if (config.gameId === "life-of-luxury" || config.gameId === "the-finer-thing") {
     return computeLifeOfLuxuryRtpPercent(config);
   }
 
@@ -1485,4 +1485,59 @@ export const adminApi = {
     config: PaytableConfig
   ): Promise<{ config: PaytableConfig; computedRtpPercent: number; valid: boolean }> =>
     (await apiClient.put(`/api/admin/paytable/${gameId}`, config)).data,
+
+  getFishGameConfig: async (): Promise<FishGameAdminConfig> =>
+    (await apiClient.get("/api/admin/fish-game/config")).data,
+
+  updateFishGameConfig: async (
+    rtpPercent: number,
+    speciesMultipliers: Record<string, number>
+  ): Promise<FishGameAdminConfig> =>
+    (await apiClient.put("/api/admin/fish-game/config", { rtpPercent, speciesMultipliers })).data,
+
+  getFishGameStats: async (range: FishStatsRange): Promise<FishGameStats> =>
+    (await apiClient.get("/api/admin/fish-game/stats", { params: { range } })).data,
+
+  listFishGameSessions: async (range: FishStatsRange, limit = 50): Promise<FishGameSessionRow[]> =>
+    (await apiClient.get("/api/admin/fish-game/sessions", { params: { range, limit } })).data.sessions,
 };
+
+export interface FishGameSessionRow {
+  id: string;
+  userId: string | null;
+  username: string;
+  status: "active" | "closed";
+  closeReason: "exit" | "idle" | "timeout" | "replaced" | null;
+  startBalance: number;
+  endBalance: number | null;
+  hits: number;
+  kills: number;
+  wagered: number;
+  won: number;
+  startedAt: string;
+  endedAt: string | null;
+  lastActivityAt: string;
+}
+
+export interface FishGameAdminConfig {
+  rtpPercent: number;
+  species: { id: string; name: string; multiplier: number; defaultMultiplier: number }[];
+  limits: { minRtpPercent: number; maxRtpPercent: number; minMultiplier: number; maxMultiplier: number };
+}
+
+export type FishStatsRange = "today" | "week" | "month" | "all";
+
+export interface FishGameStats {
+  range: FishStatsRange;
+  totals: {
+    hits: number;
+    kills: number;
+    wagered: number;
+    paidOut: number;
+    net: number;
+    rtpActual: number;
+    sessions: number;
+    activeSessions: number;
+  };
+  species: { speciesId: string; hits: number; kills: number; wagered: number; paidOut: number; rtpActual: number }[];
+}

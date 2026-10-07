@@ -9,6 +9,7 @@ import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
+import { FishGameGame } from "./games/FishGame/FishGameGame";
 
 const AdminLayout = lazy(() => import("./admin/AdminLayout").then((m) => ({ default: m.AdminLayout })));
 const AdminOverviewPage = lazy(() =>
@@ -27,6 +28,9 @@ const AdminForceOutcomePage = lazy(() =>
 const AdminRtpPage = lazy(() => import("./admin/AdminRtpPage").then((m) => ({ default: m.AdminRtpPage })));
 const AdminBuffaloRtpPage = lazy(() =>
   import("./admin/AdminBuffaloRtpPage").then((m) => ({ default: m.AdminBuffaloRtpPage }))
+);
+const AdminFishGamePage = lazy(() =>
+  import("./admin/AdminFishGamePage").then((m) => ({ default: m.AdminFishGamePage }))
 );
 const AdminLiveFeedPage = lazy(() =>
   import("./admin/AdminLiveFeedPage").then((m) => ({ default: m.AdminLiveFeedPage }))
@@ -51,6 +55,19 @@ function AppShell() {
             element={
               <ProtectedRoute>
                 <UserPanelPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Rendered directly rather than via GamePage (which resolves its game from a ":slug"
+              route param this literal path doesn't have) — but protected like every other game,
+              since every hit now spends the player's real balance. */}
+          <Route
+            path="/games/fish-game"
+            element={
+              <ProtectedRoute>
+                <LandscapeGate>
+                  <FishGameGame />
+                </LandscapeGate>
               </ProtectedRoute>
             }
           />
@@ -127,6 +144,14 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminBuffaloRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="fish-game"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminFishGamePage />
                 </Suspense>
               }
             />

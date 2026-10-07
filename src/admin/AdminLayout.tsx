@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, TrendingUp, Users, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Users, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge, Fish } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 const NAV = [
@@ -9,6 +9,7 @@ const NAV = [
   { to: "/admin/force-outcome", label: "Force Outcome", icon: Zap },
   { to: "/admin/rtp", label: "RTP Control", icon: Sliders },
   { to: "/admin/buffalo-rtp", label: "Buffalo RTP", icon: Gauge },
+  { to: "/admin/fish-game", label: "Fish Game", icon: Fish },
   { to: "/admin/live-feed", label: "Live Feed", icon: Radio },
 ];
 

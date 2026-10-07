@@ -1,0 +1,795 @@
+import { useEffect, useRef, useState, useCallback, CSSProperties, ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { Application } from "pixi.js";
+import gsap from "gsap";
+import { useAuth } from "../../context/AuthContext";
+import {
+  TheFinerThingScene,
+  REEL_COUNT,
+  GRID_WIDTH,
+  GRID_HEIGHT,
+  CELL_WIDTH,
+  CELL_HEIGHT,
+  COLUMN_GAP,
+  PaylinePattern,
+  WinHighlightGroup,
+} from "./pixi/TheFinerThingScene";
+import { getTheFinerThingConfig, spinRequest, Grid } from "./api";
+import { WinCelebration } from "../shared/WinCelebration";
+import { FreeSpinIntro } from "./FreeSpinIntro";
+import { FreeSpinOutro } from "./FreeSpinOutro";
+import { LoadingScreen } from "../shared/LoadingScreen";
+import { useFitScale } from "../shared/useFitScale";
+
+/** Design space = bg.png / freespinBg.png's own pixel size; every overlay below (reel canvas,
+ * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
+ * art, and the whole card is then CSS-scaled to fit the viewport (see useFitScale). */
+export const CANVAS_WIDTH = 1354;
+export const CANVAS_HEIGHT = 784;
+
+const BG_SRC = "/symbols/theFinerThing/bg.png";
+/** Same cabinet art with the reel frame recoloured green — swapped in for the whole of a
+ * free-games round. */
+const FREE_SPIN_BG_SRC = "/symbols/theFinerThing/freespinBg.png";
+
+/** Top-left of the art's first white reel window — the Pixi canvas is pinned here. */
+const GRID_LEFT = 143;
+const GRID_TOP = 176;
+
+const DEFAULT_BET_LEVELS = [0.1, 0.2, 0.3, 0.4, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const AUTOPLAY_GAP_MS = 700;
+const FREE_SPIN_GAP_MS = 700;
+/** Blink cadence for the active winning line's border+bridge (canvas) and its payline tab —
+ * both driven off this same clock so they never drift out of sync. */
+const WIN_BLINK_TOGGLE_MS = 320;
+/** How long each winning line gets "on stage" before the cycle moves to the next one. Runs
+ * forever (wrapping back to the first line) until the next spin cancels it — see stopWinCycle. */
+const WIN_LINE_HOLD_MS = 1280;
+
+/** The 15 fixed payline patterns — mirrors backEnd/src/games/TheFinerThing/config.ts's PAYLINES
+ * exactly (row index 0=top/1=mid/2=bottom per reel). Display-only: the server is what actually
+ * evaluates wins. */
+const PAYLINES: PaylinePattern[] = [
+  [1, 1, 1, 1, 1],
+  [0, 0, 0, 0, 0],
+  [2, 2, 2, 2, 2],
+  [2, 1, 0, 1, 2],
+  [0, 1, 2, 1, 0],
+  [0, 0, 1, 2, 2],
+  [2, 2, 1, 0, 0],
+  [1, 2, 1, 0, 1],
+  [1, 0, 1, 2, 1],
+  [0, 1, 0, 1, 0],
+  [2, 1, 2, 1, 2],
+  [0, 1, 1, 1, 0],
+  [2, 1, 1, 1, 2],
+  [1, 0, 0, 0, 1],
+  [1, 2, 2, 2, 1],
+];
+
+interface PaylineTab {
+  lineNumber: number;
+  /** Vertical center of the tab baked into bg.png, in design-space px. */
+  y: number;
+  color: string;
+}
+
+/** The art's 15 coloured payline tabs (10 down the left, 5 down the right), each assigned the
+ * line whose start (left side) or end (right side) row sits at that tab's height — so a lit tab
+ * always lines up with where its line enters/leaves the reels. Colours are sampled from the art,
+ * and double as each line's win-overlay colour on the canvas. */
+const LEFT_TABS: PaylineTab[] = [
+  { lineNumber: 2, y: 163, color: "#d81e1e" },
+  { lineNumber: 5, y: 195, color: "#f2541a" },
+  { lineNumber: 6, y: 228, color: "#f08a22" },
+  { lineNumber: 10, y: 261, color: "#f2c230" },
+  { lineNumber: 1, y: 359, color: "#a8d846" },
+  { lineNumber: 8, y: 391, color: "#6cd431" },
+  { lineNumber: 9, y: 424, color: "#3ccf63" },
+  { lineNumber: 3, y: 543, color: "#1bb4d0" },
+  { lineNumber: 4, y: 576, color: "#1883d6" },
+  { lineNumber: 11, y: 608, color: "#1b4fc8" },
+];
+const RIGHT_TABS: PaylineTab[] = [
+  { lineNumber: 7, y: 204, color: "#1f2fbf" },
+  { lineNumber: 12, y: 232, color: "#5a1fc0" },
+  { lineNumber: 14, y: 383, color: "#d8217a" },
+  { lineNumber: 15, y: 411, color: "#e8895a" },
+  { lineNumber: 13, y: 540, color: "#e07a1f" },
+];
+/** Indexed by lineNumber - 1 — what the scene uses to colour each line's win overlay. */
+const LINE_COLORS: string[] = (() => {
+  const colors: string[] = new Array(PAYLINES.length).fill("#ffffff");
+  [...LEFT_TABS, ...RIGHT_TABS].forEach((t) => (colors[t.lineNumber - 1] = t.color));
+  return colors;
+})();
+
+/** The 7 purple buttons baked into the bottom of the art (design-space x ranges, shared y). */
+const BUTTON_TOP = 698;
+const BUTTON_HEIGHT = 76;
+const BUTTON_XS: [number, number][] = [
+  [15, 190],
+  [208, 383],
+  [402, 577],
+  [595, 770],
+  [788, 962],
+  [978, 1153],
+  [1170, 1345],
+];
+
+/** The 4 dark value wells under the reels (CREDITS / PLAY / WIN / PRIZES). */
+const VALUE_BOX_TOP = 657;
+const VALUE_BOX_HEIGHT = 31;
+const VALUE_BOX_XS: [number, number][] = [
+  [293, 396],
+  [573, 676],
+  [852, 955],
+  [1134, 1235],
+];
+
+const CABINET_FONT = '"Times New Roman", Georgia, serif';
+const DISPLAY_FONT = "Arial, Helvetica, sans-serif";
+
+const WILD_GIF_SRC = "/symbols/theFinerThing/diamond.gif";
+/** Durations (seconds) for one wild's flight: reel cell -> scale up -> center of screen -> hold
+ * -> free-spin wild counter. Sequenced one wild at a time when more than one lands in a spin
+ * (see playWildFlights). */
+const WILD_FLIGHT_SCALE_UP_S = 0.4;
+const WILD_FLIGHT_TO_CENTER_S = 0.6;
+const WILD_FLIGHT_HOLD_S = 1.5;
+const WILD_FLIGHT_TO_COUNTER_S = 0.5;
+const WILD_FLIGHT_HIDE_S = 0.15;
+
+/** Every WILD cell in a landed grid, left-to-right (reel), top-to-bottom (row) within a reel —
+ * matches WILD_ALLOWED_REELS' natural order, and the order the user sees them settle in. */
+function findWildPositions(grid: Grid): [number, number][] {
+  const positions: [number, number][] = [];
+  grid.forEach((reel, reelIndex) => {
+    reel.forEach((symbol, rowIndex) => {
+      if (symbol === "WILD") positions.push([reelIndex, rowIndex]);
+    });
+  });
+  return positions;
+}
+
+export function TheFinerThingGame() {
+  const { user, setBalance } = useAuth();
+  const navigate = useNavigate();
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<TheFinerThingScene | null>(null);
+  const appRef = useRef<Application | null>(null);
+  const gameCardRef = useRef<HTMLDivElement | null>(null);
+  const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  /** Fixed-position overlay (viewport coordinates, see playWildFlights) that flying wild GIFs are
+   * mounted into directly — imperative DOM, not React state, since these are short-lived and
+   * don't need to survive re-renders. */
+  const wildFlightLayerRef = useRef<HTMLDivElement | null>(null);
+  /** The free-games top bar's wild-count badge — the on-screen destination every flying wild
+   * animates toward (see playWildFlights). */
+  const wildCounterRef = useRef<HTMLDivElement | null>(null);
+  /** Just the number inside wildCounterRef — given its own little "pop" each time it bumps. */
+  const wildCountTextRef = useRef<HTMLSpanElement | null>(null);
+
+  const [ready, setReady] = useState(false);
+  /** True for the whole duration a wild is flying to the counter — dims every symbol on the
+   * reels (see the overlay in the Reels section below) and, since playWildFlights is awaited
+   * before runSpin returns, also blocks the next free spin from starting underneath it. */
+  const [dimReelsForWildFlight, setDimReelsForWildFlight] = useState(false);
+  const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
+  const [betIndex, setBetIndex] = useState(0);
+  const [spinning, setSpinning] = useState(false);
+  const [winAmount, setWinAmount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(null);
+  const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  const [autoplay, setAutoplay] = useState(false);
+  const [paylinesVisible, setPaylinesVisible] = useState(false);
+  /** The current spin's winning lines/scatter, cycled through one at a time (see the three
+   * effects below) — infinitely, until stopWinCycle cancels it at the start of the next spin. */
+  const [winGroups, setWinGroups] = useState<WinHighlightGroup[]>([]);
+  const [activeGroupIndex, setActiveGroupIndex] = useState(0);
+  const [winBlinkOn, setWinBlinkOn] = useState(true);
+
+  const [freeSpins, setFreeSpins] = useState<{
+    remaining: number;
+    total: number;
+    totalWin: number;
+    lockedBetIndex: number;
+  } | null>(null);
+  const [freeSpinAward, setFreeSpinAward] = useState<number | null>(null);
+  const [freeSpinsSummary, setFreeSpinsSummary] = useState<{
+    totalWin: number;
+    wildCount: number;
+    multiplier: number;
+    bonusWin: number;
+    finalWin: number;
+  } | null>(null);
+  /** How many wilds have landed so far this free-spin round, as shown by the top-bar badge —
+   * bumped one at a time as each flying-wild animation lands (see playWildFlights), reset when a
+   * new round starts. Purely cosmetic: the real payout multiplier comes from the server's
+   * freeSpinRoundResult, never from this. */
+  const [displayWildCount, setDisplayWildCount] = useState(0);
+  /** Running total of everything won since the game was opened — the cabinet's PRIZES well. */
+  const [sessionPrizes, setSessionPrizes] = useState(0);
+
+  const bet = betLevels[betIndex] ?? betLevels[0];
+  const balance = user?.balance ?? 0;
+  const inFreeSpins = freeSpins !== null;
+
+  useEffect(() => {
+    getTheFinerThingConfig()
+      .then((c) => setBetLevels(c.betLevels))
+      .catch(() => {
+        /* fall back to default bet levels already set */
+      });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const app = new Application();
+
+    app
+      .init({
+        width: GRID_WIDTH,
+        height: GRID_HEIGHT,
+        antialias: true,
+        // The card is CSS-scaled up to fill the viewport (the design space is only 1354px wide),
+        // so the reels render at a higher backing resolution to stay crisp after that scale.
+        resolution: Math.min((window.devicePixelRatio || 1) * 2, 4),
+        autoDensity: true,
+        backgroundAlpha: 0,
+      })
+      .then(async () => {
+        if (cancelled || !canvasHostRef.current) {
+          app.destroy(true, { children: true });
+          return;
+        }
+        appRef.current = app;
+        canvasHostRef.current.appendChild(app.canvas);
+        const scene = await TheFinerThingScene.create(app);
+        if (cancelled) {
+          scene.destroy();
+          return;
+        }
+        sceneRef.current = scene;
+        // Registers the payline patterns/colours with the scene (buildWinGroups needs them to
+        // trace a line past its matched cells) without actually drawing the reference overlay.
+        scene.setAllPaylinesVisible(false, PAYLINES, LINE_COLORS);
+        setReady(true);
+      });
+
+    return () => {
+      cancelled = true;
+      sceneRef.current?.destroy();
+      sceneRef.current = null;
+      if (appRef.current) {
+        appRef.current.destroy(true, { children: true });
+        appRef.current = null;
+      }
+    };
+  }, []);
+
+  /** Cancels the infinite win-line cycle (blink + one-at-a-time rotation) and clears the canvas
+   * highlight — called at the start of every spin so a fresh spin always starts from a clean
+   * slate, no matter where the previous spin's cycle was mid-blink. */
+  const stopWinCycle = useCallback(() => {
+    setWinGroups([]);
+    setActiveGroupIndex(0);
+    setWinBlinkOn(true);
+    sceneRef.current?.clearWinHighlights();
+  }, []);
+
+  /** Flies one landed wild from its reel cell to the free-games wild counter: scales up in place,
+   * moves to the center of the screen and holds there, then shrinks into the counter and bumps
+   * it. Pure viewport-coordinate DOM/GSAP overlay (via wildFlightLayerRef), independent of the
+   * Pixi canvas and of any CSS scale — getBoundingClientRect already reflects on-screen size. */
+  const playOneWildFlight = useCallback((reel: number, row: number): Promise<void> => {
+    return new Promise((resolve) => {
+      const layer = wildFlightLayerRef.current;
+      const canvasEl = canvasHostRef.current;
+      const cardEl = gameCardRef.current;
+      const counterEl = wildCounterRef.current;
+      if (!layer || !canvasEl || !cardEl || !counterEl) {
+        resolve();
+        return;
+      }
+
+      const canvasRect = canvasEl.getBoundingClientRect();
+      const cardRect = cardEl.getBoundingClientRect();
+      const counterRect = counterEl.getBoundingClientRect();
+
+      const fx = (reel * (CELL_WIDTH + COLUMN_GAP) + CELL_WIDTH / 2) / GRID_WIDTH;
+      const fy = (row * CELL_HEIGHT + CELL_HEIGHT / 2) / GRID_HEIGHT;
+      const startX = canvasRect.left + fx * canvasRect.width;
+      const startY = canvasRect.top + fy * canvasRect.height;
+      const centerX = cardRect.left + cardRect.width / 2;
+      const centerY = cardRect.top + cardRect.height / 2;
+      const destX = counterRect.left + counterRect.width / 2;
+      const destY = counterRect.top + counterRect.height / 2;
+      const size = Math.max(48, (CELL_HEIGHT * canvasRect.height) / GRID_HEIGHT);
+
+      const img = document.createElement("img");
+      img.src = WILD_GIF_SRC;
+      img.alt = "";
+      Object.assign(img.style, {
+        position: "fixed",
+        width: `${size}px`,
+        height: `${size}px`,
+        left: `${startX - size / 2}px`,
+        top: `${startY - size / 2}px`,
+        transformOrigin: "center center",
+        pointerEvents: "none",
+        zIndex: "9999",
+        filter: "drop-shadow(0 0 16px rgba(125,211,252,0.85))",
+      });
+      layer.appendChild(img);
+
+      gsap
+        .timeline({
+          onComplete: () => {
+            img.remove();
+            setDisplayWildCount((c) => c + 1);
+            if (wildCountTextRef.current) {
+              gsap.fromTo(wildCountTextRef.current, { scale: 1.7 }, { scale: 1, duration: 0.35, ease: "elastic.out(1, 0.6)" });
+            }
+            resolve();
+          },
+        })
+        .to(img, { scale: 2, duration: WILD_FLIGHT_SCALE_UP_S, ease: "back.out(1.7)" })
+        .to(img, { left: centerX - size / 2, top: centerY - size / 2, duration: WILD_FLIGHT_TO_CENTER_S, ease: "power2.inOut" })
+        .to({}, { duration: WILD_FLIGHT_HOLD_S })
+        .to(img, {
+          left: destX - size / 2,
+          top: destY - size / 2,
+          scale: 0.6,
+          duration: WILD_FLIGHT_TO_COUNTER_S,
+          ease: "power1.in",
+        })
+        // Fully arrives at the counter (still visible) before hiding — a distinct "landed, then
+        // gone" beat instead of fading away mid-flight.
+        .to(img, { scale: 0.2, opacity: 0, duration: WILD_FLIGHT_HIDE_S, ease: "power1.in" });
+    });
+  }, []);
+
+  /** Runs one wild's flight at a time, in landed order (left-to-right reel) — see
+   * findWildPositions. Dims the reels for the whole sequence and, since callers await this
+   * before runSpin's finally clears `spinning`, blocks the next spin from starting underneath
+   * it — no-op (no dim, resolves immediately) when nothing landed. */
+  const playWildFlights = useCallback(
+    async (positions: [number, number][]) => {
+      if (positions.length === 0) return;
+      setDimReelsForWildFlight(true);
+      try {
+        for (const position of positions) {
+          await playOneWildFlight(position[0], position[1]);
+        }
+      } finally {
+        setDimReelsForWildFlight(false);
+      }
+    },
+    [playOneWildFlight]
+  );
+
+  // Blink ticking: only runs while there's something to blink; resets whenever winGroups
+  // changes (a fresh spin's groups, or stopWinCycle clearing them to []).
+  useEffect(() => {
+    if (winGroups.length === 0) return;
+    const id = window.setInterval(() => setWinBlinkOn((v) => !v), WIN_BLINK_TOGGLE_MS);
+    return () => window.clearInterval(id);
+  }, [winGroups]);
+
+  // Cycle advancing: only meaningful with more than one winning line/scatter to rotate through;
+  // wraps back to the first forever (infinite until the next spin cancels it).
+  useEffect(() => {
+    if (winGroups.length <= 1) return;
+    const id = window.setInterval(() => {
+      setActiveGroupIndex((i) => (i + 1) % winGroups.length);
+      setWinBlinkOn(true); // each line's turn always starts "on" (its real color), not mid-fade
+    }, WIN_LINE_HOLD_MS);
+    return () => window.clearInterval(id);
+  }, [winGroups]);
+
+  // Renders whichever group is currently active, in its real color or black — the single place
+  // that actually touches the canvas for this feature, driven purely by the state above so the
+  // canvas and the payline tabs (see PaylineTabLabel below) blink off the exact same clock.
+  useEffect(() => {
+    sceneRef.current?.drawActiveGroup(winGroups[activeGroupIndex] ?? null, winBlinkOn);
+  }, [winGroups, activeGroupIndex, winBlinkOn]);
+
+  const runSpin = useCallback(
+    async (isFreeSpin: boolean) => {
+      if (!sceneRef.current || spinning) return;
+      if (!isFreeSpin && (!user || user.balance < bet)) {
+        setError("Insufficient balance");
+        setAutoplay(false);
+        return;
+      }
+
+      setError(null);
+      setSpinning(true);
+      setWinAmount(0);
+      setFreeSpinsSummary(null);
+      setPaylinesVisible(false);
+      stopWinCycle();
+      if (!sceneRef.current) return;
+
+      try {
+        const spinBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : bet;
+        const result = await spinRequest(spinBet, isFreeSpin);
+        await sceneRef.current.spin(result.grid);
+
+        setWinAmount(result.winAmount);
+        setSessionPrizes((p) => p + result.winAmount);
+        setBalance(result.balance);
+
+        if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {
+          const groups = sceneRef.current.buildWinGroups(result.evaluation.lineWins, result.evaluation.scatter.positions, LINE_COLORS);
+          setWinGroups(groups);
+        }
+
+        if (result.tier) {
+          setCelebration({ tier: result.tier, winAmount: result.winAmount });
+        }
+
+        if (isFreeSpin) {
+          const wildPositions = findWildPositions(result.grid);
+          if (result.freeSpinRoundResult) {
+            // Round just ended (server-authoritative) — let this spin's own wilds finish flying
+            // to the counter before the outro covers the screen with the final multiplied total.
+            await playWildFlights(wildPositions);
+            const r = result.freeSpinRoundResult;
+            // The end-of-round wild multiplier bonus is credited on top of the spin wins already
+            // counted above — fold it into PRIZES too.
+            setSessionPrizes((p) => p + r.bonusWin);
+            setFreeSpinsSummary({ totalWin: r.totalWin, wildCount: r.wildCount, multiplier: r.multiplier, bonusWin: r.bonusWin, finalWin: r.finalWin });
+            setFreeSpins(null);
+          } else {
+            // No retriggering — a coin during an active free-spins round only ever adds to
+            // totalWin via its cash scatter prize (already folded into result.winAmount), never
+            // more free spins (the server never sets freeSpinsAwarded on a free spin).
+            setFreeSpins((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
+            // Awaited (not fire-and-forget) — spinning stays true for the whole flight, so the
+            // next free spin can't start behind it, and the dim overlay below actually applies.
+            await playWildFlights(wildPositions);
+          }
+        } else if (result.freeSpinsAwarded) {
+          setFreeSpinAward(result.freeSpinsAwarded);
+          setDisplayWildCount(0);
+          setFreeSpins({
+            remaining: result.freeSpinsAwarded,
+            total: result.freeSpinsAwarded,
+            totalWin: 0,
+            lockedBetIndex: betIndex,
+          });
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Spin failed";
+        setError(message);
+        if (isFreeSpin) setFreeSpins(null);
+        else setAutoplay(false);
+      } finally {
+        setSpinning(false);
+      }
+    },
+    [bet, betIndex, betLevels, freeSpins, spinning, user, setBalance, stopWinCycle, playWildFlights]
+  );
+
+  const startManualSpin = useCallback(() => {
+    if (!sceneRef.current || spinning || freeSpins) return;
+    runSpin(false);
+  }, [freeSpins, runSpin, spinning]);
+
+  useEffect(() => {
+    if (!autoplay || spinning || !ready || freeSpins || celebration) return;
+    const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
+    return () => window.clearTimeout(id);
+  }, [autoplay, spinning, ready, freeSpins, celebration, runSpin]);
+
+  // Round-ending is handled synchronously inside runSpin (the server's freeSpinRoundResult is
+  // authoritative on when the round is over), so freeSpins here is only ever seen with spins
+  // still remaining — this just paces the next one.
+  useEffect(() => {
+    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null) return;
+    const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
+    return () => window.clearTimeout(id);
+  }, [freeSpins, spinning, ready, celebration, freeSpinAward, runSpin]);
+
+  const betLocked = spinning || autoplay || inFreeSpins;
+  const changeBet = (direction: 1 | -1) => {
+    if (betLocked) return;
+    setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
+  };
+  const setMaxBet = () => {
+    if (betLocked) return;
+    setBetIndex(betLevels.length - 1);
+  };
+
+  const togglePaylines = () => {
+    if (!sceneRef.current || spinning) return;
+    const next = !paylinesVisible;
+    setPaylinesVisible(next);
+    sceneRef.current.setAllPaylinesVisible(next, PAYLINES, LINE_COLORS);
+  };
+
+  const scaledWidth = CANVAS_WIDTH * fitScale;
+  const scaledHeight = CANVAS_HEIGHT * fitScale;
+  const spinDisabled = !ready || spinning || inFreeSpins;
+  const atMaxBet = betIndex === betLevels.length - 1;
+  /** Whichever line's tab should blink right now, in step with the canvas — null while nothing's
+   * cycling, or while the scatter (no tab) is the active group. */
+  const activeLineNumber = winGroups[activeGroupIndex]?.lineNumber ?? null;
+
+  return (
+    <>
+      <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
+        <div
+          ref={gameCardRef}
+          className="relative overflow-hidden bg-black shadow-2xl"
+          style={{
+            width: CANVAS_WIDTH,
+            height: CANVAS_HEIGHT,
+            transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
+            transformOrigin: "top left",
+          }}
+        >
+          {/* Cabinet art — both layers always mounted (so the free-games swap never flashes while
+              the second image loads), cross-faded by opacity. */}
+          <img src={BG_SRC} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
+          <img
+            src={FREE_SPIN_BG_SRC}
+            alt=""
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-500"
+            style={{ opacity: inFreeSpins ? 1 : 0 }}
+          />
+
+          {/* Top bar — "Current Play" normally; the free-games status (and the wild counter every
+              flying wild lands on) during a round. */}
+          <div
+            className="absolute flex items-center justify-center gap-6 whitespace-nowrap text-[19px] font-bold text-white"
+            style={{ left: 319, top: 33, width: 729, height: 28, fontFamily: DISPLAY_FONT }}
+          >
+            {inFreeSpins ? (
+              <>
+                <span>
+                  Free Games: <span className="text-yellow-300">{freeSpins!.total - freeSpins!.remaining}</span> of{" "}
+                  <span className="text-yellow-300">{freeSpins!.total}</span>
+                </span>
+                <span>
+                  Win: <span className="text-yellow-300">{freeSpins!.totalWin.toFixed(2)}</span>
+                </span>
+                <div ref={wildCounterRef} className="flex items-center gap-1">
+                  <img src="/symbols/theFinerThing/daimond.png" alt="Wild" className="h-6 w-6 object-contain" />
+                  <span ref={wildCountTextRef} className="inline-block text-sky-200">
+                    x{displayWildCount}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <span>
+                Current Play: <span className="text-yellow-300">{bet.toFixed(2)}</span> Credits
+              </span>
+            )}
+          </div>
+
+          {/* Progressive well — this game has no progressive pool, so it shows the line count
+              rather than an invented jackpot figure. */}
+          <div
+            className="absolute flex items-center justify-center text-[22px] font-bold text-white"
+            style={{ left: 1097, top: 93, width: 236, height: 32, fontFamily: DISPLAY_FONT }}
+          >
+            {PAYLINES.length} LINES
+          </div>
+
+          {/* Payline tabs — baked into both bg.png and freespinBg.png at the same spots, so the
+              numbers stay up in the base game and during free games alike. */}
+          {[...LEFT_TABS.map((tab) => ({ tab, side: "left" as const })), ...RIGHT_TABS.map((tab) => ({ tab, side: "right" as const }))].map(
+            ({ tab, side }) => (
+              <PaylineTabLabel
+                key={tab.lineNumber}
+                tab={tab}
+                side={side}
+                blinking={tab.lineNumber === activeLineNumber}
+                blinkOn={winBlinkOn}
+              />
+            )
+          )}
+
+          {/* Reels — pinned exactly over the art's 5 white reel windows. */}
+          <div className="absolute" style={{ left: GRID_LEFT, top: GRID_TOP, width: GRID_WIDTH, height: GRID_HEIGHT }}>
+            <div ref={canvasHostRef} style={{ width: GRID_WIDTH, height: GRID_HEIGHT }} />
+            {/* Free-games reel glow — a green rim hugging each reel window's border with a deep inset
+                glow bleeding in toward the middle. The reel strip itself stays white; only the
+                glow is added on top, fading in/out with the free-games background swap. */}
+            {Array.from({ length: REEL_COUNT }, (_, reel) => (
+              <div
+                key={reel}
+                className="pointer-events-none absolute top-0 z-10 transition-opacity duration-500"
+                style={{
+                  left: reel * (CELL_WIDTH + COLUMN_GAP),
+                  width: CELL_WIDTH,
+                  height: GRID_HEIGHT,
+                  opacity: inFreeSpins ? 1 : 0,
+                  border: "3px solid #3dff7a",
+                  boxShadow: "inset 0 0 22px 6px rgba(46,235,104,0.9), inset 0 0 70px 18px rgba(46,235,104,0.45), 0 0 10px 2px rgba(46,235,104,0.6)",
+                  animation: inFreeSpins ? "tftReelGlow 1.6s ease-in-out infinite" : undefined,
+                }}
+              />
+            ))}
+            <style>{`@keyframes tftReelGlow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.35); } }`}</style>
+            {!ready && (
+              <div className="absolute inset-0 flex items-center justify-center text-2xl text-purple-900/60">Loading reels...</div>
+            )}
+            {/* Covers every symbol while a wild is flying to the counter (see
+                dimReelsForWildFlight/playWildFlights) so nothing spins behind it and the eye
+                stays on the animation. */}
+            {dimReelsForWildFlight && (
+              <div className="pointer-events-none absolute inset-0 z-20 bg-black/75 transition-opacity duration-200" />
+            )}
+          </div>
+
+          {/* CREDITS / PLAY / WIN / PRIZES wells */}
+          {[balance.toFixed(2), bet.toFixed(2), `$${winAmount.toFixed(2)}`, `$${sessionPrizes.toFixed(2)}`].map((text, i) => (
+            <div
+              key={i}
+              className="absolute flex items-center justify-center text-[20px] font-bold text-white"
+              style={{
+                left: VALUE_BOX_XS[i][0],
+                top: VALUE_BOX_TOP,
+                width: VALUE_BOX_XS[i][1] - VALUE_BOX_XS[i][0],
+                height: VALUE_BOX_HEIGHT,
+                fontFamily: DISPLAY_FONT,
+              }}
+            >
+              {text}
+            </div>
+          ))}
+
+          {error && (
+            <div className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-yellow-300 bg-purple-950/90 px-10 py-5 text-center text-3xl text-white">
+              {error}
+            </div>
+          )}
+
+          {/* Controls — labels drawn onto the art's 7 purple buttons. */}
+          <CabinetButton index={0} label="EXIT" ariaLabel="Exit" onClick={() => navigate("/")} />
+          <CabinetButton
+            index={1}
+            label="HELP"
+            ariaLabel={paylinesVisible ? "Hide paylines" : "Show paylines"}
+            onClick={togglePaylines}
+            disabled={spinning}
+            active={paylinesVisible}
+          />
+          <CabinetButton index={2} label="LESS" ariaLabel="Decrease bet" onClick={() => changeBet(-1)} disabled={betLocked || betIndex === 0} />
+          <CabinetButton index={3} label="ADD" ariaLabel="Increase bet" onClick={() => changeBet(1)} disabled={betLocked || atMaxBet} />
+          <CabinetButton index={4} label="MAX" ariaLabel="Max bet" onClick={setMaxBet} disabled={betLocked || atMaxBet} />
+          <CabinetButton
+            index={5}
+            label={
+              <span className="flex flex-col items-center leading-[0.9]">
+                <span>AUTO</span>
+                <span>PLAY</span>
+              </span>
+            }
+            ariaLabel="Autoplay"
+            onClick={() => setAutoplay((v) => !v)}
+            disabled={inFreeSpins}
+            active={autoplay}
+            labelStyle={{ color: "#ff5f7e", fontSize: 30, textShadow: "0 2px 0 #5a0820, 0 0 6px rgba(60,0,20,0.5)" }}
+          />
+          <CabinetButton index={6} label={spinning ? "..." : "PLAY"} ariaLabel="Spin" onClick={startManualSpin} disabled={spinDisabled} />
+        </div>
+      </div>
+
+      {/* Flying wild-to-counter GIFs are mounted here imperatively (see playOneWildFlight) — a
+          plain fixed overlay outside the scaled/transformed game card so getBoundingClientRect
+          viewport coordinates apply directly, with no containing-block transform to fight. */}
+      <div ref={wildFlightLayerRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 9998 }} />
+
+      {celebration && (
+        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
+      )}
+
+      {freeSpinAward !== null && <FreeSpinIntro onDismiss={() => setFreeSpinAward(null)} />}
+
+      {freeSpinsSummary && (
+        <FreeSpinOutro
+          totalWin={freeSpinsSummary.totalWin}
+          wildCount={freeSpinsSummary.wildCount}
+          multiplier={freeSpinsSummary.multiplier}
+          finalWin={freeSpinsSummary.finalWin}
+          onDismiss={() => setFreeSpinsSummary(null)}
+        />
+      )}
+
+      {showLoadingScreen && (
+        <LoadingScreen title="The Finer Thing" ready={ready} onDone={() => setShowLoadingScreen(false)} />
+      )}
+    </>
+  );
+}
+
+/** The number on one of the art's coloured payline tabs. While its line is the active win in the
+ * cycle, the tab is repainted on top in the line colour (or black on the "off" beat) with a white
+ * ring, blinking off the same clock as the canvas border+bridge. */
+function PaylineTabLabel({
+  tab,
+  side,
+  blinking,
+  blinkOn,
+}: {
+  tab: PaylineTab;
+  side: "left" | "right";
+  blinking: boolean;
+  blinkOn: boolean;
+}) {
+  return (
+    <div
+      className="absolute flex items-center justify-center rounded-[6px] text-[17px] font-black text-white"
+      style={{
+        left: side === "left" ? 33 : 1262,
+        top: tab.y - 12,
+        width: 64,
+        height: 24,
+        fontFamily: DISPLAY_FONT,
+        textShadow: "0 1px 2px rgba(0,0,0,0.8)",
+        ...(blinking
+          ? {
+              backgroundColor: blinkOn ? tab.color : "#000000",
+              boxShadow: "0 0 0 2px #ffffff, 0 0 12px rgba(255,255,255,0.8)",
+            }
+          : {}),
+      }}
+    >
+      {tab.lineNumber}
+    </div>
+  );
+}
+
+/** A transparent hit area laid exactly over one of the art's purple buttons, with its label in
+ * the cabinet's serif lettering — the art itself provides the button face. */
+function CabinetButton({
+  index,
+  label,
+  ariaLabel,
+  onClick,
+  disabled = false,
+  active = false,
+  labelStyle,
+}: {
+  index: number;
+  label: ReactNode;
+  ariaLabel: string;
+  onClick: () => void;
+  disabled?: boolean;
+  /** Toggle buttons (HELP, AUTO PLAY) glow while switched on. */
+  active?: boolean;
+  labelStyle?: CSSProperties;
+}) {
+  const [x0, x1] = BUTTON_XS[index];
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      aria-pressed={active || undefined}
+      className={`absolute flex items-center justify-center rounded-[18px] transition-[transform,background-color,box-shadow] duration-100 ease-out hover:bg-white/10 active:translate-y-[2px] active:bg-black/10 disabled:pointer-events-none border-t border-2 ${
+        active ? "shadow-[0_0_0_3px_#ffd84a,0_0_18px_rgba(255,216,74,0.75)]" : ""
+      }`}
+      style={{ left: x0, top: BUTTON_TOP, width: x1 - x0, height: BUTTON_HEIGHT }}
+    >
+      <span
+        className={`text-[34px] font-bold tracking-wide ${disabled ? "opacity-45" : ""}`}
+        style={{
+          fontFamily: CABINET_FONT,
+          color: "#f6ecff",
+          textShadow: "0 2px 0 #3d0e55, 0 0 6px rgba(40,0,60,0.6)",
+          ...labelStyle,
+        }}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
