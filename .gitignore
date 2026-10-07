@@ -4,3 +4,6 @@ dist/
 .env.local
 *.log
 *.tsbuildinfo
+
+# Design source files (too large for GitHub)
+*.psd

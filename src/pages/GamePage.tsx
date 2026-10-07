@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
+import { exitFullscreenSafe, requestFullscreenSafe } from "../games/shared/fullscreen";
 
 export function GamePage() {
   const { slug } = useParams();

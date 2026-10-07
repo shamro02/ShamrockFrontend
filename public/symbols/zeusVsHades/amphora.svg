@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="clay" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6a2406"/>
+      <stop offset="0.3" stop-color="#e0772c"/>
+      <stop offset="0.5" stop-color="#ffb070"/>
+      <stop offset="0.75" stop-color="#c85a18"/>
+      <stop offset="1" stop-color="#5a1c04"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <!-- handles -->
+    <path d="M100 58 C62 58 60 104 92 112" fill="none" stroke="#b44c12" stroke-width="11" stroke-linecap="round"/>
+    <path d="M156 58 C194 58 196 104 164 112" fill="none" stroke="#b44c12" stroke-width="11" stroke-linecap="round"/>
+    <!-- body -->
+    <path d="M104 30 H152 L148 54 C148 64 156 70 166 80 C196 108 198 168 164 200 C154 210 146 214 140 222 H116 C110 214 102 210 92 200 C58 168 60 108 90 80 C100 70 108 64 108 54 Z" fill="url(#clay)" stroke="#3a1002" stroke-width="5" stroke-linejoin="round"/>
+    <rect x="98" y="24" width="60" height="12" rx="4" fill="url(#clay)" stroke="#3a1002" stroke-width="4"/>
+    <rect x="108" y="220" width="40" height="12" rx="3" fill="url(#clay)" stroke="#3a1002" stroke-width="4"/>
+    <!-- black-figure bands -->
+    <path d="M80 104 H176 L180 118 H76 Z" fill="#1a0a04"/>
+    <path d="M84 110 h10 v-4 h-6 v-2 h10 v8 h8 v-4 h-6 v-2 h10 v8 h8 v-4 h-6 v-2 h10 v8 h8 v-4 h-6 v-2 h10 v8 h8 v-4 h-6 v-2 h10 v8 h8 v-4 h-6 v-2 h10 v8" fill="none" stroke="#e0772c" stroke-width="2"/>
+    <path d="M72 132 H184 C186 150 182 168 172 182 H84 C74 168 70 150 72 132 Z" fill="#1a0a04"/>
+    <!-- running figure silhouette -->
+    <g fill="#e0772c">
+      <circle cx="128" cy="142" r="7"/>
+      <path d="M124 150 H134 L140 166 L150 176 L146 180 L134 170 L128 172 L118 180 L112 176 L122 164 Z"/>
+      <path d="M134 152 L150 146 L152 150 L136 158 Z"/>
+    </g>
+    <path d="M96 84 C88 110 88 150 100 176" stroke="#ffe0c0" stroke-opacity="0.55" stroke-width="6" fill="none" stroke-linecap="round"/>
+  </g>
+</svg>

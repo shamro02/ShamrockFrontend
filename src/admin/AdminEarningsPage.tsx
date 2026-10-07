@@ -5,7 +5,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, EarningsResponse, EarningsRange } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
-import { gameRegistry } from "../games/registry";
+import { slotGames } from "../games/registry";
 
 const RANGES: { value: EarningsRange; label: string }[] = [
   { value: "today", label: "Today" },
@@ -46,7 +46,7 @@ export function AdminEarningsPage() {
               className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700"
             >
               <option value="">All games</option>
-              {gameRegistry.map((g) => (
+              {slotGames.map((g) => (
                 <option key={g.slug} value={g.slug}>
                   {g.name}
                 </option>

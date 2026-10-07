@@ -8,6 +8,7 @@ import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
+import { FishGameGame } from "./games/FishGame/FishGameGame";
 
 const AdminLayout = lazy(() => import("./admin/AdminLayout").then((m) => ({ default: m.AdminLayout })));
 const AdminOverviewPage = lazy(() =>
@@ -27,6 +28,8 @@ const AdminRtpPage = lazy(() => import("./admin/AdminRtpPage").then((m) => ({ de
 const AdminBuffaloRtpPage = lazy(() =>
   import("./admin/AdminBuffaloRtpPage").then((m) => ({ default: m.AdminBuffaloRtpPage }))
 );
+const AdminFishGamePage = lazy(() =>
+  import("./admin/AdminFishGamePage").then((m) => ({ default: m.AdminFishGamePage }))
 const AdminSizzlingRtpPage = lazy(() =>
   import("./admin/AdminSizzlingRtpPage").then((m) => ({ default: m.AdminSizzlingRtpPage }))
 );
@@ -129,6 +132,19 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          {/* Rendered directly rather than via GamePage (which resolves its game from a ":slug"
+              route param this literal path doesn't have) — but protected like every other game,
+              since every hit now spends the player's real balance. */}
+          <Route
+            path="/games/fish-game"
+            element={
+              <ProtectedRoute>
+                <LandscapeGate>
+                  <FishGameGame />
+                </LandscapeGate>
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/games/:slug"
             element={
@@ -204,6 +220,10 @@ function AppShell() {
               }
             />
             <Route
+              path="fish-game"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminFishGamePage />
               path="sizzling-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>

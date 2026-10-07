@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6c2"/>
+      <stop offset="0.35" stop-color="#ffd24a"/>
+      <stop offset="0.7" stop-color="#d98a12"/>
+      <stop offset="1" stop-color="#7a3e05"/>
+    </linearGradient>
+    <radialGradient id="tile" cx="0.5" cy="0.4" r="0.75">
+      <stop offset="0" stop-color="#8a2a2a"/>
+      <stop offset="0.6" stop-color="#4a1016"/>
+      <stop offset="1" stop-color="#220509"/>
+    </radialGradient>
+    <linearGradient id="bronze" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6a3804"/>
+      <stop offset="0.3" stop-color="#e3a53a"/>
+      <stop offset="0.5" stop-color="#ffe7a3"/>
+      <stop offset="0.7" stop-color="#e3a53a"/>
+      <stop offset="1" stop-color="#6a3804"/>
+    </linearGradient>
+    <linearGradient id="crest" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7a4a"/>
+      <stop offset="0.5" stop-color="#e01e2e"/>
+      <stop offset="1" stop-color="#7a0612"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="236" height="236" rx="26" fill="url(#gold)"/>
+  <rect x="20" y="20" width="216" height="216" rx="20" fill="url(#tile)"/>
+  <!-- crest (front view: tall fan) -->
+  <path d="M104 88 C96 58 104 34 128 28 C152 34 160 58 152 88 Z" fill="url(#crest)" stroke="#4a0208" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M116 80 C112 60 116 44 128 38 M140 80 C144 60 140 44 128 38" stroke="#ffb09a" stroke-opacity="0.6" stroke-width="3" fill="none"/>
+  <rect x="112" y="80" width="32" height="14" rx="4" fill="url(#gold)" stroke="#4a2602" stroke-width="3"/>
+  <!-- helmet shell with cheek guards -->
+  <path d="M62 140 C62 104 90 88 128 88 C166 88 194 104 194 140 L194 206 C194 214 188 218 180 216 L150 206 L146 170 L110 170 L106 206 L76 216 C68 218 62 214 62 206 Z" fill="url(#bronze)" stroke="#3a1c02" stroke-width="5" stroke-linejoin="round"/>
+  <!-- T-shaped face opening -->
+  <path d="M84 132 C96 124 118 124 122 132 L122 146 L134 146 L134 132 C138 124 160 124 172 132 L170 146 C158 152 146 154 138 154 L136 200 L120 200 L118 154 C110 154 98 152 86 146 Z" fill="#1a0a02" stroke="#3a1c02" stroke-width="3" stroke-linejoin="round"/>
+  <!-- rim + highlights -->
+  <path d="M72 124 C92 104 164 104 184 124" stroke="#fff3c4" stroke-opacity="0.75" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M70 176 C72 194 76 204 80 210" stroke="#fff3c4" stroke-opacity="0.45" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <circle cx="80" cy="150" r="4" fill="#fff3c4"/>
+  <circle cx="176" cy="150" r="4" fill="#fff3c4"/>
+</svg>
