@@ -30,11 +30,15 @@ const AdminBuffaloRtpPage = lazy(() =>
 );
 const AdminFishGamePage = lazy(() =>
   import("./admin/AdminFishGamePage").then((m) => ({ default: m.AdminFishGamePage }))
+);
 const AdminSizzlingRtpPage = lazy(() =>
   import("./admin/AdminSizzlingRtpPage").then((m) => ({ default: m.AdminSizzlingRtpPage }))
 );
 const AdminLifeOfLuxuryRtpPage = lazy(() =>
   import("./admin/AdminLifeOfLuxuryRtpPage").then((m) => ({ default: m.AdminLifeOfLuxuryRtpPage }))
+);
+const AdminTheFinerThingRtpPage = lazy(() =>
+  import("./admin/AdminTheFinerThingRtpPage").then((m) => ({ default: m.AdminTheFinerThingRtpPage }))
 );
 const AdminShamrockRtpPage = lazy(() =>
   import("./admin/AdminShamrockRtpPage").then((m) => ({ default: m.AdminShamrockRtpPage }))
@@ -139,9 +143,7 @@ function AppShell() {
             path="/games/fish-game"
             element={
               <ProtectedRoute>
-                <LandscapeGate>
-                  <FishGameGame />
-                </LandscapeGate>
+                <FishGameGame />
               </ProtectedRoute>
             }
           />
@@ -224,6 +226,10 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminFishGamePage />
+                </Suspense>
+              }
+            />
+            <Route
               path="sizzling-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
@@ -236,6 +242,14 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminLifeOfLuxuryRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="the-finer-thing-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminTheFinerThingRtpPage />
                 </Suspense>
               }
             />
