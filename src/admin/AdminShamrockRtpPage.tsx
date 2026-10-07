@@ -50,16 +50,16 @@ const RULE_LABELS: Record<WinRuleId, string> = {
 };
 
 const RULE_IMAGES: Record<WinRuleId, string> = {
-  WILD_JACKPOT: "/symbols/shamrockSpin/Shamrock Spin.png",
-  GREEN_SEVEN: "/symbols/shamrockSpin/Green 7.png",
-  ORANGE_SEVEN: "/symbols/shamrockSpin/Orange 7.png",
-  YELLOW_SEVEN: "/symbols/shamrockSpin/Yellow 7.png",
-  TRIPLE_BAR: "/symbols/shamrockSpin/BAR BAR BAR.png",
-  ANY_SEVENS: "/symbols/shamrockSpin/Green 7.png",
-  ANY_BARS: "/symbols/shamrockSpin/BAR.png",
-  SINGLE_BAR: "/symbols/shamrockSpin/BAR.png",
-  TWO_WILDS: "/symbols/shamrockSpin/Shamrock Spin.png",
-  ONE_WILD: "/symbols/shamrockSpin/Shamrock Spin.png",
+  WILD_JACKPOT: "/symbols/shamrockSpin/Shamrock Spin.webp",
+  GREEN_SEVEN: "/symbols/shamrockSpin/Green 7.webp",
+  ORANGE_SEVEN: "/symbols/shamrockSpin/Orange 7.webp",
+  YELLOW_SEVEN: "/symbols/shamrockSpin/Yellow 7.webp",
+  TRIPLE_BAR: "/symbols/shamrockSpin/BAR BAR BAR.webp",
+  ANY_SEVENS: "/symbols/shamrockSpin/Green 7.webp",
+  ANY_BARS: "/symbols/shamrockSpin/BAR.webp",
+  SINGLE_BAR: "/symbols/shamrockSpin/BAR.webp",
+  TWO_WILDS: "/symbols/shamrockSpin/Shamrock Spin.webp",
+  ONE_WILD: "/symbols/shamrockSpin/Shamrock Spin.webp",
 };
 
 function inputClass(invalid = false): string {

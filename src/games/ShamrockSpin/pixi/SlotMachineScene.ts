@@ -12,9 +12,9 @@ const COLUMN_GAP = 3;
 const SPIN_DURATION_MS = 900;
 const REEL_STOP_STAGGER_MS = 300;
 
-// Fractional position of the reel window within bg.png (1484x1060 source art).
-const WINDOW_LEFT_FRAC = 0.197
-const WINDOW_RIGHT_FRAC = 0.802;
+// Fractional position of the reel window within bg.webp (1484x1060 source art).
+const WINDOW_LEFT_FRAC = 0.201
+const WINDOW_RIGHT_FRAC = 0.800;
 const WINDOW_TOP_FRAC = 0.253;
 const WINDOW_BOTTOM_FRAC = 0.85;
 
@@ -44,7 +44,7 @@ export class SlotMachineScene {
     for (let i = 0; i < REEL_COUNT; i++) {
       const reelX = windowLeft + i * (CELL_WIDTH + COLUMN_GAP);
 
-      // Tints just this reel's own column (behind its symbols, in front of bg.png) while free
+      // Tints just this reel's own column (behind its symbols, in front of bg.webp) while free
       // spins are active — see setFreeSpinOverlay. One rect per reel, same width/height/gap as
       // the reel columns themselves, so the 3 tinted blocks sit separately with a visible gap
       // between them instead of one solid block across all 3.
@@ -79,7 +79,7 @@ export class SlotMachineScene {
     }
 
     // Drawn after (in front of) the reels so it's never hidden behind symbol art —
-    // bg.png's baked-in payline sits behind the reels and gets covered.
+    // bg.webp's baked-in payline sits behind the reels and gets covered.
     const paylineY = windowTop + 1.5 * CELL_HEIGHT;
     const paylineLeft = windowLeft - 16;
     const paylineRight = windowLeft + REEL_COUNT * CELL_WIDTH + (REEL_COUNT - 1) * COLUMN_GAP + 16;
