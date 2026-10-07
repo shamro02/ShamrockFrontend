@@ -1,0 +1,258 @@
+import { useState } from "react";
+import { AdminPageHeader } from "./AdminPageHeader";
+import {
+  CashRtpConfig,
+  TierKey,
+  DEFAULT_CASH_TARGET_RTP_PERCENT,
+  computeCashRtpPercent,
+  getCashDefaultConfig,
+  getCashRtpConfig,
+  rescaleCashTiers,
+  setCashRtpConfig,
+} from "../games/CashMachine/api";
+import { WinTierName } from "../games/shared/WinCelebration";
+
+const CELEBRATION_OPTIONS: { value: WinTierName | null; label: string }[] = [
+  { value: null, label: "Simple Win (no overlay)" },
+  { value: "BIG WIN", label: "Big Win" },
+  { value: "MEGA WIN", label: "Mega Win" },
+  { value: "JACKPOT", label: "Jackpot" },
+];
+
+const TIER_LABELS: Record<TierKey, string> = {
+  loss: "Loss",
+  simpleWin: "Simple Win",
+  bigWin: "Big Win",
+  megaWin: "Mega Win",
+  jackpot: "Jackpot",
+  zeroRespin: "Zero Respin",
+};
+
+function inputClass(invalid = false): string {
+  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
+    invalid ? "border-rose-500" : "border-slate-300"
+  }`;
+}
+
+/**
+ * Cash Machine is a fully offline, client-side test game (no backend) — this tab is its own
+ * separate RTP control. Unlike every other game's dedicated page, the payout "x bet" column below
+ * is an ESTIMATE only, for the live RTP preview — the real payout is whatever number the reels
+ * concatenate to within a tier's amount-range (edited in the second section), scaled by bet. That
+ * makes the amount-range editor the actual payout control here, not the frequency/payout table
+ * alone. Changing the target RTP re-scales the win-tier frequencies (same generic technique every
+ * other page uses); it never touches the amount ranges. The saved config *is* the live odds
+ * `spinRequest` reads from (see games/CashMachine/api.ts) — a change here takes effect on the very
+ * next spin.
+ */
+export function AdminCashMachineRtpPage() {
+  const [config, setConfig] = useState<CashRtpConfig>(() => getCashRtpConfig());
+  const [savedOk, setSavedOk] = useState(false);
+
+  const computedRtp = computeCashRtpPercent(config);
+  const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
+  const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
+  const rtpValid = Math.abs(computedRtp - config.targetRtpPercent) <= 0.5;
+  const { zeroRespinMin, zeroRespinMax } = config.amountThresholds;
+  const rangeValid = zeroRespinMin >= 0 && zeroRespinMax >= zeroRespinMin;
+  const isValid = frequencyValid && rtpValid && rangeValid;
+
+  function updateTier(key: TierKey, patch: Partial<CashRtpConfig["tiers"][number]>) {
+    setSavedOk(false);
+    setConfig((prev) => ({
+      ...prev,
+      tiers: prev.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
+    }));
+  }
+
+  function updateCelebration(key: TierKey, value: WinTierName | null) {
+    setSavedOk(false);
+    setConfig((prev) => ({ ...prev, celebrationMap: { ...prev.celebrationMap, [key]: value } }));
+  }
+
+  function updateThreshold(field: keyof CashRtpConfig["amountThresholds"], value: number) {
+    setSavedOk(false);
+    setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, [field]: value } }));
+  }
+
+  // Same mechanism as every other dedicated page's setTargetRtp — rescales every winning tier's
+  // frequency proportionally so the config is instantly valid again at the new target; payout
+  // estimates and amount ranges are untouched.
+  function setTargetRtp(newTarget: number) {
+    setSavedOk(false);
+    const oldRtp = computeCashRtpPercent(config);
+    if (!Number.isFinite(oldRtp) || oldRtp <= 0) {
+      setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget }));
+      return;
+    }
+    const tiers = rescaleCashTiers(config.tiers, newTarget / oldRtp);
+    setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
+  }
+
+  function save() {
+    if (!isValid) return;
+    setCashRtpConfig(config);
+    setSavedOk(true);
+    window.setTimeout(() => setSavedOk(false), 2000);
+  }
+
+  function resetToDefault() {
+    setSavedOk(false);
+    setConfig(getCashDefaultConfig());
+  }
+
+  return (
+    <div>
+      <AdminPageHeader
+        title="Cash Machine RTP"
+        description="Cash Machine is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+      />
+
+      <div className="max-w-4xl space-y-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
+            <input
+              type="number"
+              step="0.01"
+              value={config.targetRtpPercent}
+              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              className={inputClass(!rtpValid)}
+            />
+            <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
+              Effective RTP (estimate): {computedRtp.toFixed(2)}%
+              {rtpValid ? " ✓" : ""}
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            This preview uses each tier's payout estimate below — the real per-spin payout always comes from the
+            amount ranges in the second section, so the true RTP can drift from this number if the ranges and
+            estimates fall out of sync. Keep them roughly aligned (estimate ≈ average of a tier's range).
+          </p>
+
+          {!frequencyValid && (
+            <p className="mt-3 text-sm text-rose-600">
+              Frequencies must sum to 100% — currently {frequencySum.toFixed(2)}%.
+            </p>
+          )}
+          {frequencyValid && !rtpValid && (
+            <p className="mt-3 text-sm text-rose-600">
+              Computed RTP ({computedRtp.toFixed(2)}%) doesn't match the target ({config.targetRtpPercent.toFixed(2)}%,
+              ±0.5%). Adjust frequencies or payout estimates below, or change the target to match.
+            </p>
+          )}
+          {!rangeValid && (
+            <p className="mt-3 text-sm text-rose-600">Zero Respin's minimum must be 0 or greater and ≤ its maximum.</p>
+          )}
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-sm">
+            <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <tr>
+                <th className="px-3 py-2">Outcome</th>
+                <th className="px-3 py-2">Frequency %</th>
+                <th className="px-3 py-2">Payout estimate (x bet)</th>
+                <th className="px-3 py-2">Celebration</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white">
+              {config.tiers.map((tier) => (
+                <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
+                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={tier.frequencyPercent}
+                      onChange={(e) => updateTier(tier.key, { frequencyPercent: Number(e.target.value) })}
+                      className={inputClass(!frequencyValid)}
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    {tier.payoutMultiplier === null ? (
+                      <span className="text-slate-400">—</span>
+                    ) : (
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={tier.payoutMultiplier}
+                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                        className={inputClass()}
+                      />
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {tier.key === "loss" ? (
+                      <span className="text-slate-400">—</span>
+                    ) : (
+                      <select
+                        value={config.celebrationMap[tier.key] ?? ""}
+                        onChange={(e) => updateCelebration(tier.key, (e.target.value || null) as WinTierName | null)}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                      >
+                        {CELEBRATION_OPTIONS.map((opt) => (
+                          <option key={opt.label} value={opt.value ?? ""}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="text-sm font-semibold text-slate-800">Amount thresholds</div>
+          <p className="mt-1 text-xs text-slate-500">
+            The value range for each tier — this is the real payout control: whatever number the reels land on
+            within a tier's range is exactly what gets paid (scaled by bet). The payout estimate column above is
+            only for the RTP preview.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {(
+              [
+                ["simpleWinMax", "Simple Win max"],
+                ["bigWinMin", "Big Win min"],
+                ["megaWinMin", "Mega Win min"],
+                ["jackpotMin", "Jackpot min"],
+                ["zeroRespinMin", "Zero Respin min"],
+                ["zeroRespinMax", "Zero Respin max"],
+              ] as const
+            ).map(([field, label]) => (
+              <div key={field}>
+                <label className="block text-xs text-slate-500">{label}</label>
+                <input
+                  type="number"
+                  value={config.amountThresholds[field]}
+                  onChange={(e) => updateThreshold(field, Number(e.target.value))}
+                  className={`${inputClass(field === "zeroRespinMin" || field === "zeroRespinMax" ? !rangeValid : false)} mt-1 w-full`}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={save}
+            disabled={!isValid}
+            className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+          >
+            Save
+          </button>
+          <button
+            onClick={resetToDefault}
+            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
+          >
+            Reset to default ({DEFAULT_CASH_TARGET_RTP_PERCENT}%)
+          </button>
+          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

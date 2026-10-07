@@ -88,7 +88,7 @@ export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationPro
       >
         <div className="free-spin-celebration-content">
           <div className="free-spin-celebration-glow" />
-          <img className="free-spin-celebration-title-image" src="/images/freeSpin.png" alt="Free Spins" />
+          <img className="free-spin-celebration-title-image" src="/images/freeSpin.webp" alt="Free Spins" />
           <div className="free-spin-celebration-count">{count} FREE SPINS</div>
           <div className="free-spin-celebration-hint">tap to skip</div>
         </div>

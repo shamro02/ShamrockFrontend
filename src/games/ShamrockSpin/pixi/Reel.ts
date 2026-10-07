@@ -4,6 +4,10 @@ import { SlotSymbol } from "../api";
 const FILLER_COUNT = 18;
 const SYMBOL_PADDING = 6;
 const GLOW_PULSE_PERIOD_MS = 520;
+/** Pre-spin anticipation: reel lifts this fraction of one cell's height before the main spin
+ * starts — a quick "wind up" in the same direction the reel is about to spin. */
+const NUDGE_FRACTION = 0.05;
+const NUDGE_DURATION_MS = 130;
 
 export class Reel {
   public readonly container: Container;
@@ -11,8 +15,13 @@ export class Reel {
   private fillerPool: SlotSymbol[];
   private pendingTimeouts: number[] = [];
   private pendingFrames: Array<() => void> = [];
-  /** Number of cells currently appended, so a new spin knows where (what y) to append next. */
-  private cellCount = 0;
+  /**
+   * y-index (in cellHeight units) the *next* prepended cell will take — always decreases
+   * (more negative) with each prepend, so new cells stack above whatever's already there.
+   * Reset to 0 by keepOnly()/showStatic() after every spin settles, so this never drifts to
+   * an ever-larger magnitude across many spins.
+   */
+  private nextSlotAbove = 0;
   /** [above, middle, below] cells currently on screen — middle is the scored payline symbol. */
   private visibleCells: Container[] = [];
   private glowGraphics: Container | null = null;
@@ -48,14 +57,19 @@ export class Reel {
     return cell;
   }
 
-  /** Appends cells and returns direct references to them — never rely on container.children order afterwards (see keepOnly). */
-  private appendCells(symbols: SlotSymbol[]): Container[] {
+  /** Prepends cells *above* whatever's currently on screen — each successive symbol in
+   * `symbols` gets placed one slot higher (more negative y) than the last, continuing on from
+   * `nextSlotAbove`. As `container.y` eases downward (more positive) toward its resting value,
+   * this newly-placed stack (and the old stack sitting below it) both slide downward on
+   * screen — new symbols enter from the top, old ones exit at the bottom. Returns direct
+   * references — never rely on container.children order afterwards (see keepOnly). */
+  private prependCells(symbols: SlotSymbol[]): Container[] {
     const cells: Container[] = [];
     symbols.forEach((sym) => {
+      this.nextSlotAbove -= 1;
       const cell = this.buildCell(sym);
-      cell.y = this.cellCount * this.cellHeight;
+      cell.y = this.nextSlotAbove * this.cellHeight;
       this.container.addChild(cell);
-      this.cellCount++;
       cells.push(cell);
     });
     return cells;
@@ -65,31 +79,74 @@ export class Reel {
   showStatic(target: [SlotSymbol, SlotSymbol, SlotSymbol]): void {
     this.stopWinGlow();
     this.container.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.cellCount = 0;
     this.container.y = 0;
-    this.visibleCells = this.appendCells(target);
+    this.nextSlotAbove = 0;
+    const cells = target.map((sym, i) => {
+      const cell = this.buildCell(sym);
+      cell.y = i * this.cellHeight;
+      this.container.addChild(cell);
+      return cell;
+    });
+    this.visibleCells = cells;
   }
 
   /**
-   * Spins and lands exactly on `target` (above/middle/below on the payline). Continues
-   * scrolling from whatever is currently displayed — filler + target are appended after
-   * the existing cells rather than replacing them, so there's no jump/flash at the start.
+   * Quick pre-spin lift — nudges the reel up by NUDGE_FRACTION of one cell height. Meant to be
+   * called on all reels together (via Promise.all) right before spinTo, so every reel visibly
+   * "winds up" in sync before the spin itself starts.
+   */
+  nudgeUp(): Promise<void> {
+    const startY = this.container.y;
+    const targetY = startY - this.cellHeight * NUDGE_FRACTION;
+
+    return new Promise((resolve) => {
+      let rafId = 0;
+      const start = performance.now();
+      const tick = (now: number) => {
+        const t = Math.min(Math.max((now - start) / NUDGE_DURATION_MS, 0), 1);
+        const eased = 1 - Math.pow(1 - t, 2);
+        this.container.y = startY + (targetY - startY) * eased;
+        if (t < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          this.container.y = targetY;
+          resolve();
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+      this.pendingFrames.push(() => cancelAnimationFrame(rafId));
+    });
+  }
+
+  /**
+   * Spins and lands exactly on `target` (above/middle/below on the payline). Continues from
+   * whatever's currently displayed — filler + target are prepended *above* the existing
+   * cells, then `container.y` eases downward toward the offset that brings the newly-
+   * prepended target into the window — see prependCells' doc comment for why this reads as a
+   * top-to-bottom fall, new symbols entering from the top and old ones exiting at the bottom.
+   *
+   * One smooth ease-out run straight to the resting position — no overshoot, no bounce-back,
+   * no movement of any kind once it reaches `finalY`. It stops exactly where it lands.
    */
   spinTo(target: [SlotSymbol, SlotSymbol, SlotSymbol], duration: number, delay: number): Promise<void> {
     this.stopWinGlow();
-    if (this.cellCount === 0) {
+    if (this.visibleCells.length === 0) {
       // Nothing on screen yet (first render) — seed with a static frame to continue from.
-      this.appendCells([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
+      this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
 
     const startY = this.container.y;
     const filler: SlotSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
-    const appended = this.appendCells([...filler, ...target]);
-    // Direct references to the 3 landing cells — captured now, not inferred later from
-    // array position (Container.removeChildren() does not preserve insertion order here).
-    const targetCells = appended.slice(-target.length);
+    // Prepend order matters: filler first (ends up *below* the target, closer to the old
+    // stack — passes through the window first), then target BELOW->MIDDLE->ABOVE last, so
+    // "above" ends up the most-negative (topmost) of the three, per prependCells' contract.
+    this.prependCells(filler);
+    const targetCells = this.prependCells([target[2], target[1], target[0]]).reverse(); // -> [above, middle, below]
 
-    const finalY = startY - (filler.length + target.length) * this.cellHeight;
+    // After both prepend calls above, `nextSlotAbove` is exactly the "above" target cell's
+    // slot index (it was the very last decrement applied) — landing it at window-local y=0
+    // means the container must shift by the negation of that.
+    const finalY = -this.nextSlotAbove * this.cellHeight;
 
     return new Promise((resolve) => {
       let rafId = 0;
@@ -127,8 +184,8 @@ export class Reel {
     keep.forEach((cell, i) => {
       cell.y = i * this.cellHeight;
     });
-    this.cellCount = keep.length;
     this.container.y = 0;
+    this.nextSlotAbove = 0;
     this.visibleCells = keep;
   }
 

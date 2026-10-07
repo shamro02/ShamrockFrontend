@@ -4,17 +4,17 @@ import { SlotSymbol } from "../api";
 const ASSET_BASE = "/symbols/shamrockSpin";
 
 const SYMBOL_FILES: Record<SlotSymbol, string> = {
-  SHAMROCK_WILD: "Shamrock Spin.png",
-  SHAMROCK_1: "Shamrock Spin 1.png",
-  SHAMROCK_2: "Shamrock Spin 2.png",
-  SHAMROCK_3: "Shamrock Spin 3.png",
-  SHAMROCK_4: "Shamrock Spin 4.png",
-  GREEN_SEVEN: "Green 7.png",
-  ORANGE_SEVEN: "Orange 7.png",
-  YELLOW_SEVEN: "Yellow 7.png",
-  TRIPLE_BAR: "BAR BAR BAR.png",
-  DOUBLE_BAR: "BAR BAR.png",
-  SINGLE_BAR: "BAR.png",
+  SHAMROCK_WILD: "Shamrock Spin.webp",
+  SHAMROCK_1: "Shamrock Spin 1.webp",
+  SHAMROCK_2: "Shamrock Spin 2.webp",
+  SHAMROCK_3: "Shamrock Spin 3.webp",
+  SHAMROCK_4: "Shamrock Spin 4.webp",
+  GREEN_SEVEN: "Green 7.webp",
+  ORANGE_SEVEN: "Orange 7.webp",
+  YELLOW_SEVEN: "Yellow 7.webp",
+  TRIPLE_BAR: "BAR BAR BAR.webp",
+  DOUBLE_BAR: "BAR BAR.webp",
+  SINGLE_BAR: "BAR.webp",
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -55,6 +55,6 @@ export async function loadSymbolTextures(): Promise<Record<SlotSymbol, Texture>>
 }
 
 export async function loadBackgroundTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/bg.png`);
+  const img = await loadImage(`${ASSET_BASE}/bg.webp`);
   return Texture.from(img);
 }

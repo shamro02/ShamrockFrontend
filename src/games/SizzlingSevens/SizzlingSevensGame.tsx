@@ -3,13 +3,13 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { SizzlingSevensScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SizzlingSevensScene";
-import { getSizzlingSevensConfig, spinRequest, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
+import { getSizzlingSevensConfig, spinRequest, logSpinResult, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 
-const BG_URL = "/symbols/sizzling7s/bg.png";
+const BG_URL = "/symbols/sizzling7s/bg.webp";
 const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3";
 /** How long an auto-played free spin stays continuously "spinning" before it lands on its own
  * — a normal spin instead lands whenever the player clicks Stop. */
@@ -37,6 +37,10 @@ export function SizzlingSevensGame() {
     null
   );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
+  // from `error` above, which is for in-game spin failures after the game has already loaded.
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
 
   const [freeGames, setFreeGames] = useState<{
@@ -87,13 +91,31 @@ export function SizzlingSevensGame() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        const scene = await SizzlingSevensScene.create(app, config.symbolWeights, config.paylines);
-        if (cancelled) {
-          scene.destroy();
-          return;
+        try {
+          const scene = await SizzlingSevensScene.create(app, config.symbolWeights, config.paylines);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          setReady(true);
+        } catch (err) {
+          // Scene/asset creation failed after the canvas was already mounted — tear it down
+          // fully so a retry starts from a clean slate instead of stacking a second canvas.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
         }
-        sceneRef.current = scene;
-        setReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // Previously unhandled — any WebGL context or asset-loading failure here (the most
+        // likely cause on memory/WebGL-constrained mobile browsers) just left `ready` false
+        // forever with the loading screen spinning and no error, no retry, nothing to act
+        // on. Surfacing it is what actually matters here, more than the exact message.
+        console.error("Sizzling 7s: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
     return () => {
@@ -106,7 +128,13 @@ export function SizzlingSevensGame() {
         appRef.current = null;
       }
     };
-  }, [config]);
+  }, [config, initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setReady(false);
+    setInitRetryKey((k) => k + 1);
+  }, []);
 
   /** Applies a resolved spin's result to state — shared by the manual (Stop-clicked) path and
    * the free-spin auto-stop path. */
@@ -196,7 +224,7 @@ export function SizzlingSevensGame() {
     sound.playDrumBeat();
 
     try {
-      const result = await spinRequest(betLevel, grid, false, null);
+      const result = await spinRequest(betLevel, grid, false, null, user?.balance ?? 0);
       applyResult(
         {
           winAmount: result.winAmount,
@@ -207,13 +235,23 @@ export function SizzlingSevensGame() {
         },
         false
       );
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding.
+      logSpinResult({
+        betAmount: betLevel,
+        winAmount: result.winAmount,
+        reelSymbols: result.grid,
+        balanceAfter: result.balance,
+        tier: result.tier,
+      }).catch(() => {});
     } catch (err) {
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
     } finally {
       setSpinning(false);
     }
-  }, [applyResult, awaitingStop, betLevel]);
+  }, [applyResult, awaitingStop, betLevel, user]);
 
   /** One auto-played free spin — starts scrolling, freezes itself after
    * FREE_SPIN_AUTO_STOP_MS (no player Stop click during Free Games), then sends the frozen
@@ -229,7 +267,8 @@ export function SizzlingSevensGame() {
       const grid = await sceneRef.current.freezeSpin();
       sound.playDrumBeat();
 
-      const result = await spinRequest(betLevels[freeGames.lockedBetIndex], grid, true, freeGames.pool);
+      const freeBetLevel = betLevels[freeGames.lockedBetIndex];
+      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, user?.balance ?? 0);
       applyResult(
         {
           winAmount: result.winAmount,
@@ -240,13 +279,24 @@ export function SizzlingSevensGame() {
         },
         true
       );
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding. Bet is logged as 0 since free spins never
+      // stake anything (matches the balance math above).
+      logSpinResult({
+        betAmount: 0,
+        winAmount: result.winAmount,
+        reelSymbols: result.grid,
+        balanceAfter: result.balance,
+        tier: result.tier,
+      }).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Free spin failed");
       setFreeGames(null);
     } finally {
       setSpinning(false);
     }
-  }, [applyResult, betLevels, freeGames]);
+  }, [applyResult, betLevels, freeGames, user]);
 
   // Auto-continue the Free Games round until it runs out, same "auto-continue while a bonus
   // round is active" pattern Crazy777 uses for respins.
@@ -427,6 +477,8 @@ export function SizzlingSevensGame() {
         <LoadingScreen
           title="Sizzling 7s"
           ready={ready}
+          error={initError}
+          onRetry={retryInit}
           onDone={() => {
             setShowLoadingScreen(false);
             sound.startBackgroundMusic(BG_MUSIC_URL);
@@ -446,13 +498,13 @@ function toBetMultiple(payout: number, lineCost: number): string {
 }
 
 const SYMBOL_IMAGES: Record<string, string> = {
-  RED_7: "/symbols/sizzling7s/red-7.png",
-  BLUE_7: "/symbols/sizzling7s/blue-7.png",
-  BAR: "/symbols/sizzling7s/bar.png",
-  DOUBLE_BAR: "/symbols/sizzling7s/bar2.png",
-  TRIPLE_BAR: "/symbols/sizzling7s/bar3.png",
-  WILD_2X: "/symbols/sizzling7s/2xWild.png",
-  BONUS: "/symbols/sizzling7s/bonus.png",
+  RED_7: "/symbols/sizzling7s/red-7.webp",
+  BLUE_7: "/symbols/sizzling7s/blue-7.webp",
+  BAR: "/symbols/sizzling7s/bar.webp",
+  DOUBLE_BAR: "/symbols/sizzling7s/bar2.webp",
+  TRIPLE_BAR: "/symbols/sizzling7s/bar3.webp",
+  WILD_2X: "/symbols/sizzling7s/2xWild.webp",
+  BONUS: "/symbols/sizzling7s/bonus.webp",
 };
 
 function PaytableModal({ config, onClose }: { config: SizzlingSevensConfigResponse; onClose: () => void }) {

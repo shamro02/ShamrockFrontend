@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, spinRequest, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
+import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
@@ -57,6 +57,10 @@ export function Crazy777Game() {
     null
   );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
+  // from `error` above, which is for in-game spin failures after the game has already loaded.
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
   const [turbo, setTurbo] = useState(false);
   const winGlowActiveRef = useRef(false);
@@ -99,13 +103,31 @@ export function Crazy777Game() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        const scene = await Crazy777Scene.create(app);
-        if (cancelled) {
-          scene.destroy();
-          return;
+        try {
+          const scene = await Crazy777Scene.create(app);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          setReady(true);
+        } catch (err) {
+          // Scene/asset creation failed after the canvas was already mounted — tear it down
+          // fully so a retry starts from a clean slate instead of stacking a second canvas.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
         }
-        sceneRef.current = scene;
-        setReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // Previously unhandled — any WebGL context or asset-loading failure here (the most
+        // likely cause on memory/WebGL-constrained mobile browsers) just left `ready` false
+        // forever with the loading screen spinning and no error, no retry, nothing to act
+        // on. Surfacing it is what actually matters here, more than the exact message.
+        console.error("Crazy 777: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
     return () => {
@@ -119,6 +141,12 @@ export function Crazy777Game() {
         appRef.current = null;
       }
     };
+  }, [initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setReady(false);
+    setInitRetryKey((k) => k + 1);
   }, []);
 
   const runSpin = useCallback(
@@ -149,7 +177,7 @@ export function Crazy777Game() {
       if (!sceneRef.current) return;
 
       try {
-        const result = await spinRequest(stake, isRespin);
+        const result = await spinRequest(stake, isRespin, user?.balance ?? 0);
         sound.startReelSpinLoop();
         await sceneRef.current.spin(
           result.reels,
@@ -162,6 +190,16 @@ export function Crazy777Game() {
         );
         sound.stopReelSpinLoop();
         setBalance(result.balance);
+
+        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+        // waits on or depends on this succeeding.
+        logSpinResult({
+          betAmount: isRespin ? 0 : stake,
+          winAmount: result.winAmount,
+          reelSymbols: [...result.reels, result.specialReel],
+          balanceAfter: result.balance,
+          tier: result.tier,
+        }).catch(() => {});
 
         // Reels 1-3 never get the backdrop/border treatment, no matter the tier — pulse only,
         // always. The bg-wash + border ("line") celebration is reserved entirely for reel 4.
@@ -425,6 +463,8 @@ export function Crazy777Game() {
       <LoadingScreen
         title="Crazy 777"
         ready={ready}
+        error={initError}
+        onRetry={retryInit}
         onDone={() => {
           setShowLoadingScreen(false);
           sound.startBackgroundMusic(BG_MUSIC_URL);

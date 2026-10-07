@@ -25,8 +25,8 @@
   to { opacity: 0; }
 }
 
-/* On mobile-landscape (see useFitScale), shrinks the whole card via a plain
-   scale() so it fits the short viewport instead of overflowing — kept as a
+/* On narrow/short viewports (see useFitScale), shrinks the whole card via a plain
+   scale() so it fits instead of overflowing — kept as a
    wrapper around .win-celebration-content rather than on that element
    itself, so it doesn't fight with that element's own pop-in animation
    (which also animates `transform`). Desktop is unaffected (scale stays 1). */

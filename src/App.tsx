@@ -3,7 +3,6 @@ import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { Navbar } from "./components/Navbar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { LandscapeGate } from "./components/LandscapeGate";
 import { RequireAdmin } from "./components/RequireAdmin";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
@@ -31,10 +30,54 @@ const AdminBuffaloRtpPage = lazy(() =>
 );
 const AdminFishGamePage = lazy(() =>
   import("./admin/AdminFishGamePage").then((m) => ({ default: m.AdminFishGamePage }))
+const AdminSizzlingRtpPage = lazy(() =>
+  import("./admin/AdminSizzlingRtpPage").then((m) => ({ default: m.AdminSizzlingRtpPage }))
+);
+const AdminLifeOfLuxuryRtpPage = lazy(() =>
+  import("./admin/AdminLifeOfLuxuryRtpPage").then((m) => ({ default: m.AdminLifeOfLuxuryRtpPage }))
+);
+const AdminShamrockRtpPage = lazy(() =>
+  import("./admin/AdminShamrockRtpPage").then((m) => ({ default: m.AdminShamrockRtpPage }))
+);
+const AdminCrazy777RtpPage = lazy(() =>
+  import("./admin/AdminCrazy777RtpPage").then((m) => ({ default: m.AdminCrazy777RtpPage }))
+);
+const AdminFiveXRtpPage = lazy(() =>
+  import("./admin/AdminFiveXRtpPage").then((m) => ({ default: m.AdminFiveXRtpPage }))
+);
+const AdminCashMachineRtpPage = lazy(() =>
+  import("./admin/AdminCashMachineRtpPage").then((m) => ({ default: m.AdminCashMachineRtpPage }))
+);
+const AdminCrystalCloverRtpPage = lazy(() =>
+  import("./admin/AdminCrystalCloverRtpPage").then((m) => ({ default: m.AdminCrystalCloverRtpPage }))
+);
+const AdminFruity777RtpPage = lazy(() =>
+  import("./admin/AdminFruity777RtpPage").then((m) => ({ default: m.AdminFruity777RtpPage }))
+);
+const AdminGemsDeluxeRtpPage = lazy(() =>
+  import("./admin/AdminGemsDeluxeRtpPage").then((m) => ({ default: m.AdminGemsDeluxeRtpPage }))
+);
+const AdminMega10XPayRtpPage = lazy(() =>
+  import("./admin/AdminMega10XPayRtpPage").then((m) => ({ default: m.AdminMega10XPayRtpPage }))
+);
+const AdminRubberDuckRtpPage = lazy(() =>
+  import("./admin/AdminRubberDuckRtpPage").then((m) => ({ default: m.AdminRubberDuckRtpPage }))
+);
+const AdminVegasHitsRtpPage = lazy(() =>
+  import("./admin/AdminVegasHitsRtpPage").then((m) => ({ default: m.AdminVegasHitsRtpPage }))
+);
+const AdminTopDollarRtpPage = lazy(() =>
+  import("./admin/AdminTopDollarRtpPage").then((m) => ({ default: m.AdminTopDollarRtpPage }))
 );
 const AdminLiveFeedPage = lazy(() =>
   import("./admin/AdminLiveFeedPage").then((m) => ({ default: m.AdminLiveFeedPage }))
 );
+
+// Ported from a separate project (GameFun) — each brings its own full-bleed header/chrome, so
+// they're excluded from the global Navbar below, same as /games/*.
+const Home1Page = lazy(() => import("./pages/homepages/Home1/Home1Page").then((m) => ({ default: m.Home1Page })));
+const Home2Page = lazy(() => import("./pages/homepages/Home2/Home2Page").then((m) => ({ default: m.Home2Page })));
+const Home3Page = lazy(() => import("./pages/homepages/Home3/Home3Page").then((m) => ({ default: m.Home3Page })));
 
 function AdminFallback() {
   return <div className="p-8 text-center text-slate-500">Loading admin panel...</div>;
@@ -42,7 +85,14 @@ function AdminFallback() {
 
 function AppShell() {
   const location = useLocation();
-  const hideNavbar = location.pathname.startsWith("/games/");
+  // "/" (HomePage) has its own complete chrome (Sidebar + TopBar, both already mobile-responsive
+  // and already showing the same balance/account/logo Navbar would) — stacking Navbar on top of
+  // that duplicated the balance pill and, since Navbar itself never wraps/shrinks, forced the
+  // whole page wider than the viewport on narrow screens.
+  const hideNavbar =
+    location.pathname === "/" ||
+    location.pathname.startsWith("/games/") ||
+    ["/home1", "/home2", "/home3"].includes(location.pathname);
 
   return (
     <>
@@ -50,6 +100,30 @@ function AppShell() {
       <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/home1"
+            element={
+              <Suspense fallback={null}>
+                <Home1Page />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/home2"
+            element={
+              <Suspense fallback={null}>
+                <Home2Page />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/home3"
+            element={
+              <Suspense fallback={null}>
+                <Home3Page />
+              </Suspense>
+            }
+          />
           <Route
             path="/panel"
             element={
@@ -75,9 +149,7 @@ function AppShell() {
             path="/games/:slug"
             element={
               <ProtectedRoute>
-                <LandscapeGate>
-                  <GamePage />
-                </LandscapeGate>
+                <GamePage />
               </ProtectedRoute>
             }
           />
@@ -152,6 +224,106 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminFishGamePage />
+              path="sizzling-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminSizzlingRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="life-of-luxury-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminLifeOfLuxuryRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="shamrock-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminShamrockRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="crazy777-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminCrazy777RtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="5x-rewind-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminFiveXRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="cash-machine-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminCashMachineRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="crystal-clover-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminCrystalCloverRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="fruity-777-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminFruity777RtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="gems-deluxe-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminGemsDeluxeRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="mega-10x-pay-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminMega10XPayRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="rubber-duck-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminRubberDuckRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="vegas-hits-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminVegasHitsRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="top-dollar-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminTopDollarRtpPage />
                 </Suspense>
               }
             />

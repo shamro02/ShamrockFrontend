@@ -7,6 +7,7 @@ import {
   getGemsDeluxeConfig,
   spinRequest,
   bonusResolveRequest,
+  logSpinResult,
   GemsDeluxeConfigResponse,
   PayoutRow,
   SpinResponseBonus,
@@ -110,6 +111,7 @@ function computeWinHighlightRows(reels: [ReelResult, ReelResult, ReelResult]): [
 interface BonusUiState {
   bonusId: string;
   amount: number;
+  reelSymbols: GemsDeluxeSymbol[][];
 }
 
 export function GemsDeluxeGame() {
@@ -129,6 +131,10 @@ export function GemsDeluxeGame() {
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
+  // from `error` above, which is for in-game spin failures after the game has already loaded.
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
   const [bonus, setBonus] = useState<BonusUiState | null>(null);
   const [bonusBusy, setBonusBusy] = useState(false);
@@ -180,13 +186,31 @@ export function GemsDeluxeGame() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        const scene = await GemsDeluxeScene.create(app);
-        if (cancelled) {
-          scene.destroy();
-          return;
+        try {
+          const scene = await GemsDeluxeScene.create(app);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          setReady(true);
+        } catch (err) {
+          // Scene/asset creation failed after the canvas was already mounted — tear it down
+          // fully so a retry starts from a clean slate instead of stacking a second canvas.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
         }
-        sceneRef.current = scene;
-        setReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // Previously unhandled — any WebGL context or asset-loading failure here (the most
+        // likely cause on memory/WebGL-constrained mobile browsers) just left `ready` false
+        // forever with the loading screen spinning and no error, no retry, nothing to act
+        // on. Surfacing it is what actually matters here, more than the exact message.
+        console.error("Gems Deluxe: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
     return () => {
@@ -202,6 +226,12 @@ export function GemsDeluxeGame() {
       sound.cancelSpeech();
       sound.stopBackgroundMusic();
     };
+  }, [initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setReady(false);
+    setInitRetryKey((k) => k + 1);
   }, []);
 
   // Keeps the LCD-style BET/WIN readout baked into the reel window in sync — see
@@ -237,12 +267,23 @@ export function GemsDeluxeGame() {
     setWinAmount(0);
 
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, user?.balance ?? 0);
       sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
       await sceneRef.current.spin(result.reels, emptyReelIndex);
       sound.stopReelSpinLoop();
       setBalance(result.balance);
+
+      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
+      // waits on or depends on this succeeding. A bonus trigger logs the stake now (win 0) and
+      // the credited offer separately once resolved (see handleTakeIt below) — same two-rows-
+      // per-round pattern Crazy 777's respins already use.
+      logSpinResult({
+        betAmount,
+        winAmount: result.winAmount,
+        reelSymbols: result.reels.map((r) => r.symbols),
+        balanceAfter: result.balance,
+      }).catch(() => {});
 
       if (result.bonusTriggered) {
         const bonusResult = result as SpinResponseBonus;
@@ -268,7 +309,11 @@ export function GemsDeluxeGame() {
           onBlast: () => sound.playBurst(),
           onReveal: (amount) => sound.speak(buildOfferSpeech(amount)),
         });
-        setBonus({ bonusId: bonusResult.bonusId, amount: bonusResult.currentOffer });
+        setBonus({
+          bonusId: bonusResult.bonusId,
+          amount: bonusResult.currentOffer,
+          reelSymbols: result.reels.map((r) => r.symbols),
+        });
       } else {
         setWinAmount(result.winAmount);
         if (result.winAmount > 0) {
@@ -293,9 +338,17 @@ export function GemsDeluxeGame() {
       // Spin/drop the revealed amount down toward the credit meter before actually crediting it.
       sound.playSweepDown();
       await sceneRef.current?.playTakeItPayout();
-      const res = await bonusResolveRequest(bonus.bonusId);
+      const res = await bonusResolveRequest(bonus.bonusId, user?.balance ?? 0);
       setBalance(res.balance);
       setWinAmount(res.winAmount);
+      // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
+      // stake was already logged at trigger time, this logs the credited offer, bet 0.
+      logSpinResult({
+        betAmount: 0,
+        winAmount: res.winAmount,
+        reelSymbols: bonus.reelSymbols,
+        balanceAfter: res.balance,
+      }).catch(() => {});
       // Hide the TAKE IT button immediately, before the scroll even starts — otherwise it stays
       // mounted (fixed on screen) for the whole ~900ms scroll while the bonus board slides away
       // underneath it, which reads as the button itself sliding down with it.
@@ -426,6 +479,8 @@ export function GemsDeluxeGame() {
         <LoadingScreen
           title="Gems Deluxe"
           ready={ready}
+          error={initError}
+          onRetry={retryInit}
           onDone={() => {
             setShowLoadingScreen(false);
             sound.startBackgroundMusic(BG_MUSIC_URL, BG_MUSIC_TRIM_END_SECONDS);

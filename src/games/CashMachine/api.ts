@@ -1,3 +1,34 @@
+/**
+ * Cash Machine's RNG, paytable, and balance are all computed entirely in the browser — RTP and
+ * odds are configured client-side (see the RTP control below) and every spin resolves locally, on
+ * the same tick, instead of over the network. Everything below (other than `logSpinResult`) is a
+ * faithful port of what used to live in `backEnd/src/games/CashMachine/{config,engine,winTiers}.ts`,
+ * using the exact same tier weights/value ranges that previously came from
+ * `backEnd/src/services/paytableConfig.ts`'s `DEFAULT_CONFIGS["cash-machine"]`. Kept as the same
+ * exported function names/signatures as the old network calls (`spinRequest`,
+ * `getCashMachineConfig`) so `CashMachineGame.tsx` didn't need type changes — `spinRequest` gains
+ * one new parameter (`currentBalance`), the same shape every other already-offline game's
+ * `spinRequest` uses, since this game's `SpinResponse` (like theirs) already carries a `balance`
+ * field.
+ *
+ * Unlike every other converted game, the credited amount here is NOT `payoutMultiplier × bet` —
+ * it's whatever number the reels' concatenated digits actually land on (see resolveTier), scaled
+ * by the bet-tier ratio. `payoutMultiplier` on each tier row is only an *estimate*, used solely
+ * for the RTP preview in the admin panel — the real per-spin amount always comes from the
+ * synthesized reel symbols, rejection-sampled to land within that tier's admin-configured value
+ * range (amountThresholds). This mirrors the original backend design exactly, not a simplification.
+ *
+ * There's no bonus-round state to track here at all — the "zeroRespin" tier's extra respin is
+ * resolved within a single spin response (respunIndexes just tells the frontend which reels to
+ * animate an extra reveal for), not a separate follow-up request.
+ *
+ * The one exception is `logSpinResult`: a write-only, fire-and-forget call to a minimal backend
+ * endpoint (`backEnd/src/games/CashMachine/routes.ts`) that just records the already-decided
+ * result into the same `SpinHistory` collection every other game uses, so Cash Machine spins show
+ * up in the admin dashboard (Earnings, Player Detail, Live Feed) like every other game's. It never
+ * influences gameplay — the spin itself is fully decided above before this is called.
+ */
+
 import { apiClient } from "../../api/client";
 import { WinTierName } from "../shared/WinCelebration";
 
@@ -27,12 +58,418 @@ export interface CashMachineConfigResponse {
   betLevels: number[];
 }
 
-export async function spinRequest(betAmount: number): Promise<SpinResponse> {
-  const { data } = await apiClient.post<SpinResponse>("/api/games/cash-machine/spin", { betAmount });
-  return data;
+// --- Game shape — ported verbatim from backEnd/src/games/CashMachine/config.ts --------------
+
+const NULL_SYMBOL: CashSymbol = "null";
+const ZERO_SYMBOL: CashSymbol = "0";
+
+/** "null" dominates so that a spin showing 2-3 real numbers (which is what produces the big
+ * multi-digit wins via concatenation) stays rare — same weighting every reel shares. */
+const SYMBOL_WEIGHTS: Record<CashSymbol, number> = {
+  null: 75,
+  "0": 10,
+  "1": 7,
+  "2": 5,
+  "5": 2,
+  "10": 1,
+};
+
+function buildStrip(): CashSymbol[] {
+  const strip: CashSymbol[] = [];
+  for (const symbol of Object.keys(SYMBOL_WEIGHTS) as CashSymbol[]) {
+    for (let i = 0; i < SYMBOL_WEIGHTS[symbol]; i++) strip.push(symbol);
+  }
+  return strip;
+}
+
+/** All 3 reels share the same weighting — a single strip is enough, unlike the backend's 3
+ * independently-shuffled (but functionally identical) copies, since shuffle order has zero effect
+ * on a uniform-random-index pick. */
+const REEL_STRIP = buildStrip();
+
+function randomSymbolForReel(): CashSymbol {
+  return REEL_STRIP[Math.floor(Math.random() * REEL_STRIP.length)];
+}
+
+/** Never returns ZERO_SYMBOL — used by every tier except "zeroRespin" so the 0-triggers-a-respin
+ * visual can only ever fire for that dedicated tier. */
+function randomNonZeroSymbolForReel(): CashSymbol {
+  let symbol = randomSymbolForReel();
+  while (symbol === ZERO_SYMBOL) symbol = randomSymbolForReel();
+  return symbol;
+}
+
+/** Used for the reels the "zeroRespin" tier respins — must reveal an actual value, never blank. */
+function randomNonNullSymbolForReel(): CashSymbol {
+  let symbol = randomSymbolForReel();
+  while (symbol === NULL_SYMBOL) symbol = randomSymbolForReel();
+  return symbol;
+}
+
+/** Bet determines how many reels are even in play — 1 reel at the lowest tier, up to all 3 at
+ * the highest. `fullBetForReels` is the "100%" bet for that reel count (1, 5, or 10); the win is
+ * scaled by (bet / fullBetForReels) so the low-value tier lands on the same RTP as its full-value
+ * pair instead of just being a flat fraction of it. */
+export interface BetTier {
+  bet: number;
+  activeReels: number;
+  fullBetForReels: number;
+}
+
+const BET_TIERS: BetTier[] = [
+  { bet: 0.1, activeReels: 1, fullBetForReels: 1 },
+  { bet: 1, activeReels: 1, fullBetForReels: 1 },
+  { bet: 0.5, activeReels: 2, fullBetForReels: 5 },
+  { bet: 5, activeReels: 2, fullBetForReels: 5 },
+  { bet: 0.9, activeReels: 3, fullBetForReels: 10 },
+  { bet: 10, activeReels: 3, fullBetForReels: 10 },
+];
+
+const BET_LEVELS = BET_TIERS.map((t) => t.bet).sort((a, b) => a - b);
+
+function getBetTier(bet: number): BetTier | undefined {
+  return BET_TIERS.find((t) => Math.abs(t.bet - bet) < 1e-9);
+}
+
+/** Static — matches the backend's own winTiers.ts constant, itself unused by the frontend (see
+ * CashMachineGame.tsx's PaytableModal, which renders static copy, not this array) but kept for
+ * interface fidelity with CashMachineConfigResponse. */
+const WIN_TIERS: WinTier[] = [
+  { name: "JACKPOT", minAmount: 10000 },
+  { name: "MEGA WIN", minAmount: 1000 },
+  { name: "BIG WIN", minAmount: 100 },
+];
+
+// --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------
+
+export type TierKey = "loss" | "simpleWin" | "bigWin" | "megaWin" | "jackpot" | "zeroRespin";
+
+export interface CashTierRow {
+  key: TierKey;
+  frequencyPercent: number;
+  /** Estimate-only, for the RTP preview — the real payout comes from amountThresholds (see the
+   * module doc comment). null only for tiers that never carry one (there are none here, but kept
+   * for shape parity with every other game's tier row). */
+  payoutMultiplier: number | null;
+}
+
+export interface CashRtpConfig {
+  targetRtpPercent: number;
+  tiers: CashTierRow[];
+  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
+  /** The real payout control — whatever number the reels land on within a tier's range is
+   * exactly what gets paid (scaled by bet). */
+  amountThresholds: {
+    simpleWinMax: number;
+    bigWinMin: number;
+    megaWinMin: number;
+    jackpotMin: number;
+    zeroRespinMin: number;
+    zeroRespinMax: number;
+  };
+}
+
+const RTP_CONFIG_STORAGE_KEY = "texas-slots-cashmachine-rtp-config";
+export const DEFAULT_CASH_TARGET_RTP_PERCENT = 171.02;
+
+/** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["cash-machine"] — the actual live
+ * odds this game shipped with, derived via Monte Carlo simulation of the previous weighted-digit
+ * concatenation logic so it reproduces the already-accepted (if inflated) RTP of the old system. */
+const BASE_TIERS: CashTierRow[] = [
+  { key: "loss", frequencyPercent: 53.38, payoutMultiplier: null },
+  { key: "simpleWin", frequencyPercent: 40.15, payoutMultiplier: 0.68 },
+  { key: "bigWin", frequencyPercent: 3.16, payoutMultiplier: 17.96 },
+  { key: "megaWin", frequencyPercent: 0.3, payoutMultiplier: 144.16 },
+  { key: "jackpot", frequencyPercent: 0.01, payoutMultiplier: 1221.45 },
+  { key: "zeroRespin", frequencyPercent: 3.0, payoutMultiplier: 10.5 },
+];
+
+const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
+  simpleWin: null,
+  bigWin: "BIG WIN",
+  megaWin: "MEGA WIN",
+  jackpot: "JACKPOT",
+  zeroRespin: null,
+};
+
+const BASE_AMOUNT_THRESHOLDS = {
+  simpleWinMax: 99,
+  bigWinMin: 100,
+  megaWinMin: 1000,
+  jackpotMin: 10000,
+  zeroRespinMin: 1,
+  zeroRespinMax: 20,
+};
+
+export function getCashDefaultConfig(): CashRtpConfig {
+  return {
+    targetRtpPercent: DEFAULT_CASH_TARGET_RTP_PERCENT,
+    tiers: BASE_TIERS.map((t) => ({ ...t })),
+    celebrationMap: { ...BASE_CELEBRATION_MAP },
+    amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
+  };
+}
+
+function isValidConfig(value: unknown): value is CashRtpConfig {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.targetRtpPercent === "number" &&
+    Array.isArray(v.tiers) &&
+    v.tiers.length > 0 &&
+    typeof v.celebrationMap === "object" &&
+    v.celebrationMap !== null &&
+    typeof v.amountThresholds === "object" &&
+    v.amountThresholds !== null
+  );
+}
+
+/** Reads the admin's saved RTP config from localStorage — falls back to the fresh default if
+ * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
+ * unavailable (private browsing, etc.). */
+export function getCashRtpConfig(): CashRtpConfig {
+  try {
+    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
+    if (raw === null) return getCashDefaultConfig();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isValidConfig(parsed)) return getCashDefaultConfig();
+    return parsed;
+  } catch {
+    return getCashDefaultConfig();
+  }
+}
+
+/** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
+ * every call, see below), no reload or cross-tab wiring needed. Silently no-ops if localStorage
+ * isn't available. */
+export function setCashRtpConfig(config: CashRtpConfig): void {
+  try {
+    localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    /* private browsing / storage disabled — setting just won't persist */
+  }
+}
+
+/** Mirrors the backend's generic computeRtpPercent fallback (services/paytableConfig.ts) exactly
+ * — the same formula every not-specially-handled game uses. Cash Machine has no "freeSpin" tier,
+ * so this is just the base sum, using each tier's payoutMultiplier *estimate* (see the module doc
+ * comment on why that's the real payout's stand-in here, not the amount actually credited). */
+export function computeCashRtpPercent(config: CashRtpConfig): number {
+  const winTiers = config.tiers.filter((t) => t.payoutMultiplier !== null);
+  const baseRtp = winTiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 0), 0);
+  return baseRtp * 100;
+}
+
+/** Rescales `tiers` to land on a new target — identical technique to the generic admin page's own
+ * `rescaleLineTiers`: every tier with a real payoutMultiplier has its frequency scaled by `scale`
+ * (clamped at 0), then `loss` absorbs whatever's left so frequencies still sum to exactly 100%. */
+export function rescaleCashTiers(tiers: CashTierRow[], scale: number): CashTierRow[] {
+  const scaled = tiers.map((t) =>
+    t.payoutMultiplier !== null ? { ...t, frequencyPercent: Math.max(0, t.frequencyPercent * scale) } : t
+  );
+  const nonLossSum = scaled.reduce((sum, t) => (t.key === "loss" ? sum : sum + t.frequencyPercent), 0);
+  return scaled.map((t) => (t.key === "loss" ? { ...t, frequencyPercent: Math.max(0, 100 - nonLossSum) } : t));
+}
+
+// --- Win-line logic — ported verbatim from backEnd/src/games/CashMachine/engine.ts ----------
+
+function concatenatedValue(symbols: readonly CashSymbol[]): number {
+  const concatenated = symbols.filter((s) => s !== NULL_SYMBOL).join("");
+  return concatenated === "" ? 0 : parseInt(concatenated, 10);
+}
+
+interface AmountRange {
+  min: number;
+  max: number; // inclusive; Infinity for open-ended (jackpot)
+}
+
+function rangeForTier(tierKey: TierKey, thresholds: CashRtpConfig["amountThresholds"]): AmountRange {
+  switch (tierKey) {
+    case "loss":
+      return { min: 0, max: 0 };
+    case "simpleWin":
+      return { min: 1, max: thresholds.simpleWinMax };
+    case "bigWin":
+      return { min: thresholds.bigWinMin, max: thresholds.megaWinMin - 1 };
+    case "megaWin":
+      return { min: thresholds.megaWinMin, max: thresholds.jackpotMin - 1 };
+    case "jackpot":
+      return { min: thresholds.jackpotMin, max: Infinity };
+    case "zeroRespin":
+      return { min: thresholds.zeroRespinMin, max: thresholds.zeroRespinMax };
+    default:
+      return { min: 0, max: 0 };
+  }
+}
+
+const MAX_SYNTHESIS_ATTEMPTS = 300;
+
+/** Synthesizes `activeReels` symbols whose concatenation falls within the target tier's amount
+ * range — rejection-sampled from the weighted digit pool (the space is tiny, converges fast).
+ * Never draws ZERO_SYMBOL — "0" is reserved for the dedicated "zeroRespin" tier below, so a
+ * "loss" (range {0,0}) can only ever be satisfied by an all-blank board, never a lone "0" that
+ * would look like a near-miss. If a tier's range is unreachable at this reel count, falls back to
+ * the closest value seen after MAX_SYNTHESIS_ATTEMPTS tries — the credited payout is scaled from
+ * this same value, so this only ever affects what's cosmetically displayed in that edge case. */
+function synthesizeSymbols(activeReels: number, range: AmountRange): CashSymbol[] {
+  let best: CashSymbol[] | null = null;
+  let bestDistance = Infinity;
+
+  for (let attempt = 0; attempt < MAX_SYNTHESIS_ATTEMPTS; attempt++) {
+    const candidate = Array.from({ length: activeReels }, () => randomNonZeroSymbolForReel());
+    const value = concatenatedValue(candidate);
+    if (value >= range.min && value <= range.max) return candidate;
+
+    const distance = value < range.min ? range.min - value : value - (range.max === Infinity ? value : range.max);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+
+  return best ?? Array.from({ length: activeReels }, () => NULL_SYMBOL);
+}
+
+/** The dedicated "zeroRespin" tier: one active reel is fixed to ZERO_SYMBOL, every other active
+ * reel starts blank and gets a bonus respin revealing a real digit. Unlike every other tier, the
+ * credited payout is literally the concatenated value the respin reveals, rejection-sampled to
+ * land within the admin's configured [min, max] range for this tier. */
+function synthesizeZeroRespin(activeReels: number, range: AmountRange): { symbols: CashSymbol[]; respunIndexes: number[] } {
+  const zeroIndex = Math.floor(Math.random() * activeReels);
+
+  if (activeReels === 1) {
+    // No second reel to hide behind — just reveal a real digit directly, no respin needed.
+    let best: CashSymbol | null = null;
+    let bestDistance = Infinity;
+    for (let attempt = 0; attempt < MAX_SYNTHESIS_ATTEMPTS; attempt++) {
+      const candidate = randomNonZeroSymbolForReel();
+      const value = concatenatedValue([candidate]);
+      if (value >= range.min && value <= range.max) return { symbols: [candidate], respunIndexes: [] };
+      const distance = value < range.min ? range.min - value : value - (range.max === Infinity ? value : range.max);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = candidate;
+      }
+    }
+    return { symbols: [best ?? NULL_SYMBOL], respunIndexes: [] };
+  }
+
+  const respunIndexes = Array.from({ length: activeReels }, (_, i) => i).filter((i) => i !== zeroIndex);
+  let best: CashSymbol[] | null = null;
+  let bestDistance = Infinity;
+
+  for (let attempt = 0; attempt < MAX_SYNTHESIS_ATTEMPTS; attempt++) {
+    const candidate: CashSymbol[] = Array.from({ length: activeReels }, (_, i) =>
+      i === zeroIndex ? ZERO_SYMBOL : randomNonNullSymbolForReel()
+    );
+    const value = concatenatedValue(candidate);
+    if (value >= range.min && value <= range.max) return { symbols: candidate, respunIndexes };
+
+    const distance = value < range.min ? range.min - value : value - (range.max === Infinity ? value : range.max);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+
+  return {
+    symbols: best ?? Array.from({ length: activeReels }, (_, i) => (i === zeroIndex ? ZERO_SYMBOL : NULL_SYMBOL)),
+    respunIndexes,
+  };
+}
+
+/** Weighted-random pick of one tier row by frequencyPercent. */
+function rollTier(tiers: CashTierRow[]): CashTierRow {
+  const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
+  let roll = Math.random() * total;
+  for (const tier of tiers) {
+    roll -= tier.frequencyPercent;
+    if (roll < 0) return tier;
+  }
+  return tiers[tiers.length - 1];
+}
+
+/** Admin-configured celebration for this tier, falling back to the shipped default map for any
+ * tier the admin hasn't set. */
+function getCelebration(tierKey: TierKey, config: CashRtpConfig): WinTierName | null {
+  const configured = config.celebrationMap[tierKey];
+  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
+}
+
+/** Builds the reels + respin indexes for a rolled tier. The credited amount (before bet-ratio
+ * scaling) is always the actual concatenated value the reels end up showing — what's on screen
+ * is what gets paid, for every tier including "loss" (which always nets 0 since it synthesizes
+ * an all-blank board). */
+function resolveTier(
+  tierKey: TierKey,
+  activeReels: number,
+  thresholds: CashRtpConfig["amountThresholds"]
+): { symbols: CashSymbol[]; respunIndexes: number[]; rawAmount: number } {
+  const range = rangeForTier(tierKey, thresholds);
+
+  if (tierKey === "zeroRespin") {
+    const { symbols, respunIndexes } = synthesizeZeroRespin(activeReels, range);
+    return { symbols, respunIndexes, rawAmount: concatenatedValue(symbols) };
+  }
+
+  const symbols = synthesizeSymbols(activeReels, range);
+  return { symbols, respunIndexes: [], rawAmount: concatenatedValue(symbols) };
+}
+
+/** Runs one local, outcome-first spin: the tier is decided first (by frequency), then reel
+ * symbols are synthesized to visually match it — same algorithm as the old backend's engine.ts.
+ * `currentBalance` is the player's balance right before this spin — the new balance (bet
+ * deducted, win credited) is computed here and returned. Resolves on the same tick (no network
+ * involved), kept as an async function purely so call sites can keep using `await
+ * spinRequest(...)` unchanged. */
+export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
+  const betTier = getBetTier(betAmount);
+  if (!betTier) {
+    throw new Error(`betAmount must be one of: ${BET_LEVELS.join(", ")}`);
+  }
+
+  const config = getCashRtpConfig();
+  const tier = rollTier(config.tiers);
+  const { symbols, respunIndexes, rawAmount } = resolveTier(tier.key, betTier.activeReels, config.amountThresholds);
+
+  const scaled = rawAmount * (betTier.bet / betTier.fullBetForReels);
+  const winAmount = Math.round(scaled * 100) / 100;
+
+  const balance = Math.round((currentBalance - betAmount + winAmount) * 100) / 100;
+
+  return {
+    symbols,
+    activeReels: betTier.activeReels,
+    respunIndexes,
+    winAmount,
+    tier: tier.key === "loss" ? null : getCelebration(tier.key, config),
+    balance,
+    meta: { forced: false },
+  };
 }
 
 export async function getCashMachineConfig(): Promise<CashMachineConfigResponse> {
-  const { data } = await apiClient.get<CashMachineConfigResponse>("/api/games/cash-machine/config");
-  return data;
+  return {
+    meta: {
+      id: "cash-machine",
+      name: "Cash Machine",
+      description: "Win what you see",
+      minBet: BET_LEVELS[0],
+      maxBet: BET_LEVELS[BET_LEVELS.length - 1],
+    },
+    winTiers: WIN_TIERS,
+    betLevels: BET_LEVELS,
+  };
+}
+
+/** Fire-and-forget: records a spin that already happened (locally) into the backend's
+ * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
+export async function logSpinResult(params: {
+  betAmount: number;
+  winAmount: number;
+  reelSymbols: CashSymbol[][];
+  balanceAfter: number;
+  tier: WinTierName | null;
+}): Promise<void> {
+  await apiClient.post("/api/games/cash-machine/spin-log", params);
 }

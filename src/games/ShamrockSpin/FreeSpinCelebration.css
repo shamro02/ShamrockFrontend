@@ -25,8 +25,8 @@
   to { opacity: 0; }
 }
 
-/* On mobile-landscape (see useFitScale), shrinks the whole card via a plain
-   scale() so it fits the short viewport instead of overflowing — see
+/* On narrow/short viewports (see useFitScale), shrinks the whole card via a plain
+   scale() so it fits instead of overflowing — see
    WinCelebration.css for why this wraps the content rather than scaling it
    directly. Desktop is unaffected (scale stays 1). */
 .free-spin-celebration-fit {

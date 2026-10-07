@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import type { GameTag } from "../games/registry";
-import shamrockSpinThumbnail from "../../public/symbols/shamrockSpin/thumbnail.png";
+import shamrockSpinThumbnail from "../../public/symbols/shamrockSpin/thumbnail.webp";
 import cashMachineThumbnail from "../../public/symbols/moneyMachine/thumbnail.png";
 import buffalo777Thumbnail from "../../public/symbols/buffalo777/thumbnail.png";
 import crazy777Thumbnail from "../../public/symbols/carzy777/thumnail.png";
