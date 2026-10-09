@@ -273,17 +273,10 @@ export function CashMachineGame() {
           maxBetDisabled={betIndex === betLevels.length - 1}
           muted={muted}
           onToggleMute={() => {
-      <div className="absolute bottom-0 flex w-full items-center justify-between gap-3 px-20 py-3">
-        <button onClick={() => setShowInfo(true)} className={bevelButtonClass(showInfo)} aria-label="Game rules and information">
-          <span className="text-2xl font-black text-black">i</span>
-        </button>
-
-        <button
-          onClick={() => {
             sound.resumeAudio();
             setMuted(sound.toggleMuted());
           }}
-          onInfo={() => setShowPaytable((v) => !v)}
+          onInfo={() => setShowInfo(true)}
         />
       </div>
     </div>
@@ -312,101 +305,6 @@ export function CashMachineGame() {
       />
     )}
     </>
-  );
-}
-
-function PaytableModal({ onClose }: { onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border-2 border-emerald-400/40 bg-gradient-to-b from-neutral-900 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-emerald-400">How the Machine Pays</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <p className="text-sm text-white/90">
-          Cash Machine has no symbols to match — every reel prints a digit, and whatever number the machine spits
-          out <span className="font-semibold text-lime-300">is</span> your prize. Read the reels left to right,
-          skip the blanks, and that's your win.
-        </p>
-
-        <div className="mt-4 text-xs font-bold uppercase tracking-wide text-emerald-400/80">Reels in play</div>
-        <p className="mt-1 text-xs text-white/70">Your bet decides how many reels the machine puts to work.</p>
-        <div className="mt-2 rounded-lg bg-black/40 p-3 text-sm">
-          <div className="flex justify-between border-b border-white/10 py-1">
-            <span className="text-white/70">Bet 0.10 / 1</span>
-            <span className="text-white/70">1 reel in play</span>
-          </div>
-          <div className="flex justify-between border-b border-white/10 py-1">
-            <span className="text-white/70">Bet 0.50 / 5</span>
-            <span className="text-white/70">2 reels in play</span>
-          </div>
-          <div className="flex justify-between py-1">
-            <span className="text-white/70">Bet 0.90 / 10</span>
-            <span className="text-white/70">3 reels in play</span>
-          </div>
-        </div>
-        <p className="mt-2 text-xs text-white/70">
-          The lower bet in each pair plays the exact same reels at the exact same odds — just for a smaller slice of
-          the prize. Go big to win big.
-        </p>
-
-        <div className="mt-4 text-xs font-bold uppercase tracking-wide text-emerald-400/80">Reading a win</div>
-        <p className="mt-1 text-xs text-white/70">
-          Concatenate what's showing, left to right, blanks skipped — that number, in dollars, is what lands in
-          your balance.
-        </p>
-        <div className="mt-2 rounded-lg bg-black/40 p-3 text-sm">
-          <div className="flex justify-between border-b border-white/10 py-1">
-            <span className="text-white/70">blank · 2 · 5</span>
-            <span className="font-semibold text-lime-300">win 25</span>
-          </div>
-          <div className="flex justify-between border-b border-white/10 py-1">
-            <span className="text-white/70">1 · blank · 10</span>
-            <span className="font-semibold text-lime-300">win 110</span>
-          </div>
-          <div className="flex justify-between py-1">
-            <span className="text-white/70">5 · 5 · 5</span>
-            <span className="font-semibold text-lime-300">win 555</span>
-          </div>
-        </div>
-
-        <div className="mt-4 text-xs font-bold uppercase tracking-wide text-emerald-400/80">The Zero Respin</div>
-        <p className="mt-1 text-xs text-white/90">
-          Land a <span className="font-semibold text-emerald-300">0</span> anywhere and the machine jolts to life —
-          every other blank reel in play gets a bonus respin, cranking in reverse, hunting for real digits before
-          your win locks in. It's the reels' way of giving you a second shot at a bigger number, live, on the spot.
-        </p>
-
-        <div className="mt-4 text-xs font-bold uppercase tracking-wide text-emerald-400/80">All blanks</div>
-        <p className="mt-1 text-xs text-white/70">
-          No digits, no 0 — the machine stays quiet and you keep your bet ready for the next pull. Every spin's a
-          fresh shot at the jackpot.
-        </p>
-      </div>
-function ReadoutBox({ box, label, value }: { box: { x: number; width: number }; label: string; value: string }) {
-  return (
-    <div
-      className="absolute flex gap-0 flex-col justify-center px-5"
-      style={{ left: box.x, top: READOUT_TOP, width: box.width, height: READOUT_HEIGHT }}
-    >
-      <div className="text-[15px] font-bold uppercase tracking-widest text-emerald-400 text-start ">{label}</div>
-      <div className="text-3xl font-bold text-center leading-tight text-lime-300">{value}</div>
-    </div>
   );
 }
 
