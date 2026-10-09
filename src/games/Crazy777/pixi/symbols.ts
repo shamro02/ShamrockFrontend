@@ -5,20 +5,20 @@ import { CrazySymbol, SpecialSymbol } from "../api";
 const ASSET_BASE = "/symbols/carzy777";
 
 const SYMBOL_FILES: Record<CrazySymbol, string> = {
-  SEVEN_LOW: "7.png",
-  SEVEN_MID: "77.png",
-  SEVEN_HIGH: "777.png",
-  SINGLE_BAR: "singleBar.png",
-  DOUBLE_BAR: "doubleBar.png",
+  SEVEN_LOW: "7.webp",
+  SEVEN_MID: "77.webp",
+  SEVEN_HIGH: "777.webp",
+  SINGLE_BAR: "singleBar.webp",
+  DOUBLE_BAR: "doubleBar.webp",
 };
 
 const SPECIAL_SYMBOL_FILES: Record<SpecialSymbol, string> = {
-  MULT_2X: "2X.png",
-  MULT_5X: "5X.png",
-  MULT_10X: "10X.png",
-  DOLLAR_PLUS: "singleDollar.png",
-  DOUBLE_DOLLAR_PLUS: "doubleDollar.png",
-  RESPIN: "respin.png",
+  MULT_2X: "2X.webp",
+  MULT_5X: "5X.webp",
+  MULT_10X: "10X.webp",
+  DOLLAR_PLUS: "singleDollar.webp",
+  DOUBLE_DOLLAR_PLUS: "doubleDollar.webp",
+  RESPIN: "respin.webp",
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -49,6 +49,6 @@ export async function loadSpecialSymbolTextures(): Promise<Record<SpecialSymbol,
 }
 
 export async function loadBackgroundTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/bg.png`);
+  const img = await loadImage(`${ASSET_BASE}/bg.webp`);
   return Texture.from(img);
 }

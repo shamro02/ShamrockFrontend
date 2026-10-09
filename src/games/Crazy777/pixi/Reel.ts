@@ -32,6 +32,7 @@ export class Reel<S extends string> {
   private textures: Record<S, Texture>;
   private symbolPool: S[];
   private scaleOverrides: Partial<Record<S, number>>;
+  private baseScale: number;
   private pendingTimeouts: number[] = [];
   private pendingFrames: Array<() => void> = [];
   /** [above, middle, below] cells currently on screen — middle is the scored payline symbol. */
@@ -43,13 +44,20 @@ export class Reel<S extends string> {
     textures: Record<S, Texture>,
     private cellWidth: number,
     private cellHeight: number,
-    /** Extra per-symbol scale multiplier (default 1) — for source art whose content fills
-     * its own canvas more than its siblings, so it'd otherwise look oversized once fitted. */
-    scaleOverrides: Partial<Record<S, number>> = {}
+    /** Extra per-symbol scale multiplier (default 1, relative to `baseScaleMultiplier` below)
+     * — for source art whose content fills its own canvas more than its siblings, so it'd
+     * otherwise look oversized/undersized once fitted. */
+    scaleOverrides: Partial<Record<S, number>> = {},
+    /** This whole reel's own icon-size multiplier, applied to every symbol on it before any
+     * per-symbol `scaleOverrides` entry is layered on top — lets one reel instance (e.g. the
+     * special reel) render visibly bigger/smaller than the others without touching every
+     * individual symbol's own override. */
+    baseScaleMultiplier = 1.3
   ) {
     this.textures = textures;
     this.symbolPool = Object.keys(textures) as S[];
     this.scaleOverrides = scaleOverrides;
+    this.baseScale = baseScaleMultiplier;
     this.container = new Container();
   }
 
@@ -77,7 +85,7 @@ export class Reel<S extends string> {
     const maxW = this.cellWidth - SYMBOL_PADDING * 2;
     const maxH = this.cellHeight - SYMBOL_PADDING * 2;
     const fitScale = Math.min(maxW / sprite.texture.width, maxH / sprite.texture.height);
-    const scale = fitScale * (this.scaleOverrides[symbol] ?? 1.25);
+    const scale = fitScale * (this.scaleOverrides[symbol] ?? this.baseScale);
     sprite.scale.set(scale);
     (sprite as Sprite & { baseScale: number }).baseScale = scale;
     sprite.x = this.cellWidth / 2;

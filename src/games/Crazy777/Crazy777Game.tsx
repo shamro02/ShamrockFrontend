@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
@@ -9,8 +9,11 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import SlotControlBar from "../shared/SlotControlBar";
+// import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
+
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 // Safety cap for the special-reel bonus reveal (shake ~2s + drop ~0.4s ≈ 2.4s) — if the
@@ -346,109 +349,56 @@ export function Crazy777Game() {
         />
       )}
 
-      <div className="absolute bottom-0 flex w-full items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-b from-neutral-800 via-neutral-900 to-black px-4 py-2.5">
-        <div className="flex items-center gap-5">
-          <div className="flex flex-col gap-1.5">
-            <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-10 w-10">
-              <InfoIcon />
-            </CtrlButton>
-            <CtrlButton
-              onClick={() => {
-                sound.resumeAudio();
-                setMuted(sound.toggleMuted());
-              }}
-              active={muted}
-              ariaLabel={muted ? "Unmute" : "Mute"}
-              className="h-10 w-10"
-            >
-              <SoundIcon muted={muted} />
-            </CtrlButton>
-          </div>
-          <div className="flex flex-col leading-tight">
-            <span className="text-md font-bold uppercase tracking-wide text-white/80">Credit</span>
-            <span className="text-3xl font-bold text-white">{(user?.balance ?? 0).toFixed(2)}</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <CtrlButton
-            onClick={() => changeBet(-1)}
-            disabled={betIndex === 0 || inRespins}
-            ariaLabel="Decrease bet"
-            className="h-10 w-10"
-          >
-            <TriangleIcon direction="left" />
-          </CtrlButton>
-          <div className="flex flex-col items-center leading-tight">
-            <span className="text-md font-bold uppercase tracking-wide text-amber-400">Bet</span>
-            <span className="text-3xl font-bold text-white">
-              {(inRespins ? lockedBetRef.current : betAmount).toFixed(2)}
-            </span>
-          </div>
-          <CtrlButton
-            onClick={() => changeBet(1)}
-            disabled={betIndex === betLevels.length - 1 || inRespins}
-            ariaLabel="Increase bet"
-            className="h-10 w-10"
-          >
-            <TriangleIcon direction="right" />
-          </CtrlButton>
-        </div>
-
-        <div
-          ref={winBoxRef}
-          className="flex min-w-[220px] flex-1 max-w-sm items-center justify-center gap-2 rounded-lg border border-black bg-black/70 py-2 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]"
-        >
-          <span className="text-md font-bold uppercase tracking-wide text-white">Win</span>
-          <span className="text-3xl font-black text-amber-300">{winAmount.toFixed(2)}</span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <CtrlButton
-            onClick={() => setTurbo((v) => !v)}
-            active={turbo}
-            ariaLabel="Turbo spin"
-            className="h-[70px] w-[70px]"
-          >
-            <TurboIcon size={40} />
-          </CtrlButton>
-
-          <CtrlButton
-            onClick={() => {
-              sound.resumeAudio();
-              setAutoplay((v) => !v);
-            }}
-            active={autoplay}
-            disabled={inRespins}
-            ariaLabel="Autoplay"
-          >
-            <span className="flex h-[70px] w-[100px] items-center justify-center text-xl font-black text-black">AUTO</span>
-          </CtrlButton>
-
-          <button
-            onClick={() => runSpin(false)}
-            disabled={!ready || spinning || inRespins}
-            className="relative flex h-[70px] w-[200px] items-center justify-center rounded-3xl border-2 border-orange-950 bg-gradient-to-b from-yellow-300 via-amber-500 to-orange-600 text-4xl font-black italic tracking-wide text-white transition-transform duration-100 ease-out active:translate-y-[3px] disabled:opacity-50 disabled:active:translate-y-0"
-            style={{
-              boxShadow: "0 5px 0 #7c2d12, 0 9px 14px rgba(0,0,0,0.55), inset 0 2px 2px rgba(255,255,255,0.6), inset 0 -5px 8px rgba(0,0,0,0.3)",
-            }}
-            onMouseDown={(e) => {
-              e.currentTarget.style.boxShadow =
-                "0 0px 0 #7c2d12, 0 2px 3px rgba(0,0,0,0.4), inset 0 4px 8px rgba(0,0,0,0.45)";
-            }}
-            onMouseUp={(e) => {
-              e.currentTarget.style.boxShadow =
-                "0 5px 0 #7c2d12, 0 9px 14px rgba(0,0,0,0.55), inset 0 2px 2px rgba(255,255,255,0.6), inset 0 -5px 8px rgba(0,0,0,0.3)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.boxShadow =
-                "0 5px 0 #7c2d12, 0 9px 14px rgba(0,0,0,0.55), inset 0 2px 2px rgba(255,255,255,0.6), inset 0 -5px 8px rgba(0,0,0,0.3)";
-            }}
-          >
-            <span className="pointer-events-none absolute inset-x-[12%] top-[10%] h-[30%] rounded-full bg-white/40" style={{ filter: "blur(3px)" }} />
-            {spinning ? "..." : "SPIN"}
-          </button>
-        </div>
+      <div className="absolute bottom-0 w-full">
+        <SlotControlBar
+          credit={user?.balance ?? 0}
+          betLabel={(inRespins ? lockedBetRef.current : betAmount).toFixed(2)}
+          onBetDecrease={() => changeBet(-1)}
+          onBetIncrease={() => changeBet(1)}
+          betDecreaseDisabled={betIndex === 0 || inRespins}
+          betIncreaseDisabled={betIndex === betLevels.length - 1 || inRespins}
+          win={winAmount}
+          spinning={spinning}
+          spinDisabled={!ready || spinning || inRespins}
+          onSpin={() => runSpin(false)}
+          turbo={turbo}
+          onToggleTurbo={() => setTurbo((v) => !v)}
+          auto={autoplay}
+          onToggleAuto={() => {
+            sound.resumeAudio();
+            setAutoplay((v) => !v);
+          }}
+          autoDisabled={inRespins}
+          muted={muted}
+          onToggleMute={() => {
+            sound.resumeAudio();
+            setMuted(sound.toggleMuted());
+          }}
+          onInfo={() => setShowPaytable((v) => !v)}
+        />
+        {/* GameController — ported from E:\Office Games\game-controller. Commented out per
+            request, SlotControlBar above is the active footer for Crazy777 again.
+        <GameController
+          betAmount={inRespins ? lockedBetRef.current : betAmount}
+          onBetDecrease={() => changeBet(-1)}
+          onBetIncrease={() => changeBet(1)}
+          betDecreaseDisabled={betIndex === 0 || inRespins}
+          betIncreaseDisabled={betIndex === betLevels.length - 1 || inRespins}
+          win={winAmount}
+          spinning={spinning}
+          spinDisabled={!ready || spinning || inRespins}
+          onSpin={() => runSpin(false)}
+          auto={autoplay}
+          onToggleAuto={() => {
+            sound.resumeAudio();
+            setAutoplay((v) => !v);
+          }}
+          allowQuickStop={false}
+          fast={turbo}
+          onToggleFast={() => setTurbo((v) => !v)}
+          onInfo={() => setShowPaytable((v) => !v)}
+        />
+        */}
       </div>
     </div>
     </div>
@@ -544,97 +494,3 @@ function HomeIcon({ size = 18 }: { size?: number }) {
   );
 }
 
-/**
- * A physical, "pressable" 3D button: a solid drop-shadow ledge beneath it gives it real
- * thickness, and clicking collapses that ledge while nudging the button down into it.
- */
-function CtrlButton({
-  onClick,
-  active = false,
-  disabled = false,
-  ariaLabel,
-  className = "",
-  children,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const ledge = active ? "#92400e" : "#0a0a0a";
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-full border-2 bg-gradient-to-b transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${
-        active
-          ? "border-amber-800 from-amber-200 via-amber-400 to-amber-600"
-          : "border-black/70 from-white via-neutral-100 to-neutral-300"
-      } ${className}`}
-      style={{
-        boxShadow: `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`,
-      }}
-      onMouseDown={(e) => {
-        e.currentTarget.style.boxShadow = `0 0px 0 ${ledge}, 0 1px 2px rgba(0,0,0,0.4), inset 0 3px 6px rgba(0,0,0,0.4)`;
-      }}
-      onMouseUp={(e) => {
-        e.currentTarget.style.boxShadow = `0 4px 0 ${ledge}, 0 7px 10px rgba(0,0,0,0.5), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow = `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`;
-      }}
-    >
-      <span
-        className="pointer-events-none absolute inset-x-[16%] top-[9%] h-[36%] rounded-full bg-white/55"
-        style={{ filter: "blur(2px)" }}
-      />
-      {children}
-    </button>
-  );
-}
-
-function TriangleIcon({ direction }: { direction: "left" | "right" }) {
-  const points = direction === "left" ? "15,4 6,12 15,20" : "9,4 18,12 9,20";
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24">
-      <polygon points={points} fill="black" />
-    </svg>
-  );
-}
-
-function InfoIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
-    </svg>
-  );
-}
-
-function TurboIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="black" stroke="none">
-      <polygon points="13,2 3,14 11,14 9,22 21,9 13,9" />
-    </svg>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
-  );
-}
