@@ -8,6 +8,7 @@ import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -29,7 +30,7 @@ export function Mega10XPayGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
     null
   );
@@ -194,10 +195,10 @@ export function Mega10XPayGame() {
   // fire the next spin" pattern Buffalo 777's autoplay uses. Stops itself on insufficient
   // balance or a spin error (see runSpin's setAutoplay(false) calls above).
   useEffect(() => {
-    if (!autoplay || spinning || !ready) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const id = window.setTimeout(() => runSpin(), 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -261,7 +262,7 @@ export function Mega10XPayGame() {
               box above (see Mega10XPayScene.buildReadouts), not here. Every button uses the
               same heavy 3D bevel (Bevel3DButton) per user request. */}
           <div className="absolute bottom-0 z-10 flex w-full items-center gap-2.5 bg-gradient-to-b from-neutral-900 via-neutral-800 to-neutral-950 px-4 py-3" style={{ height: 73 }}>
-            <Bevel3DButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" size={52}>
+            <Bevel3DButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" size={52}>
               <span className="text-2xl font-black italic text-neutral-900">i</span>
             </Bevel3DButton>
             <Bevel3DButton onClick={() => changeBet(-1)} disabled={betIndex === 0 || spinning} ariaLabel="Decrease bet" size={52}>
@@ -278,7 +279,7 @@ export function Mega10XPayGame() {
             </Bevel3DButton>
 
             <button
-              onClick={() => setShowPaytable((v) => !v)}
+              onClick={() => setShowInfo(true)}
               className="flex h-14 flex-1 items-center justify-center rounded-md border-2 border-amber-900/70 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-600 px-6 text-xl font-black italic tracking-wide text-red-900"
               style={{ boxShadow: "inset 0 2px 3px rgba(255,255,255,0.85), inset 0 -3px 6px rgba(120,53,15,0.5), 0 3px 4px rgba(0,0,0,0.5)" }}
             >
@@ -317,7 +318,7 @@ export function Mega10XPayGame() {
         </div>
       </div>
 
-      {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+      {showInfo && config && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
 
       {celebration && (
         <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
@@ -383,53 +384,6 @@ function Bevel3DButton({
       />
       {children}
     </button>
-  );
-}
-
-function PaytableModal({ config, onClose }: { config: Mega10xPayConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-neutral-900 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-amber-400">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <p className="text-sm text-white/90">
-          One line, straight across the payline. Land 3 matching symbols on that line to win. Landing exactly 1 or 2
-          CHERRY on the line also pays, even without a 3rd match.
-        </p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.label}>
-                <td className="py-1">{row.label}</td>
-                <td className="py-1 text-right font-semibold text-lime-300">x{row.payout}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
   );
 }
 

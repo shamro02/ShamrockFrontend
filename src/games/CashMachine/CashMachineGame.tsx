@@ -9,6 +9,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import SlotControlBar from "../shared/SlotControlBar";
+import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -37,7 +38,7 @@ export function CashMachineGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
@@ -191,12 +192,12 @@ export function CashMachineGame() {
   }, [betAmount, spinning, user, setBalance]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const id = window.setTimeout(() => {
       runSpin();
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   // Dim the not-in-play reels the instant the bet changes, rather than waiting for the
   // next spin to resolve and only then reflecting the new reel count.
@@ -272,6 +273,13 @@ export function CashMachineGame() {
           maxBetDisabled={betIndex === betLevels.length - 1}
           muted={muted}
           onToggleMute={() => {
+      <div className="absolute bottom-0 flex w-full items-center justify-between gap-3 px-20 py-3">
+        <button onClick={() => setShowInfo(true)} className={bevelButtonClass(showInfo)} aria-label="Game rules and information">
+          <span className="text-2xl font-black text-black">i</span>
+        </button>
+
+        <button
+          onClick={() => {
             sound.resumeAudio();
             setMuted(sound.toggleMuted());
           }}
@@ -281,7 +289,7 @@ export function CashMachineGame() {
     </div>
     </div>
 
-    {showPaytable && config && <PaytableModal onClose={() => setShowPaytable(false)} />}
+    {showInfo && config && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
 
     {celebration && (
       <WinCelebration
@@ -390,6 +398,14 @@ function PaytableModal({ onClose }: { onClose: () => void }) {
           fresh shot at the jackpot.
         </p>
       </div>
+function ReadoutBox({ box, label, value }: { box: { x: number; width: number }; label: string; value: string }) {
+  return (
+    <div
+      className="absolute flex gap-0 flex-col justify-center px-5"
+      style={{ left: box.x, top: READOUT_TOP, width: box.width, height: READOUT_HEIGHT }}
+    >
+      <div className="text-[15px] font-bold uppercase tracking-widest text-emerald-400 text-start ">{label}</div>
+      <div className="text-3xl font-bold text-center leading-tight text-lime-300">{value}</div>
     </div>
   );
 }

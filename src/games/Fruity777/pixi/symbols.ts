@@ -47,6 +47,23 @@ export async function loadFairyFrames(): Promise<Texture[]> {
   );
 }
 
+/** The BONUS bell's swing animation — 30 frames (500x500, same canvas as bonus.png), played on
+ * the payline cells when 3 BONUS trigger free spins (see Reel.startBellEffect). */
+const BELL_FRAME_COUNT = 30;
+
+export async function loadBellFrames(): Promise<Texture[]> {
+  return Promise.all(
+    Array.from({ length: BELL_FRAME_COUNT }, (_, i) =>
+      Assets.load<Texture>(`${ASSET_BASE}/bell/bell_${String(i).padStart(3, "0")}.webp`)
+    )
+  );
+}
+
+/** Background shown behind the reels during the free games round (swapped in for bg.png). */
+export async function loadFreeGameBackgroundTexture(): Promise<Texture> {
+  return Assets.load<Texture>(`${ASSET_BASE}/FreeGameBg.png`);
+}
+
 export async function loadBackgroundTexture(): Promise<Texture> {
   return Assets.load<Texture>(`${ASSET_BASE}/bg.png`);
 }
