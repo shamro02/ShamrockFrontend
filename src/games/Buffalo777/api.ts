@@ -45,7 +45,12 @@ export interface SpinResponse {
   multiplier: number;
   winAmount: number;
   tier: WinTierName | null;
+  /** True when 3 Gold Coins landed on a normal (non-free) spin — starts the 10 free spins bonus. */
+  bonusTriggered: boolean;
 }
+
+/** Free spins awarded by the Gold Coin bonus. */
+export const BONUS_FREE_SPINS = 10;
 
 export interface Buffalo777ConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
@@ -293,11 +298,39 @@ function buildLineForTier(tierKey: TierKey): [BuffaloSymbol, BuffaloSymbol, Buff
   return buildLossLine();
 }
 
+/** TESTING ONLY — set to true to force every spin to land 3x Bull on the payline (so the bull
+ * win animation can be checked); set back to false for normal random play. */
+export const FORCE_BULL_WIN = false;
+
+/** TESTING ONLY — set to true to force every normal spin to land 3x Gold Coin and start the
+ * free spins bonus; set back to false for normal random play. */
+export const FORCE_COIN_BONUS = false;
+
 /** Weighted-random pick of one tier by frequencyPercent — reads the admin's saved tier table
  * fresh on every call, so a change saved from the "Buffalo RTP" admin tab takes effect on the
  * very next spin. */
-function rollTier(): TierRow {
-  const tiers = getBuffaloRtpConfig().tiers;
+function rollTier(freeSpin: boolean, minMultiplier = 0): TierRow {
+  // Coins can't retrigger the bonus during free spins — the coin tier is left out of the draw.
+  let tiers = getBuffaloRtpConfig().tiers.filter((t) => !freeSpin || t.key !== "coin");
+  if (minMultiplier > 0) {
+    // Guaranteed win: only winning tiers paying at least minMultiplier stay in the draw (still
+    // weighted by frequency, so the smallest qualifying win is by far the most likely).
+    const qualifying = tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) >= minMultiplier);
+    if (qualifying.length > 0) {
+      tiers = qualifying;
+    } else {
+      const best = tiers.reduce((a, b) => ((b.payoutMultiplier ?? 0) > (a.payoutMultiplier ?? 0) ? b : a));
+      return best;
+    }
+  }
+  if (FORCE_COIN_BONUS && !freeSpin) {
+    const coin = tiers.find((t) => t.key === "coin");
+    if (coin) return coin;
+  }
+  if (FORCE_BULL_WIN) {
+    const bull = tiers.find((t) => t.key === "bull");
+    if (bull) return bull;
+  }
   const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   let roll = Math.random() * total;
   for (const tier of tiers) {
@@ -312,8 +345,11 @@ function rollTier(): TierRow {
  * algorithm as the old backend's engine.ts. Resolves on the same tick (no network involved),
  * kept as an async function purely so call sites can keep using `await spinRequest(...)`
  * unchanged. */
-export async function spinRequest(betAmount: number): Promise<SpinResponse> {
-  const tier = rollTier();
+/** `minWinAmount` > 0 guarantees this spin wins at least that much (used to make sure the free
+ * spins bonus pays out its minimum). */
+export async function spinRequest(betAmount: number, freeSpin = false, minWinAmount = 0): Promise<SpinResponse> {
+  const minMultiplier = minWinAmount > 0 && betAmount > 0 ? minWinAmount / betAmount : 0;
+  const tier = rollTier(freeSpin, minMultiplier);
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const multiplier = tier.key === "loss" ? 0 : (tier.payoutMultiplier ?? 0);
   const winAmount = Math.round(multiplier * betAmount * 100) / 100;
@@ -330,6 +366,7 @@ export async function spinRequest(betAmount: number): Promise<SpinResponse> {
     multiplier,
     winAmount,
     tier: tier.key === "loss" ? null : tier.celebration,
+    bonusTriggered: !freeSpin && tier.key === "coin",
   };
 }
 

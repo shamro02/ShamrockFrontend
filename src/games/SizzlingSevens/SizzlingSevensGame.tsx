@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
+import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
-import { SizzlingSevensScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SizzlingSevensScene";
+import { SizzlingSevensScene, CANVAS_WIDTH, CANVAS_HEIGHT, REEL_AREA_TOP } from "./pixi/SizzlingSevensScene";
 import { getSizzlingSevensConfig, spinRequest, logSpinResult, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
+import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
+import { ANY_BAR_PAYOUT } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -15,6 +16,21 @@ const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3
  * — a normal spin instead lands whenever the player clicks Stop. */
 const FREE_SPIN_AUTO_STOP_MS = 1400;
 const FREE_SPIN_GAP_MS = 900;
+/** Testing aid — true shows the Big Win banner on EVERY winning spin (any amount > 0), so the
+ * banner can be checked without waiting for a real big win. false = only real big wins. */
+const SHOW_EVERY_WIN_AS_BIG_WIN = false;
+/** Testing aid — true lands a BONUS on every reel of every paid spin (3 scatters), so Free Games
+ * trigger every time. Never applied to the free spins themselves, so a round still ends.
+ * false = normal play. */
+const FORCE_FREE_GAMES = false;
+
+/** Every Free Games round pays at least this many times the (locked) bet in total — a random
+ * value in [min, max] picked per round. If the round's spins won less, the shortfall is added to
+ * the round's last spin (see runFreeSpin). Mirrored in admin/adminApi.ts's RTP simulation. */
+const FREE_GAMES_MIN_WIN_X: [number, number] = [3, 4];
+
+/** Full-screen banners, shown one at a time in order (see `banners` state). */
+type Banner = { kind: "bigWin"; winAmount: number } | { kind: "freeSpins"; freeSpins: number; multiplierPool: number[] };
 
 export function SizzlingSevensGame() {
   const { user, setBalance } = useAuth();
@@ -33,9 +49,11 @@ export function SizzlingSevensGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
+  /** Queue of full-screen banners — the first one is showing; dismissing it shows the next. A
+   * spin can queue both (Big Win first, then the Free Spins award). Free spins wait while any
+   * banner is up. */
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const dismissBanner = useCallback(() => setBanners((q) => q.slice(1)), []);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -51,8 +69,6 @@ export function SizzlingSevensGame() {
     totalWin: number;
     lockedBetIndex: number;
   } | null>(null);
-  const [mysteryReveal, setMysteryReveal] = useState<{ freeSpins: number; multiplierPool: number[] } | null>(null);
-  const [freeGamesSummary, setFreeGamesSummary] = useState<{ totalWin: number; totalSpins: number } | null>(null);
 
   const betLevel = betLevels[betIndex] ?? betLevels[0];
   const totalBet = betLevel;
@@ -157,9 +173,15 @@ export function SizzlingSevensGame() {
       }
 
       if (result.winAmount > 0) sound.playWinChime();
-      if (result.tier) {
-        sound.playCelebration(result.tier);
-        setCelebration({ tier: result.tier, winAmount: result.winAmount });
+      const celebrationTier = result.tier ?? (SHOW_EVERY_WIN_AS_BIG_WIN && result.winAmount > 0 ? "BIG WIN" : null);
+      if (celebrationTier) {
+        sound.playCelebration(celebrationTier);
+        setBanners((q) => [...q, { kind: "bigWin", winAmount: result.winAmount }]);
+      }
+
+      const award = result.freeGamesAward;
+      if (award) {
+        setBanners((q) => [...q, { kind: "freeSpins", freeSpins: award.freeSpins, multiplierPool: award.multiplierPool }]);
       }
 
       if (isFreeSpin) {
@@ -178,11 +200,6 @@ export function SizzlingSevensGame() {
           return { ...prev, remaining: prev.remaining - 1, totalWin };
         });
       } else if (result.freeGamesAward) {
-        setMysteryReveal(
-          result.freeGamesAward.isMystery
-            ? { freeSpins: result.freeGamesAward.freeSpins, multiplierPool: result.freeGamesAward.multiplierPool }
-            : null
-        );
         setFreeGames({
           remaining: result.freeGamesAward.freeSpins,
           total: result.freeGamesAward.freeSpins,
@@ -210,7 +227,6 @@ export function SizzlingSevensGame() {
     setError(null);
     setSpinning(true);
     setWinAmount(0);
-    setFreeGamesSummary(null);
     sceneRef.current.startSpin();
     setAwaitingStop(true);
   }, [spinning, totalBet, user]);
@@ -220,7 +236,7 @@ export function SizzlingSevensGame() {
   const handleStopClick = useCallback(async () => {
     if (!sceneRef.current || !awaitingStop) return;
     setAwaitingStop(false);
-    const grid = await sceneRef.current.freezeSpin();
+    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES);
     sound.playDrumBeat();
 
     try {
@@ -269,6 +285,18 @@ export function SizzlingSevensGame() {
 
       const freeBetLevel = betLevels[freeGames.lockedBetIndex];
       const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, user?.balance ?? 0);
+
+      // Last spin of the round (and it didn't retrigger): top the round's total up to the
+      // FREE_GAMES_MIN_WIN_X floor if the spins so far fell short.
+      if (freeGames.remaining === 1 && !result.freeGamesAward) {
+        const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
+        const floor = (minX + Math.random() * (maxX - minX)) * freeBetLevel;
+        const shortfall = Math.round((floor - (freeGames.totalWin + result.winAmount)) * 100) / 100;
+        if (shortfall > 0) {
+          result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
+          result.balance = Math.round((result.balance + shortfall) * 100) / 100;
+        }
+      }
       applyResult(
         {
           winAmount: result.winAmount,
@@ -301,15 +329,16 @@ export function SizzlingSevensGame() {
   // Auto-continue the Free Games round until it runs out, same "auto-continue while a bonus
   // round is active" pattern Crazy777 uses for respins.
   useEffect(() => {
-    if (!freeGames || spinning || !ready || celebration) return;
+    if (!freeGames || spinning || !ready || banners.length > 0 || showPaytable) return;
     if (freeGames.remaining <= 0) {
-      setFreeGamesSummary({ totalWin: freeGames.totalWin, totalSpins: freeGames.total });
+      // Round over — show its total in the Big Win banner.
+      if (freeGames.totalWin > 0) setBanners((q) => [...q, { kind: "bigWin", winAmount: freeGames.totalWin }]);
       setFreeGames(null);
       return;
     }
     const id = window.setTimeout(() => runFreeSpin(), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeGames, spinning, ready, celebration, runFreeSpin]);
+  }, [freeGames, spinning, ready, banners.length, showPaytable, runFreeSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     if (freeGames) return;
@@ -344,15 +373,24 @@ export function SizzlingSevensGame() {
             >
               <HomeIcon size={26} />
             </Link>
-            {inFreeGames && (
-              <div className="flex items-center gap-4 rounded-full bg-black/80 border-2 border-amber-400 px-6 py-2 text-amber-300 font-black text-2xl tracking-wide">
-                <span>FREE GAMES</span>
-                <span className="text-white">{freeGames!.remaining} left (of {freeGames!.total})</span>
-                {freeGames!.lastMultiplier !== null && <span className="text-lime-300">x{freeGames!.lastMultiplier}</span>}
-                <span>Win: {freeGames!.totalWin.toFixed(2)}</span>
-              </div>
-            )}
           </div>
+
+          {/* Free Games status — centered in the strip just above the reels. */}
+          {inFreeGames && (
+            <div
+              className="absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-full items-center gap-6 whitespace-nowrap rounded-full px-8 py-2 text-4xl font-black tracking-wide text-amber-300"
+              style={{ top: CANVAS_HEIGHT * REEL_AREA_TOP - 24 }}
+            >
+              <span>FREE GAMES</span>
+              <span className="text-white">
+                {freeGames!.remaining} left (of {freeGames!.total})
+              </span>
+              {freeGames!.lastMultiplier !== null && <span className="text-lime-300">x{freeGames!.lastMultiplier}</span>}
+              <span>Win: {freeGames!.totalWin.toFixed(2)}</span>
+            </div>
+          )}
+
+          {showPaytable && config && <InfoScreen config={config} bet={totalBet} onClose={() => setShowPaytable(false)} />}
 
           <div className="relative mt-1 overflow-hidden rounded-lg">
             <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
@@ -364,20 +402,6 @@ export function SizzlingSevensGame() {
           {error && (
             <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-4xl text-center text-red-100">
               {error}
-            </div>
-          )}
-
-          {freeGamesSummary && (
-            <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-4 border-amber-400 bg-black/90 px-12 py-8 text-center">
-              <div className="text-3xl font-black text-amber-300 uppercase tracking-wide">Free Games Complete</div>
-              <div className="mt-2 text-xl text-white/80">{freeGamesSummary.totalSpins} spins played</div>
-              <div className="mt-4 text-5xl font-black text-lime-300">{freeGamesSummary.totalWin.toFixed(2)}</div>
-              <button
-                className="mt-6 rounded-full bg-amber-500 px-8 py-2 font-bold text-black"
-                onClick={() => setFreeGamesSummary(null)}
-              >
-                Continue
-              </button>
             </div>
           )}
 
@@ -445,31 +469,18 @@ export function SizzlingSevensGame() {
         </div>
       </div>
 
-      {mysteryReveal && (
-        <div className="fixed inset-0 z-[105] flex items-center justify-center bg-black/80">
-          <div className="rounded-2xl border-4 border-fuchsia-400 bg-gradient-to-b from-fuchsia-950 to-black px-14 py-10 text-center">
-            <div className="text-3xl font-black text-fuchsia-300 uppercase tracking-widest">Mystery Pick!</div>
-            <div className="mt-4 text-6xl font-black text-white">{mysteryReveal.freeSpins} Free Games</div>
-            <div className="mt-3 text-xl text-white/80">
-              Multipliers: {mysteryReveal.multiplierPool.map((m) => `x${m}`).join(" / ")}
-            </div>
-            <button
-              className="mt-6 rounded-full bg-fuchsia-500 px-8 py-2 font-bold text-black"
-              onClick={() => setMysteryReveal(null)}
-            >
-              Start
-            </button>
-          </div>
-        </div>
+
+      {/* Every celebration tier (BIG / MEGA / JACKPOT) shows the same Big Win banner for now. `key`
+          gives each queued banner a fresh mount, so its zoom-in and count-up replay. */}
+      {banners[0]?.kind === "bigWin" && (
+        <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={dismissBanner} />
       )}
-
-      {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
-
-      {celebration && (
-        <WinCelebration
-          tier={celebration.tier}
-          winAmount={celebration.winAmount}
-          onDismiss={() => setCelebration(null)}
+      {banners[0]?.kind === "freeSpins" && (
+        <FreeSpinsBanner
+          key={banners.length}
+          freeSpins={banners[0].freeSpins}
+          multiplierPool={banners[0].multiplierPool}
+          onDismiss={dismissBanner}
         />
       )}
 
@@ -489,14 +500,6 @@ export function SizzlingSevensGame() {
   );
 }
 
-/** Server-side payout figures are calibrated relative to LINE_COST (the fixed internal
- * reference the whole paytable was tuned against — see backend config.ts), not the player's
- * actual selected bet directly: finalWin = payout x (totalBet / lineCost). This converts a raw
- * payout into "how many times your actual total bet this pays" for display. */
-function toBetMultiple(payout: number, lineCost: number): string {
-  return (payout / lineCost).toFixed(4);
-}
-
 const SYMBOL_IMAGES: Record<string, string> = {
   RED_7: "/symbols/sizzling7s/red-7.webp",
   BLUE_7: "/symbols/sizzling7s/blue-7.webp",
@@ -507,77 +510,321 @@ const SYMBOL_IMAGES: Record<string, string> = {
   BONUS: "/symbols/sizzling7s/bonus.webp",
 };
 
-function PaytableModal({ config, onClose }: { config: SizzlingSevensConfigResponse; onClose: () => void }) {
+// ------------------------------------------------------------------------------------------
+// Rules / info screen — same stepped layout as Fruity 777's InfoScreen, in Sizzling's red/gold
+// ------------------------------------------------------------------------------------------
+
+const SYMBOL_NAMES: Record<string, string> = {
+  RED_7: "Red 7",
+  BLUE_7: "Blue 7",
+  TRIPLE_BAR: "Triple BAR",
+  DOUBLE_BAR: "Double BAR",
+  BAR: "BAR",
+  WILD_2X: "2X Wild",
+  BONUS: "Bonus",
+};
+
+const LINE_SYMBOLS = ["RED_7", "BLUE_7", "TRIPLE_BAR", "DOUBLE_BAR", "BAR"] as const;
+
+const GOLD_TEXT: CSSProperties = {
+  background: "linear-gradient(180deg, #fff7c2 0%, #fcd34d 45%, #d97706 100%)",
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+  color: "transparent",
+};
+
+/** A bet multiple for display — trims to at most 2 decimals ("0.47", "14.19", "5"). */
+function fmtX(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
+/** One payline drawn as a tiny 3x3 grid with the line's cells lit and joined. */
+function PaylineDiagram({ line, number }: { line: [number, number, number]; number: number }) {
+  const cell = 26;
+  const gap = 4;
+  const size = cell * 3 + gap * 2;
+  const center = (i: number) => i * (cell + gap) + cell / 2;
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-amber-950 to-black p-5 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-amber-400">How to win</div>
-          <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50" aria-label="Close">
-            ✕
-          </button>
+    <div className="flex flex-col items-center">
+      <div className="relative rounded-lg border border-amber-300/30 bg-black/40 p-1.5">
+        <div className="grid grid-cols-3" style={{ gap }}>
+          {Array.from({ length: 9 }, (_, k) => {
+            const row = Math.floor(k / 3);
+            const reel = k % 3;
+            const on = line[reel] === row;
+            return <div key={k} className={`rounded ${on ? "bg-amber-400/80" : "bg-white/[0.07]"}`} style={{ width: cell, height: cell }} />;
+          })}
         </div>
+        <svg className="pointer-events-none absolute left-1.5 top-1.5" width={size} height={size}>
+          <polyline
+            points={line.map((row, reel) => `${center(reel)},${center(row)}`).join(" ")}
+            fill="none"
+            stroke="#ef4444"
+            strokeWidth={3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+      <div className="mt-1 text-[15px] font-bold text-amber-200/80">{number}</div>
+    </div>
+  );
+}
 
-        <p className="text-sm text-white/90">
-          {config.paylineCount} fixed paylines on every spin. 3+ matching symbols left-to-right on a line pays
-          out (shown below as a multiple of your total bet); the 2X WILD substitutes for every symbol except
-          BONUS and multiplies a substituted win by 2 per Wild used (x2/x4/x8). BONUS lands anywhere and doesn't
-          need a payline — 3+ anywhere pays a scatter win and triggers Free Games.
-        </p>
+function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResponse; bet: number; onClose: () => void }) {
+  const [step, setStep] = useState(0);
+  /** Paytable figures are calibrated relative to LINE_COST, not the player's bet:
+   * finalWin = payout x (bet / lineCost). This turns one into "times your total bet". */
+  const asX = (payout: number) => payout / config.lineCost;
+  const payoutOf = (symbol: string) => config.paytable.find((r) => r.symbol === symbol)?.payout ?? 0;
+  const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
 
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Symbol (3 matching)</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.symbol}>
-                <td className="py-1 flex items-center gap-2">
-                  <img src={SYMBOL_IMAGES[row.symbol]} alt="" className="h-6 w-6 object-contain" />
-                  {row.symbol.replace("_", " ")}
-                </td>
-                <td className="py-1 text-right font-semibold text-lime-300">x{toBetMultiple(row.payout, config.lineCost)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+  const symbolCard = (symbol: string, x: number, label = SYMBOL_NAMES[symbol], images: string[] = [symbol, symbol, symbol]) => (
+    <div
+      key={label}
+      className="relative flex flex-col items-center rounded-2xl border border-amber-300/25 bg-gradient-to-b from-white/[0.09] to-white/[0.02] px-4 pb-4 pt-3"
+      style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,.12), 0 8px 18px rgba(0,0,0,.35)" }}
+    >
+      <div className="flex items-center">
+        {images.map((img, i) => (
+          <img key={i} src={SYMBOL_IMAGES[img]} alt={i === 0 ? label : ""} className="-mx-1 h-[96px] w-[96px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+        ))}
+      </div>
+      <div className="mt-2 text-[24px] font-bold text-white">{label}</div>
+      <div className="mt-1 flex items-baseline gap-3">
+        <span className="text-[30px] font-black" style={GOLD_TEXT}>
+          {fmtX(x)}x
+        </span>
+        <span className="text-[20px] text-white/60">=</span>
+        <span className="text-[26px] font-bold tabular-nums text-lime-300">{(x * bet).toFixed(2)}</span>
+      </div>
+    </div>
+  );
 
-        <div className="mt-4 text-sm">
-          <div className="font-bold text-amber-400">2X WILD (pure Wild)</div>
-          <div className="text-white/80">
-            1 Wild = x{toBetMultiple(config.wild.purePayout[1], config.lineCost)}, 2 Wilds = x
-            {toBetMultiple(config.wild.purePayout[2], config.lineCost)}, 3 Wilds = x
-            {toBetMultiple(config.wild.purePayout[3], config.lineCost)} (not multiplied further)
+  const steps: { tab: string; title: string; body: ReactNode }[] = [
+    {
+      tab: "Symbols",
+      title: "SYMBOL PAYOUTS",
+      body: (
+        <>
+          <p className="mb-6 text-center text-[22px] text-white/80">
+            Land <b className="text-amber-300">3 matching symbols</b> on a payline to win. Each pays the multiplier shown
+            <b className="text-amber-300"> × your bet</b>, per winning line. Amounts below are for your current bet of{" "}
+            <b className="text-lime-300">{bet.toFixed(2)}</b>.
+          </p>
+          <div className="grid grid-cols-3 gap-5">
+            {LINE_SYMBOLS.map((symbol) => symbolCard(symbol, asX(payoutOf(symbol))))}
+            {symbolCard("BAR", asX(ANY_BAR_PAYOUT), "Any BAR mix", ["BAR", "DOUBLE_BAR", "TRIPLE_BAR"])}
+          </div>
+        </>
+      ),
+    },
+    {
+      tab: "Wild & Bonus",
+      title: "WILD & BONUS SYMBOLS",
+      body: (
+        <div className="flex flex-col gap-6">
+          <div className="flex items-center gap-8 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-red-500/10 px-8 py-6">
+            <img src={SYMBOL_IMAGES.WILD_2X} alt="2X Wild" className="h-[150px] w-[150px] flex-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+            <div className="text-[22px] leading-[32px] text-white/85">
+              <div className="mb-1 text-[32px] font-black" style={GOLD_TEXT}>
+                2X WILD
+              </div>
+              Substitutes for every symbol except BONUS, and <b className="text-amber-300">doubles</b> the win for each Wild used:{" "}
+              <b className="text-lime-300">1 Wild x2 · 2 Wilds x4 · 3 Wilds x8</b>.
+              <br />
+              Wilds alone from reel 1 also pay: 1 Wild <b className="text-lime-300">{fmtX(asX(config.wild.purePayout[1]))}x</b> · 2 Wilds{" "}
+              <b className="text-lime-300">{fmtX(asX(config.wild.purePayout[2]))}x</b> · 3 Wilds{" "}
+              <b className="text-lime-300">{fmtX(asX(config.wild.purePayout[3]))}x</b> (not multiplied again).
+            </div>
+          </div>
+          <div className="flex items-center gap-8 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-red-500/10 px-8 py-6">
+            <img src={SYMBOL_IMAGES.BONUS} alt="Bonus" className="h-[150px] w-[150px] flex-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+            <div className="text-[22px] leading-[32px] text-white/85">
+              <div className="mb-1 text-[32px] font-black" style={GOLD_TEXT}>
+                BONUS
+              </div>
+              A scatter — it pays <b className="text-amber-300">anywhere</b> on the reels, no payline needed. Wild never replaces it.
+              <br />
+              <b className="text-amber-300">{config.bonus.triggerCount} or more BONUS</b> pay{" "}
+              <b className="text-lime-300">
+                {fmtX(asX(payoutOf("BONUS")))}x = {(asX(payoutOf("BONUS")) * bet).toFixed(2)}
+              </b>{" "}
+              and trigger <b className="text-lime-300">FREE GAMES</b>. See the Free Games page for details.
+            </div>
           </div>
         </div>
-
-        <div className="mt-4 text-sm">
-          <div className="font-bold text-amber-400">Free Games</div>
-          <ul className="text-white/80 list-disc list-inside">
-            {config.freeGames.awards.map((a) => (
-              <li key={a.freeSpins}>
-                {a.freeSpins} Free Games — multiplier: {a.multiplierPool.map((m) => `x${m}`).join(" / ")}
-              </li>
+      ),
+    },
+    {
+      tab: "Paylines",
+      title: `${config.paylineCount} PAYLINES`,
+      body: (
+        <div className="flex items-start gap-10">
+          <div className="grid flex-none grid-cols-7 gap-x-3 gap-y-2">
+            {config.paylines.map((line, i) => (
+              <PaylineDiagram key={i} line={line} number={i + 1} />
             ))}
+          </div>
+          <ul className="list-disc space-y-3 pl-6 text-[22px] leading-[30px] text-white/85">
             <li>
-              Mystery Pick — {config.freeGames.mystery.spinCounts.join("/")} Free Games, multiplier:{" "}
-              {config.freeGames.mystery.multiplierPool.map((m) => `x${m}`).join(" / ")}
+              All <b className="text-amber-300">{config.paylineCount} paylines</b> are always active.
+            </li>
+            <li>
+              Each reel stops on either <b className="text-amber-300">1 symbol</b> in the middle or <b className="text-amber-300">2 symbols</b> at
+              the top and bottom — the other rows are blank. A line crossing a blank can't win.
+            </li>
+            <li>A win needs 3 matching symbols on a line, one on each reel. Wild can stand in.</li>
+            <li>Only the highest win on each line is paid; wins on different lines are added together.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      tab: "Free Games",
+      title: "BONUS FREE GAMES",
+      body: (
+        <div className="flex flex-col items-center">
+          <div className="mb-6 flex items-center gap-2 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
+            {[0, 1, 2].map((i) => (
+              <img key={i} src={SYMBOL_IMAGES.BONUS} alt={i === 0 ? "Bonus" : ""} className="h-[100px] w-[100px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+            ))}
+            <span className="ml-4 text-[40px] font-black" style={GOLD_TEXT}>
+              = FREE GAMES
+            </span>
+          </div>
+          <div className="mb-6 grid w-full max-w-[1100px] grid-cols-5 gap-4">
+            {config.freeGames.awards.map((a) => (
+              <div key={a.freeSpins} className="rounded-2xl border border-amber-300/25 bg-white/[0.06] px-3 py-4 text-center">
+                <div className="text-[34px] font-black" style={GOLD_TEXT}>
+                  {a.freeSpins}
+                </div>
+                <div className="text-[16px] font-bold tracking-widest text-white/70">FREE GAMES</div>
+                <div className="mt-2 text-[20px] font-bold text-lime-300">{a.multiplierPool.map((m) => `x${m}`).join(" / ")}</div>
+              </div>
+            ))}
+            <div className="rounded-2xl border border-fuchsia-300/40 bg-fuchsia-500/10 px-3 py-4 text-center">
+              <div className="text-[30px] font-black text-fuchsia-200">MYSTERY</div>
+              <div className="text-[16px] font-bold tracking-widest text-white/70">{config.freeGames.mystery.spinCounts.join(" / ")} GAMES</div>
+              <div className="mt-2 text-[17px] font-bold text-lime-300">{config.freeGames.mystery.multiplierPool.map((m) => `x${m}`).join(" ")}</div>
+            </div>
+          </div>
+          <ul className="max-w-[1100px] list-disc space-y-3 pl-6 text-[22px] leading-[30px] text-white/85">
+            <li>
+              {config.bonus.triggerCount}+ BONUS anywhere award one of the prizes above, picked at random. Mystery picks a random number of
+              games with the widest range of multipliers.
+            </li>
+            <li>
+              Free games play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing.
+            </li>
+            <li>
+              Every free game draws a <b className="text-amber-300">fresh multiplier</b> from the round's list and multiplies that game's whole
+              win.
+            </li>
+            <li>{config.bonus.triggerCount}+ BONUS during free games add more games.</li>
+            <li>
+              Every round is guaranteed to pay at least{" "}
+              <b className="text-lime-300">
+                {minX === maxX ? minX : `${minX}–${maxX}`}x your bet
+              </b>{" "}
+              in total.
             </li>
           </ul>
-          <div className="mt-1 text-white/60">
-            A fresh multiplier is drawn every free spin. 3+ Bonus during Free Games retriggers and adds more spins.
-          </div>
+        </div>
+      ),
+    },
+  ];
+
+  const go = useCallback((delta: number) => setStep((p) => Math.min(Math.max(p + delta, 0), steps.length - 1)), [steps.length]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") go(1);
+      else if (e.key === "ArrowLeft") go(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, onClose]);
+
+  const current = steps[step];
+  const isLast = step === steps.length - 1;
+
+  return (
+    <div className="absolute inset-0 z-40 bg-black/60" onClick={onClose}>
+      <style>{`
+        @keyframes s7-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+        .s7-info-panel { animation: s7-pop .18s ease-out both; }
+      `}</style>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Game rules"
+        onClick={(e) => e.stopPropagation()}
+        className="s7-info-panel absolute left-1/2 top-1/2 flex h-[900px] w-[1400px] flex-col rounded-[28px] border-[3px] border-amber-300/70 px-12 pb-8 pt-7 text-white"
+        style={{
+          background: "radial-gradient(ellipse at 50% 0%, #8a1c1c 0%, #4a0b0b 55%, #1f0505 100%)",
+          boxShadow: "0 0 0 6px rgba(35,8,8,.9), 0 0 60px rgba(251,191,36,.25), 0 30px 80px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.2)",
+          fontFamily: "Arial, sans-serif",
+        }}
+      >
+        <button
+          aria-label="Close"
+          onClick={onClose}
+          className="absolute right-6 top-6 flex h-[56px] w-[56px] items-center justify-center rounded-full border-2 border-amber-300/60 bg-black/40 text-[36px] leading-none text-amber-200 hover:bg-black/60 hover:text-white"
+        >
+          ×
+        </button>
+
+        {/* Stepper */}
+        <div className="mx-auto flex items-center">
+          {steps.map((s, i) => (
+            <div key={s.tab} className="flex items-center">
+              {i > 0 && <div className={`mx-3 h-[3px] w-[70px] rounded-full ${i <= step ? "bg-amber-300" : "bg-white/15"}`} />}
+              <button onClick={() => setStep(i)} className="flex items-center gap-3" aria-current={i === step ? "step" : undefined}>
+                <span
+                  className={`flex h-[44px] w-[44px] items-center justify-center rounded-full text-[20px] font-black transition-colors ${
+                    i === step
+                      ? "bg-gradient-to-b from-yellow-200 to-amber-500 text-black shadow-[0_0_16px_rgba(251,191,36,.7)]"
+                      : i < step
+                        ? "bg-amber-500/40 text-amber-100"
+                        : "bg-white/10 text-white/60"
+                  }`}
+                >
+                  {i + 1}
+                </span>
+                <span className={`text-[20px] font-bold uppercase tracking-wider ${i === step ? "text-amber-200" : "text-white/50"}`}>{s.tab}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 text-center text-[40px] font-black tracking-wide" style={GOLD_TEXT}>
+          {current.title}
+        </div>
+        <div className="mx-auto mb-5 mt-2 h-[2px] w-[420px] bg-gradient-to-r from-transparent via-amber-300/70 to-transparent" />
+
+        <div className="min-h-0 flex-1 overflow-y-auto pr-2">{current.body}</div>
+
+        {/* Footer nav */}
+        <div className="mt-5 flex items-center justify-between">
+          <button
+            onClick={() => go(-1)}
+            disabled={step === 0}
+            className="rounded-full border-2 border-amber-300/60 bg-black/30 px-8 py-3 text-[22px] font-bold text-amber-100 hover:bg-black/50 disabled:invisible"
+          >
+            ‹ Back
+          </button>
+          <span className="text-[18px] tracking-widest text-white/50">
+            STEP {step + 1} / {steps.length}
+          </span>
+          <button
+            onClick={() => (isLast ? onClose() : go(1))}
+            className="rounded-full bg-gradient-to-b from-yellow-300 via-amber-500 to-orange-600 px-10 py-3 text-[22px] font-black text-white shadow-[0_4px_0_#7c2d12,0_8px_14px_rgba(0,0,0,.5)] active:translate-y-[3px] active:shadow-[0_1px_0_#7c2d12]"
+            style={{ textShadow: "0 2px 0 #9a3412" }}
+          >
+            {isLast ? "Got it!" : "Next ›"}
+          </button>
         </div>
       </div>
     </div>

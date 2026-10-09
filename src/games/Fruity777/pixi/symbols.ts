@@ -20,6 +20,11 @@ const SYMBOL_FILES: Record<FruitySymbol, string> = {
   BONUS: "bonus.png",
 };
 
+/** Plain image URL for a symbol — used by the DOM rules/info screen (not Pixi). */
+export function symbolUrl(symbol: FruitySymbol): string {
+  return `${ASSET_BASE}/${SYMBOL_FILES[symbol]}`;
+}
+
 export async function loadSymbolTextures(): Promise<Record<FruitySymbol, Texture>> {
   const entries = await Promise.all(
     (Object.entries(SYMBOL_FILES) as [FruitySymbol, string][]).map(
@@ -27,6 +32,19 @@ export async function loadSymbolTextures(): Promise<Record<FruitySymbol, Texture
     )
   );
   return Object.fromEntries(entries) as Record<FruitySymbol, Texture>;
+}
+
+/** The fairy's looping fly animation — 27 frames. `fairy-opt/` holds cropped + downscaled
+ * webp copies of the original 1640x2144 PNGs in `fairy/` (50MB of PNGs, ~380MB of GPU memory at
+ * full size) — regenerate them if the source frames change. */
+const FAIRY_FRAME_COUNT = 27;
+
+export async function loadFairyFrames(): Promise<Texture[]> {
+  return Promise.all(
+    Array.from({ length: FAIRY_FRAME_COUNT }, (_, i) =>
+      Assets.load<Texture>(`${ASSET_BASE}/fairy-opt/fairy_${String(i).padStart(3, "0")}.webp`)
+    )
+  );
 }
 
 export async function loadBackgroundTexture(): Promise<Texture> {

@@ -28,13 +28,21 @@ const WIN_GIF_PATHS: Partial<Record<SizzlingSymbol, string>> = {};
  * rendered frame at 60fps, so 1 = 60fps, 0.5 = 30fps, 0.2 = 12fps, etc. Tune it per symbol here
  * (e.g. raise WILD_2X's to make its 11 frames cycle faster) — Reel.ts's buildWinVisual reads it
  * via getWinFrameAnimationSpeed() instead of hardcoding one shared value for every symbol. */
-const WIN_FRAME_SETS: Partial<Record<SizzlingSymbol, { dir: string; frameCount: number; animationSpeed: number }>> = {
+interface FrameSet {
+  dir: string;
+  frameCount: number;
+  animationSpeed: number;
+  /** Frame file extension — defaults to "webp". */
+  ext?: string;
+}
+
+const WIN_FRAME_SETS: Partial<Record<SizzlingSymbol, FrameSet>> = {
   RED_7: { dir: "red 7 sprite", frameCount: 7, animationSpeed: 0.2 },
   BLUE_7: { dir: "blue 7 sprite", frameCount: 7, animationSpeed: 0.2 },
   BAR: { dir: "bar sprite", frameCount: 9, animationSpeed: 0.2 },
   DOUBLE_BAR: { dir: "bar2 sprite", frameCount: 14, animationSpeed: 0.2 },
-  WILD_2X: { dir: "2xWild", frameCount: 11, animationSpeed: 0.1 },
-  TRIPLE_BAR: { dir: "bar3 sprite", frameCount: 9, animationSpeed: 0.2 },
+  WILD_2X: { dir: "2xWild", frameCount: 15, animationSpeed: 0.1, ext: "png" },
+  TRIPLE_BAR: { dir: "bar3 sprite", frameCount: 7, animationSpeed: 0.15 },
 };
 
 /** Reel.ts's per-symbol AnimatedSprite playback rate — see WIN_FRAME_SETS's animationSpeed doc
@@ -67,9 +75,9 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<SizzlingSym
   return Object.fromEntries(entries) as Partial<Record<SizzlingSymbol, AnimatedGIF>>;
 }
 
-async function loadFrameSet({ dir, frameCount }: { dir: string; frameCount: number }): Promise<Texture[]> {
+async function loadFrameSet({ dir, frameCount, ext = "webp" }: FrameSet): Promise<Texture[]> {
   return Promise.all(
-    Array.from({ length: frameCount }, (_, i) => Assets.load<Texture>(`/symbols/sizzling7s/${dir}/${i + 1}.webp`))
+    Array.from({ length: frameCount }, (_, i) => Assets.load<Texture>(`/symbols/sizzling7s/${dir}/${i + 1}.${ext}`))
   );
 }
 
@@ -78,7 +86,7 @@ async function loadFrameSet({ dir, frameCount }: { dir: string; frameCount: numb
  * needed, instead of re-fetching the frame set on every win. */
 export async function loadWinFrameAnimations(): Promise<Partial<Record<SizzlingSymbol, Texture[]>>> {
   const entries = await Promise.all(
-    (Object.entries(WIN_FRAME_SETS) as [SizzlingSymbol, { dir: string; frameCount: number }][]).map(
+    (Object.entries(WIN_FRAME_SETS) as [SizzlingSymbol, FrameSet][]).map(
       async ([symbol, spec]) => [symbol, await loadFrameSet(spec)] as const
     )
   );

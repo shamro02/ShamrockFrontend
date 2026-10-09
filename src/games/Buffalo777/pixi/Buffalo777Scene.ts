@@ -1,11 +1,17 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { BuffaloSymbol, PayoutRow } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture, loadWinGifAnimations, loadWinFrameAnimations } from "./symbols";
+import {
+  loadSymbolTextures,
+  loadBackgroundTexture,
+  loadBonusBackgroundTexture,
+  loadWinGifAnimations,
+  loadWinFrameAnimations,
+} from "./symbols";
 import { Reel } from "./Reel";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
-const COLUMN_GAP = 40;
+const COLUMN_GAP = 41;
 /** Vertical counterpart to COLUMN_GAP — extra space (px) inserted between each pair of stacked
  * rows within a single reel, on top of CELL_HEIGHT. 0 = rows sit flush with no gap (the default,
  * matching how this reel always behaved before this constant existed). Raise it to spread rows
@@ -25,7 +31,7 @@ const MASK_GAP_COVER = COLUMN_GAP / 2 + 4;
 
 // Fractional position of the reel window within bg.png (1672x941 source art) — the three
 // white boxes under the "BUFFALO 777" title. First-pass estimate; tune by eye as needed.
-const WINDOW_LEFT_FRAC = 0.246;
+const WINDOW_LEFT_FRAC = 0.245;
 const WINDOW_RIGHT_FRAC = 0.7560;
 const WINDOW_TOP_FRAC = 0.133;
 const WINDOW_BOTTOM_FRAC = 0.87;
@@ -134,9 +140,14 @@ export class Buffalo777Scene {
   private coinLayer: Container;
   private coinTimeouts: number[] = [];
   private coinFrameCancels: Array<() => void> = [];
+  private background: Sprite;
+  private normalBgTexture: Texture;
+  private bonusBgTexture: Promise<Texture> | null = null;
 
   private constructor(app: Application, background: Sprite, textures: Awaited<ReturnType<typeof loadSymbolTextures>>) {
     this.coinTexture = textures.COIN;
+    this.background = background;
+    this.normalBgTexture = background.texture;
     this.root = new Container();
     app.stage.addChild(this.root);
     this.root.addChild(background);
@@ -212,6 +223,11 @@ export class Buffalo777Scene {
    * If the scene was torn down before this resolves, destroys the now-orphaned assets instead
    * of merging them in. */
   private loadWinAnimationsInBackground(): void {
+    // Bonus assets — small, but only needed once a Gold Coin bonus triggers. Failures surface
+    // when they're actually awaited (setBonusMode), which degrade gracefully.
+    this.bonusBgTexture = loadBonusBackgroundTexture();
+    this.bonusBgTexture.catch((err) => console.error("Buffalo777: bonus background failed to load", err));
+
     Promise.all([loadWinGifAnimations(), loadWinFrameAnimations()])
       .then(([gifTemplates, frameAnimations]) => {
         if (this.destroyed) {
@@ -261,6 +277,20 @@ export class Buffalo777Scene {
   /** Glow + pulse on the payline symbols (any win) — call with false to stop, e.g. when the next spin starts. */
   setWinGlow(active: boolean): void {
     this.reels.forEach((reel) => (active ? reel.startWinGlow() : reel.stopWinGlow()));
+  }
+
+  /** Swaps the background between the normal art and BonusSpinBg.webp for the free spins bonus. */
+  async setBonusMode(active: boolean): Promise<void> {
+    if (!active) {
+      this.background.texture = this.normalBgTexture;
+      return;
+    }
+    try {
+      const tex = await (this.bonusBgTexture ?? loadBonusBackgroundTexture());
+      if (!this.destroyed) this.background.texture = tex;
+    } catch {
+      /* keep the normal background if the bonus art couldn't load */
+    }
   }
 
   /** Spills a handful of coins out of the ladder sign for whichever payout line just won,
@@ -327,5 +357,6 @@ export class Buffalo777Scene {
     Object.values(this.gifTemplates).forEach((template) => template?.destroy());
     Object.values(this.frameAnimations).forEach((frames) => frames?.forEach((t) => t.destroy(true)));
     this.root.destroy({ children: true });
+    this.bonusBgTexture?.then((t) => t.destroy(true)).catch(() => {});
   }
 }

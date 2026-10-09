@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Sprite, Texture } from "pixi.js";
 import { FruitySymbol } from "../api";
 
 const FILLER_COUNT = 18;
@@ -27,15 +27,37 @@ const WOBBLE_PERIOD_MS = 450;
 
 /** How many stars sweep across the winning cell (see playStarSweep) — raise this for a denser
  * sweep. */
-const STAR_COUNT = 100;
-/** How far above/below the cell's own vertical center a star can land, as a fraction of
- * cellHeight — 0.55 keeps every star within the single winning cell; > 1 lets them spill
- * visibly into the (dimmed) rows above/below for a taller-looking sweep. */
-const STAR_VERTICAL_SPREAD_FRAC = 1.3;
-/** Seconds between each successive star starting its sweep — scales the *total* sweep
- * duration with STAR_COUNT (kept at roughly the original ~0.6s spread by default: 24 * 0.025).
- * Lower this if a bigger STAR_COUNT starts feeling too drawn-out. */
-const STAR_STAGGER_SECONDS = 0.015;
+const STAR_COUNT = 450;
+/** Length of the star ribbon (front star to last star), as a fraction of cellWidth — stars are
+ * scattered randomly along it, so more STAR_COUNT = denser ribbon, not a longer one. */
+const STAR_TRAIL_LENGTH_FRAC = 2.5;
+/** How long the whole ribbon takes to fully pass through the cell, in seconds. */
+export const STAR_SWEEP_SECONDS = 1.82;
+/** The fruit's pulse + rainbow glow start after the star sweep. 0 = exactly when the stars
+ * finish; e.g. 0.4 = start 0.4s before they finish, for a slight overlap/smoother hand-off. */
+export const WIN_GLOW_START_OVERLAP_SECONDS = 0;
+/** Wave height — how far the smooth up/down wave goes above/below the cell's center, as a
+ * fraction of cellHeight (0.5 = touches the top/bottom edge of the winning cell). Each star
+ * gets its own random 50%-150% of this, so the flow looks organic instead of rigid. */
+const STAR_WAVE_AMPLITUDE_FRAC = 0.05;
+/** How many full up-and-down waves fit across one cell width — higher = tighter wave. */
+const STAR_WAVE_PER_CELL = 1.5;
+/** How tall the ribbon is (fraction of cellHeight) — each star gets a random height inside it. */
+const STAR_BAND_HEIGHT_FRAC = 0.68;
+/** Each sparkle's size is a random radius between these two values (px). */
+const STAR_MIN_RADIUS = 9;
+const STAR_MAX_RADIUS = 15;
+/** Per-star speed variation (0.25 = each star moves at 75%-125% of the base speed) — gives the
+ * flow depth, like real particles, instead of one block moving in lockstep. 0 = all identical. */
+const STAR_SPEED_VARIATION = 0.25;
+/** Fraction of sparkles that are bigger "hero" glints (2x size) — the bright flashes that catch
+ * the eye in real slot win effects. */
+const STAR_HERO_FRACTION = 0.06;
+/** How fast each sparkle twinkles (brightness/size flicker), random between these (cycles/sec). */
+const STAR_TWINKLE_MIN_HZ = 1.2;
+const STAR_TWINKLE_MAX_HZ = 3;
+/** Sparkle tints, picked at random — warm gold/white like casino win sparkles. */
+const STAR_COLORS = [0xffffff, 0xfff6d5, 0xffe9a0, 0xffd45c];
 
 /** Full-saturation rainbow color at hue fraction `h` (0-1) — used for the win glow's color
  * cycling, no external color-conversion lib needed for one hue sweep. Mirrors 7 Crystal
@@ -102,6 +124,8 @@ export class Reel {
   /** Built once, lazily, and reused for every win after the first — a static texture, not
    * something redrawn per frame (see buildRainbowGlowTexture). */
   private rainbowGlowTexture: Texture | null = null;
+  /** Shared glint texture for the win star sweep — built lazily, see buildSparkleTexture. */
+  private sparkleTexture: Texture | null = null;
   /** The one-shot star-sweep's own container/timeline — torn down in stopWinEffect() if a
    * new spin interrupts it before it finishes. */
   private starSweepLayer: Container | null = null;
@@ -241,9 +265,11 @@ export class Reel {
     this.visibleCells = keep;
   }
 
-  /** Fires the payline's win treatment: a one-shot star sweep across the winning cell running
-   * at the same time as (not before) a rainbow-cycling halo around the symbol plus a
-   * pulse/wobble — the same treatment for every symbol now (fruit and seven/bar/star/bonus
+  /** Fires the payline's win treatment in sequence: first a one-shot star sweep across the
+   * winning cell, THEN (once the sweep is done — see WIN_GLOW_START_OVERLAP_SECONDS) a
+   * rainbow-cycling halo around the symbol plus a pulse/wobble. If the player spins again
+   * mid-sweep, stopWinAnimation kills the sweep timeline so the glow never starts. Same
+   * treatment for every symbol now (fruit and seven/bar/star/bonus
    * alike; the old fruit-only slash+juice effect was removed per user request). Dimming the
    * above/below rows is handled separately (see dimNonPayline) so every reel dims at the same
    * instant even though this method itself is called staggered, reel-by-reel. The glow/pulse
@@ -255,47 +281,163 @@ export class Reel {
     const sprite = middle?.children[0] as (Sprite & { baseScale: number }) | undefined;
     if (!middle || !sprite) return;
 
-    this.playStarSweep(middle);
-    this.playGlowEffect(middle, sprite);
+    this.playStarSweep(middle, () => this.playGlowEffect(middle, sprite));
   }
 
-  /** One-shot: STAR_COUNT stars sweep left-to-right across the winning cell (spinning, fading
-   * in then out), scattered up to STAR_VERTICAL_SPREAD_FRAC * cellHeight above/below center.
+  /** One-shot "sparkle stream", styled like real slot win sparkles: STAR_COUNT soft glowing
+   * 4-point glints (additive blend, so overlapping ones brighten each other), scattered randomly
+   * inside a ribbon (STAR_TRAIL_LENGTH_FRAC long, STAR_BAND_HEIGHT_FRAC tall), flowing
+   * left-to-right along a smooth shared wave. What keeps it from looking mechanical:
+   *  - each sparkle has its own speed (STAR_SPEED_VARIATION), wave height and wave offset, so
+   *    the stream has depth and drifts organically instead of moving as one rigid block;
+   *  - each one twinkles (size + brightness flicker at its own rate) and slowly turns;
+   *  - they fade in entering the cell and fade out leaving it (no hard pop at the mask edge),
+   *    and the whole stream fades out gracefully at the end;
+   *  - a few bigger "hero" glints (STAR_HERO_FRACTION) catch the eye.
    * Purely decorative — confined to this single cell via the mask each reel's window already
-   * clips to. Runs independently of playGlowEffect now (see startWinEffect) — nothing waits
-   * for this to finish. */
-  private playStarSweep(cell: Container): void {
+   * clips to. Runs independently of playGlowEffect (see startWinEffect) — nothing waits for this. */
+  private playStarSweep(cell: Container, onSweepDone?: () => void): void {
     const layer = new Container();
     cell.addChild(layer);
     this.starSweepLayer = layer;
 
-    const stars: Graphics[] = [];
+    const texture = this.buildSparkleTexture();
+    const w = this.cellWidth;
+    const centerY = this.cellHeight / 2;
+    const amplitude = this.cellHeight * STAR_WAVE_AMPLITUDE_FRAC;
+    const trailLength = w * STAR_TRAIL_LENGTH_FRAC;
+    const startX = -w * 0.15; // front sparkle starts just off the left edge
+    // Far enough that the *last* sparkle (trailLength behind the front one) fully exits on the right.
+    const travel = w * 1.3 + trailLength;
+    const bandHeight = this.cellHeight * STAR_BAND_HEIGHT_FRAC;
+    const rand = (min: number, max: number) => min + Math.random() * (max - min);
+    const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+    const stars: {
+      s: Sprite;
+      baseX: number;
+      baseY: number;
+      speed: number;
+      ampMul: number;
+      wavePhase: number;
+      twinkleHz: number;
+      twinklePhase: number;
+      baseScale: number;
+      baseRot: number;
+      spin: number;
+    }[] = [];
     for (let i = 0; i < STAR_COUNT; i++) {
-      const radius = 9 + Math.random() * 6;
-      const star = new Graphics();
-      star.star(0, 0, 5, radius, radius * 0.45).fill({ color: 0xfff6c8 });
-      star.x = -this.cellWidth * 0.35 - i * 14;
-      star.y = this.cellHeight / 2 + (Math.random() - 0.5) * this.cellHeight * STAR_VERTICAL_SPREAD_FRAC;
-      star.alpha = 0;
-      star.rotation = Math.random() * Math.PI;
-      layer.addChild(star);
-      stars.push(star);
+      const hero = Math.random() < STAR_HERO_FRACTION;
+      const radius = rand(STAR_MIN_RADIUS, STAR_MAX_RADIUS) * (hero ? 2 : 1);
+      const s = new Sprite(texture);
+      s.anchor.set(0.5);
+      s.blendMode = "add";
+      s.tint = STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)];
+      s.alpha = 0;
+      layer.addChild(s);
+      stars.push({
+        s,
+        baseX: startX - Math.random() * trailLength,
+        baseY: (Math.random() - 0.5) * bandHeight,
+        speed: 1 + rand(-STAR_SPEED_VARIATION, STAR_SPEED_VARIATION),
+        ampMul: rand(0.5, 1.5),
+        wavePhase: rand(-0.15, 0.15),
+        twinkleHz: rand(STAR_TWINKLE_MIN_HZ, STAR_TWINKLE_MAX_HZ),
+        twinklePhase: Math.random() * Math.PI * 2,
+        // Texture's glint arms span its full width; scale so the arms reach ~2x the radius.
+        baseScale: (radius * 2.4) / texture.width,
+        baseRot: rand(-0.3, 0.3),
+        spin: rand(-1.2, 1.2),
+      });
     }
 
+    const place = (p: number) => {
+      const t = p * STAR_SWEEP_SECONDS;
+      // Whole stream fades out over the last 15% instead of vanishing on the final frame.
+      const endFade = clamp01((1 - p) / 0.15);
+      for (const st of stars) {
+        const x = st.baseX + travel * st.speed * p;
+        const wave = Math.sin(((x / w) * STAR_WAVE_PER_CELL + st.wavePhase) * Math.PI * 2);
+        const twinkle = 0.5 + 0.5 * Math.sin(t * st.twinkleHz * Math.PI * 2 + st.twinklePhase); // 0..1
+        // Fade in over the first 20% of the cell, out over the last 25% — no hard pop at the edges.
+        const edgeFade = clamp01((x + w * 0.05) / (w * 0.2)) * clamp01((w * 1.05 - x) / (w * 0.25));
+
+        st.s.x = x;
+        st.s.y = centerY + st.baseY + wave * amplitude * st.ampMul;
+        st.s.rotation = st.baseRot + st.spin * t;
+        st.s.scale.set(st.baseScale * (0.7 + 0.45 * twinkle));
+        st.s.alpha = edgeFade * endFade * (0.45 + 0.55 * twinkle);
+      }
+    };
+    place(0);
+
+    const progress = { p: 0 };
     const tl = gsap.timeline({
       onComplete: () => {
         layer.destroy({ children: true });
         if (this.starSweepLayer === layer) this.starSweepLayer = null;
       },
     });
-    stars.forEach((star, i) => {
-      const staggerStart = i * STAR_STAGGER_SECONDS;
-      const targetX = this.cellWidth * 1.35 + i * 14;
-      tl.to(star, { alpha: 1, duration: 0.12 }, staggerStart)
-        .to(star, { x: targetX, rotation: star.rotation + Math.PI * 1.5, duration: 0.85, ease: "power1.inOut" }, staggerStart)
-        .to(star, { alpha: 0, duration: 0.2 }, staggerStart + 0.65);
-    });
+    tl.to(progress, { p: 1, duration: STAR_SWEEP_SECONDS, ease: "none", onUpdate: () => place(progress.p) });
+    // Hand off to the glow/pulse as the sweep finishes. Placed on the timeline (not a
+    // setTimeout) so killing the timeline on a new spin also cancels it.
+    if (onSweepDone) tl.call(onSweepDone, [], Math.max(0, STAR_SWEEP_SECONDS - WIN_GLOW_START_OVERLAP_SECONDS));
     this.starSweepTimeline = tl;
+  }
+
+  /** Builds (once, lazily) the sparkle texture every win-sweep star shares: a classic casino
+   * "glint" — bright white core, soft warm glow, and four long tapered light rays (plus four
+   * faint diagonal ones). White-ish on purpose so each sprite's `tint` can color it. One shared
+   * texture + Sprites is also far cheaper than hundreds of per-star Graphics. */
+  private buildSparkleTexture(): Texture {
+    if (this.sparkleTexture) return this.sparkleTexture;
+
+    const size = 96;
+    const c = size / 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d")!;
+
+    // Soft glow halo.
+    const glow = ctx.createRadialGradient(c, c, 0, c, c, c * 0.55);
+    glow.addColorStop(0, "rgba(255,255,255,0.95)");
+    glow.addColorStop(0.25, "rgba(255,236,170,0.55)");
+    glow.addColorStop(1, "rgba(255,200,80,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+
+    // Tapered light ray from the center out to `len`, rotated by `angle`.
+    const ray = (angle: number, len: number, halfWidth: number, alpha: number) => {
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(angle);
+      const g = ctx.createLinearGradient(0, 0, len, 0);
+      g.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfWidth);
+      ctx.lineTo(len, 0);
+      ctx.lineTo(0, halfWidth);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+    for (let k = 0; k < 4; k++) ray((k * Math.PI) / 2, c * 0.98, 3.2, 1);
+    for (let k = 0; k < 4; k++) ray((k * Math.PI) / 2 + Math.PI / 4, c * 0.45, 1.8, 0.55);
+
+    // Hot white core.
+    const core = ctx.createRadialGradient(c, c, 0, c, c, 7);
+    core.addColorStop(0, "rgba(255,255,255,1)");
+    core.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(c, c, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    this.sparkleTexture = Texture.from(canvas);
+    return this.sparkleTexture;
   }
 
   /** Builds (once, lazily — see rainbowGlowTexture) a soft-edged circular texture showing the
@@ -466,6 +608,10 @@ export class Reel {
     if (this.rainbowGlowTexture) {
       this.rainbowGlowTexture.destroy(true);
       this.rainbowGlowTexture = null;
+    }
+    if (this.sparkleTexture) {
+      this.sparkleTexture.destroy(true);
+      this.sparkleTexture = null;
     }
   }
 }

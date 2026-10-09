@@ -2,7 +2,7 @@ import { Application, Container, Graphics, Texture } from "pixi.js";
 import { AnimatedGIF } from "@pixi/gif";
 import { Reel } from "./Reel";
 import { loadSymbolTextures, loadWinGifAnimations, loadWinFrameAnimations } from "./symbols";
-import { Grid, SizzlingSymbol } from "../api";
+import { Cell, Grid, SizzlingSymbol } from "../api";
 
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
@@ -11,7 +11,8 @@ const REEL_COUNT = 3;
 const ROW_COUNT = 3;
 const REEL_AREA_LEFT = 0.222;
 const REEL_AREA_RIGHT = 0.778;
-const REEL_AREA_TOP = 0.335;
+/** Exported so the Free Games status bar (SizzlingSevensGame.tsx) can sit just above the reels. */
+export const REEL_AREA_TOP = 0.335;
 const REEL_AREA_BOTTOM = 0.875;
 const REEL_GAP_FRAC = 0.032;
 /** Per-reel resting-position offset (fraction of a row) — all 0 (no offset). A prior version
@@ -33,11 +34,11 @@ const BONUS: SizzlingSymbol = "BONUS";
 /** Every symbol a Wild can substitute for — mirrors backend config.ts's WILD_SUBSTITUTES_FOR.
  * Only used here to decide, purely visually, whether a peeked grid is a winner (see
  * isWinningGrid) — the server is still the sole source of truth for what actually gets paid. */
-const WILD_SUBSTITUTES_FOR = new Set<SizzlingSymbol>(["RED_7", "BLUE_7", "BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
+const WILD_SUBSTITUTES_FOR = new Set<Cell>(["RED_7", "BLUE_7", "BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
 /** Mirrors backend config.ts's BAR_FAMILY plus Wild — a line where every symbol is some mix of
  * these (not necessarily identical) still wins via the flat ANY_BAR rule, so isWinningGrid needs
  * to recognize it too or a spin that actually wins could cosmetically land as a "near miss". */
-const ANY_BAR_SET = new Set<SizzlingSymbol>(["BAR", "DOUBLE_BAR", "TRIPLE_BAR", "WILD_2X"]);
+const ANY_BAR_SET = new Set<Cell>(["BAR", "DOUBLE_BAR", "TRIPLE_BAR", "WILD_2X"]);
 const BONUS_TRIGGER_COUNT = 3;
 
 interface ActiveWinVisual {
@@ -111,7 +112,7 @@ export class SizzlingSevensScene {
       );
       reel.view.x = areaLeft + i * (cellWidth + gap);
       reel.view.y = areaTop;
-      reel.showStatic(["BAR", "BAR", "BAR"]);
+      reel.showRandomIdle();
       this.root.addChild(reel.view);
       this.reels.push(reel);
     }
@@ -145,7 +146,8 @@ export class SizzlingSevensScene {
   private drawDebugPaylines(areaLeft: number, areaRight: number, areaTop: number, cellHeight: number): void {
     const lines = new Graphics();
     for (let row = 0; row < ROW_COUNT; row++) {
-      const y = areaTop + (row + 0.5) * cellHeight;
+      // Follows the reels' own (tightened) row pitch — see Reel.ts's ROW_PITCH_SCALE.
+      const y = areaTop + this.reels[0].getRowY(row) + cellHeight / 2;
       lines.moveTo(areaLeft, y).lineTo(areaRight, y);
     }
     lines.stroke({ color: 0xff0000, width: 2, alpha: 0.8 });
@@ -167,7 +169,7 @@ export class SizzlingSevensScene {
 
   showStaticGrid(grid: Grid): void {
     this.clearWinAnimations();
-    grid.forEach((column, i) => this.reels[i].showStatic(column as [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol]));
+    grid.forEach((column, i) => this.reels[i].showStatic(column as [Cell, Cell, Cell]));
   }
 
   /** Starts every reel spinning indefinitely — call once when the player presses Spin. */
@@ -213,7 +215,9 @@ export class SizzlingSevensScene {
    * real settle happen back-to-back with no animation frame between them, so the symbols
    * reported here are guaranteed identical to what was peeked; only the landing's visual
    * cleanliness differs. */
-  async freezeSpin(): Promise<Grid> {
+  async freezeSpin(forceBonus = false): Promise<Grid> {
+    // Testing aid: one BONUS per reel = 3 scatters = guaranteed Free Games trigger.
+    if (forceBonus) this.reels.forEach((reel) => reel.forceLandingSymbol(BONUS));
     const peeked = this.reels.map((reel) => reel.peekStopSymbols());
     const landClean = this.isWinningGrid(peeked);
     return Promise.all(this.reels.map((reel) => reel.stopAndSettle(landClean)));

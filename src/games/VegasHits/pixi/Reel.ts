@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { VegasHitsSymbol } from "../api";
 
 const ROW_COUNT = 3;
-const FILLER_COUNT = 72;
+const FILLER_COUNT = 32;
 const SYMBOL_PADDING = 0;
 const GLOW_PULSE_PERIOD_MS = 1000;
 /** Non-winning symbols fade to this alpha/tint on a win — the "everything but the winner fades
@@ -22,13 +22,13 @@ const SYMBOL_SCALE_BOOST = 1.5;
  * the 3 final resting rows — so this gap is identical before, during, and after a spin; nothing
  * animates or recomputes it separately. Raising SYMBOL_SCALE_BOOST eats back into this gap (a
  * big enough boost can overflow it entirely into the neighboring row), so tune the two together. */
-const ROW_GAP = 10;
+const ROW_GAP = 8;
 /** Chance a filler slot is real (vs. left `null`/empty) *given the previous slot was empty* —
  * see buildFiller. Mirrors 7 Crystal Clover's Reel.ts exactly: two real filler symbols are never
  * placed back-to-back (matching the landed grid's own invariant — a reel's 2 real cells, in its
  * top+bottom state, always have the empty middle row between them), so the scroll-in visually
  * previews the same sparse 2-state shape the reel will actually land in. */
-const FILLER_REAL_CHANCE = 0.5;
+const FILLER_REAL_CHANCE = 1;
 /** Fraction of cellHeight actually used as the vertical distance between consecutive row
  * centers (the payline pitch) — < 1 pulls row 0 (top) and row 2 (bottom) in toward the fixed
  * row 1 (middle, always anchored at the window's true vertical center — see cellY), tightening
