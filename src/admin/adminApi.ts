@@ -521,14 +521,16 @@ function computeFiveXRewindRtpPercent(config: PaytableConfig): number {
  * every other per-game RTP mirror in this file already follows. */
 const SIZZ_SYMBOLS = ["RED_7", "BLUE_7", "BAR", "DOUBLE_BAR", "TRIPLE_BAR", "WILD_2X", "BONUS"] as const;
 type SizzSymbol = (typeof SIZZ_SYMBOLS)[number];
+/** `null` = a blank slot — see sizzDrawGrid. */
+type SizzCell = SizzSymbol | null;
 const SIZZ_WILD: SizzSymbol = "WILD_2X";
 const SIZZ_BONUS: SizzSymbol = "BONUS";
-const SIZZ_WILD_SUB = new Set<SizzSymbol>(["RED_7", "BLUE_7", "BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
+const SIZZ_WILD_SUB = new Set<SizzCell>(["RED_7", "BLUE_7", "BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
 const SIZZ_BAR_FAMILY: SizzSymbol[] = ["BAR", "DOUBLE_BAR", "TRIPLE_BAR"];
 /** A payline where every symbol is a mix of SIZZ_BAR_FAMILY (not necessarily identical — Wild
  * substitutes in same as everywhere else) still wins, just at this flat rate rather than one of
  * the 3 higher exact-match BAR payouts above (see sizzEvaluateLine's candidateC). */
-const SIZZ_ANY_BAR_SET = new Set<SizzSymbol>([...SIZZ_BAR_FAMILY, "WILD_2X"]);
+const SIZZ_ANY_BAR_SET = new Set<SizzCell>([...SIZZ_BAR_FAMILY, "WILD_2X"]);
 const SIZZ_ANY_BAR_PAYOUT = 5;
 /** Mirrors backend config.ts's DEFAULT_PAYTABLE — see its comment for why these are ~17.1x down
  * from the originally-requested round numbers (RED_7=250, BLUE_7=100, TRIPLE_BAR=50,
@@ -573,7 +575,7 @@ const SIZZ_MYSTERY_WEIGHT = 20;
 
 type SizzPaytable = Record<Exclude<SizzSymbol, "WILD_2X">, number>;
 type SizzPureWild = Record<1 | 2 | 3, number>;
-type SizzGrid = SizzSymbol[][];
+type SizzGrid = SizzCell[][];
 
 function sizzMulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -598,7 +600,7 @@ function sizzEvaluateLine(
   let candidateA = 0;
   if (leadingWilds < 3) {
     const winSym = symbols[leadingWilds];
-    if (winSym !== SIZZ_BONUS && SIZZ_WILD_SUB.has(winSym)) {
+    if (winSym !== null && winSym !== SIZZ_BONUS && SIZZ_WILD_SUB.has(winSym)) {
       let matchCount = 0;
       let wildCount = 0;
       for (let i = 0; i < 3; i++) {
@@ -648,11 +650,16 @@ function sizzWeightedSymbol(tiers: TierRow[], rng: () => number): SizzSymbol {
   return tiers[tiers.length - 1].key as SizzSymbol;
 }
 
+/** Mirrors the game's reel strip, which strictly alternates symbol / blank (see
+ * games/SizzlingSevens/pixi/Reel.ts) — so each reel lands with equal odds on either 1 symbol in
+ * the MIDDLE row or 2 symbols on TOP+BOTTOM, never 3. */
 function sizzDrawGrid(tiers: TierRow[], rng: () => number): SizzGrid {
   const grid: SizzGrid = [];
   for (let reel = 0; reel < 3; reel++) {
-    const col: SizzSymbol[] = [];
-    for (let row = 0; row < 3; row++) col.push(sizzWeightedSymbol(tiers, rng));
+    const col: SizzCell[] =
+      rng() < 0.5
+        ? [null, sizzWeightedSymbol(tiers, rng), null]
+        : [sizzWeightedSymbol(tiers, rng), null, sizzWeightedSymbol(tiers, rng)];
     grid.push(col);
   }
   return grid;
@@ -687,6 +694,9 @@ const SIZZ_SIMS = 200_000;
  * needs to be good enough to land within the admin page's tolerance, not exact. */
 const SIZZ_SEARCH_SIMS = 15_000;
 const SIZZ_MAX_FREE_SPINS = 500;
+/** Mirrors SizzlingSevensGame.tsx's FREE_GAMES_MIN_WIN_X — each Free Games round pays at least a
+ * random [min, max] x the bet in total. In this sim's units the bet is SIZZ_LINE_COST. */
+const SIZZ_FREE_GAMES_MIN_WIN_X: [number, number] = [3, 4];
 
 export interface SizzlingSevensStats {
   rtpPercent: number;
@@ -725,6 +735,7 @@ export function computeSizzlingSevensStats(config: PaytableConfig, sims: number 
       let remaining = award.freeSpins;
       let pool = award.multiplierPool;
       let played = 0;
+      let roundTotal = 0;
       while (remaining > 0 && played < SIZZ_MAX_FREE_SPINS) {
         remaining--;
         played++;
@@ -732,12 +743,16 @@ export function computeSizzlingSevensStats(config: PaytableConfig, sims: number 
         const freeMultiplier = pool.length > 0 ? pool[Math.floor(rng() * pool.length)] : 1;
         const freeEv = sizzCalculateSpinWin(freeGrid, paytable, pureWild, freeMultiplier);
         total += freeEv.finalWin;
+        roundTotal += freeEv.finalWin;
         if (freeEv.triggeredFreeGames) {
           award = sizzTriggerFreeGames(rng);
           remaining += award.freeSpins;
           pool = award.multiplierPool;
         }
       }
+      const [minX, maxX] = SIZZ_FREE_GAMES_MIN_WIN_X;
+      const floor = (minX + rng() * (maxX - minX)) * SIZZ_LINE_COST;
+      if (roundTotal < floor) total += floor - roundTotal;
     }
   }
   return { rtpPercent: (total / SIZZ_LINE_COST / sims) * 100, lossPercent: (lossCount / sims) * 100 };
@@ -899,8 +914,7 @@ type VhGrid = (VhSymbol | null)[][];
 
 /** A payline is exactly 3 stops. Up to 3 candidates, highest wins — mirrors
  * games/VegasHits/winCalc.ts's evaluatePayline exactly: A) Wild(s) complete an actual matching
- * real symbol (that symbol's payout x1/oneCompleteMultiplier/twoCompleteMultiplier); B) a
- * "pure" Wild count (1/2/3 Wilds present) — a flat payout regardless of the rest of the line;
+ * real symbol (that symbol's payout x1/oneCompleteMultiplier/twoCompleteMultiplier);
  * C) 0 Wilds, but the 3 real symbols don't all match — a flat anyMixBet. Returns
  * [finalWin, involvesWild]. */
 function vhEvaluateLine(grid: VhGrid, line: [number, number, number], paytable: VhPaytable, wildRules: VhWildRules): [number, boolean] {
@@ -917,12 +931,9 @@ function vhEvaluateLine(grid: VhGrid, line: [number, number, number], paytable: 
     candidateA = paytable[nonWild[0] as Exclude<VhSymbol, "WILD" | "BONUS">] * mult;
   }
 
-  const candidateB: number | null =
-    wildCount === 1 ? wildRules.onePureBet : wildCount === 2 ? wildRules.twoPureBet : wildCount === 3 ? wildRules.threePureBet : null;
-
   const candidateC: number | null = wildCount === 0 && nonWild.length > 0 && !nonWild.every((s) => s === nonWild[0]) ? wildRules.anyMixBet : null;
 
-  const candidates = [candidateA, candidateB, candidateC].filter((c): c is number => c !== null);
+  const candidates = [candidateA, candidateC].filter((c): c is number => c !== null);
   if (candidates.length === 0) return [0, false];
   return [Math.max(...candidates), wildCount > 0];
 }
@@ -943,6 +954,12 @@ function vhCalculateSpinWin(
     if (involvesWild) wildTotal += win;
     else nonWildTotal += win;
   }
+
+  // Wilds also pay wherever they land on screen, by count (1/2/3+) — mirrors
+  // games/VegasHits/api.ts's wildScatterPayout. Not Chili-multiplied, like any Wild win.
+  let wildCount = 0;
+  for (const col of grid) for (const s of col) if (s === VH_WILD) wildCount++;
+  if (wildCount > 0) wildTotal += wildCount === 1 ? wildRules.onePureBet : wildCount === 2 ? wildRules.twoPureBet : wildRules.threePureBet;
 
   let scatterCount = 0;
   for (const col of grid) for (const s of col) if (s === VH_BONUS) scatterCount++;

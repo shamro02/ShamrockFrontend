@@ -18,6 +18,13 @@ const SYMBOL_FILES: Record<BuffaloSymbol, string> = {
   COIN: "Coin.webp",
 };
 
+/** Symbols whose art is trimmed to its visible pixels and then stretched to fill the reel cell
+ * edge to edge (instead of contain-fit, which leaves side gaps for near-square art in the wider
+ * cells). Add more symbols here if their art should fill the cell too. */
+export const FILL_CELL_SYMBOLS: Partial<Record<BuffaloSymbol, true>> = {
+  BULL: true,
+};
+
 /** Symbols with a bonus win animation — plays in place of the static image on the payline
  * cell when that symbol lands as part of a win. Add more here as more .gifs are provided. */
 const WIN_GIF_FILES: Partial<Record<BuffaloSymbol, string>> = {
@@ -31,10 +38,42 @@ const WIN_GIF_FILES: Partial<Record<BuffaloSymbol, string>> = {
 /** Symbols whose bonus win animation is a numbered sequence of PNG frames (1.png, 2.png, ...)
  * in its own folder, played as a PIXI.AnimatedSprite instead of a decoded .gif — add more here
  * as more frame sets are provided. Takes priority over WIN_GIF_FILES for the same symbol. */
-const WIN_FRAME_SETS: Partial<Record<BuffaloSymbol, { dir: string; frameCount: number }>> = {
+type FrameSetSpec = {
+  dir: string;
+  frameCount: number;
+  /** File name for 0-based frame index `i` — defaults to `${i + 1}.png`. */
+  fileName?: (i: number) => string;
+};
+
+const WIN_FRAME_SETS: Partial<Record<BuffaloSymbol, FrameSetSpec>> = {
   TEN: { dir: "10 symbole sprite", frameCount: 22 },
   JACK: { dir: "J symbole sprite", frameCount: 20 },
   KING: { dir: "K symbole sprite", frameCount: 23 },
+  BULL: { dir: "bull", frameCount: 70, fileName: (i) => `bull_${String(i).padStart(5, "0")}.webp` },
+};
+
+/** Symbols whose frame animation plays once from frame 0 as an intro, then loops only from this
+ * frame index to the last one (instead of looping the whole set) until the win glow stops. */
+export const WIN_FRAME_LOOP_START: Partial<Record<BuffaloSymbol, number>> = {
+  BULL: 20,
+};
+
+/** Source-pixel rect of the gold card inside each frame (frames are padded squares with the card
+ * offset right/bottom and horns sticking out above it). When set, the animation is scaled so this
+ * card — not the whole padded frame — fills the reel column, and it's left unmasked so the horns
+ * can pop out above the payline row instead of being clipped. */
+export const WIN_FRAME_CONTENT_RECT: Partial<Record<BuffaloSymbol, { x: number; y: number; w: number; h: number }>> = {
+  BULL: { x: 94, y: 187, w: 935, h: 888 },
+};
+
+/** Symbols whose win animation shows without the yellow glow backdrop/pulsing border. */
+export const WIN_FRAME_NO_GLOW: Partial<Record<BuffaloSymbol, true>> = {
+  BULL: true,
+};
+
+/** Per-symbol AnimatedSprite speed override (default 0.2 in Reel.ts). */
+export const WIN_FRAME_SPEED: Partial<Record<BuffaloSymbol, number>> = {
+  BULL: 0.4,
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -48,7 +87,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 /** Strips near-white pixels to transparent — matches the technique already proven for
  * Shamrock Spin/Cash Machine's source art, which ships on opaque white/near-white cards. */
-async function loadChromaKeyedTexture(url: string): Promise<Texture> {
+async function loadChromaKeyedTexture(url: string, trim = false): Promise<Texture> {
   const img = await loadImage(url);
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
@@ -63,13 +102,36 @@ async function loadChromaKeyedTexture(url: string): Promise<Texture> {
   }
   ctx.putImageData(imageData, 0, 0);
 
+  if (trim) {
+    // Crop away fully transparent margins so only the visible art gets scaled into the cell.
+    let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (d[(y * canvas.width + x) * 4 + 3] > 10) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX >= minX && maxY >= minY) {
+      const trimmed = document.createElement("canvas");
+      trimmed.width = maxX - minX + 1;
+      trimmed.height = maxY - minY + 1;
+      trimmed.getContext("2d")!.drawImage(canvas, -minX, -minY);
+      return Texture.from(trimmed);
+    }
+  }
+
   return Texture.from(canvas);
 }
 
 export async function loadSymbolTextures(): Promise<Record<BuffaloSymbol, Texture>> {
   const entries = await Promise.all(
     (Object.entries(SYMBOL_FILES) as [BuffaloSymbol, string][]).map(
-      async ([symbol, file]) => [symbol, await loadChromaKeyedTexture(`${ASSET_BASE}/${file}`)] as const
+      async ([symbol, file]) =>
+        [symbol, await loadChromaKeyedTexture(`${ASSET_BASE}/${file}`, !!FILL_CELL_SYMBOLS[symbol])] as const
     )
   );
   return Object.fromEntries(entries) as Record<BuffaloSymbol, Texture>;
@@ -77,6 +139,12 @@ export async function loadSymbolTextures(): Promise<Record<BuffaloSymbol, Textur
 
 export async function loadBackgroundTexture(): Promise<Texture> {
   const img = await loadImage(`${ASSET_BASE}/bg.webp`);
+  return Texture.from(img);
+}
+
+/** Background shown for the whole Gold Coin free spins bonus (same layout as bg.webp). */
+export async function loadBonusBackgroundTexture(): Promise<Texture> {
+  const img = await loadImage(`${ASSET_BASE}/BonusSpinBg.webp`);
   return Texture.from(img);
 }
 
@@ -106,10 +174,10 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<BuffaloSymb
   return Object.fromEntries(entries.filter(([, template]) => template)) as Partial<Record<BuffaloSymbol, AnimatedGIF>>;
 }
 
-async function loadFrameSet({ dir, frameCount }: { dir: string; frameCount: number }): Promise<Texture[]> {
+async function loadFrameSet({ dir, frameCount, fileName }: FrameSetSpec): Promise<Texture[]> {
   return Promise.all(
     Array.from({ length: frameCount }, async (_, i) => {
-      const img = await loadImage(`${ASSET_BASE}/${dir}/${i + 1}.png`);
+      const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.png`}`);
       return Texture.from(img);
     })
   );
@@ -121,7 +189,7 @@ async function loadFrameSet({ dir, frameCount }: { dir: string; frameCount: numb
  * decoded, an AnimatedSprite is just a thin player around them). */
 export async function loadWinFrameAnimations(): Promise<Partial<Record<BuffaloSymbol, Texture[]>>> {
   const entries = await Promise.all(
-    (Object.entries(WIN_FRAME_SETS) as [BuffaloSymbol, { dir: string; frameCount: number }][]).map(
+    (Object.entries(WIN_FRAME_SETS) as [BuffaloSymbol, FrameSetSpec][]).map(
       async ([symbol, spec]) => {
         // Same per-symbol isolation as loadWinGifAnimations above — a single bad/missing frame
         // (e.g. frameCount drifting out of sync with what's actually in the folder) only drops

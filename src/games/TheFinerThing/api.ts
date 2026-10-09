@@ -1,5 +1,5 @@
 /**
- * The Finer Thing's RNG, paytable, and balance are all computed entirely in the browser — RTP and
+ * Final Thing's RNG, paytable, and balance are all computed entirely in the browser — RTP and
  * odds are configured client-side (see the RTP control below) and every spin resolves locally, on
  * the same tick, instead of over the network. Everything below (other than `logSpinResult`) is a
  * faithful port of what used to live in `backEnd/src/games/TheFinerThing/{config,winCalc,engine}.ts`
@@ -14,7 +14,7 @@
  *
  * The one exception is `logSpinResult`: a write-only, fire-and-forget call to a minimal backend
  * endpoint (`backEnd/src/games/TheFinerThing/routes.ts`) that just records the already-decided
- * result into the same `SpinHistory` collection every other game uses, so The Finer Thing spins
+ * result into the same `SpinHistory` collection every other game uses, so Final Thing spins
  * show up in the admin dashboard (Earnings, Player Detail, Live Feed) like every other game's. It
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
@@ -560,7 +560,7 @@ export async function getTheFinerThingConfig(): Promise<TheFinerThingConfigRespo
   return {
     meta: {
       id: "the-finer-thing",
-      name: "The Finer Thing",
+      name: "Final Thing",
       description: "Classic 5-reel, 15-line luxury-themed slot with a Coin scatter and free spins",
       minBet: BET_LEVELS[0],
       maxBet: BET_LEVELS[BET_LEVELS.length - 1],

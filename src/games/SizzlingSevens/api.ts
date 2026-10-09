@@ -35,9 +35,9 @@ import {
   LINE_COST,
   BET_LEVELS,
 } from "./config";
-import { Grid, Paytable, PureWildPayout, calculateSpinWin, triggerFreeGames, pickFreeSpinMultiplier } from "./winCalc";
+import { Cell, Grid, Paytable, PureWildPayout, calculateSpinWin, triggerFreeGames, pickFreeSpinMultiplier } from "./winCalc";
 
-export type { SizzlingSymbol, Grid };
+export type { SizzlingSymbol, Cell, Grid };
 
 export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
@@ -311,9 +311,11 @@ export async function getSizzlingSevensConfig(): Promise<SizzlingSevensConfigRes
 export async function logSpinResult(params: {
   betAmount: number;
   winAmount: number;
-  reelSymbols: SizzlingSymbol[][];
+  reelSymbols: Cell[][];
   balanceAfter: number;
   tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/sizzling-7s/spin-log", params);
+  // The backend's validator only accepts symbol strings, so blank slots are logged as "EMPTY".
+  const reelSymbols = params.reelSymbols.map((reel) => reel.map((s) => s ?? "EMPTY"));
+  await apiClient.post("/api/games/sizzling-7s/spin-log", { ...params, reelSymbols });
 }

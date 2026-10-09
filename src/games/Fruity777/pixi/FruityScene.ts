@@ -1,7 +1,7 @@
 import gsap from "gsap";
-import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { AnimatedSprite, Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { FruitySymbol, PayoutRow } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture } from "./symbols";
+import { loadSymbolTextures, loadBackgroundTexture, loadFairyFrames } from "./symbols";
 import { Reel } from "./Reel";
 import { COIN_COLOR, COIN_SHINE_COLOR } from "./effects";
 
@@ -82,6 +82,21 @@ const PULSE_CYCLES = 10;
  * user request: 0.5s apart), instead of all 3 glowing in perfect unison. */
 const WIN_EFFECT_STAGGER_MS = 200;
 
+/** The animated fairy hovering to the right of the reels, over the spot where bg.png has her
+ * painted. Position/size are in canvas px (1920x1080) — FAIRY_X/FAIRY_Y is the frame's
+ * top-left corner. Tweak these to line her up. */
+const FAIRY_X = 1575;
+const FAIRY_Y = 440;
+/** Scale of the fairy-opt frames (527x750 each) — 0.65 ≈ the painted fairy's size. */
+const FAIRY_SCALE = 0.65;
+/** Flipbook speed (frames per second) of the 27-frame wing/fly loop. */
+const FAIRY_FPS = 24;
+/** Gentle hover so she "flies in place": up/down distance (px) and one up-down cycle (s). */
+const FAIRY_HOVER_PX = 10;
+const FAIRY_HOVER_SECONDS = 2.4;
+/** Small side-to-side tilt while hovering, in radians (~1.5°). 0 = no tilt. */
+const FAIRY_TILT_RADIANS = 0.025;
+
 interface SidebarRow {
   symbol: FruitySymbol;
   container: Container;
@@ -102,15 +117,20 @@ export class FruityScene {
   private root: Container;
   private sidebarRows: SidebarRow[] = [];
   private coinLayer: Container;
+  private fairy: AnimatedSprite;
 
   private constructor(
     app: Application,
     background: Sprite,
-    textures: Awaited<ReturnType<typeof loadSymbolTextures>>
+    textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
+    fairyFrames: Texture[]
   ) {
     this.root = new Container();
     app.stage.addChild(this.root);
     this.root.addChild(background);
+
+    this.fairy = this.buildFairy(fairyFrames);
+    this.root.addChild(this.fairy);
 
     const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
     const windowTop = WINDOW_TOP_FRAC * app.screen.height;
@@ -140,6 +160,27 @@ export class FruityScene {
     this.root.addChild(this.coinLayer);
 
     this.buildSidebar(app, textures);
+  }
+
+  /** Loops the fly animation forever and adds a slow hover (bob + tilt) on top, so she keeps
+   * flying in place at her spot instead of standing still. Pivot is her center so the tilt
+   * rocks around her body, not a corner. */
+  private buildFairy(frames: Texture[]): AnimatedSprite {
+    const fairy = new AnimatedSprite(frames);
+    fairy.anchor.set(0.5);
+    fairy.scale.set(FAIRY_SCALE);
+    fairy.x = FAIRY_X + fairy.width / 2;
+    fairy.y = FAIRY_Y + fairy.height / 2;
+    fairy.animationSpeed = FAIRY_FPS / 60;
+    fairy.loop = true;
+    fairy.play();
+
+    gsap.to(fairy, { y: fairy.y - FAIRY_HOVER_PX, duration: FAIRY_HOVER_SECONDS / 2, ease: "sine.inOut", yoyo: true, repeat: -1 });
+    if (FAIRY_TILT_RADIANS) {
+      fairy.rotation = -FAIRY_TILT_RADIANS;
+      gsap.to(fairy, { rotation: FAIRY_TILT_RADIANS, duration: FAIRY_HOVER_SECONDS * 0.8, ease: "sine.inOut", yoyo: true, repeat: -1 });
+    }
+    return fairy;
   }
 
   private buildSidebar(app: Application, textures: Record<FruitySymbol, Texture>): void {
@@ -199,11 +240,15 @@ export class FruityScene {
   }
 
   static async create(app: Application): Promise<FruityScene> {
-    const [background, textures] = await Promise.all([loadBackgroundTexture(), loadSymbolTextures()]);
+    const [background, textures, fairyFrames] = await Promise.all([
+      loadBackgroundTexture(),
+      loadSymbolTextures(),
+      loadFairyFrames(),
+    ]);
     const bgSprite = new Sprite(background);
     bgSprite.width = app.screen.width;
     bgSprite.height = app.screen.height;
-    return new FruityScene(app, bgSprite, textures);
+    return new FruityScene(app, bgSprite, textures, fairyFrames);
   }
 
   /** Fills in each sidebar row with the actual amount that combo currently pays (payout ×
@@ -227,10 +272,15 @@ export class FruityScene {
 
   /** Spins all reels and lands on the given result. Resolves once every reel has stopped.
    * All 3 reels start scrolling at the same instant; the staggered stop (each landing
-   * progressively later) comes from the increasing duration per reel index. */
-  async spin(reelsResult: [FruitySymbol, FruitySymbol, FruitySymbol][], onReelLand?: (index: number) => void): Promise<void> {
+   * progressively later) comes from the increasing duration per reel index. `fast` (the
+   * FAST spin toggle) runs the same animation in well under half the time. */
+  async spin(
+    reelsResult: [FruitySymbol, FruitySymbol, FruitySymbol][],
+    onReelLand?: (index: number) => void,
+    fast = false
+  ): Promise<void> {
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], 900 + i * 350, 0).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], fast ? 380 + i * 140 : 900 + i * 350, 0).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }
@@ -327,6 +377,8 @@ export class FruityScene {
   }
 
   destroy(): void {
+    gsap.killTweensOf(this.fairy);
+    this.fairy.stop();
     this.winEffectStartTimeouts.forEach((id) => window.clearTimeout(id));
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });

@@ -1,6 +1,7 @@
 import { AnimatedSprite, BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { AnimatedGIF } from "@pixi/gif";
 import { BuffaloSymbol } from "../api";
+import { FILL_CELL_SYMBOLS, WIN_FRAME_CONTENT_RECT, WIN_FRAME_LOOP_START, WIN_FRAME_NO_GLOW, WIN_FRAME_SPEED } from "./symbols";
 
 /** A win-animation player over a payline cell — either a decoded .gif clone or an AnimatedSprite
  * built from a symbol's own frame-PNG set (see Buffalo777Scene's frameAnimations). Both expose
@@ -15,6 +16,9 @@ const SYMBOL_PADDING = 0;
  * spinTo(). Must be >= 3 (the 3 target cells alone take up that much travel). */
 const DEFAULT_DECEL_CELLS = 3;
 const GLOW_PULSE_PERIOD_MS = 520;
+/** Yellow glow backdrop + pulsing gold border (and the symbol's pulse) around a winning payline
+ * symbol. Off for the whole game — wins still show via the dimmed rows and win animations. */
+const SHOW_WIN_GLOW = false;
 /** How dim the non-payline (above/below) rows go while the payline is celebrating a win. */
 const NON_PAYLINE_DIM_ALPHA = 0.32;
 /** Dev/debug aid only — draws a red rectangle around every cell's own cellWidth x cellHeight box
@@ -141,9 +145,17 @@ export class Reel {
     sprite.anchor.set(0.5);
     const maxW = this.cellWidth - SYMBOL_PADDING * 2;
     const maxH = this.cellHeight - SYMBOL_PADDING * 2;
-    const scale = Math.min(maxW / sprite.texture.width, maxH / sprite.texture.height);
-    sprite.scale.set(scale);
-    (sprite as Sprite & { baseScale: number }).baseScale = scale;
+    let scaleX: number;
+    let scaleY: number;
+    if (FILL_CELL_SYMBOLS[symbol]) {
+      // Stretch to fill the whole cell edge to edge.
+      scaleX = maxW / sprite.texture.width;
+      scaleY = maxH / sprite.texture.height;
+    } else {
+      scaleX = scaleY = Math.min(maxW / sprite.texture.width, maxH / sprite.texture.height);
+    }
+    sprite.scale.set(scaleX, scaleY);
+    Object.assign(sprite, { baseScaleX: scaleX, baseScaleY: scaleY });
     sprite.x = this.cellWidth / 2;
     sprite.y = slotHeight / 2;
     cell.addChild(sprite);
@@ -370,6 +382,24 @@ export class Reel {
    * meant to read as a deliberately bigger celebration on top of the payline, unlike the plain
    * resting symbol (see buildCell), which always stays the same size everywhere. */
   private attachWinAnimation(middle: Container, winAnim: WinAnimation): void {
+    const content = WIN_FRAME_CONTENT_RECT[middle.label as BuffaloSymbol];
+    if (content) {
+      // Fit the card itself (not the padded frame) to the column and center it in the payline
+      // row; anything outside the card (the horns) overflows the row unmasked.
+      const tex = winAnim.texture;
+      winAnim.anchor.set((content.x + content.w / 2) / tex.width, (content.y + content.h / 2) / tex.height);
+      const scale = Math.min(this.cellWidth / content.w, this.middleRowHeight / content.h);
+      winAnim.scale.set(scale);
+      winAnim.x = this.cellWidth / 2;
+      winAnim.y = this.middleRowHeight / 2;
+      middle.addChild(winAnim);
+      // Keep the payline row above the top row so the overflowing horns aren't covered by it.
+      middle.parent?.setChildIndex(middle, middle.parent.children.length - 1);
+      winAnim.play();
+      this.activeWinAnimation = winAnim;
+      return;
+    }
+
     winAnim.anchor.set(0.5);
     const maxW = this.cellWidth - SYMBOL_PADDING * 2;
     const maxH = this.middleRowHeight - SYMBOL_PADDING * 2;
@@ -390,7 +420,7 @@ export class Reel {
   startWinGlow(): void {
     this.stopWinGlow();
     const middle = this.visibleCells[1];
-    const sprite = middle?.children[0] as (Sprite & { baseScale: number }) | undefined;
+    const sprite = middle?.children[0] as (Sprite & { baseScaleX: number; baseScaleY: number }) | undefined;
     if (!middle || !sprite) return;
 
     if (this.visibleCells[0]) this.visibleCells[0].alpha = NON_PAYLINE_DIM_ALPHA;
@@ -404,9 +434,18 @@ export class Reel {
     if (frames) {
       // A fresh player around the already-decoded frame textures (cheap — no per-frame
       // decode, unlike parsing a raw .gif) instead of re-loading the PNG sequence.
-      winAnim = new AnimatedSprite(frames);
-      winAnim.loop = true;
-      winAnim.animationSpeed = 0.2;
+      const frameAnim = new AnimatedSprite(frames);
+      frameAnim.animationSpeed = WIN_FRAME_SPEED[symbol] ?? 0.2;
+      const loopStart = WIN_FRAME_LOOP_START[symbol];
+      if (loopStart !== undefined && loopStart < frames.length - 1) {
+        // Play the full set once from frame 0 as an intro, then keep looping only
+        // loopStart..last until stopWinGlow() (next spin) swaps the static symbol back in.
+        frameAnim.loop = false;
+        frameAnim.onComplete = () => frameAnim.gotoAndPlay(loopStart);
+      } else {
+        frameAnim.loop = true;
+      }
+      winAnim = frameAnim;
     } else if (template) {
       // Clone reuses the template's already-decoded frames (cheap) instead of re-parsing
       // the raw GIF file (expensive — this art is ~9MB/161 frames, would otherwise freeze
@@ -415,7 +454,13 @@ export class Reel {
       winAnim.loop = true;
     }
 
-    if (winAnim) {
+    const noGlow = !!winAnim && !!WIN_FRAME_NO_GLOW[symbol];
+    const unmasked = !!winAnim && !!WIN_FRAME_CONTENT_RECT[symbol];
+
+    if (winAnim && unmasked) {
+      sprite.visible = false;
+      this.attachWinAnimation(middle, winAnim);
+    } else if (winAnim) {
       // Exactly the cell's own bounds — matches attachWinAnimation's contain-fit sizing, which
       // never overflows this rect in the first place (unlike the old cover-fit approach, this
       // mask is no longer doing any real cropping — it's just a safety backstop).
@@ -428,6 +473,8 @@ export class Reel {
       sprite.visible = false;
       this.attachWinAnimation(middle, winAnim);
     }
+
+    if (noGlow || !SHOW_WIN_GLOW) return;
 
     // Widened past the plain vertical outset whenever this reel has neighbors (columnGapPx > 0)
     // so the backdrop/border bleed across the COLUMN_GAP strip between reels and fully cover it,
@@ -474,7 +521,7 @@ export class Reel {
       );
       border.stroke({ color: 0xffd700, width: 3 + pulse * 3, alpha: 0.7 + pulse * 0.3 });
 
-      sprite.scale.set(sprite.baseScale * (1 + pulse * 0.09));
+      sprite.scale.set(sprite.baseScaleX * (1 + pulse * 0.09), sprite.baseScaleY * (1 + pulse * 0.09));
       sprite.tint = pulse > 0.5 ? 0xfff2c0 : 0xffffff;
       this.glowRafId = requestAnimationFrame(animate);
     };
@@ -503,10 +550,10 @@ export class Reel {
     }
     this.visibleCells.forEach((cell) => {
       cell.alpha = 1;
-      const sprite = cell.children[0] as (Sprite & { baseScale: number }) | undefined;
+      const sprite = cell.children[0] as (Sprite & { baseScaleX: number; baseScaleY: number }) | undefined;
       if (sprite) {
         sprite.visible = true;
-        sprite.scale.set(sprite.baseScale);
+        sprite.scale.set(sprite.baseScaleX, sprite.baseScaleY);
         sprite.tint = 0xffffff;
       }
     });

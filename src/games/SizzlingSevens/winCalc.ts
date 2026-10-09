@@ -21,8 +21,12 @@ import {
   FreeGamesAward,
 } from "./config";
 
-/** grid[reelIndex][rowIndex] — row 0 = TOP, 1 = MIDDLE, 2 = BOTTOM. */
-export type Grid = SizzlingSymbol[][];
+/** grid[reelIndex][rowIndex] — row 0 = TOP, 1 = MIDDLE, 2 = BOTTOM. `null` = an empty (blank)
+ * slot: every reel lands showing either 1 symbol on the MIDDLE row or 2 on TOP+BOTTOM (see
+ * pixi/Reel.ts's alternating symbol/blank strip), so a blank never matches anything — any
+ * payline crossing one simply can't pay. */
+export type Cell = SizzlingSymbol | null;
+export type Grid = Cell[][];
 
 export type Paytable = Record<Exclude<SizzlingSymbol, "WILD_2X">, number>;
 
@@ -53,17 +57,17 @@ export interface SpinEvaluation {
 
 type PayingSymbol = Exclude<SizzlingSymbol, "WILD_2X">;
 const WILD_SUB_SET = new Set<SizzlingSymbol>(WILD_SUBSTITUTES_FOR);
-function isPayingSymbol(s: SizzlingSymbol): s is PayingSymbol {
-  return s !== BONUS_SYMBOL && WILD_SUB_SET.has(s);
+function isPayingSymbol(s: Cell): s is PayingSymbol {
+  return s !== null && s !== BONUS_SYMBOL && WILD_SUB_SET.has(s);
 }
 
 /** BAR_FAMILY plus Wild (Wild substitutes into the ANY_BAR mix same as it does everywhere
  * else) — a line where every symbol is in this set counts for ANY_BAR_PAYOUT (see
  * evaluatePayline's candidateC), whether or not the 3 BAR symbols actually match each other. */
-const ANY_BAR_SET = new Set<SizzlingSymbol>([...BAR_FAMILY, WILD_SYMBOL]);
+const ANY_BAR_SET = new Set<Cell>([...BAR_FAMILY, WILD_SYMBOL]);
 
 /** Reads the 3 symbols a payline passes through, one per reel. */
-function symbolsOnLine(grid: Grid, line: readonly [number, number, number]): SizzlingSymbol[] {
+function symbolsOnLine(grid: Grid, line: readonly [number, number, number]): Cell[] {
   return line.map((row, reel) => grid[reel][row]);
 }
 
@@ -165,7 +169,7 @@ export function evaluatePayline(
     const positions: [number, number][] = line.map((row, reel) => [reel, row]);
     candidateC = {
       lineNumber,
-      symbol: symbols[0],
+      symbol: symbols[0] as SizzlingSymbol,
       matchCount: 3,
       basePayout: ANY_BAR_PAYOUT,
       wildCount: symbols.filter((s) => s === WILD_SYMBOL).length,

@@ -60,7 +60,7 @@ function inputClass(invalid = false): string {
 }
 
 /**
- * The Finer Thing is a fully offline, client-side test game (no backend) — this tab is its own
+ * Final Thing is a fully offline, client-side test game (no backend) — this tab is its own
  * separate RTP control, built the same way AdminLifeOfLuxuryRtpPage.tsx works (this game is a
  * replica of Life of Luxury under a new name/id), splitting reel-strip weight (`tiers`) and
  * payout (`symbolPayouts`) into two independent tables, plus a scatter-rules and
@@ -126,8 +126,8 @@ export function AdminTheFinerThingRtpPage() {
   return (
     <div>
       <AdminPageHeader
-        title="The Finer Thing RTP"
-        description="The Finer Thing is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        title="Final Thing RTP"
+        description="Final Thing is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
       <div className="max-w-3xl space-y-5">

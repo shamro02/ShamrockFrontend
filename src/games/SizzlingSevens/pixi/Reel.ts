@@ -1,16 +1,22 @@
 import { AnimatedSprite, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { AnimatedGIF } from "@pixi/gif";
-import { SizzlingSymbol } from "../api";
+import { Cell, SizzlingSymbol } from "../api";
 import { getWinFrameAnimationSpeed } from "./symbols";
 
 const ROW_COUNT = 3;
-const SYMBOL_PADDING = 2;
+const SYMBOL_PADDING = 1;
 /** Extra spacing between consecutive symbol positions on the strip, on top of cellHeight.
  * Kept at 0 (unlike Crazy777's Reel, which uses this for a "peek past the window edge"
  * cylindrical-wheel look) — this game is a flat 3x3 grid, and Scene.ts's win-highlight boxes
  * assume plain `rowIndex * cellHeight` spacing with no gap, so any nonzero value here would
  * make the rendered symbols drift out of alignment with their own highlight boxes and frame. */
 const ROW_GAP_PX = 0;
+/** Distance between consecutive row centers as a fraction of cellHeight (1 = the original even
+ * spacing). < 1 pulls TOP/BOTTOM in toward MIDDLE, which stays anchored at the window's true
+ * center (see stripHolder) — that tightens the gap between a TOP+BOTTOM pair, and lets the
+ * symbols just outside the window (the strip's next symbol above/below) peek in at the edges
+ * when only the MIDDLE row has a symbol. Applies to the whole strip, so nothing jumps on land. */
+const ROW_PITCH_SCALE = 0.85;
 /** Constant-speed scroll rate during the unbounded idle spin, px/ms. */
 const IDLE_SPEED = 3.35;
 /** How many strip steps ahead of the current scroll position get pre-populated with filler,
@@ -20,6 +26,12 @@ const BUFFER_STEPS = 20;
 /** Symbols render slightly larger than a strict "fit inside the cell" scale would give — the
  * clipping mask (see the Reel doc comment below) makes a bit of intentional overflow safe. */
 const SYMBOL_SCALE_BOOST = 1.7;
+/** Divides SYMBOL_SCALE_BOOST for the resting/scrolling sprite (see buildCell). Lower = bigger
+ * symbols — there's room for it now that every symbol's strip neighbours are blank slots (see
+ * isBlankIndex), so the art can bleed past its own cell without touching another symbol. */
+const STATIC_SCALE_DIVISOR = 1.25;
+/** Same idea for the win-celebration visual (see buildWinVisual). */
+const WIN_SCALE_DIVISOR = 1.5;
 /** Extra vertical room (px, split evenly above/below) a win animation's display area gets beyond
  * the single payline cell's own height — without this, buildWinVisual's SYMBOL_SCALE_BOOST
  * overflow (deliberately larger than the cell) gets hard-cropped flat at the cell's top/bottom
@@ -27,7 +39,7 @@ const SYMBOL_SCALE_BOOST = 1.7;
  * badge) even though it's barely noticeable on rectangular BAR-text art. The win overlay behind
  * it already dims the whole reel area, so bleeding into the row above/below reads as "this
  * symbol is celebrating bigger," not as a layout bug — same technique as Buffalo777's Reel.ts. */
-const WIN_ANIMATION_EXTRA_HEIGHT = 40;
+const WIN_ANIMATION_EXTRA_HEIGHT = 80;
 /** Breathing room (px, all 4 sides) between a win animation's own edges and its (now taller than
  * the cell) display area's bounds — keeps it from reading edge-to-edge even with the boosted
  * scale. */
@@ -54,10 +66,18 @@ function easeOutBack(t: number): number {
 }
 
 type Mode = "idle" | "spinning";
+type Column = [Cell, Cell, Cell];
+const EMPTY_LABEL = "EMPTY";
+
+function cellSymbol(cell: Container): Cell {
+  return cell.label === EMPTY_LABEL ? null : (cell.label as SizzlingSymbol);
+}
 
 /**
  * A single reel with a 3-row visible window (top/middle/bottom), matching Crazy777's
- * reel look. Unlike every other game's `spinTo(target, duration)` (fixed-duration, plays to a
+ * reel look. The strip strictly alternates symbol / blank (see isBlankIndex), like a classic
+ * mechanical reel — so wherever it lands, the window shows either 1 symbol on the MIDDLE row
+ * (TOP/BOTTOM blank) or 2 symbols on TOP+BOTTOM (MIDDLE blank), never 3. Unlike every other game's `spinTo(target, duration)` (fixed-duration, plays to a
  * predetermined stop automatically), this reel supports an *unbounded* idle spin —
  * `startContinuousSpin()` scrolls indefinitely with random filler until `stopAndSettle()` is
  * called (whenever the player clicks Stop), which advances a couple more rows past wherever
@@ -80,6 +100,9 @@ type Mode = "idle" | "spinning";
 export class Reel {
   public readonly view: Container;
   private readonly strip: Container;
+  /** Fixed parent of `strip`, shifted down by (cellHeight - step) so that with the tighter
+   * ROW_PITCH_SCALE pitch, row 1 (MIDDLE) still sits at the window's exact vertical center. */
+  private readonly stripHolder: Container;
   private textures: Record<SizzlingSymbol, Texture>;
   private gifTemplates: Partial<Record<SizzlingSymbol, AnimatedGIF>>;
   private frameAnimations: Partial<Record<SizzlingSymbol, Texture[]>>;
@@ -95,6 +118,9 @@ export class Reel {
   private nextStripIndex = 0;
   private spinStartTime = 0;
   private spinStartY = 0;
+  /** Strip index parity that holds a blank (see isBlankIndex) — chosen by showStatic so the first
+   * filler cell above the static rows continues the alternation instead of doubling up. */
+  private blankParity = 0;
 
   constructor(
     textures: Record<SizzlingSymbol, Texture>,
@@ -123,6 +149,8 @@ export class Reel {
 
     this.view = new Container();
     this.strip = new Container();
+    this.stripHolder = new Container();
+    this.stripHolder.addChild(this.strip);
 
     const windowHeight = cellHeight * ROW_COUNT;
 
@@ -149,7 +177,8 @@ export class Reel {
     windowMask.rect(0, 0, cellWidth, windowHeight);
     windowMask.fill({ color: 0xffffff });
     this.view.addChild(windowMask);
-    this.view.addChild(this.strip);
+    this.stripHolder.y = cellHeight - this.step;
+    this.view.addChild(this.stripHolder);
     this.strip.mask = windowMask;
 
     // Dark gray border lines along the top and bottom edges only.
@@ -161,7 +190,7 @@ export class Reel {
   }
 
   private get step(): number {
-    return this.cellHeight + ROW_GAP_PX;
+    return this.cellHeight * ROW_PITCH_SCALE + ROW_GAP_PX;
   }
 
   private restY(i: number): number {
@@ -178,15 +207,27 @@ export class Reel {
     return this.symbolPool[this.symbolPool.length - 1];
   }
 
-  private buildCell(symbol: SizzlingSymbol): Container {
+  private isBlankIndex(idx: number): boolean {
+    return Math.abs(idx % 2) === this.blankParity;
+  }
+
+  /** Random content for strip index `idx` — a blank on blank-parity indexes, a weighted
+   * random symbol otherwise. */
+  private randomCellFor(idx: number): Cell {
+    return this.isBlankIndex(idx) ? null : this.randomSymbol();
+  }
+
+  /** `null` builds an empty slot (no sprite). */
+  private buildCell(symbol: Cell): Container {
     const cell = new Container();
-    cell.label = symbol;
+    cell.label = symbol ?? EMPTY_LABEL;
+    if (symbol === null) return cell;
     const sprite = new Sprite(this.textures[symbol]);
     sprite.anchor.set(0.5);
     const maxW = this.cellWidth - SYMBOL_PADDING * 2;
     const maxH = this.cellHeight - SYMBOL_PADDING * 2;
     const scale = Math.min(maxW / sprite.texture.width, maxH / sprite.texture.height) * SYMBOL_SCALE_BOOST;
-    sprite.scale.set(scale / 1.5);
+    sprite.scale.set(scale / STATIC_SCALE_DIVISOR);
     (sprite as Sprite & { baseScale: number }).baseScale = scale;
     sprite.x = this.cellWidth / 2;
     sprite.y = this.cellHeight / 2;
@@ -194,18 +235,36 @@ export class Reel {
     return cell;
   }
 
-  /** Renders exactly these 3 symbols (top/middle/bottom), no animation. */
-  showStatic(target: [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol]): void {
+  /** Renders exactly these 3 slots (top/middle/bottom, `null` = blank), no animation. Expects
+   * one of the two shapes a real landing produces: [null, X, null] or [X, null, Y]. */
+  showStatic(target: Column): void {
     this.stopAllAnimation();
     this.strip.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.strip.y = 0;
     this.stripCells = [];
+    this.nextStripIndex = 0;
+    // Strip index 0 sits directly above the top row — make it the opposite of the top row.
+    this.blankParity = target[0] === null ? 1 : 0;
     this.visibleCells = target.map((sym, i) => {
       const cell = this.buildCell(sym);
       cell.y = this.restY(i);
       this.strip.addChild(cell);
       return cell;
     });
+    // The strip's next slot above and below the window, continuing the symbol/blank alternation
+    // — with the tighter ROW_PITCH_SCALE pitch these peek in at the window edges when only the
+    // MIDDLE row has a symbol, same as they do after a real spin lands.
+    this.ensureFilledTo(0);
+    const below = this.buildCell(target[2] === null ? this.randomSymbol() : null);
+    below.y = this.restY(ROW_COUNT);
+    this.strip.addChild(below);
+  }
+
+  /** Pre-first-spin display — a random one of the two real landing shapes (see showStatic). */
+  showRandomIdle(): void {
+    this.showStatic(
+      Math.random() < 0.5 ? [null, this.randomSymbol(), null] : [this.randomSymbol(), null, this.randomSymbol()]
+    );
   }
 
   private stopAllAnimation(): void {
@@ -221,7 +280,7 @@ export class Reel {
   private ensureFilledTo(throughIndex: number): void {
     while (this.nextStripIndex <= throughIndex) {
       const idx = this.nextStripIndex;
-      const cell = this.buildCell(this.randomSymbol());
+      const cell = this.buildCell(this.randomCellFor(idx));
       cell.y = -(idx + 1) * this.step;
       this.strip.addChild(cell);
       this.stripCells.push({ cell, index: idx });
@@ -286,14 +345,34 @@ export class Reel {
     return Math.round((rawTargetY + ROW_GAP_PX) / this.step - this.phaseOffsetSteps);
   }
 
-  private symbolsAtK(k: number): [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol] {
+  private symbolsAtK(k: number): Column {
     const cleanTargetY = (k + this.phaseOffsetSteps) * this.step - ROW_GAP_PX;
     this.ensureFilledTo(Math.ceil(cleanTargetY / this.step) + 3);
     const cellsByIndex = new Map(this.stripCells.map((s) => [s.index, s.cell]));
     return [0, 1, 2].map((row) => {
       const idx = k - row - 1;
-      return (cellsByIndex.get(idx)?.label as SizzlingSymbol | undefined) ?? this.randomSymbol();
-    }) as [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol];
+      const cell = cellsByIndex.get(idx);
+      return cell ? cellSymbol(cell) : this.randomCellFor(idx);
+    }) as Column;
+  }
+
+  /** Testing aid (see SizzlingSevensGame.tsx's FORCE_FREE_GAMES) — swaps the first non-blank
+   * slot this reel is about to land on for `symbol`. Must be called right before
+   * peekStopSymbols()/stopAndSettle() (no animation frame between) so all three agree on k. */
+  forceLandingSymbol(symbol: SizzlingSymbol): void {
+    if (this.mode !== "spinning") return;
+    const k = this.computeSettleK();
+    this.symbolsAtK(k); // makes sure the landing cells exist
+    const row = [0, 1, 2].find((r) => !this.isBlankIndex(k - r - 1));
+    if (row === undefined) return;
+    const entry = this.stripCells.find((s) => s.index === k - row - 1);
+    if (!entry) return;
+    const cell = this.buildCell(symbol);
+    cell.y = entry.cell.y;
+    this.strip.addChildAt(cell, this.strip.getChildIndex(entry.cell));
+    this.strip.removeChild(entry.cell);
+    entry.cell.destroy({ children: true });
+    entry.cell = cell;
   }
 
   /** Read-only preview of exactly what stopAndSettle() would report right now, without
@@ -301,10 +380,8 @@ export class Reel {
    * stopAndSettle's landClean param) before committing to the real stop. Must be followed by
    * stopAndSettle() with no animation frame in between to guarantee the same symbols; it's safe
    * to call more than once (ensureFilledTo is idempotent past what's already generated). */
-  peekStopSymbols(): [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol] {
-    if (this.mode !== "spinning") {
-      return this.visibleCells.map((c) => c.label as SizzlingSymbol) as [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol];
-    }
+  peekStopSymbols(): Column {
+    if (this.mode !== "spinning") return this.visibleCells.map(cellSymbol) as Column;
     return this.symbolsAtK(this.computeSettleK());
   }
 
@@ -324,8 +401,8 @@ export class Reel {
    * computed once, before the clean-vs-offset choice is applied to anything, and the offset
    * only nudges strip.y — it never touches k or which cell object each row reads. No-ops
    * (resolves with whatever was last reported) if this reel isn't currently mid-spin. */
-  stopAndSettle(landClean = true): Promise<[SizzlingSymbol, SizzlingSymbol, SizzlingSymbol]> {
-    const readSymbols = () => this.visibleCells.map((c) => c.label as SizzlingSymbol) as [SizzlingSymbol, SizzlingSymbol, SizzlingSymbol];
+  stopAndSettle(landClean = true): Promise<Column> {
+    const readSymbols = () => this.visibleCells.map(cellSymbol) as Column;
     if (this.mode !== "spinning") return Promise.resolve(readSymbols());
 
     this.pendingFrames.forEach((cancel) => cancel());
@@ -362,7 +439,7 @@ export class Reel {
             cellsByIndex.get(idx) ??
             // Shouldn't normally happen (BUFFER_STEPS/the ensureFilledTo call above keep well
             // ahead of this range) — safe fallback so this never crashes at an edge case.
-            this.buildCell(this.randomSymbol())
+            this.buildCell(this.randomCellFor(idx))
           );
         });
         resolve(readSymbols());
@@ -376,7 +453,7 @@ export class Reel {
    * position a scene-level element (the win overlay's highlight, see buildWinVisual) to line
    * up with a real row without needing to know this reel's own phaseOffsetSteps math. */
   getRowY(row: number): number {
-    return this.restY(row);
+    return this.stripHolder.y + this.restY(row);
   }
 
   /** Hides (or restores) row `row`'s own static sprite. The win overlay is only ~50% opaque,
@@ -394,11 +471,11 @@ export class Reel {
    * own shared win overlay. Doesn't touch this reel's own display tree at all — pair this with
    * setRowSpriteVisible(row, false) to actually hide the original underneath it. Returns null
    * if `row` isn't currently showing anything (shouldn't happen once settled, but is possible
-   * mid-spin). */
+   * mid-spin) or is a blank slot. */
   buildWinVisual(row: number): { view: Container; play: () => void; destroy: () => void } | null {
     const cell = this.visibleCells[row];
-    if (!cell) return null;
-    const symbol = cell.label as SizzlingSymbol;
+    const symbol = cell ? cellSymbol(cell) : null;
+    if (symbol === null) return null; // nothing to celebrate on a blank slot
 
     const frames = this.frameAnimations[symbol];
     const template = this.gifTemplates[symbol];
@@ -418,7 +495,7 @@ export class Reel {
       // at the cell's own top/bottom edge.
       const maxW = this.cellWidth - WIN_ANIMATION_PADDING * 2;
       const maxH = this.cellHeight + WIN_ANIMATION_EXTRA_HEIGHT - WIN_ANIMATION_PADDING * 2;
-      winAnim.scale.set(Math.min(maxW / winAnim.texture.width, maxH / winAnim.texture.height) * SYMBOL_SCALE_BOOST / 1.8);
+      winAnim.scale.set(Math.min(maxW / winAnim.texture.width, maxH / winAnim.texture.height) * SYMBOL_SCALE_BOOST / WIN_SCALE_DIVISOR);
       winAnim.x = this.cellWidth / 2;
       winAnim.y = this.cellHeight / 2;
 

@@ -292,7 +292,7 @@ const GAME_TIER_IMAGE_OVERRIDES: Partial<Record<string, Partial<Record<TierKey, 
   "life-of-luxury": {
     WILD: "/symbols/lifeOfLuxury/daimond.png",
   },
-  // The Finer Thing is a replica of Life of Luxury under a new name/id — same tier keys, artwork
+  // Final Thing is a replica of Life of Luxury under a new name/id — same tier keys, artwork
   // served from its own symbols folder (frontEnd/public/symbols/theFinerThing/).
   "the-finer-thing": {
     AEROPLANE: "/symbols/theFinerThing/aeroplane.png",

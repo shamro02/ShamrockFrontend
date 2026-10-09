@@ -715,7 +715,7 @@ export function TheFinerThingGame() {
       )}
 
       {showLoadingScreen && (
-        <LoadingScreen title="The Finer Thing" ready={ready} onDone={() => setShowLoadingScreen(false)} />
+        <LoadingScreen title="Final Thing" ready={ready} onDone={() => setShowLoadingScreen(false)} />
       )}
     </>
   );

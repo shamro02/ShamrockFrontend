@@ -1,16 +1,42 @@
-import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Buffalo777Scene";
-import { getBuffalo777Config, spinRequest, logSpinResult, Buffalo777ConfigResponse, PayoutRow } from "./api";
+import {
+  getBuffalo777Config,
+  spinRequest,
+  logSpinResult,
+  Buffalo777ConfigResponse,
+  PayoutRow,
+  BONUS_FREE_SPINS,
+} from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
+import { BullsStampede, preloadBullsRunFrames } from "./BullsStampede";
 import * as sound from "../shared/sound/soundEngine";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+/** How long the 3x Gold Coin animation plays on the payline before the herd stampede starts. */
+const BONUS_COIN_ANIM_MS = 2500;
+/** Pause after each free spin so its result can be read — longer when it won. */
+const FREE_SPIN_PAUSE_MS = 600;
+const FREE_SPIN_WIN_PAUSE_MS = 1600;
+/** Bonus total below this many times the bet shows BIG WIN on the winning board, else MEGA WIN. */
+const BONUS_MEGA_WIN_BET_MULTIPLE = 4;
+/** The 10 free spins always pay at least this many times the bet in total — if the total is
+ * still short going into the last free spin, that spin is guaranteed to cover the difference. */
+const BONUS_MIN_WIN_BET_MULTIPLE = 2;
+const WINNING_BOARD_URL = "/symbols/buffalo777/winningBoard.jpg";
+
+const COIN_IMAGE_URL = "/symbols/buffalo777/Coin.webp";
+/** Gold coins raining over the winning board (loops until the board is tapped). */
+const COIN_RAIN_COUNT = 100;
+
+const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
 const BG_MUSIC_URL = "/Sound/atlasaudio-game-game-music-576637.mp3";
 
 const BUTTON_IMAGES = {
@@ -83,10 +109,20 @@ export function Buffalo777Game() {
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
   const [turbo, setTurbo] = useState(false);
+  const [freeSpinsLeft, setFreeSpinsLeft] = useState<number | null>(null);
+  const [bonusBoard, setBonusBoard] = useState<{ title: "BIG WIN" | "MEGA WIN"; amount: number } | null>(null);
+  const bonusBoardCloseRef = useRef<(() => void) | null>(null);
+  const [showStampede, setShowStampede] = useState(false);
+  const stampedeDoneRef = useRef<(() => void) | null>(null);
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
+
+  // Warm the bonus herd frames up front so the stampede doesn't wait on a download.
+  useEffect(() => {
+    preloadBullsRunFrames().catch(() => {});
+  }, []);
 
   useEffect(() => {
     getBuffalo777Config()
@@ -164,6 +200,96 @@ export function Buffalo777Game() {
     setInitRetryKey((k) => k + 1);
   }, []);
 
+  /** Clears the previous spin's win glow, but only after it has been visible for at least
+   * WIN_GLOW_MIN_DISPLAY_MS. */
+  const clearWinGlow = async () => {
+    if (!winGlowActiveRef.current) return;
+    const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current);
+    if (remaining > 0) await wait(remaining);
+    sceneRef.current?.setWinGlow(false);
+    winGlowActiveRef.current = false;
+  };
+
+  /** Gold Coin bonus: the coin animation plays on the payline, the herd stampedes across the
+   * bottom, the background switches to BonusSpinBg, then BONUS_FREE_SPINS spins run on their own
+   * at the triggering bet (no bet deducted). Ends on the winning board with the bonus total. */
+  const runFreeSpinsBonus = async (balanceAtStart: number) => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+
+    await wait(BONUS_COIN_ANIM_MS);
+    if (!sceneRef.current) return;
+    await new Promise<void>((resolve) => {
+      stampedeDoneRef.current = resolve;
+      setShowStampede(true);
+    });
+    if (!sceneRef.current) return;
+
+    scene.setWinGlow(false);
+    winGlowActiveRef.current = false;
+    await scene.setBonusMode(true);
+    setFreeSpinsLeft(BONUS_FREE_SPINS);
+    setWinAmount(0);
+
+    let balance = balanceAtStart;
+    let bonusTotal = 0;
+    for (let i = 0; i < BONUS_FREE_SPINS; i++) {
+      if (!sceneRef.current) return;
+      await clearWinGlow();
+      setFreeSpinsLeft(BONUS_FREE_SPINS - i);
+
+      const isLastFreeSpin = i === BONUS_FREE_SPINS - 1;
+      const minWin = isLastFreeSpin ? Math.max(0, betAmount * BONUS_MIN_WIN_BET_MULTIPLE - bonusTotal) : 0;
+      const r = await spinRequest(betAmount, true, minWin);
+      sound.startReelSpinLoop();
+      await sceneRef.current?.spin(r.reels, () => sound.playReelStop(), turbo);
+      sound.stopReelSpinLoop();
+      if (!sceneRef.current) return;
+
+      bonusTotal = Math.round((bonusTotal + r.winAmount) * 100) / 100;
+      balance = Math.round((balance + r.winAmount) * 100) / 100;
+      setWinAmount(bonusTotal);
+      setBalance(balance);
+      logSpinResult({
+        betAmount: 0,
+        winAmount: r.winAmount,
+        reelSymbols: r.reels,
+        balanceAfter: balance,
+        tier: r.tier,
+      }).catch(() => {});
+
+      if (r.winAmount > 0) {
+        sceneRef.current.setWinGlow(true);
+        winGlowActiveRef.current = true;
+        winGlowStartRef.current = Date.now();
+        const ladderSymbol = r.winTierKey ? TIER_KEY_TO_LADDER_SYMBOL[r.winTierKey] : undefined;
+        if (ladderSymbol) sceneRef.current.playCoinFall(ladderSymbol);
+        sound.playWinChime();
+        await wait(FREE_SPIN_WIN_PAUSE_MS);
+      } else {
+        await wait(FREE_SPIN_PAUSE_MS);
+      }
+    }
+    setFreeSpinsLeft(0);
+
+    const title = bonusTotal < betAmount * BONUS_MEGA_WIN_BET_MULTIPLE ? "BIG WIN" : "MEGA WIN";
+    sound.playCelebration(title);
+    setBonusBoard({ title, amount: bonusTotal });
+    await new Promise<void>((resolve) => {
+      bonusBoardCloseRef.current = () => {
+        bonusBoardCloseRef.current = null;
+        setBonusBoard(null);
+        resolve();
+      };
+    });
+
+    await clearWinGlow();
+    sceneRef.current?.setWinGlow(false);
+    winGlowActiveRef.current = false;
+    await sceneRef.current?.setBonusMode(false);
+    setFreeSpinsLeft(null);
+  };
+
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning) return;
@@ -217,7 +343,10 @@ export function Buffalo777Game() {
         if (ladderSymbol) sceneRef.current.playCoinFall(ladderSymbol);
       }
 
-      if (result.tier) {
+      if (result.bonusTriggered) {
+        sound.playWinChime();
+        await runFreeSpinsBonus(newBalance);
+      } else if (result.tier) {
         sound.playCelebration(result.tier);
         setCelebration({ tier: result.tier, winAmount: result.winAmount });
       } else if (result.winAmount > 0) {
@@ -438,6 +567,91 @@ export function Buffalo777Game() {
           className="h-full w-full"
         />
       </div>
+
+      {/* Free spins remaining — beside BonusSpinBg's own "FREE 10 GAMES" title. */}
+      {freeSpinsLeft !== null && (
+        <div
+          className="absolute z-10 flex items-center gap-2 rounded-xl border px-5 py-2"
+          style={{
+            left: 1190,
+            top: 58,
+            transform: "translate(-50%, -50%)",
+            background: "linear-gradient(180deg, rgba(122,72,24,0.92), rgba(52,27,8,0.95))",
+            borderColor: "rgba(255,205,110,0.6)",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.5)",
+          }}
+        >
+          <span className="text-sm font-bold uppercase tracking-wide text-amber-200">Free Spins</span>
+          <span className="text-3xl font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+            {freeSpinsLeft}
+          </span>
+        </div>
+      )}
+
+      {showStampede && (
+        <BullsStampede
+          onDone={() => {
+            setShowStampede(false);
+            stampedeDoneRef.current?.();
+            stampedeDoneRef.current = null;
+          }}
+        />
+      )}
+
+      {/* End-of-bonus result on the wooden winning board — stays (with coins raining) until tapped. */}
+      {bonusBoard && (
+        <div
+          className="absolute inset-0 z-20 flex items-center justify-center bg-black/55"
+          onClick={() => bonusBoardCloseRef.current?.()}
+          role="button"
+          tabIndex={0}
+        >
+          <div
+            className="relative flex flex-col items-center justify-center gap-6"
+            style={{
+              width: 690,
+              height: 557,
+              backgroundImage: `url("${WINNING_BOARD_URL}")`,
+              backgroundSize: "100% 100%",
+              borderRadius: 12,
+              boxShadow: "0 12px 40px rgba(0,0,0,0.7)",
+              animation: "buffaloBoardIn 420ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+            }}
+          >
+            <style>{`
+              @keyframes buffaloBoardIn { from { transform: scale(0.4); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+              @keyframes buffaloWinPulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.06) } }
+            `}</style>
+            <div className="text-2xl font-black uppercase tracking-widest text-amber-900/80">
+               
+            </div>
+            <div
+              className="text-8xl font-black uppercase"
+              style={{
+                animation: "buffaloWinPulse 1.2s ease-in-out infinite",
+                color: bonusBoard.title === "MEGA WIN" ? "#ffd23f" : "#fff1b8",
+                WebkitTextStroke: "3px #5a2a06",
+                textShadow: "0 5px 0 #5a2a06, 0 10px 18px rgba(0,0,0,0.45)",
+              }}
+            >
+              {bonusBoard.title}
+            </div>
+            <div
+              className="text-7xl font-black"
+              style={{
+                color: "#ffffff",
+                WebkitTextStroke: "2px #5a2a06",
+                textShadow: "0 4px 0 #5a2a06",
+                animation: "buffaloWinPulse 1.2s ease-in-out 0.15s infinite",
+              }}
+            >
+              {bonusBoard.amount.toFixed(2)}
+            </div>
+            <div className="text-lg font-bold uppercase tracking-wide text-amber-900/70">Tap to continue</div>
+          </div>
+          <CoinRain />
+        </div>
+      )}
     </div>
     </div>
 
@@ -460,6 +674,51 @@ export function Buffalo777Game() {
       />
     )}
     </>
+  );
+}
+
+/** Gold coins falling from the top of the screen to the bottom, on a loop, for as long as it's
+ * mounted — each coin gets its own random column, size, speed, start delay and spin. */
+function CoinRain() {
+  const coins = useMemo(
+    () =>
+      Array.from({ length: COIN_RAIN_COUNT }, () => ({
+        left: Math.random() * 100,
+        size: 38 + Math.random() * 34,
+        duration: 0.5 + Math.random() * 0.4,
+        delay: Math.random() * 1.5,
+        spin: (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 360),
+      })),
+    []
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+      <style>{`
+        @keyframes buffaloCoinFall {
+          from { transform: translateY(-120px) rotate(0deg) }
+          to { transform: translateY(${CANVAS_HEIGHT + 120}px) rotate(var(--coin-spin)) }
+        }
+      `}</style>
+      {coins.map((c, i) => (
+        <img
+          key={i}
+          src={COIN_IMAGE_URL}
+          alt=""
+          draggable={false}
+          className="absolute top-0 select-none"
+          style={
+            {
+              left: `${c.left}%`,
+              width: c.size,
+              height: c.size,
+              transform: "translateY(-120px)",
+              animation: `buffaloCoinFall ${c.duration}s linear ${c.delay}s infinite`,
+              "--coin-spin": `${c.spin}deg`,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>
   );
 }
 
@@ -506,8 +765,8 @@ function PaytableModal({ config, onClose }: { config: Buffalo777ConfigResponse; 
           </tbody>
         </table>
         <div className="mt-3 rounded-lg bg-amber-900/40 p-3 text-xs text-amber-200">
-          <span className="font-semibold text-amber-300">Gold Coin bonus:</span> land 3 Gold Coins and the machine
-          pays out 500× your bet on the spot — the biggest single hit on the reels.
+          <span className="font-semibold text-amber-300">Gold Coin bonus:</span> land 3 Gold Coins to win 500× your
+          bet and {BONUS_FREE_SPINS} free spins at the same bet — every free spin win is yours to keep.
         </div>
       </div>
     </div>

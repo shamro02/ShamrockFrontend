@@ -59,6 +59,9 @@ export interface SpinEvaluation {
   scatterWin: number;
   chiliEligibleWin: number;
   wildWin: number;
+  /** Wilds showing anywhere on screen, and what they paid on their own (see wildScatterPayout). */
+  wildCount: number;
+  wildScatterWin: number;
   chiliMultiplier: number;
   finalWin: number;
   winningPositions: [number, number][];
@@ -126,6 +129,20 @@ type Paytable = Record<PayingSymbol, number>;
 
 function isPayingSymbol(s: VegasHitsSymbol): s is PayingSymbol {
   return WILD_SUB_SET.has(s);
+}
+
+/** Wilds pay wherever they land on screen (no payline needed, blanks don't matter), by how many
+ * are showing: 1 = onePureBet, 2 = twoPureBet, 3+ = threePureBet. This is on top of any payline
+ * win they also complete as a substitute. Like any Wild win, the Chili Multiplier doesn't apply. */
+function wildScatterPayout(wildCount: number, wildRules: WildRules): number {
+  if (wildCount <= 0) return 0;
+  return wildCount === 1 ? wildRules.onePureBet : wildCount === 2 ? wildRules.twoPureBet : wildRules.threePureBet;
+}
+
+function countOnGrid(grid: Grid, symbol: VegasHitsSymbol): number {
+  let n = 0;
+  for (const col of grid) for (const s of col) if (s === symbol) n++;
+  return n;
 }
 
 /** 3-matching-symbol payouts (as a multiple of the *line* bet, i.e. before the bet-level scale
@@ -321,12 +338,9 @@ function simEvaluateLine(grid: Grid, line: readonly [number, number, number], pa
     candidateA = paytable[nonWild[0] as PayingSymbol] * mult;
   }
 
-  const candidateB: number | null =
-    wildCount === 1 ? wildRules.onePureBet : wildCount === 2 ? wildRules.twoPureBet : wildCount === 3 ? wildRules.threePureBet : null;
-
   const candidateC: number | null = wildCount === 0 && nonWild.length > 0 && !nonWild.every((s) => s === nonWild[0]) ? wildRules.anyMixBet : null;
 
-  const candidates = [candidateA, candidateB, candidateC].filter((c): c is number => c !== null);
+  const candidates = [candidateA, candidateC].filter((c): c is number => c !== null);
   if (candidates.length === 0) return [0, false];
   return [Math.max(...candidates), wildCount > 0];
 }
@@ -345,6 +359,8 @@ function simCalculateSpinWin(
     if (involvesWild) wildTotal += win;
     else nonWildTotal += win;
   }
+
+  wildTotal += wildScatterPayout(countOnGrid(grid, WILD_SYMBOL), wildRules);
 
   let scatterCount = 0;
   for (const col of grid) for (const s of col) if (s === BONUS_SYMBOL) scatterCount++;
@@ -529,16 +545,13 @@ function evaluatePayline(
     candidateA = paytable[nonWild[0] as PayingSymbol] * mult;
   }
 
-  const candidateB: number | null =
-    wildCount === 1 ? wildRules.onePureBet : wildCount === 2 ? wildRules.twoPureBet : wildCount === 3 ? wildRules.threePureBet : null;
-
   const candidateC: number | null = wildCount === 0 && nonWild.length > 0 && !nonWild.every((s) => s === nonWild[0]) ? wildRules.anyMixBet : null;
 
-  const candidates = [candidateA, candidateB, candidateC].filter((c): c is number => c !== null);
+  const candidates = [candidateA, candidateC].filter((c): c is number => c !== null);
   if (candidates.length === 0) return null;
 
   const basePayout = Math.max(...candidates);
-  const symbol: VegasHitsSymbol = basePayout === candidateA && candidateSymbol ? candidateSymbol : basePayout === candidateC ? nonWild[0] : WILD_SYMBOL;
+  const symbol: VegasHitsSymbol = basePayout === candidateA && candidateSymbol ? candidateSymbol : nonWild[0];
   const finalWin = basePayout * betMultiplier;
   const positions: [number, number][] = line.map((row, reel) => [reel, row]);
 
@@ -572,13 +585,22 @@ function calculateSpinWin(
   const { scatterCount, scatterWin } = calculateScatterWin(grid, totalBet);
 
   const chiliEligibleLineWin = lineWins.filter((w) => !w.involvesWild).reduce((sum, w) => sum + w.finalWin, 0);
-  const wildWin = lineWins.filter((w) => w.involvesWild).reduce((sum, w) => sum + w.finalWin, 0);
+  const wildCount = countOnGrid(grid, WILD_SYMBOL);
+  const wildScatterWin = wildScatterPayout(wildCount, wildRules) * betMultiplier;
+  const wildWin = lineWins.filter((w) => w.involvesWild).reduce((sum, w) => sum + w.finalWin, 0) + wildScatterWin;
   const chiliEligibleWin = chiliEligibleLineWin + scatterWin;
 
   const finalWin = chiliEligibleWin * chiliMultiplier + wildWin;
 
   const winningPositions: [number, number][] = [];
   for (const w of lineWins) winningPositions.push(...w.positions);
+  if (wildScatterWin > 0) {
+    grid.forEach((col, reel) =>
+      col.forEach((s, row) => {
+        if (s === WILD_SYMBOL && !winningPositions.some(([r, w]) => r === reel && w === row)) winningPositions.push([reel, row]);
+      })
+    );
+  }
 
   return {
     lineWins,
@@ -586,6 +608,8 @@ function calculateSpinWin(
     scatterWin,
     chiliEligibleWin,
     wildWin,
+    wildCount,
+    wildScatterWin,
     chiliMultiplier,
     finalWin,
     winningPositions,
@@ -621,12 +645,20 @@ function celebrationTier(finalWin: number, totalBet: number, thresholds: VegasHi
  * right before this spin — the new balance (bet deducted, win credited) is computed here and
  * returned. Resolves on the same tick (no network involved), kept as an async function purely so
  * call sites can keep using `await spinRequest(...)` unchanged. */
-export async function spinRequest(betLevel: number, isFreeSpin: boolean, currentBalance = 0): Promise<SpinResponse> {
+export async function spinRequest(betLevel: number, isFreeSpin: boolean, currentBalance = 0, forceBonus = false): Promise<SpinResponse> {
   const config = getVegasHitsRtpConfig();
   const totalBet = betLevel;
   const betMultiplier = totalBet / LINE_COST;
 
   const grid = drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent);
+  // Testing aid (see VegasHitsGame.tsx's FORCE_FREE_GAMES): a BONUS on every reel's first filled
+  // row, so 3 BONUS always land and Free Games trigger.
+  if (forceBonus) {
+    for (const col of grid) {
+      const row = col.findIndex((s) => s !== null);
+      if (row >= 0) col[row] = BONUS_SYMBOL;
+    }
+  }
   const chiliMultiplier = isFreeSpin ? pickChiliMultiplier() : 1;
   const paytable = paytableFrom(config.tiers);
   const evaluation = calculateSpinWin(grid, paytable, config.wildRules, betMultiplier, totalBet, chiliMultiplier);
