@@ -1,3 +1,4 @@
+```gitignore
 node_modules/
 dist/
 .env
@@ -7,3 +8,7 @@ dist/
 
 # Design source files (too large for GitHub)
 *.psd
+
+# Large ZIP files
+/public/symbols.zip
+```

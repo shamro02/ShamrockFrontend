@@ -3,7 +3,7 @@ import type { GameTag } from "../games/registry";
 import shamrockSpinThumbnail from "../../public/symbols/shamrockSpin/thumbnail.webp";
 import cashMachineThumbnail from "../../public/symbols/moneyMachine/thumbnail.png";
 import buffalo777Thumbnail from "../../public/symbols/buffalo777/thumbnail.png";
-import crazy777Thumbnail from "../../public/symbols/carzy777/thumnail.png";
+import crazy777Thumbnail from "../../public/symbols/carzy777/thumnail.webp";
 import fivexRewindThumbnail from "../../public/symbols/5xRewind/thumbnail.png";
 import sizzlingThumbnail from "../../public/symbols/sizzling7s/thumbnail.png";
 import crystalCloverThumbnail from "../../public/symbols/crystalClover/thumbnail.png";

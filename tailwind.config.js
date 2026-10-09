@@ -51,10 +51,48 @@ export default {
           "0%, 100%": { opacity: "0.4", transform: "scale(0.9)" },
           "50%": { opacity: "1", transform: "scale(1.15)" },
         },
+        // Crazy777/SlotControlBar.tsx's 3D key-cap glow pulses (gold "spin" / red "stop" state).
+        "scb-glow-y": {
+          "0%, 100%": { boxShadow: "0 0 10px 2px rgba(255,200,40,.45), 0 6px 10px rgba(0,0,0,.75)" },
+          "50%": { boxShadow: "0 0 26px 8px rgba(255,210,60,.85), 0 6px 10px rgba(0,0,0,.75)" },
+        },
+        "scb-glow-r": {
+          "0%, 100%": { boxShadow: "0 0 10px 2px rgba(255,40,80,.45), 0 6px 10px rgba(0,0,0,.75)" },
+          "50%": { boxShadow: "0 0 26px 8px rgba(255,60,100,.85), 0 6px 10px rgba(0,0,0,.75)" },
+        },
+        "scb-pop": {
+          "0%": { transform: "scale(1.25)" },
+          "100%": { transform: "scale(1)" },
+        },
+        "scb-win-flash": {
+          "50%": { color: "#fff6a0", textShadow: "0 0 14px #ffd000, 0 2px 0 #3a2100" },
+        },
+        // shared/GameController.tsx — ported from the E:\Office Games\game-controller reference.
+        "gc-fast-pulse": {
+          "0%, 100%": { boxShadow: "0 0 0 0 var(--gc-ring, #ffc23a)" },
+          "50%": { boxShadow: "0 0 18px 6px var(--gc-ring, #ffc23a)" },
+        },
+        "gc-win-pop": {
+          "0%": { transform: "scale(1)" },
+          "40%": { transform: "scale(1.12)" },
+          "100%": { transform: "scale(1)" },
+        },
+        "gc-stop-blink": {
+          "0%, 100%": { filter: "brightness(1)" },
+          "50%": { filter: "brightness(1.5)" },
+        },
       },
       animation: {
         "celebration-in": "celebration-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards",
         sparkle: "sparkle 1.4s ease-in-out infinite",
+        "scb-glow-y": "scb-glow-y 1.6s ease-in-out infinite",
+        "scb-glow-r": "scb-glow-r 1s ease-in-out infinite",
+        "scb-pop": "scb-pop .3s ease-out",
+        "scb-pop-slow": "scb-pop .35s ease-out",
+        "scb-win-hit": "scb-pop .35s ease-out, scb-win-flash .5s ease-in-out 3",
+        "gc-fast-pulse": "gc-fast-pulse 1.1s ease-in-out infinite",
+        "gc-win-pop": "gc-win-pop 450ms ease-out",
+        "gc-stop-blink": "gc-stop-blink 0.9s ease-in-out infinite",
       },
     },
   },

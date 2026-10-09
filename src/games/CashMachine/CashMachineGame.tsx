@@ -8,20 +8,11 @@ import { WinCelebration, WinTierName } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import SlotControlBar from "../shared/SlotControlBar";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/mondamusic-retro-arcade-game-music-512837.mp3";
-
-/** Pixel positions of the 3 readout boxes baked into bg.png/bg2.png, measured against the
- * 1300x836 canvas. Balance / Bet / Win, left to right. */
-const READOUT_BOXES = [
-  { x: 140, width: 355 },
-  { x: 550, width: 355 },
-  { x: 970, width: 355 },
-];
-const READOUT_TOP = 720;
-const READOUT_HEIGHT = 61;
 
 /** Mirrors the backend's BET_TIERS mapping (bet -> reels in play) — used purely to dim
  * the not-in-play reels immediately when the bet changes, before the next spin. */
@@ -57,9 +48,6 @@ export function CashMachineGame() {
   const [muted, setMuted] = useState(false);
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
-  const autoplayRef = useRef(false);
-  const holdTimeoutRef = useRef<number | null>(null);
-  const holdTriggeredRef = useRef(false);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -210,10 +198,6 @@ export function CashMachineGame() {
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, runSpin]);
 
-  useEffect(() => {
-    autoplayRef.current = autoplay;
-  }, [autoplay]);
-
   // Dim the not-in-play reels the instant the bet changes, rather than waiting for the
   // next spin to resolve and only then reflecting the new reel count.
   useEffect(() => {
@@ -221,52 +205,11 @@ export function CashMachineGame() {
     sceneRef.current.setActiveReelsPreview(getActiveReelsForBet(betAmount));
   }, [betAmount, ready]);
 
-  useEffect(() => {
-    return () => {
-      if (holdTimeoutRef.current) window.clearTimeout(holdTimeoutRef.current);
-    };
-  }, []);
-
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
   };
 
   const setMaxBet = () => setBetIndex(betLevels.length - 1);
-
-  const HOLD_THRESHOLD_MS = 450;
-
-  /** Tap SPIN for a single spin; press and hold to engage autoplay (release doesn't
-   * stop it — tap the button again while autoplay is running to stop). */
-  const handleSpinPointerDown = () => {
-    sound.resumeAudio();
-    if (!ready || spinning || autoplayRef.current) return;
-    holdTriggeredRef.current = false;
-    holdTimeoutRef.current = window.setTimeout(() => {
-      holdTriggeredRef.current = true;
-      setAutoplay(true);
-    }, HOLD_THRESHOLD_MS);
-  };
-
-  const handleSpinPointerUp = () => {
-    if (holdTimeoutRef.current) {
-      window.clearTimeout(holdTimeoutRef.current);
-      holdTimeoutRef.current = null;
-    }
-    if (autoplayRef.current) {
-      setAutoplay(false);
-      return;
-    }
-    if (!holdTriggeredRef.current) {
-      runSpin();
-    }
-  };
-
-  const handleSpinPointerCancel = () => {
-    if (holdTimeoutRef.current) {
-      window.clearTimeout(holdTimeoutRef.current);
-      holdTimeoutRef.current = null;
-    }
-  };
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
@@ -300,14 +243,6 @@ export function CashMachineGame() {
             Loading reels...
           </div>
         )}
-
-        {ready && (
-          <div className="pointer-events-none absolute left-0 top-0" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}>
-            <ReadoutBox box={READOUT_BOXES[0]} label="Balance" value={(user?.balance ?? 0).toFixed(2)} />
-            <ReadoutBox box={READOUT_BOXES[1]} label="Bet" value={betAmount.toFixed(2)} />
-            <ReadoutBox box={READOUT_BOXES[2]} label="Win" value={winAmount.toFixed(2)} />
-          </div>
-        )}
       </div>
 
       {error && (
@@ -316,66 +251,32 @@ export function CashMachineGame() {
         </div>
       )}
 
-      <div className="absolute bottom-0 flex w-full items-center justify-between gap-3 px-20 py-3">
-        <button onClick={() => setShowPaytable((v) => !v)} className={bevelButtonClass()} aria-label="Paytable">
-          <span className="text-2xl font-black text-black">i</span>
-        </button>
-
-        <button
-          onClick={() => {
+      <div className="absolute bottom-0 w-full">
+        <SlotControlBar
+          credit={user?.balance ?? 0}
+          betLabel={betAmount.toFixed(2)}
+          onBetDecrease={() => changeBet(-1)}
+          onBetIncrease={() => changeBet(1)}
+          betDecreaseDisabled={betIndex === 0}
+          betIncreaseDisabled={betIndex === betLevels.length - 1}
+          win={winAmount}
+          spinning={spinning}
+          spinDisabled={!ready || spinning}
+          onSpin={() => runSpin()}
+          auto={autoplay}
+          onToggleAuto={() => {
+            sound.resumeAudio();
+            setAutoplay((v) => !v);
+          }}
+          onMaxBet={setMaxBet}
+          maxBetDisabled={betIndex === betLevels.length - 1}
+          muted={muted}
+          onToggleMute={() => {
             sound.resumeAudio();
             setMuted(sound.toggleMuted());
           }}
-          className={bevelButtonClass(muted)}
-          aria-label={muted ? "Unmute" : "Mute"}
-        >
-          <SoundIcon muted={muted} />
-        </button>
-
-        <button
-          onClick={() => changeBet(-1)}
-          disabled={betIndex === 0}
-          className={`${bevelButtonClass()} w-24`}
-          aria-label="Decrease bet"
-        >
-          <span className="text-base font-black leading-tight text-black">BET</span>
-          <span className="text-lg font-black leading-none text-black">−</span>
-        </button>
-
-        <button
-          onClick={() => changeBet(1)}
-          disabled={betIndex === betLevels.length - 1}
-          className={`${bevelButtonClass()} w-24`}
-          aria-label="Increase bet"
-        >
-          <span className="text-base font-black leading-tight text-black">BET</span>
-          <span className="text-lg font-black leading-none text-black">+</span>
-        </button>
-
-        <button
-          onClick={setMaxBet}
-          disabled={betIndex === betLevels.length - 1}
-          className={`${bevelButtonClass()} w-24`}
-          aria-label="Max bet"
-        >
-          <span className="text-base font-black leading-tight text-black">MAX</span>
-          <span className="text-base font-black leading-tight text-black">BET</span>
-        </button>
-
-        <button
-          onPointerDown={handleSpinPointerDown}
-          onPointerUp={handleSpinPointerUp}
-          onPointerLeave={handleSpinPointerCancel}
-          disabled={!ready || (spinning && !autoplay)}
-          className={`${bevelButtonClass(autoplay, "green")} w-40`}
-        >
-          <span className="text-2xl font-black italic tracking-wide text-black">
-            {spinning ? "..." : autoplay ? "STOP" : "SPIN"}
-          </span>
-          {!spinning && !autoplay && (
-            <span className="text-[10px] font-bold tracking-wide text-black/70">HOLD FOR AUTOSPIN</span>
-          )}
-        </button>
+          onInfo={() => setShowPaytable((v) => !v)}
+        />
       </div>
     </div>
     </div>
@@ -493,56 +394,11 @@ function PaytableModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ReadoutBox({ box, label, value }: { box: { x: number; width: number }; label: string; value: string }) {
-  return (
-    <div
-      className="absolute flex gap-0 flex-col justify-center px-5"
-      style={{ left: box.x, top: READOUT_TOP, width: box.width, height: READOUT_HEIGHT }}
-    >
-      <div className="text-[15px] font-bold uppercase tracking-widest text-emerald-400 text-start ">{label}</div>
-      <div className="text-3xl font-bold text-center leading-tight text-lime-300">{value}</div>
-    </div>
-  );
-}
-
 function HomeIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/**
- * The stacked/beveled arcade-button look — light face on top, a stepped orange-brown
- * edge underneath (like a physical button's side profile), pressed down (translated +
- * shortened shadow) on click. Used for every control-bar button.
- */
-function bevelButtonClass(active = false, variant: "cream" | "green" = "cream"): string {
-  const face =
-    variant === "green"
-      ? active
-        ? "from-lime-300 to-emerald-500"
-        : "from-emerald-300 via-emerald-400 to-emerald-600"
-      : active
-        ? "from-lime-200 to-lime-400"
-        : "from-slate-50 via-slate-100 to-slate-300";
-  return `flex h-14 w-[20%] flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-black/70 bg-gradient-to-b ${face} shadow-[0_3px_0_0_rgba(120,53,15,0.9),0_6px_0_0_rgba(194,65,12,0.9),0_9px_10px_rgba(0,0,0,0.55)] transition-transform hover:brightness-95 active:translate-y-1 active:shadow-[0_1px_0_0_rgba(120,53,15,0.9),0_3px_0_0_rgba(194,65,12,0.9),0_5px_6px_rgba(0,0,0,0.5)] disabled:opacity-40 disabled:active:translate-y-0 disabled:active:shadow-[0_3px_0_0_rgba(120,53,15,0.9),0_6px_0_0_rgba(194,65,12,0.9),0_9px_10px_rgba(0,0,0,0.55)]`;
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
     </svg>
   );
 }

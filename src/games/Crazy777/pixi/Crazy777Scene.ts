@@ -156,9 +156,15 @@ export class Crazy777Scene {
 
     // singleDollar.png's artwork fills its own canvas more tightly than its siblings, so it
     // renders oversized once fit-scaled to the cell like the others — shrink it specifically.
-    this.specialReel = new Reel<SpecialSymbol>(specialTextures, specialWidth, SPECIAL_CELL_HEIGHT, {
-      DOLLAR_PLUS: 1.5,
-    });
+    // The 1.5 base below (vs. the other reels' default 1.25, see Reel.ts) makes every icon on
+    // this reel bigger.
+    this.specialReel = new Reel<SpecialSymbol>(
+      specialTextures,
+      specialWidth,
+      SPECIAL_CELL_HEIGHT,
+      { DOLLAR_PLUS: 2 },
+      2
+    );
     specialWindow.addChild(this.specialReel.container);
     this.specialReel.showStatic(["MULT_2X", "RESPIN", "MULT_5X"]);
 
