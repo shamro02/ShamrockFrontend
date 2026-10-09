@@ -5,7 +5,7 @@ import { useEffect, useState, type RefObject } from "react";
  * held in portrait (see its own doc comment for the full explanation); this is the same
  * condition read in JS, so the fit-scale math below knows to measure against the swapped
  * (post-rotation) viewport dimensions instead of the raw portrait window size. */
-const FORCE_LANDSCAPE_QUERY = "(orientation: portrait) and (hover: none) and (pointer: coarse)";
+export const FORCE_LANDSCAPE_QUERY = "(orientation: portrait) and (hover: none) and (pointer: coarse)";
 
 interface FitScaleOptions {
   maxWidth?: number;

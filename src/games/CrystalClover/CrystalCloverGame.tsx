@@ -7,6 +7,7 @@ import { getCrystalCloverConfig, spinRequest, logSpinResult, CrystalCloverConfig
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
+import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -14,22 +15,6 @@ const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 const REEL_SPIN_SOUND_URL = "/Sound/freesound_community-spinning-reel-27903.mp3";
 const REEL_SPIN_SOUND_TRIM_SECONDS = 0.4;
-
-const SYMBOL_LABELS: Record<string, string> = {
-  SEVEN_CLOVER: "3× 7 Crystal Clover",
-  TRIPLE_BAR: "3× Triple Bar",
-  DOUBLE_BAR: "3× Double Bar",
-  BAR: "3× Bar",
-};
-
-const SYMBOL_IMAGES: Record<string, string> = {
-  SEVEN_CLOVER: "/symbols/crystalClover/7clover.png",
-  TRIPLE_BAR: "/symbols/crystalClover/trippleBar.png",
-  DOUBLE_BAR: "/symbols/crystalClover/doubleBar.png",
-  BAR: "/symbols/crystalClover/bar.png",
-  WILD: "/symbols/crystalClover/wild.png",
-  MULTIPLIER_2X: "/symbols/crystalClover/2X.png",
-};
 
 export function CrystalCloverGame() {
   const { user, setBalance } = useAuth();
@@ -46,7 +31,7 @@ export function CrystalCloverGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
     null
@@ -225,12 +210,12 @@ export function CrystalCloverGame() {
   }, [betAmount, spinning, user, setBalance, turbo]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const id = window.setTimeout(() => {
       runSpin();
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -293,7 +278,7 @@ export function CrystalCloverGame() {
 
             <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 backdrop-blur-sm">
               <div className="flex flex-col gap-1.5">
-                <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-9 w-9">
+                <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-9 w-9">
                   <InfoIcon />
                 </CtrlButton>
                 <CtrlButton
@@ -376,7 +361,7 @@ export function CrystalCloverGame() {
         </div>
       </div>
 
-      {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+      {showInfo && config && <InfoScreen config={config} bet={betAmount} onClose={() => setShowInfo(false)} />}
 
       {celebration && (
         <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
@@ -395,81 +380,6 @@ export function CrystalCloverGame() {
         />
       )}
     </>
-  );
-}
-
-function PaytableModal({ config, onClose }: { config: CrystalCloverConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-emerald-400/40 bg-gradient-to-b from-emerald-950 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-emerald-400">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <p className="text-sm text-white/90">
-          {config.paylineCount} fixed paylines. 3 matching symbols on a line pays (shown below as a multiple of your
-          bet). Any mix of the 3 BAR symbols on a line still pays a small consolation amount even when they don't
-          match exactly, and 1, 2, or 3 Wilds on a line pays its own flat bonus (see below).
-        </p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.symbol}>
-                <td className="py-1 flex items-center gap-2">
-                  <img src={SYMBOL_IMAGES[row.symbol]} alt="" className="h-6 w-6 object-contain" />
-                  {SYMBOL_LABELS[row.symbol] ?? row.symbol}
-                </td>
-                <td className="py-1 text-right font-semibold text-lime-300">x{row.payout.toFixed(4)}</td>
-              </tr>
-            ))}
-            <tr>
-              <td className="py-1 flex items-center gap-2">Any 3 Bars (mixed)</td>
-              <td className="py-1 text-right font-semibold text-lime-300">x{config.anyBarPayout.toFixed(4)}</td>
-            </tr>
-          </tbody>
-        </table>
-        <div className="mt-4 text-sm">
-          <div className="font-bold text-emerald-400 flex items-center gap-2">
-            <img src={SYMBOL_IMAGES.WILD} alt="" className="h-6 w-6 object-contain" />
-            WILD (pure Wild run)
-          </div>
-          <div className="text-white/80">
-            1 Wild = x{config.wild.purePayout[1].toFixed(4)}, 2 Wilds = x{config.wild.purePayout[2].toFixed(4)}, 3
-            Wilds = x{config.wild.purePayout[3].toFixed(4)} (not multiplied further)
-          </div>
-        </div>
-        <div className="mt-4 text-sm">
-          <div className="font-bold text-emerald-400 flex items-center gap-2">
-            <img src={SYMBOL_IMAGES.MULTIPLIER_2X} alt="" className="h-6 w-6 object-contain" />
-            2X Multiplier
-          </div>
-          <div className="text-white/80">
-            Doesn't need a payline — every 2X anywhere on the reels doubles your whole spin's win, stacking per copy
-            (2 copies = x4, 3 = x8).
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 

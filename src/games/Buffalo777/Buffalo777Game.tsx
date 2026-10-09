@@ -15,6 +15,7 @@ import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { BullsStampede, preloadBullsRunFrames } from "./BullsStampede";
+import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
@@ -67,21 +68,6 @@ const TIER_KEY_TO_LADDER_SYMBOL: Record<string, PayoutRow["symbol"]> = {
   coin: "COIN",
 };
 
-const PAYOUT_LABELS: Record<PayoutRow["symbol"], string> = {
-  COIN: "3× Gold Coin",
-  MONEY_BAG: "3× Money Bag",
-  TRIPLE_BAR: "3× Triple Bar",
-  DOUBLE_BAR: "3× Double Bar",
-  SINGLE_BAR: "3× Single Bar",
-  ANY_BAR: "Any 3 Bars (mixed)",
-  BULL: "3× Bull",
-  ACE: "3× Ace",
-  KING: "3× King",
-  QUEEN: "3× Queen",
-  JACK: "3× Jack",
-  TEN: "3× 10",
-};
-
 export function Buffalo777Game() {
   const { user, setBalance } = useAuth();
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -97,7 +83,7 @@ export function Buffalo777Game() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
     null
@@ -363,12 +349,12 @@ export function Buffalo777Game() {
   }, [betAmount, spinning, user, setBalance, turbo]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const id = window.setTimeout(() => {
       runSpin();
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   // Keep the ladder's win-value readouts in sync with the current bet.
   useEffect(() => {
@@ -466,7 +452,7 @@ export function Buffalo777Game() {
       />
 
       <div className="absolute" style={{ left: 49, top: 880, width: 84, height: 74, transform: "translate(-50%, -50%)" }}>
-        <ImgButton onClick={() => setShowPaytable((v) => !v)} src={BUTTON_IMAGES.setting} alt="Paytable" className="h-full w-full" />
+        <ImgButton onClick={() => setShowInfo(true)} active={showInfo} src={BUTTON_IMAGES.setting} alt="Game rules and information" className="h-full w-full" />
       </div>
 
       <div
@@ -655,7 +641,7 @@ export function Buffalo777Game() {
     </div>
     </div>
 
-    {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+    {showInfo && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
 
     {celebration && (
       <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
@@ -718,57 +704,6 @@ function CoinRain() {
           }
         />
       ))}
-    </div>
-  );
-}
-
-function PaytableModal({ config, onClose }: { config: Buffalo777ConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-amber-950 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-amber-400">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <p className="text-sm text-white/90">
-          One line, straight across the middle. Land 3 matching symbols on that line and you win — the rarer the
-          symbol, the bigger the payout.
-        </p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.symbol}>
-                <td className="py-1">{PAYOUT_LABELS[row.symbol]}</td>
-                <td className="py-1 text-right font-semibold text-lime-300">x{row.payout}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="mt-3 rounded-lg bg-amber-900/40 p-3 text-xs text-amber-200">
-          <span className="font-semibold text-amber-300">Gold Coin bonus:</span> land 3 Gold Coins to win 500× your
-          bet and {BONUS_FREE_SPINS} free spins at the same bet — every free spin win is yours to keep.
-        </div>
-      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { Container, Sprite, Texture } from "pixi.js";
+import { AnimatedSprite, Container, Sprite, Texture } from "pixi.js";
 import { FruitySymbol } from "../api";
 
 const FILLER_COUNT = 18;
@@ -36,6 +36,11 @@ export const STAR_SWEEP_SECONDS = 1.82;
 /** The fruit's pulse + rainbow glow start after the star sweep. 0 = exactly when the stars
  * finish; e.g. 0.4 = start 0.4s before they finish, for a slight overlap/smoother hand-off. */
 export const WIN_GLOW_START_OVERLAP_SECONDS = 0;
+
+/** Bonus-trigger bell (see startBellEffect): flipbook speed in frames per second (30 frames →
+ * one swing per second at 30), and its size relative to the normal BONUS symbol. */
+const BELL_FPS = 30;
+const BELL_SCALE = 0.95;
 /** Wave height — how far the smooth up/down wave goes above/below the cell's center, as a
  * fraction of cellHeight (0.5 = touches the top/bottom edge of the winning cell). Each star
  * gets its own random 50%-150% of this, so the flow looks organic instead of rigid. */
@@ -130,6 +135,8 @@ export class Reel {
    * new spin interrupts it before it finishes. */
   private starSweepLayer: Container | null = null;
   private starSweepTimeline: gsap.core.Timeline | null = null;
+  /** The swinging bell shown in place of the payline BONUS symbol on a free-spins trigger. */
+  private bellAnim: AnimatedSprite | null = null;
 
   constructor(
     textures: Record<FruitySymbol, Texture>,
@@ -282,6 +289,31 @@ export class Reel {
     if (!middle || !sprite) return;
 
     this.playStarSweep(middle, () => this.playGlowEffect(middle, sprite));
+  }
+
+  /** Free-spins trigger treatment for this reel's payline BONUS symbol: hides the static
+   * bonus.png and plays the bell swing animation in its place (looping), with the rainbow glow
+   * behind it. Stays until stopWinEffect() — i.e. the next spin starts. */
+  startBellEffect(frames: Texture[]): void {
+    this.stopWinAnimation();
+    const middle = this.visibleCells[1];
+    const sprite = middle?.children[0] as (Sprite & { baseScale: number }) | undefined;
+    if (!middle || !sprite || frames.length === 0) return;
+
+    const bell = new AnimatedSprite(frames);
+    bell.anchor.set(0.5);
+    // Bell frames share bonus.png's 500x500 canvas, so the symbol's own fit-to-cell scale applies.
+    bell.scale.set((sprite.baseScale * BELL_SCALE * sprite.texture.width) / frames[0].width);
+    bell.x = sprite.x;
+    bell.y = sprite.y;
+    bell.animationSpeed = BELL_FPS / 60;
+    bell.loop = true;
+    bell.play();
+    sprite.visible = false;
+    middle.addChild(bell);
+    this.bellAnim = bell;
+
+    this.playGlowEffect(middle, sprite);
   }
 
   /** One-shot "sparkle stream", styled like real slot win sparkles: STAR_COUNT soft glowing
@@ -566,6 +598,11 @@ export class Reel {
     if (this.starSweepLayer) {
       this.starSweepLayer.destroy({ children: true });
       this.starSweepLayer = null;
+    }
+    if (this.bellAnim) {
+      this.bellAnim.stop();
+      this.bellAnim.destroy();
+      this.bellAnim = null;
     }
   }
 

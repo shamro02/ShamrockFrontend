@@ -1,7 +1,7 @@
 import gsap from "gsap";
 import { AnimatedSprite, Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { FruitySymbol, PayoutRow } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture, loadFairyFrames } from "./symbols";
+import { loadSymbolTextures, loadBackgroundTexture, loadFairyFrames, loadBellFrames, loadFreeGameBackgroundTexture } from "./symbols";
 import { Reel } from "./Reel";
 import { COIN_COLOR, COIN_SHINE_COLOR } from "./effects";
 
@@ -118,13 +118,23 @@ export class FruityScene {
   private sidebarRows: SidebarRow[] = [];
   private coinLayer: Container;
   private fairy: AnimatedSprite;
+  private bellFrames: Texture[];
+  private background: Sprite;
+  private normalBgTexture: Texture;
+  private freeGameBgTexture: Texture;
 
   private constructor(
     app: Application,
     background: Sprite,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
-    fairyFrames: Texture[]
+    fairyFrames: Texture[],
+    bellFrames: Texture[],
+    freeGameBg: Texture
   ) {
+    this.bellFrames = bellFrames;
+    this.background = background;
+    this.normalBgTexture = background.texture;
+    this.freeGameBgTexture = freeGameBg;
     this.root = new Container();
     app.stage.addChild(this.root);
     this.root.addChild(background);
@@ -240,15 +250,17 @@ export class FruityScene {
   }
 
   static async create(app: Application): Promise<FruityScene> {
-    const [background, textures, fairyFrames] = await Promise.all([
+    const [background, textures, fairyFrames, bellFrames, freeGameBg] = await Promise.all([
       loadBackgroundTexture(),
       loadSymbolTextures(),
       loadFairyFrames(),
+      loadBellFrames(),
+      loadFreeGameBackgroundTexture(),
     ]);
     const bgSprite = new Sprite(background);
     bgSprite.width = app.screen.width;
     bgSprite.height = app.screen.height;
-    return new FruityScene(app, bgSprite, textures, fairyFrames);
+    return new FruityScene(app, bgSprite, textures, fairyFrames, bellFrames, freeGameBg);
   }
 
   /** Fills in each sidebar row with the actual amount that combo currently pays (payout ×
@@ -305,6 +317,24 @@ export class FruityScene {
     } else {
       this.reels.forEach((reel) => reel.stopWinEffect());
     }
+  }
+
+  /** Swaps the background between the normal bg.png and FreeGameBg.png (free games round). */
+  setFreeGameBackground(on: boolean): void {
+    this.background.texture = on ? this.freeGameBgTexture : this.normalBgTexture;
+  }
+
+  /** Free-spins trigger: the 3 payline BONUS symbols turn into swinging bells (left to right,
+   * same stagger as a normal win), the other rows dim, and the sidebar BONUS row pulses.
+   * Cleared by setWinEffect(false) / the next spin like any other win effect. */
+  playBonusTrigger(): void {
+    this.winEffectStartTimeouts.forEach((id) => window.clearTimeout(id));
+    this.winEffectStartTimeouts = [];
+    this.reels.forEach((reel) => reel.dimNonPayline());
+    this.reels.forEach((reel, i) => {
+      this.winEffectStartTimeouts.push(window.setTimeout(() => reel.startBellEffect(this.bellFrames), i * WIN_EFFECT_STAGGER_MS));
+    });
+    this.pulseBonusRow();
   }
 
   /** Announces a Bonus trigger the same way a numeric win does — pulses the BONUS sidebar
