@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   CashRtpConfig,
   TierKey,
@@ -26,6 +27,20 @@ const TIER_LABELS: Record<TierKey, string> = {
   megaWin: "Mega Win",
   jackpot: "Jackpot",
   zeroRespin: "Zero Respin",
+};
+
+/** Reel symbol art (as in games/CashMachine/pixi/symbols.ts). The win tiers aren't one symbol —
+ * the reels' digit symbols spell out the prize within each tier's amount range — so they show
+ * the digits; loss shows the blank and Zero Respin the 0 that triggers it. */
+const CM = (f: string) => `/symbols/moneyMachine/${f}`;
+const DIGITS = [CM("1.png"), CM("2.png"), CM("5.png"), CM("10.png")];
+const TIER_IMAGES: Record<TierKey, string[]> = {
+  loss: [CM("null.png")],
+  simpleWin: DIGITS,
+  bigWin: DIGITS,
+  megaWin: DIGITS,
+  jackpot: DIGITS,
+  zeroRespin: [CM("0.png")],
 };
 
 function inputClass(invalid = false): string {
@@ -105,6 +120,7 @@ export function AdminCashMachineRtpPage() {
     <div>
       <AdminPageHeader
         title="Cash Machine RTP"
+        gameSlugs={["cash-machine"]}
         description="Cash Machine is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -159,7 +175,7 @@ export function AdminCashMachineRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={TIER_IMAGES[tier.key]}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"

@@ -248,7 +248,7 @@ export function SuperKenoBallsGame() {
     setLastWin(0);
 
     try {
-      const result = await spinSuperKenoBalls(bet, picks);
+      const result = await spinSuperKenoBalls(bet, picks, balance);
       setBalance(result.balance);
       setDrawn(result.drawn);
       setMatched(result.matched);

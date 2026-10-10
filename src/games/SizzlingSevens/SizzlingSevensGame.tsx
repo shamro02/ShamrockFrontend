@@ -5,7 +5,7 @@ import { useAuth } from "../../context/AuthContext";
 import { SizzlingSevensScene, CANVAS_WIDTH, CANVAS_HEIGHT, REEL_AREA_TOP } from "./pixi/SizzlingSevensScene";
 import { getSizzlingSevensConfig, spinRequest, logSpinResult, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
-import { ANY_BAR_PAYOUT } from "./config";
+import { ANY_BAR_PAYOUT, FREE_GAMES_MIN_WIN_X } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -24,10 +24,6 @@ const SHOW_EVERY_WIN_AS_BIG_WIN = false;
  * false = normal play. */
 const FORCE_FREE_GAMES = false;
 
-/** Every Free Games round pays at least this many times the (locked) bet in total — a random
- * value in [min, max] picked per round. If the round's spins won less, the shortfall is added to
- * the round's last spin (see runFreeSpin). Mirrored in admin/adminApi.ts's RTP simulation. */
-const FREE_GAMES_MIN_WIN_X: [number, number] = [3, 4];
 
 /** Full-screen banners, shown one at a time in order (see `banners` state). */
 type Banner = { kind: "bigWin"; winAmount: number } | { kind: "freeSpins"; freeSpins: number; multiplierPool: number[] };

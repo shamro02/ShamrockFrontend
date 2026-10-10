@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   FiveXRtpConfig,
   LineTierKey,
@@ -32,6 +33,29 @@ const COIN_TIER_LABELS: Record<CoinTierKey, string> = {
   coin3x: "3X coin",
   coin4x: "4X coin",
   coin5x: "5X coin",
+};
+
+/** Reel symbol art (as in games/FiveXRewind/pixi/symbols.ts) for each outcome. */
+const FX = (f: string) => `/symbols/5xRewind/${f}`;
+const LINE_TIER_IMAGES: Record<LineTierKey, string[]> = {
+  loss: [],
+  whiteBar: [FX("WHITE-BAR.png")],
+  sevenBar: [FX("7-BAR.png")],
+  redBar: [FX("RED-BAR.png")],
+  purpleBar: [FX("PURPLE-BAR.png")],
+  red7: [FX("RED-7.png")],
+  purple7: [FX("PURPLE-7.png")],
+  blue7: [FX("BLUE-7.png")],
+  any3BarOnly: [FX("WHITE-BAR.png"), FX("RED-BAR.png"), FX("PURPLE-BAR.png")],
+  any3BarWithSevenBar: [FX("7-BAR.png"), FX("WHITE-BAR.png"), FX("RED-BAR.png")],
+  any3Sevens: [FX("RED-7.png"), FX("PURPLE-7.png"), FX("BLUE-7.png")],
+};
+const COIN_TIER_IMAGES: Record<CoinTierKey, string[]> = {
+  noCoin: [],
+  coin2x: [FX("2X-coin.png")],
+  coin3x: [FX("3X-coin.png")],
+  coin4x: [FX("4X-coin.png")],
+  coin5x: [FX("5X-coin.png")],
 };
 
 function inputClass(invalid = false): string {
@@ -113,6 +137,7 @@ export function AdminFiveXRtpPage() {
     <div>
       <AdminPageHeader
         title="5x Rewind RTP"
+        gameSlugs={["5x-rewind"]}
         description="5x Rewind is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -163,7 +188,7 @@ export function AdminFiveXRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{LINE_TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={LINE_TIER_IMAGES[tier.key]}>{LINE_TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"
@@ -209,7 +234,7 @@ export function AdminFiveXRtpPage() {
               <tbody className="bg-white">
                 {config.coinTiers.map((tier) => (
                   <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-800">{COIN_TIER_LABELS[tier.key]}</td>
+                    <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={COIN_TIER_IMAGES[tier.key]}>{COIN_TIER_LABELS[tier.key]}</SymbolLabel></td>
                     <td className="px-3 py-2">
                       <input
                         type="number"

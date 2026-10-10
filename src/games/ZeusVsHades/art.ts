@@ -20,6 +20,18 @@ const f = (x: number, y: number, w: number, h: number): Frame => ({ x, y, w, h }
 export const SYMBOL_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
 
 export const symbolUrl = (symbol: number, profile: Profile) => `${GAME_ART}/sym/${profile}-${symbol}.png`;
+
+/** Display names, used by the paytable/info screen. */
+export const SYMBOL_NAMES: Record<Profile, Record<number, string>> = {
+  olympus: {
+    1: "Scatter", 2: "Wild", 3: "Zeus", 4: "Pegasus", 5: "Eagle", 6: "Helmet", 7: "Chalice",
+    8: "Ace", 9: "King", 10: "Queen", 11: "Jack", 12: "Ten", 13: "Expanding Wild",
+  },
+  hades: {
+    1: "Scatter", 2: "Wild", 3: "Hades", 4: "Cerberus", 5: "Fire Eagle", 6: "Helmet", 7: "Chalice",
+    8: "Ace", 9: "King", 10: "Queen", 11: "Jack", 12: "Ten", 13: "Expanding Wild",
+  },
+};
 export const blurUrl = (symbol: number, profile: Profile) => `${GAME_ART}/blur/${profile}-${symbol}.png`;
 
 export const BACKGROUNDS = {

@@ -1,4 +1,5 @@
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   Crazy777RtpConfig,
   LineTierKey,
@@ -40,6 +41,29 @@ const SPECIAL_TIER_LABELS: Record<SpecialTierKey, string> = {
   doubleDollarPlus: "$$+ Bonus",
   respin: "Respin",
   specialEmpty: "Nothing (half-stop)",
+};
+
+/** Reel symbol art (as in games/Crazy777/pixi/symbols.ts) for each outcome. */
+const C7 = (f: string) => `/symbols/carzy777/${f}`;
+const LINE_TIER_IMAGES: Record<LineTierKey, string[]> = {
+  loss: [],
+  singleBar: [C7("singleBar.webp")],
+  doubleBar: [C7("doubleBar.webp")],
+  sevenLow: [C7("7.webp")],
+  sevenMid: [C7("77.webp")],
+  sevenHigh: [C7("777.webp")],
+  anySeven: [C7("7.webp"), C7("77.webp"), C7("777.webp")],
+  anyBar: [C7("singleBar.webp"), C7("doubleBar.webp")],
+  anyGlobal: [C7("7.webp"), C7("77.webp"), C7("singleBar.webp")],
+};
+const SPECIAL_TIER_IMAGES: Record<SpecialTierKey, string[]> = {
+  multiplier2x: [C7("2X.webp")],
+  multiplier5x: [C7("5X.webp")],
+  multiplier10x: [C7("10X.webp")],
+  dollarPlus: [C7("singleDollar.webp")],
+  doubleDollarPlus: [C7("doubleDollar.webp")],
+  respin: [C7("respin.webp")],
+  specialEmpty: [],
 };
 
 function inputClass(invalid = false): string {
@@ -135,6 +159,7 @@ export function AdminCrazy777RtpPage() {
     <div>
       <AdminPageHeader
         title="Crazy 777 RTP"
+        gameSlugs={["crazy-777"]}
         description="Crazy 777 is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -188,7 +213,7 @@ export function AdminCrazy777RtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{LINE_TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={LINE_TIER_IMAGES[tier.key]}>{LINE_TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"
@@ -230,7 +255,7 @@ export function AdminCrazy777RtpPage() {
             <tbody className="bg-white">
               {config.specialReelTiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{SPECIAL_TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={SPECIAL_TIER_IMAGES[tier.key]}>{SPECIAL_TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"

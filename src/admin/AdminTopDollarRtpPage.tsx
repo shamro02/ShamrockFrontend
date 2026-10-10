@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   TopDollarRtpConfig,
   TierKey,
@@ -33,6 +34,22 @@ const BONUS_POOL_LABELS: Record<BonusPoolKey, string> = {
   dollarPoolHundred: "Bonus pool: $100",
   dollarPoolThousand: "Bonus pool: $1000",
 };
+
+/** Reel symbol art (as in games/TopDollar) for each outcome. */
+const TD = (f: string) => `/symbols/dollarGame/${f}`;
+const TIER_IMAGES: Record<TierKey, string[]> = {
+  loss: [],
+  seven: [TD("7.png")],
+  tripleBar: [TD("TripleBar.png")],
+  doubleBar: [TD("doubleBar.png")],
+  singleBar: [TD("singleBar.png")],
+  anyBar: [TD("singleBar.png"), TD("doubleBar.png"), TD("TripleBar.png")],
+  diamondOne: [TD("daimond.png")],
+  diamondTwo: [TD("daimond.png"), TD("daimond.png")],
+  diamondThree: [TD("daimond.png"), TD("daimond.png"), TD("daimond.png")],
+  dollarBonus: [TD("dollar.png")],
+};
+const BONUS_POOL_IMAGE = [TD("dollar.png")];
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
@@ -115,6 +132,7 @@ export function AdminTopDollarRtpPage() {
     <div>
       <AdminPageHeader
         title="Top Dollar RTP"
+        gameSlugs={["top-dollar"]}
         description="Top Dollar is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -169,7 +187,7 @@ export function AdminTopDollarRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={TIER_IMAGES[tier.key]}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"
@@ -217,7 +235,7 @@ export function AdminTopDollarRtpPage() {
               <tbody className="bg-white">
                 {config.bonusPool.map((tier) => (
                   <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-800">{BONUS_POOL_LABELS[tier.key]}</td>
+                    <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={BONUS_POOL_IMAGE}>{BONUS_POOL_LABELS[tier.key]}</SymbolLabel></td>
                     <td className="px-3 py-2">
                       <input
                         type="number"

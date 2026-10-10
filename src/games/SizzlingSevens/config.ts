@@ -131,3 +131,9 @@ export const MYSTERY_MULTIPLIER_POOL = [2, 3, 5, 8, 10, 15, 30];
 export const MYSTERY_PICK_SELECTION_WEIGHT = 20;
 
 export const RETRIGGER_ENABLED = true;
+
+/** Every Free Games round pays at least this many times the (locked) bet in total — a random
+ * value in [min, max] picked per round. If the round's spins won less, the shortfall is added to
+ * the round's last spin (see SizzlingSevensGame.tsx's runFreeSpin, and the RTP simulation in
+ * api.ts). */
+export const FREE_GAMES_MIN_WIN_X: [number, number] = [3, 4];

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   Fruity777RtpConfig,
   TierKey,
@@ -33,6 +34,24 @@ const TIER_LABELS: Record<TierKey, string> = {
   seven: "3× Seven",
   bar: "3× Bar",
   star: "3× Star",
+};
+
+/** Reel symbol art (as in games/Fruity777/pixi/symbols.ts) for each outcome. */
+const FR = (f: string) => `/symbols/fruity777/${f}`;
+const TIER_IMAGES: Record<TierKey, string[]> = {
+  loss: [],
+  freeSpin: [FR("bonus.png")],
+  apple: [FR("apple.png")],
+  lemon: [FR("lemon.png")],
+  orange: [FR("orange.png")],
+  peach: [FR("peach.png")],
+  pineapple: [FR("pineapple.png")],
+  grape: [FR("graps.png")],
+  watermelon: [FR("watermellon.png")],
+  dragonFruit: [FR("dragonFruit.png")],
+  seven: [FR("7.png")],
+  bar: [FR("bar.png")],
+  star: [FR("luckyStar.png")],
 };
 
 function inputClass(invalid = false): string {
@@ -103,6 +122,7 @@ export function AdminFruity777RtpPage() {
     <div>
       <AdminPageHeader
         title="777 Fruity RTP"
+        gameSlugs={["fruity-777"]}
         description="777 Fruity is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -150,7 +170,7 @@ export function AdminFruity777RtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={TIER_IMAGES[tier.key]}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"

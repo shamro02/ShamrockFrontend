@@ -70,6 +70,12 @@ const AdminRubberDuckRtpPage = lazy(() =>
 const AdminVegasHitsRtpPage = lazy(() =>
   import("./admin/AdminVegasHitsRtpPage").then((m) => ({ default: m.AdminVegasHitsRtpPage }))
 );
+const AdminKenoRtpPage = lazy(() =>
+  import("./admin/AdminKenoRtpPage").then((m) => ({ default: m.AdminKenoRtpPage }))
+);
+const AdminZeusVsHadesRtpPage = lazy(() =>
+  import("./admin/AdminZeusVsHadesRtpPage").then((m) => ({ default: m.AdminZeusVsHadesRtpPage }))
+);
 const AdminTopDollarRtpPage = lazy(() =>
   import("./admin/AdminTopDollarRtpPage").then((m) => ({ default: m.AdminTopDollarRtpPage }))
 );
@@ -338,6 +344,22 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminTopDollarRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="zeus-vs-hades-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminZeusVsHadesRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="keno-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminKenoRtpPage />
                 </Suspense>
               }
             />

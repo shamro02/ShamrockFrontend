@@ -126,6 +126,7 @@ export function AdminRubberDuckRtpPage() {
     <div>
       <AdminPageHeader
         title="Rubber Duck RTP"
+        gameSlugs={["rubber-duck"]}
         description="Rubber Duck is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
