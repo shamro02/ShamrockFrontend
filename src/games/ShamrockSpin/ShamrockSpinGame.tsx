@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { SlotMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SlotMachineScene";
-import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse, WinTierName, WinRuleId } from "./api";
+import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse, WinTierName } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -11,25 +11,13 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import GameController2 from "../shared/GameController2";
+import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
 /** How long the "Free spins complete — won …" message stays up after a bonus round ends. */
 const FREE_SPINS_DONE_MS = 2000;
-
-const WIN_RULE_LABELS: Record<WinRuleId, string> = {
-  WILD_JACKPOT: "3× Shamrock Spin (wild)",
-  GREEN_SEVEN: "3× Green 7",
-  ORANGE_SEVEN: "3× Orange 7",
-  YELLOW_SEVEN: "3× Yellow 7",
-  TRIPLE_BAR: "3× BAR BAR BAR",
-  ANY_SEVENS: "Any 3 Sevens",
-  ANY_BARS: "Any 3 BARs",
-  SINGLE_BAR: "3× BAR",
-  TWO_WILDS: "2 Wilds + Any",
-  ONE_WILD: "1 Wild + Any + Any",
-};
 
 export function ShamrockSpinGame() {
   const { user, setBalance } = useAuth();
@@ -49,7 +37,7 @@ export function ShamrockSpinGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
   const [freeSpinCelebration, setFreeSpinCelebration] = useState<{ count: number } | null>(null);
@@ -235,10 +223,10 @@ export function ShamrockSpinGame() {
   // celebration banner is showing so the bonus round doesn't start spinning
   // underneath it.
   useEffect(() => {
-    if (!inFreeSpins || spinning || !ready || freeSpinCelebration) return;
+    if (!inFreeSpins || spinning || !ready || freeSpinCelebration || showInfo) return;
     const id = window.setTimeout(() => runSpin(true), 900);
     return () => window.clearTimeout(id);
-  }, [inFreeSpins, spinning, ready, freeSpinCelebration, runSpin]);
+  }, [inFreeSpins, spinning, ready, freeSpinCelebration, showInfo, runSpin]);
 
   // Green reel-background overlay for the whole free-spin bonus round — on the instant free
   // spins are awarded (freeSpinsRemaining becomes > 0), off when the round ends.
@@ -267,12 +255,12 @@ export function ShamrockSpinGame() {
   useEffect(() => () => window.clearTimeout(freeSpinsDoneTimer.current), []);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inFreeSpins) return;
+    if (!autoplay || spinning || !ready || inFreeSpins || showInfo) return;
     const id = window.setTimeout(() => {
       runSpin(false);
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inFreeSpins, runSpin]);
+  }, [autoplay, spinning, ready, inFreeSpins, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -357,9 +345,9 @@ export function ShamrockSpinGame() {
       <div className="absolute bottom-0 flex w-full items-center justify-between gap-2 bg-gradient-to-b from-cabinet-green-light to-cabinet-green px-3 py-2.5">
         <div className="flex gap-2 items-center">
           <button
-            onClick={() => setShowPaytable((v) => !v)}
-            className={ctrlButtonClass()}
-            aria-label="Paytable"
+            onClick={() => setShowInfo(true)}
+            className={ctrlButtonClass(showInfo)}
+            aria-label="Game rules and information"
           >
             <span className="text-xl font-black text-black">?</span>
           </button>
@@ -459,13 +447,15 @@ export function ShamrockSpinGame() {
             sound.resumeAudio();
             setMuted(sound.toggleMuted());
           }}
-          onInfo={() => setShowPaytable((v) => !v)}
+          onInfo={() => setShowInfo(true)}
         />
       </div>
     </div>
     </div>
 
-    {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+    {showInfo && config && (
+      <InfoScreen bet={betAmount} maxTotalFreeSpins={config.maxTotalFreeSpins} onClose={() => setShowInfo(false)} />
+    )}
 
     {celebration && (
       <WinCelebration
@@ -501,55 +491,6 @@ export function ShamrockSpinGame() {
       />
     )}
     </>
-  );
-}
-
-function PaytableModal({ config, onClose }: { config: ShamrockConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-cabinet-gold/40 bg-gradient-to-b from-cabinet-green-light to-cabinet-green p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-cabinet-gold">Paytable (× total bet)</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Base</th>
-              <th className="text-right font-normal">Free spins</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.winRules.map((rule) => (
-              <tr key={rule.id}>
-                <td className="py-1">{WIN_RULE_LABELS[rule.id]}</td>
-                <td className="py-1 text-right font-semibold">x{rule.basePayout}</td>
-                <td className="py-1 text-right font-semibold text-amber-300">x{rule.freeSpinPayout}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="mt-3 border-t border-white/20 pt-3 text-xs text-white/70">
-          Shamrock Spin symbols are wild, substituting for Sevens and BARs. Numbered Shamrock Spin symbols also
-          award free spins equal to the numbers shown (max 9 to start, 29 total).
-        </div>
-      </div>
-    </div>
   );
 }
 

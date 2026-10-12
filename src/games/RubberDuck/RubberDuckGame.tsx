@@ -3,13 +3,14 @@ import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/RubberDuckScene";
-import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse, PayingSymbol } from "./api";
+import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
@@ -27,7 +28,7 @@ export function RubberDuckGame() {
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<RubberDuckConfigResponse | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
@@ -233,7 +234,7 @@ export function RubberDuckGame() {
   }, [betAmount, freeSpins, runSpin, spinning, user]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || celebration) return;
+    if (!autoplay || spinning || !ready || freeSpins || celebration || showInfo) return;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -244,14 +245,14 @@ export function RubberDuckGame() {
       runSpin(false);
     }, AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, celebration, user, betAmount, runSpin]);
+  }, [autoplay, spinning, ready, freeSpins, celebration, showInfo, user, betAmount, runSpin]);
 
   useEffect(() => {
-    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null) return;
+    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null || showInfo) return;
     if (freeSpins.remaining <= 0) return; // waiting on runSpin's own freeSpinRoundResult handling
     const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeSpins, spinning, ready, celebration, freeSpinAward, runSpin]);
+  }, [freeSpins, spinning, ready, celebration, freeSpinAward, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     if (freeSpins || autoplay) return;
@@ -325,7 +326,7 @@ export function RubberDuckGame() {
 
           <div className="absolute bottom-0 z-10 flex w-full items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-b from-neutral-800 via-neutral-900 to-black px-4 py-2.5">
             <div className="flex items-center gap-3">
-              <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-[60px] w-[60px]">
+              <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-[60px] w-[60px]">
                 <InfoIcon />
               </CtrlButton>
               <CtrlButton
@@ -407,9 +408,7 @@ export function RubberDuckGame() {
 
       {freeSpinAward !== null && <FreeSpinCelebration count={freeSpinAward} onDismiss={() => setFreeSpinAward(null)} />}
 
-      {showPaytable && config && (
-        <PaytableModal config={config} betAmount={betAmount} onClose={() => setShowPaytable(false)} />
-      )}
+      {showInfo && config && <InfoScreen config={config} bet={betAmount} onClose={() => setShowInfo(false)} />}
 
       {showLoadingScreen && (
         <LoadingScreen
@@ -443,100 +442,6 @@ function InfoIcon() {
       <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
       <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
     </svg>
-  );
-}
-
-const SYMBOL_IMAGES: Record<PayingSymbol, string> = {
-  TRIPLE_7: "/symbols/rubberDuck/tripple7.png",
-  DOUBLE_7: "/symbols/rubberDuck/double7.png",
-  SEVEN: "/symbols/rubberDuck/7.png",
-  BOAT: "/symbols/rubberDuck/boat.png",
-  GUN: "/symbols/rubberDuck/gun.png",
-  TOOL: "/symbols/rubberDuck/tool.png",
-  SHAMPOO: "/symbols/rubberDuck/shampoo.png",
-  TOWEL: "/symbols/rubberDuck/towel.png",
-  BRUSH: "/symbols/rubberDuck/brush.png",
-  SAFEGUARD: "/symbols/rubberDuck/saveGaurd.png",
-  CAP: "/symbols/rubberDuck/cap.png",
-  POT: "/symbols/rubberDuck/pot.png",
-  SOAP: "/symbols/rubberDuck/soap.png",
-  SPONGE: "/symbols/rubberDuck/sponch.png",
-};
-
-function PaytableModal({
-  config,
-  betAmount,
-  onClose,
-}: {
-  config: RubberDuckConfigResponse;
-  betAmount: number;
-  onClose: () => void;
-}) {
-  const sortedPaytable = [...config.paytable].sort((a, b) => b.payout - a.payout);
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-sky-500/40 bg-gradient-to-b from-sky-950 to-black p-5 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-sky-300">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <p className="text-sm text-white/90">
-          Every symbol below pays for itself the instant it lands on any of the 5 reels — no matching required. If
-          more than one paying symbol lands in the same spin (same symbol or different), their values simply add
-          together.
-        </p>
-        <p className="mt-2 text-sm text-white/90">
-          3 or more <img src="/symbols/rubberDuck/bonus.png" alt="Bonus" className="inline h-5 w-5 align-text-bottom" />{" "}
-          BONUS symbols anywhere in the line award <span className="font-semibold text-amber-300">15 free spins</span>{" "}
-          — landing 3+ again during free spins adds{" "}
-          <span className="font-semibold text-amber-300">10 more spins</span> on top of what's left. Every win pays{" "}
-          <span className="font-semibold text-lime-300">3x</span> during free spins.
-        </p>
-
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Symbol</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sortedPaytable.map((row) => (
-              <tr key={row.symbol} className="border-t border-white/10">
-                <td className="flex items-center gap-2 py-1.5">
-                  <img src={SYMBOL_IMAGES[row.symbol]} alt="" className="h-8 w-8 object-contain" />
-                  {row.symbol.replace(/_/g, " ")}
-                </td>
-                <td className="py-1.5 text-right font-semibold text-lime-300">
-                  {(row.payout * betAmount).toFixed(2)}{" "}
-                  <span className="text-xs font-normal text-white/50">({row.payout}x)</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <p className="mt-3 text-xs text-white/50">
-          Any other fruit symbol not listed above (avocado, banana, coconut, grapes, lemon, strawberry) is a loss —
-          it never pays.
-        </p>
-      </div>
-    </div>
   );
 }
 

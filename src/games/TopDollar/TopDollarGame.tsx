@@ -10,7 +10,6 @@ import {
   bonusResolveRequest,
   logSpinResult,
   TopDollarConfigResponse,
-  PayoutRow,
   SpinResponseBonus,
   ReelResult,
   TopDollarSymbol,
@@ -19,6 +18,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { InfoScreen } from "./InfoScreen";
 
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
@@ -32,54 +32,6 @@ const BG_MUSIC_URL = "/Sound/casino-vip-music-game-casino-music-5-469384.mp3";
 const BG_MUSIC_TRIM_END_SECONDS = 270;
 
 const DEFAULT_BET_LEVELS = [10, 25, 50, 100];
-
-const PAYOUT_LABELS: Record<PayoutRow["key"], string> = {
-  SEVEN: "3× 7",
-  TRIPLE_BAR: "3× Triple Bar",
-  DOUBLE_BAR: "3× Double Bar",
-  SINGLE_BAR: "3× Single Bar",
-  ANY_BAR: "Any 3 Bars (mixed)",
-  DIAMOND_THREE: "3× Diamond",
-  DIAMOND_TWO: "2× Diamond",
-  DIAMOND_ONE: "1× Diamond",
-};
-
-/** This game's own symbol art (frontEnd/public/symbols/dollarGame/) — used to illustrate the
- * paytable in the info popup with the actual symbols instead of text-only labels, per user
- * request ("use this game symbols to define the rules"). Same raw files pixi/symbols.ts loads
- * for the reels (that module chroma-keys them for canvas use; here the plain white-card PNG is
- * shown directly, which reads fine since it matches the reel window's own white-glass look). */
-const SYMBOL_ICON_SRC: Record<TopDollarSymbol, string> = {
-  SEVEN: "/symbols/dollarGame/7.png",
-  TRIPLE_BAR: "/symbols/dollarGame/TripleBar.png",
-  DOUBLE_BAR: "/symbols/dollarGame/doubleBar.png",
-  SINGLE_BAR: "/symbols/dollarGame/singleBar.png",
-  DIAMOND: "/symbols/dollarGame/daimond.png",
-  DOLLAR: "/symbols/dollarGame/dollar.png",
-};
-
-/** Which symbols (and how many) illustrate each paytable row. */
-const PAYOUT_ICONS: Record<PayoutRow["key"], TopDollarSymbol[]> = {
-  SEVEN: ["SEVEN", "SEVEN", "SEVEN"],
-  TRIPLE_BAR: ["TRIPLE_BAR", "TRIPLE_BAR", "TRIPLE_BAR"],
-  DOUBLE_BAR: ["DOUBLE_BAR", "DOUBLE_BAR", "DOUBLE_BAR"],
-  SINGLE_BAR: ["SINGLE_BAR", "SINGLE_BAR", "SINGLE_BAR"],
-  ANY_BAR: ["TRIPLE_BAR", "DOUBLE_BAR", "SINGLE_BAR"],
-  DIAMOND_THREE: ["DIAMOND", "DIAMOND", "DIAMOND"],
-  DIAMOND_TWO: ["DIAMOND", "DIAMOND"],
-  DIAMOND_ONE: ["DIAMOND"],
-};
-
-function SymbolIcon({ symbol, size = 32 }: { symbol: TopDollarSymbol; size?: number }) {
-  return (
-    <img
-      src={SYMBOL_ICON_SRC[symbol]}
-      alt={symbol}
-      className="rounded-md bg-white object-contain p-0.5 shadow"
-      style={{ width: size, height: size }}
-    />
-  );
-}
 
 const OFFER_LABELS = ["First Offer", "Second Offer", "Third Offer", "Last Offer"];
 
@@ -136,7 +88,7 @@ export function TopDollarGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -472,7 +424,7 @@ export function TopDollarGame() {
           {!bonusViewActive && introDone && (
             <div className="absolute inset-x-0 top-[48%] bottom-[5%] flex items-center justify-between gap-3 pl-[180px] pr-[180px]">
               <div className="flex items-center gap-3">
-                <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-20 w-20">
+                <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-20 w-20">
                   <InfoIcon />
                 </CtrlButton>
                 <CtrlButton
@@ -509,7 +461,7 @@ export function TopDollarGame() {
         </div>
       </div>
 
-      {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+      {showInfo && config && <InfoScreen bet={betAmount} offerCount={config.offerCount} onClose={() => setShowInfo(false)} />}
 
       {showLoadingScreen && (
         <LoadingScreen
@@ -525,112 +477,6 @@ export function TopDollarGame() {
         />
       )}
     </>
-  );
-}
-
-/** Diamond payouts count anywhere on the grid (not a line match like every other row) — tagged
- * distinctly so the difference reads even without the English label, per user request that this
- * card be understandable "even a non-English person." */
-function isDiamondRow(key: PayoutRow["key"]): boolean {
-  return key === "DIAMOND_ONE" || key === "DIAMOND_TWO" || key === "DIAMOND_THREE";
-}
-
-function PaytableModal({ config, onClose }: { config: TopDollarConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border-4 border-amber-400/50 bg-gradient-to-b from-blue-950 to-black p-6 text-white shadow-2xl sm:p-8"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-5 flex items-center justify-between">
-          <div className="text-3xl font-black uppercase tracking-wide text-amber-400 sm:text-4xl">How to Win</div>
-          <button
-            onClick={onClose}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/40 text-2xl text-white/80 hover:bg-black/60"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Payline callout — the yellow bar matches the actual in-game payline color, so the
-            "3 in a row wins" idea reads visually even without the caption underneath. */}
-        <div className="rounded-2xl border border-yellow-400/30 bg-yellow-400/10 px-4 py-3 text-center">
-          <div className="text-xl font-black uppercase tracking-wide text-yellow-300 sm:text-2xl">
-            3 in a Row = Win
-          </div>
-          <div className="mx-auto mt-2 h-1.5 w-24 rounded-full bg-yellow-400" />
-          <div className="mt-1.5 text-xs text-yellow-100/60 sm:text-sm">on the middle line</div>
-        </div>
-
-        <table className="mt-5 w-full">
-          <tbody className="divide-y divide-white/10">
-            {config.paytable.map((row) => (
-              <tr key={row.key}>
-                <td className="py-3 pr-2">
-                  <span
-                    className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:text-xs ${
-                      isDiamondRow(row.key) ? "bg-violet-500/25 text-violet-200" : "bg-yellow-400/20 text-yellow-200"
-                    }`}
-                  >
-                    {isDiamondRow(row.key) ? "Anywhere" : "Line"}
-                  </span>
-                </td>
-                <td className="py-3">
-                  <div className="flex items-center gap-2">
-                    {PAYOUT_ICONS[row.key].map((symbol, i) => (
-                      <SymbolIcon key={i} symbol={symbol} size={56} />
-                    ))}
-                  </div>
-                  <div className="mt-1 text-xs text-white/50 sm:text-sm">{PAYOUT_LABELS[row.key]}</div>
-                </td>
-                <td className="py-3 pl-2 text-right">
-                  <span className="inline-block rounded-lg bg-lime-500/20 px-3 py-1.5 text-2xl font-black text-lime-300 sm:px-4 sm:text-3xl">
-                    ×{row.payout}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {/* Bonus trigger — the DOLLAR symbol itself + a gold BONUS badge, no sentence required
-            to get the point across. */}
-        <div className="mt-6 flex items-center justify-center gap-4 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-4">
-          <SymbolIcon symbol="DOLLAR" size={64} />
-          <span className="text-4xl font-black text-amber-300">→</span>
-          <span className="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-xl font-black uppercase tracking-wide text-amber-950 sm:text-2xl">
-            Bonus
-          </span>
-        </div>
-        <div className="mt-1.5 text-center text-xs text-amber-100/50 sm:text-sm">on reel 3</div>
-
-        {/* Bonus-round summary — colored to match the real Take-It/Try-Again buttons so the
-            association is immediate regardless of language. */}
-        <div className="mt-5 rounded-2xl bg-blue-900/40 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-amber-300 bg-black/30 text-2xl font-black text-amber-300">
-              {config.offerCount}
-            </span>
-            <span className="text-sm font-semibold uppercase tracking-wide text-blue-200 sm:text-base">Offers</span>
-            <span className="rounded-xl border-2 border-green-950 bg-gradient-to-b from-lime-300 via-green-500 to-green-700 px-4 py-2 text-base font-black italic text-white shadow-md sm:text-lg">
-              ✓ Take It
-            </span>
-            <span className="rounded-xl border-2 border-red-950 bg-gradient-to-b from-orange-300 via-red-500 to-red-700 px-4 py-2 text-base font-black italic text-white shadow-md sm:text-lg">
-              ↻ Try Again
-            </span>
-          </div>
-          <div className="mt-3 text-center text-xs text-blue-200/70 sm:text-sm">
-            Take It banks the cash now. Try Again rolls the next offer. The last offer locks in automatically.
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 

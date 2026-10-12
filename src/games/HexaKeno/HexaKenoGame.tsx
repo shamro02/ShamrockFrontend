@@ -1,19 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import Swal from "sweetalert2";
+import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { getHexaKenoConfig, spinHexaKeno, HexaKenoConfigResponse, WinTierName } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import "./HexaKeno.css";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { KenoInfoPopup } from "../shared/KenoInfoPopup";
+import type { InfoTheme } from "../shared/GameInfoPopup";
+import { HexaKenoScene, CANVAS_WIDTH, CANVAS_HEIGHT, type HexaKenoHandlers, type HexaKenoView } from "./pixi/HexaKenoScene";
 
-const swalDarkStyle = {
-  background: "#1a1035",
-  color: "#f3f3f3",
-  confirmButtonColor: "#ff9f1c",
+const INFO_THEME: InfoTheme = {
+  background: "radial-gradient(ellipse at 50% 0%, #3b1f73 0%, #1a1035 50%, #08051a 100%)",
+  accent: "#ff9f1c",
+  titleGradient: "linear-gradient(180deg, #fff1c2 0%, #ffbf47 45%, #ff7a00 100%)",
+  buttonBackground: "linear-gradient(180deg, #bef264 0%, #22c55e 55%, #15803d 100%)",
+  buttonEdge: "#14532d",
 };
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
@@ -21,41 +25,31 @@ const DEFAULT_POOL_SIZE = 80;
 const DEFAULT_DRAWN_COUNT = 20;
 const DEFAULT_MAX_PICKS = 10;
 
-const COL_COUNT = 10;
-/** Spelled out top-to-bottom along both edges of the board as decorative framing. */
-const BOARD_LETTERS = ["H", "E", "X", "A", "K", "E", "N", "O"];
-const BOARD_LETTERS_UP = ["H", "E", "X", "A"];
-const BOARD_LETTERS_DOWN = ["K", "E", "N", "O"];
 /** How long each drawn number takes to "land" during the reveal sequence. */
 const REVEAL_STAGGER_MS = 180;
-// Matches .keno-draw-feed-balls' fixed grid-template-columns and each
-// .keno-feed-ball's own size + gap — used to compute where each ball must
-// travel from so every one appears to fall from the same real point (the
-// port image's notch, top-right) instead of a fixed offset that only looks
-// right for whichever slot happened to be used when it was tuned.
-const BALL_GRID_COLS = 3;
-const BALL_CELL_PITCH = 78;
-const BALL_FALL_EXTRA_X = 20;
-const BALL_FALL_EXTRA_Y = 30;
 /** Spot count used by the "Quick pick" shortcut — a reasonable default, not a hard rule. */
 const QUICK_PICK_COUNT = 10;
-
-type CellState = "idle" | "picked" | "hit" | "miss";
 
 export function HexaKenoGame() {
   const navigate = useNavigate();
   const { user, setBalance } = useAuth();
   const balance = user?.balance ?? 0;
 
-  // A fixed 1600x900 "virtual canvas" (see HexaKeno.css), uniformly scaled up or
-  // down to fill whatever screen this renders on — fillViewport keeps this
-  // active on every device (not just narrow/mobile ones), so desktop, tablet,
-  // and phone all render the exact same layout, just at a different zoom level.
-  const tableRef = useRef<HTMLDivElement>(null);
-  const fitScale = useFitScale([tableRef], { fillViewport: true, extraShrink: 0.97 });
+  // The whole cabinet is one fixed 1600x900 Pixi canvas (see pixi/HexaKenoScene.ts), uniformly
+  // scaled to fill the screen like the slot games — every device renders the exact same
+  // layout, just zoomed, so nothing can reflow or overlap.
+  const gameCardRef = useRef<HTMLDivElement>(null);
+  const canvasHostRef = useRef<HTMLDivElement>(null);
+  const appRef = useRef<Application | null>(null);
+  const sceneRef = useRef<HexaKenoScene | null>(null);
+  const fitScale = useFitScale([gameCardRef], { fillViewport: true });
 
   const [config, setConfig] = useState<HexaKenoConfigResponse | null>(null);
-  const [ready, setReady] = useState(false);
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryKey, setInitRetryKey] = useState(0);
+  const ready = configLoaded && sceneReady;
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
   const [betIndex, setBetIndex] = useState(0);
@@ -68,6 +62,7 @@ export function HexaKenoGame() {
   const [spinning, setSpinning] = useState(false);
   const [lastWin, setLastWin] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
 
   useEffect(() => {
@@ -79,31 +74,79 @@ export function HexaKenoGame() {
       .catch(() => {
         /* fall back to defaults already set */
       })
-      .finally(() => setReady(true));
+      .finally(() => setConfigLoaded(true));
+  }, []);
+
+  // The scene is created once; it calls back through this ref so it always reaches the
+  // latest closures (current picks, bet, etc.).
+  const handlersRef = useRef<HexaKenoHandlers | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const app = new Application();
+
+    app
+      .init({
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+        antialias: true,
+        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        autoDensity: true,
+        background: 0x000000,
+      })
+      .then(async () => {
+        if (cancelled || !canvasHostRef.current) {
+          app.destroy(true, { children: true });
+          return;
+        }
+        appRef.current = app;
+        canvasHostRef.current.appendChild(app.canvas);
+        try {
+          const scene = await HexaKenoScene.create(app, () => handlersRef.current!);
+          if (cancelled) {
+            scene.destroy();
+            return;
+          }
+          sceneRef.current = scene;
+          setSceneReady(true);
+        } catch (err) {
+          // Tear the half-built canvas down so a retry starts clean instead of stacking a second one.
+          app.canvas.remove();
+          app.destroy(true, { children: true });
+          appRef.current = null;
+          throw err;
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Hexa Keno: failed to initialize", err);
+        setInitError("Failed to load the game. Please check your connection and try again.");
+      });
+
+    return () => {
+      cancelled = true;
+      sceneRef.current?.destroy();
+      sceneRef.current = null;
+      if (appRef.current) {
+        appRef.current.destroy(true, { children: true });
+        appRef.current = null;
+      }
+    };
+  }, [initRetryKey]);
+
+  const retryInit = useCallback(() => {
+    setInitError(null);
+    setSceneReady(false);
+    setInitRetryKey((k) => k + 1);
   }, []);
 
   const poolSize = config?.poolSize ?? DEFAULT_POOL_SIZE;
   const drawnCount = config?.drawnCount ?? DEFAULT_DRAWN_COUNT;
   const maxPicks = config?.maxPicks ?? DEFAULT_MAX_PICKS;
   const paytable = config?.paytable ?? [];
-  const ballGridRows = Math.ceil(drawnCount / BALL_GRID_COLS);
 
   const numbers = useMemo(() => Array.from({ length: poolSize }, (_, i) => i + 1), [poolSize]);
-  const columns = useMemo(
-    () =>
-      Array.from({ length: COL_COUNT }, (_, c) =>
-        Array.from({ length: poolSize / COL_COUNT }, (_, r) => c + 1 + r * COL_COUNT)
-      ),
-    [poolSize]
-  );
-
-  const pickedSet = useMemo(() => new Set(picks), [picks]);
   const revealedBalls = useMemo(() => drawn.slice(0, revealedCount), [drawn, revealedCount]);
-  const drawnRevealedSet = useMemo(() => new Set(revealedBalls), [revealedBalls]);
-  const matchedRevealedSet = useMemo(
-    () => new Set(matched.filter((n) => drawnRevealedSet.has(n))),
-    [matched, drawnRevealedSet]
-  );
 
   const drawComplete = drawn.length > 0 && revealedCount >= drawn.length;
   const canPlay = ready && !spinning && picks.length > 0 && balance >= bet;
@@ -141,11 +184,6 @@ export function HexaKenoGame() {
     return collapsed;
   }, [paytableRows, drawComplete, matched]);
 
-  function cellState(n: number): CellState {
-    if (drawnRevealedSet.has(n)) return matchedRevealedSet.has(n) ? "hit" : "miss";
-    return pickedSet.has(n) ? "picked" : "idle";
-  }
-
   function togglePick(n: number) {
     if (spinning) return;
     setPicks((current) => {
@@ -163,17 +201,7 @@ export function HexaKenoGame() {
   }
 
   function handleHelp() {
-    Swal.fire({
-      ...swalDarkStyle,
-      title: "How to play Hexa Keno",
-      html: `
-        <div style="text-align:left;font-size:14px;line-height:1.5;">
-          <p>Pick up to ${maxPicks} numbers on the hex board (or use QUICK PICK).</p>
-          <p>Hit PLAY GAME — ${drawnCount} numbers are drawn, and the paytable on the left shows what each match count pays for your current bet.</p>
-          <p>Use MAX BET to jump straight to the highest bet, or the -/+ steppers to fine-tune it.</p>
-        </div>
-      `,
-    });
+    setShowInfo(true);
   }
 
   function handleClear() {
@@ -253,209 +281,125 @@ export function HexaKenoGame() {
     }
   }
 
+  handlersRef.current = {
+    onToggle: togglePick,
+    onClear: handleClear,
+    onQuickPick: handleQuickPick,
+    onBetChange: changeBet,
+    onMaxBet: maxOutBet,
+    onPlay: () => void handlePlay(),
+    onExit: () => void handleExit(),
+    onHelp: handleHelp,
+  };
+
+  const message = error
+    ? error
+    : !spinning && picks.length > 0 && balance < bet
+      ? "Not enough balance for this bet."
+      : null;
+
+  const view = useMemo<HexaKenoView>(() => {
+    const revealedSet = new Set(revealedBalls);
+    return {
+      poolSize,
+      maxPicks,
+      picks,
+      revealed: revealedBalls,
+      // Only matches that have actually been revealed light up, so hits appear in step with the draw.
+      matched: matched.filter((n) => revealedSet.has(n)),
+      spinning,
+      canPlay,
+      balance,
+      lastWin,
+      bet,
+      betAtMin: betIndex === 0,
+      betAtMax: betIndex === betLevels.length - 1,
+      paytable: displayPaytableRows.map((row) => ({
+        ...row,
+        active: drawComplete && matched.length === row.matches,
+      })),
+      message: message?.toUpperCase() ?? null,
+    };
+  }, [
+    poolSize,
+    maxPicks,
+    picks,
+    revealedBalls,
+    matched,
+    spinning,
+    canPlay,
+    balance,
+    lastWin,
+    bet,
+    betIndex,
+    betLevels.length,
+    displayPaytableRows,
+    drawComplete,
+    message,
+  ]);
+
+  useEffect(() => {
+    if (sceneReady) sceneRef.current?.render(view);
+  }, [sceneReady, view]);
+
   return (
     <>
-      <div className="keno-gameArea">
-        {celebration && (
-          <WinCelebration
-            tier={celebration.tier}
-            winAmount={celebration.winAmount}
-            onDismiss={() => setCelebration(null)}
-          />
-        )}
-
+      <div className="relative overflow-hidden" style={{ width: CANVAS_WIDTH * fitScale, height: CANVAS_HEIGHT * fitScale }}>
         <div
-          className="keno-table"
-          ref={tableRef}
+          ref={gameCardRef}
+          className="relative select-none overflow-hidden bg-black"
           style={{
-            position: "fixed",
-            top: "50%",
-            left: "50%",
-            transform: `translate(-50%, -50%) scale(${fitScale})`,
-            transformOrigin: "center center",
+            width: CANVAS_WIDTH,
+            height: CANVAS_HEIGHT,
+            transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
+            transformOrigin: "top left",
           }}
         >
-          <div className="keno-side-left">
-            <div className="keno-draw-feed">
-              <div className="keno-draw-feed-balls">
-                {revealedBalls.length === 0 ? (
-                  <span className="keno-draw-feed-empty me-[32px]"></span>
-                ) : (
-                  revealedBalls.map((n, i) => {
-                    const col = i % BALL_GRID_COLS;
-                    const row = Math.floor(i / BALL_GRID_COLS);
-                    const fallX = (BALL_GRID_COLS - 1 - col) * BALL_CELL_PITCH + BALL_FALL_EXTRA_X;
-                    const fallY = -((row + 1) * BALL_CELL_PITCH + BALL_FALL_EXTRA_Y);
-                    return (
-                      <span
-                        key={n}
-                        className={`keno-feed-ball ${matched.includes(n) ? "keno-feed-ball--hit" : ""}`}
-                        style={
-                          {
-                            "--fall-x": `${fallX}px`,
-                            "--fall-y": `${fallY}px`,
-                            gridRow: ballGridRows - row,
-                            gridColumn: col + 1,
-                          } as React.CSSProperties
-                        }
-                      >
-                        {n}
-                      </span>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+          <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
-            <div className="keno-paytable">
-              <div className="keno-paytable-header">
-                <span>HIT</span>
-                <span>PAYS</span>
-              </div>
-              <div className="keno-paytable-rows">
-                {paytableRows.length === 0 ? (
-                  <p className="keno-paytable-hint">Pick numbers to see payouts</p>
-                ) : (
-                  displayPaytableRows.map((row) => (
-                    <div
-                      key={row.matches}
-                      className={`keno-paytable-row ${drawComplete && matched.length === row.matches ? "keno-paytable-row--active" : ""}`}
-                    >
-                      <span>{row.matches}</span>
-                      <span>{row.payout.toLocaleString()}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="bg-black text-center rounded-xl border border-white/20 py-3 text-white/50">
-              <h3 className="text-3xl font-bold">PICKS {maxPicks}</h3>
-            </div>
-          </div>
-
-          <div className="keno-board-wrap">
-            <div className="keno-board-letters keno-board-letters--left" aria-hidden="true">
-              {BOARD_LETTERS.map((ch, i) => (
-                <span key={i}>{ch}</span>
-              ))}
-            </div>
-            <div className="keno-board-letters keno-board-letters--UP" aria-hidden="true">
-              {BOARD_LETTERS_UP.map((ch, i) => (
-                <span key={i}>{ch}</span>
-              ))}
-            </div>
-            <div className="keno-board-letters keno-board-letters--DOWN" aria-hidden="true">
-              {BOARD_LETTERS_DOWN.map((ch, i) => (
-                <span key={i}>{ch}</span>
-              ))}
-            </div>
-
-            <div className="keno-board">
-              {columns.map((col, c) => (
-                <div key={c} className={`keno-col ${c % 2 === 0 ? "keno-col--offset" : ""}`}>
-                  {col.map((n) => {
-                    const state = cellState(n);
-                    return (
-                      <button
-                        key={n}
-                        type="button"
-                        className={`keno-cell keno-cell--${state}`}
-                        onClick={() => togglePick(n)}
-                        disabled={spinning}
-                        aria-pressed={pickedSet.has(n)}
-                      >
-                        <span className="z-10">{n}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-
-            <div className="keno-board-letters keno-board-letters--right" aria-hidden="true">
-              {BOARD_LETTERS.map((ch, i) => (
-                <span key={i}>{ch}</span>
-              ))}
-            </div>
-
-            <div className="keno-board-actions flex justify-between items-stretch gap-2 mt-4">
-              <button className="keno-action-btn w-[10%] items-stretch" type="button" onClick={handleClear} disabled={spinning}>
-                CLEAR CARD
-              </button>
-              <div className="w-[75%] bg-black text-center rounded-xl border border-white/20 py-3 text-yellow-300/70 uppercase text-xl font-bold tracking-wider px-4 py-6 shadow-lg shadow-yellow-500/50">
-                Select Max {maxPicks} Numbers Choose a new card
-              </div>
-              <button className="keno-action-btn w-[10%]" type="button" onClick={handleQuickPick} disabled={spinning}>
-                QUICK PICK
-              </button>
-            </div>
-          </div>
-
-          <div className="keno-side-right">
-            <div className="keno-rail-topbtns">
-              <button className="keno-oval-btn" type="button" onClick={handleExit}>
-                EXIT
-              </button>
-              <button className="keno-oval-btn" type="button" onClick={handleHelp}>
-                HELP
-              </button>
-            </div>
-
-            <div className="keno-rail-readout">
-              <span className="keno-rail-readout-label">CREDIT</span>
-              <span className="keno-rail-readout-value">{balance.toFixed(2)}</span>
-            </div>
-
-            <div className="keno-rail-readout">
-              <span className="keno-rail-readout-label">WINS</span>
-              <span className="keno-rail-readout-value">{lastWin.toFixed(2)}</span>
-            </div>
-
-            <div className="keno-rail-picks">
-              <span className="keno-hud-tiny-label">PICKS</span>
-              <span className="keno-hud-value">
-                {picks.length}/{maxPicks}
-              </span>
-            </div>
-
-            <button className="keno-maxbet-btn" type="button" onClick={maxOutBet} disabled={spinning}>
-              MAX BET
-            </button>
-
-            <div className="keno-rail-bet-group">
+          {initError && (
+            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-6 bg-black/90 text-center text-white">
+              <p className="text-3xl font-bold">{initError}</p>
               <button
-                className="keno-bet-trapezoid keno-bet-trapezoid--minus"
                 type="button"
-                onClick={() => changeBet(-1)}
-                disabled={spinning || betIndex === 0}
-                aria-label="Decrease bet"
+                onClick={retryInit}
+                className="rounded-full bg-gradient-to-b from-amber-400 to-amber-500 px-10 py-4 text-2xl font-semibold text-slate-950 hover:brightness-110"
               >
-                &minus;
-              </button>
-              <span className="keno-rail-bet-value">{bet.toFixed(2)}</span>
-              <button
-                className="keno-bet-trapezoid keno-bet-trapezoid--plus"
-                type="button"
-                onClick={() => changeBet(1)}
-                disabled={spinning || betIndex === betLevels.length - 1}
-                aria-label="Increase bet"
-              >
-                +
+                Retry
               </button>
             </div>
-
-            <button className="keno-play-button" type="button" onClick={handlePlay} disabled={!canPlay}>
-              {spinning ? "..." : "PLAY GAME"}
-            </button>
-          </div>
+          )}
         </div>
-
-        {!spinning && picks.length > 0 && balance < bet && <div className="keno-error">Not enough balance for this bet.</div>}
-        {error && <div className="keno-error">{error}</div>}
       </div>
 
-      {showLoadingScreen && (
+      {showInfo && (
+        <KenoInfoPopup
+          name="Hexa Keno"
+          theme={INFO_THEME}
+          paytable={paytable}
+          bet={bet}
+          picksCount={picks.length}
+          poolSize={poolSize}
+          drawnCount={drawnCount}
+          maxPicks={maxPicks}
+          controls={[
+            ["Play Game", "Draws the numbers for your picks at the current bet."],
+            ["Quick Pick", "Picks a random set of numbers for you."],
+            ["Clear Card", "Removes all your picks."],
+            ["− / +", "Lower or raise your bet."],
+            ["Max Bet", "Jump straight to the highest bet."],
+            ["Help", "Opens this screen."],
+            ["Exit", "Back to the lobby."],
+          ]}
+          onClose={() => setShowInfo(false)}
+        />
+      )}
+
+      {celebration && (
+        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
+      )}
+
+      {showLoadingScreen && !initError && (
         <LoadingScreen title="Hexa Keno" ready={ready} onDone={() => setShowLoadingScreen(false)} />
       )}
     </>

@@ -18,6 +18,7 @@ import { getTheFinerThingConfig, spinRequest, logSpinResult, Grid } from "./api"
 import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
+import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
@@ -184,7 +185,7 @@ export function TheFinerThingGame() {
   const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   const [autoplay, setAutoplay] = useState(false);
-  const [paylinesVisible, setPaylinesVisible] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   /** The current spin's winning lines/scatter, cycled through one at a time (see the three
    * effects below) — infinitely, until stopWinCycle cancels it at the start of the next spin. */
   const [winGroups, setWinGroups] = useState<WinHighlightGroup[]>([]);
@@ -410,7 +411,6 @@ export function TheFinerThingGame() {
       setSpinning(true);
       setWinAmount(0);
       setFreeSpinsSummary(null);
-      setPaylinesVisible(false);
       stopWinCycle();
       if (!sceneRef.current) return;
 
@@ -492,19 +492,19 @@ export function TheFinerThingGame() {
   }, [freeSpins, runSpin, spinning]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || celebration) return;
+    if (!autoplay || spinning || !ready || freeSpins || celebration || showInfo) return;
     const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, celebration, runSpin]);
+  }, [autoplay, spinning, ready, freeSpins, celebration, showInfo, runSpin]);
 
   // Round-ending is handled synchronously inside runSpin (the server's freeSpinRoundResult is
   // authoritative on when the round is over), so freeSpins here is only ever seen with spins
   // still remaining — this just paces the next one.
   useEffect(() => {
-    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null) return;
+    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null || showInfo) return;
     const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeSpins, spinning, ready, celebration, freeSpinAward, runSpin]);
+  }, [freeSpins, spinning, ready, celebration, freeSpinAward, showInfo, runSpin]);
 
   const betLocked = spinning || autoplay || inFreeSpins;
   const changeBet = (direction: 1 | -1) => {
@@ -514,13 +514,6 @@ export function TheFinerThingGame() {
   const setMaxBet = () => {
     if (betLocked) return;
     setBetIndex(betLevels.length - 1);
-  };
-
-  const togglePaylines = () => {
-    if (!sceneRef.current || spinning) return;
-    const next = !paylinesVisible;
-    setPaylinesVisible(next);
-    sceneRef.current.setAllPaylinesVisible(next, PAYLINES, LINE_COLORS);
   };
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
@@ -668,10 +661,9 @@ export function TheFinerThingGame() {
           <CabinetButton
             index={1}
             label="HELP"
-            ariaLabel={paylinesVisible ? "Hide paylines" : "Show paylines"}
-            onClick={togglePaylines}
-            disabled={spinning}
-            active={paylinesVisible}
+            ariaLabel="Game rules and information"
+            onClick={() => setShowInfo(true)}
+            active={showInfo}
           />
           <CabinetButton index={2} label="LESS" ariaLabel="Decrease bet" onClick={() => changeBet(-1)} disabled={betLocked || betIndex === 0} />
           <CabinetButton index={3} label="ADD" ariaLabel="Increase bet" onClick={() => changeBet(1)} disabled={betLocked || atMaxBet} />
@@ -691,6 +683,8 @@ export function TheFinerThingGame() {
             labelStyle={{ color: "#ff5f7e", fontSize: 30, textShadow: "0 2px 0 #5a0820, 0 0 6px rgba(60,0,20,0.5)" }}
           />
           <CabinetButton index={6} label={spinning ? "..." : "PLAY"} ariaLabel="Spin" onClick={startManualSpin} disabled={spinDisabled} />
+
+          {showInfo && <InfoScreen bet={bet} paylines={PAYLINES} lineColors={LINE_COLORS} onClose={() => setShowInfo(false)} />}
         </div>
       </div>
 

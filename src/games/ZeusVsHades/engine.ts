@@ -95,8 +95,8 @@ export const MULTIPLIER_VALUES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 25, 50, 100] a
 
 /** Buy-feature cost in x total bet. */
 export const BUY_COST_X: Record<Profile, Record<BuyOption, number>> = {
-  olympus: { standard: 75, super: 300 },
-  hades: { standard: 150, super: 300 },
+  olympus: { standard: 10, super: 20 },
+  hades: { standard: 15, super: 30 },
 };
 
 // ---------------------------------------------------------------------------------------

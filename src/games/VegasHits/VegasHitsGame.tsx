@@ -26,7 +26,7 @@ const SHOW_EVERY_WIN_AS_BIG_WIN = false;
 /** Testing aid — true lands a BONUS on every reel of every paid spin (3 scatters), so Free Games
  * trigger every time. Never applied to the free spins themselves, so a round still ends.
  * false = normal play. */
-const FORCE_FREE_GAMES = true;
+const FORCE_FREE_GAMES = false;
 
 /** Full-screen banners, shown one at a time in order (see `banners` state). */
 type Banner = { kind: "bigWin"; winAmount: number } | { kind: "freeSpins"; freeSpins: number };

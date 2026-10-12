@@ -17,7 +17,7 @@ import {
   WinTierName,
 } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
-import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
+import { FreeGamesIntro, FreeGamesBigWin } from "./FreeGamesOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -35,8 +35,13 @@ const FREE_SPIN_GAP_MS = 900;
 const AUTOPLAY_GAP_MS = 700;
 // FAST spin mode: the reels themselves spin quicker (see FruityScene.spin) and every pause
 // between spins is shortened to match, so autoplay/free spins actually feel faster too.
+// On a free-spins trigger, how long the payline bells swing before the FREE SPINS popup
+// appears (and the free spins start) — long enough for ~2 swings.
+const BONUS_BELL_INTRO_MS = 2000;
 const FAST_WIN_GLOW_MIN_DISPLAY_MS = 1200 + STAR_INTRO_MS;
 const FAST_FREE_SPIN_GAP_MS = 350;
+// After the last free spin lands, pause this long (so its result is seen) before the Big Win.
+const FREE_GAMES_SUMMARY_DELAY_MS = 1500;
 const FAST_AUTOPLAY_GAP_MS = 250;
 
 const BG_MUSIC_URL = "/Sound/mfcc-gambling-lottery-casino-gambling-music-120447.mp3";
@@ -78,7 +83,8 @@ export function Fruity777Game() {
     totalWin: number;
     lockedBetIndex: number;
   } | null>(null);
-  const [freeSpinAward, setFreeSpinAward] = useState<number | null>(null);
+  // Free spins count while the full-screen FREE GAMES intro is showing (null = not showing).
+  const [freeIntro, setFreeIntro] = useState<number | null>(null);
   const [freeGamesSummary, setFreeGamesSummary] = useState<{ totalWin: number; totalSpins: number } | null>(null);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
@@ -224,9 +230,11 @@ export function Fruity777Game() {
         if (isFreeSpin) {
           setFreeGames((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
         } else if (result.freeSpinsAwarded > 0) {
-          sceneRef.current.pulseBonusRow();
+          sceneRef.current.playBonusTrigger();
           sound.playFreeSpinsJingle();
-          setFreeSpinAward(result.freeSpinsAwarded);
+          await new Promise((r) => window.setTimeout(r, fastSpin ? BONUS_BELL_INTRO_MS / 2 : BONUS_BELL_INTRO_MS));
+          if (!sceneRef.current) return;
+          setFreeIntro(result.freeSpinsAwarded);
           setFreeGames({
             remaining: result.freeSpinsAwarded,
             total: result.freeSpinsAwarded,
@@ -256,7 +264,6 @@ export function Fruity777Game() {
       return;
     }
     setError(null);
-    setFreeGamesSummary(null);
     runSpin(false);
   }, [betAmount, freeGames, runSpin, spinning, user]);
 
@@ -265,7 +272,7 @@ export function Fruity777Game() {
   // has its own auto-continue below), while a celebration overlay is showing, or while the
   // rules screen is open.
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeGames || celebration || showInfo) return;
+    if (!autoplay || spinning || !ready || freeGames || celebration || showInfo || freeIntro !== null || freeGamesSummary) return;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -276,19 +283,37 @@ export function Fruity777Game() {
       runSpin(false);
     }, fastSpin ? FAST_AUTOPLAY_GAP_MS : AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeGames, celebration, showInfo, user, betAmount, runSpin, fastSpin]);
+  }, [autoplay, spinning, ready, freeGames, celebration, showInfo, freeIntro, freeGamesSummary, user, betAmount, runSpin, fastSpin]);
 
   // Auto-continue the Bonus round until it runs out (no retrigger — see backend engine.ts).
   useEffect(() => {
-    if (!freeGames || spinning || !ready || celebration || freeSpinAward !== null || showInfo) return;
+    if (!freeGames || spinning || !ready || celebration || freeIntro !== null || showInfo) return;
     if (freeGames.remaining <= 0) {
-      setFreeGamesSummary({ totalWin: freeGames.totalWin, totalSpins: freeGames.total });
-      setFreeGames(null);
-      return;
+      const id = window.setTimeout(() => {
+        sound.playCelebration("BIG WIN");
+        setFreeGamesSummary({ totalWin: freeGames.totalWin, totalSpins: freeGames.total });
+        setFreeGames(null);
+      }, FREE_GAMES_SUMMARY_DELAY_MS);
+      return () => window.clearTimeout(id);
     }
     const id = window.setTimeout(() => runSpin(true), fastSpin ? FAST_FREE_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeGames, spinning, ready, celebration, freeSpinAward, showInfo, runSpin, fastSpin]);
+  }, [freeGames, spinning, ready, celebration, freeIntro, showInfo, runSpin, fastSpin]);
+
+  /** FREE GAMES intro finished → switch to the free games background; the auto-continue effect
+   * above then starts the spins. */
+  const closeFreeIntro = useCallback(() => {
+    setFreeIntro(null);
+    sceneRef.current?.setFreeGameBackground(true);
+  }, []);
+
+  /** Big Win summary collected → back to the normal background and base game. */
+  const closeFreeGamesSummary = useCallback(() => {
+    setFreeGamesSummary(null);
+    sceneRef.current?.setWinEffect(false);
+    winEffectActiveRef.current = false;
+    sceneRef.current?.setFreeGameBackground(false);
+  }, []);
 
   const changeBet = (direction: 1 | -1) => {
     if (freeGames || autoplay) return;
@@ -347,19 +372,9 @@ export function Fruity777Game() {
             </div>
           )}
 
-          {freeGamesSummary && (
-            <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-4 border-amber-400 bg-black/90 px-12 py-8 text-center">
-              <div className="text-3xl font-black text-amber-300 uppercase tracking-wide">Free Spins Complete</div>
-              <div className="mt-2 text-xl text-white/80">{freeGamesSummary.totalSpins} spins played</div>
-              <div className="mt-4 text-5xl font-black text-lime-300">{freeGamesSummary.totalWin.toFixed(2)}</div>
-              <button
-                className="mt-6 rounded-full bg-amber-500 px-8 py-2 font-bold text-black"
-                onClick={() => setFreeGamesSummary(null)}
-              >
-                Continue
-              </button>
-            </div>
-          )}
+          {freeIntro !== null && <FreeGamesIntro spins={freeIntro} onDone={closeFreeIntro} />}
+
+          {freeGamesSummary && <FreeGamesBigWin totalWin={freeGamesSummary.totalWin} onClose={closeFreeGamesSummary} />}
 
           {/* ---------------- 3D control console ---------------- */}
           <div className="f7-console-wrap absolute bottom-0 z-10 w-full px-5">
@@ -472,9 +487,6 @@ export function Fruity777Game() {
         <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
       )}
 
-      {freeSpinAward !== null && (
-        <FreeSpinCelebration count={freeSpinAward} onDismiss={() => setFreeSpinAward(null)} />
-      )}
 
       {showLoadingScreen && (
         <LoadingScreen
@@ -733,6 +745,7 @@ function InfoScreen({
   onClose: () => void;
 }) {
   const [step, setStep] = useState(0);
+  const spinsLabel = freeSpins.min === freeSpins.max ? `${freeSpins.min}` : `${freeSpins.min}–${freeSpins.max}`;
   const payout = (s: FruitySymbol) => paytable.find((r) => r.symbol === s)?.payout ?? 0;
   const celebrationMap = getFruityRtpConfig().celebrationMap;
   const tierOf = (s: FruitySymbol): WinTierName | null => {
@@ -799,7 +812,7 @@ function InfoScreen({
               </div>
               3 BONUS symbols on the payline award{" "}
               <b className="text-lime-300">
-                {freeSpins.min}–{freeSpins.max} FREE SPINS
+                {spinsLabel} FREE SPINS
               </b>
               . See the Free Spins page for full details.
             </div>
@@ -860,11 +873,11 @@ function InfoScreen({
               <img key={i} src={symbolUrl("BONUS")} alt={i === 0 ? "Bonus" : ""} className="h-[110px] w-[110px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
             ))}
             <span className="ml-4 text-[42px] font-black" style={GOLD_TEXT}>
-              = {freeSpins.min}–{freeSpins.max} FREE SPINS
+              = {spinsLabel} FREE SPINS
             </span>
           </div>
           <ul className="max-w-[1050px] list-disc space-y-3 pl-6 text-[22px] leading-[30px] text-white/85">
-            <li>Land <b className="text-amber-300">3 BONUS symbols</b> on the payline to trigger the feature and win a random {freeSpins.min} to {freeSpins.max} free spins.</li>
+            <li>Land <b className="text-amber-300">3 BONUS symbols</b> on the payline to trigger the feature and win {spinsLabel} free spins.</li>
             <li>Free spins play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing.</li>
             <li>Free spins use the same paytable as the base game. Every win is credited to your balance straight away.</li>
             <li>The feature cannot be retriggered during free spins.</li>

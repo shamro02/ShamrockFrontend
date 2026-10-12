@@ -16,7 +16,7 @@
  * 777 uses. There's also no free-spin *round* state to track here: the server never tracked one
  * either — free-spin remaining/total/winnings bookkeeping has always lived entirely in
  * Fruity777Game.tsx's own React state, one spin at a time, so this file stays a fully stateless,
- * self-contained per-call function. The free-spin COUNT granted (3-10) is intentionally NOT
+ * self-contained per-call function. The free-spin COUNT granted (fixed 10) is intentionally NOT
  * admin-tunable — same hardcoded range the backend always used.
  *
  * The one exception is `logSpinResult`: a write-only, fire-and-forget call to a minimal backend
@@ -87,9 +87,14 @@ const DISPLAY_SYMBOLS: FruitySymbol[] = [
 
 const BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 
-/** Random range for a triggered Bonus round — not admin-tunable, same hardcoded 3-10 range the
- * backend always used. */
-const MIN_FREE_SPINS = 3;
+/** Free spins awarded by a Bonus trigger — fixed at 10 (min === max), not admin-tunable. */
+const MIN_FREE_SPINS = 10;
+
+/** TESTING ONLY — true = every paid spin lands 3 BONUS on the payline and triggers free spins
+ * (bell animation, popup, free-spin round), so the bonus flow can be checked without waiting
+ * ~3,300 spins for a natural trigger. Free spins themselves still play normally. MUST be false
+ * before going live. */
+const FORCE_BONUS_TRIGGER = false;
 const MAX_FREE_SPINS = 10;
 
 /** Static reference paytable for the rules popup — cosmetic/display only, matches the backend's
@@ -134,7 +139,7 @@ export interface FruityTierRow {
 
 export interface Fruity777RtpConfig {
   targetRtpPercent: number;
-  /** RTP-preview average only — the actual count granted is always a random 3-10 draw (see
+  /** RTP-preview average only — the actual count granted always comes from (see
    * MIN_FREE_SPINS/MAX_FREE_SPINS), not read from this field. */
   freeSpinsGranted: number;
   tiers: FruityTierRow[];
@@ -349,7 +354,8 @@ function getCelebration(tierKey: TierKey, config: Fruity777RtpConfig): WinTierNa
  * using `await spinRequest(...)` unchanged. */
 export async function spinRequest(betAmount: number, freeSpin = false, currentBalance = 0): Promise<SpinResponse> {
   const config = getFruityRtpConfig();
-  const tier = rollTier(config.tiers, freeSpin);
+  const forcedBonus = FORCE_BONUS_TRIGGER && !freeSpin ? config.tiers.find((t) => t.key === "freeSpin") : undefined;
+  const tier = forcedBonus ?? rollTier(config.tiers, freeSpin);
 
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const isFreeSpinTrigger = tier.key === "freeSpin";
