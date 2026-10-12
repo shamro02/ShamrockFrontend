@@ -9,10 +9,14 @@ import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
+import GameController2 from "../shared/GameController2";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
+/** How long the "Free spins complete — won …" message stays up after a bonus round ends. */
+const FREE_SPINS_DONE_MS = 2000;
 
 const WIN_RULE_LABELS: Record<WinRuleId, string> = {
   WILD_JACKPOT: "3× Shamrock Spin (wild)",
@@ -242,16 +246,25 @@ export function ShamrockSpinGame() {
     sceneRef.current?.setFreeSpinOverlay(inFreeSpins);
   }, [inFreeSpins]);
 
-  // Reset the free-spins winnings tally once the bonus round ends.
+  // When the bonus round ends: capture its winnings for the "Free spins complete" message, reset
+  // the round's tallies right away, and show the message for exactly FREE_SPINS_DONE_MS. The timer
+  // is its own — starting the next spin (or autoplay) no longer cancels/extends it, which is what
+  // used to keep the message up for a whole extra spin plus 3s.
+  const [freeSpinsDoneWon, setFreeSpinsDoneWon] = useState<number | null>(null);
+  const prevInFreeSpins = useRef(inFreeSpins);
+  const freeSpinsDoneTimer = useRef<number>();
   useEffect(() => {
-    if (!inFreeSpins && freeSpinsTotalAwarded > 0 && !spinning) {
-      const id = window.setTimeout(() => {
-        setFreeSpinsTotalAwarded(0);
-        setFreeSpinsWinnings(0);
-      }, 3000);
-      return () => window.clearTimeout(id);
-    }
-  }, [inFreeSpins, freeSpinsTotalAwarded, spinning]);
+    const ended = prevInFreeSpins.current && !inFreeSpins;
+    prevInFreeSpins.current = inFreeSpins;
+    if (!ended) return;
+    setFreeSpinsDoneWon(freeSpinsWinnings);
+    setFreeSpinsTotalAwarded(0);
+    setFreeSpinsWinnings(0);
+    window.clearTimeout(freeSpinsDoneTimer.current);
+    freeSpinsDoneTimer.current = window.setTimeout(() => setFreeSpinsDoneWon(null), FREE_SPINS_DONE_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the round ending only
+  }, [inFreeSpins]);
+  useEffect(() => () => window.clearTimeout(freeSpinsDoneTimer.current), []);
 
   useEffect(() => {
     if (!autoplay || spinning || !ready || inFreeSpins) return;
@@ -282,7 +295,7 @@ export function ShamrockSpinGame() {
     >
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
         <Link
-          to="/"
+          to={GAME_EXIT_PATH}
           className="flex bg-white h-12 w-12 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
           aria-label="Home"
         >
@@ -316,12 +329,31 @@ export function ShamrockSpinGame() {
 
       {error && <div className="absolute left-1/2 top-1/2 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-5xl text-center text-red-100">{error}</div>}
 
-      {!inFreeSpins && freeSpinsTotalAwarded > 0 && (
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 mx-3 mt-2 rounded-full bg-[#00832B] px-10 py-5 text-center text-5xl text-white z-10">
-          Free spins complete — won {freeSpinsWinnings.toFixed(2)}
+      {/* Free-spins result plaque — shown for FREE_SPINS_DONE_MS after a bonus round. Static by
+          design: no animation, transition, glow or blur (only a solid text offset for legibility). */}
+      {!inFreeSpins && freeSpinsDoneWon !== null && (
+        <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-[linear-gradient(180deg,#fff2a8_0%,#f5c33b_35%,#a86a06_70%,#ffe07a_100%)] p-[6px]">
+          <div className="min-w-[620px] rounded-[22px] bg-[linear-gradient(180deg,#118a42_0%,#0a5f2d_55%,#053a1b_100%)] px-16 py-9 text-center shadow-[inset_0_0_0_2px_rgba(255,226,130,0.55)]">
+            <div className="text-4xl font-black uppercase tracking-[0.14em] text-[#ffe27a] [text-shadow:0_3px_0_#3a2600]">
+              Free Spins Complete
+            </div>
+            <div className="my-5 flex items-center justify-center gap-5" aria-hidden>
+              <span className="h-[3px] w-28 rounded-full bg-[#f5c33b]" />
+              <span className="text-4xl leading-none text-[#ffe27a]">☘</span>
+              <span className="h-[3px] w-28 rounded-full bg-[#f5c33b]" />
+            </div>
+            <div className="text-2xl font-bold uppercase tracking-[0.35em] text-[#c9f5d6]">You Won</div>
+            <div className="mt-3 text-8xl font-black tabular-nums leading-none text-white [text-shadow:0_5px_0_#053a1b]">
+              {freeSpinsDoneWon.toFixed(2)}
+            </div>
+          </div>
         </div>
       )}
 
+      {/* Old footer — commented out per request; GameController2 below is the active control bar
+          for ShamrockSpin. To switch back: restore this block, the four helpers it uses at the
+          bottom of this file (ctrlButtonClass, ChevronIcon, SoundIcon, AutoplayIcon), and remove the
+          GameController2 import + block.
       <div className="absolute bottom-0 flex w-full items-center justify-between gap-2 bg-gradient-to-b from-cabinet-green-light to-cabinet-green px-3 py-2.5">
         <div className="flex gap-2 items-center">
           <button
@@ -399,6 +431,36 @@ export function ShamrockSpinGame() {
             {spinning || inFreeSpins ? "..." : "SPIN"}
           </button>
         </div>
+      </div>
+      */}
+      <div className="absolute bottom-0 w-full">
+        <GameController2
+          credit={user?.balance ?? 0}
+          betAmount={inFreeSpins ? lockedBetRef.current : betAmount}
+          onBetDecrease={() => changeBet(-1)}
+          onBetIncrease={() => changeBet(1)}
+          betDecreaseDisabled={betIndex === 0 || inFreeSpins}
+          betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeSpins}
+          win={winAmount}
+          // the free-spin bonus round runs on its own, so the bar shows STOP / busy for all of it
+          spinning={spinning || inFreeSpins}
+          spinDisabled={!ready || spinning || inFreeSpins}
+          onSpin={() => runSpin(false)}
+          // ShamrockSpin's reels can't be cut short once a spin starts
+          allowQuickStop={false}
+          auto={autoplay}
+          onToggleAuto={() => {
+            sound.resumeAudio();
+            setAutoplay((v) => !v);
+          }}
+          autoDisabled={inFreeSpins}
+          muted={muted}
+          onToggleMute={() => {
+            sound.resumeAudio();
+            setMuted(sound.toggleMuted());
+          }}
+          onInfo={() => setShowPaytable((v) => !v)}
+        />
       </div>
     </div>
     </div>
@@ -501,6 +563,7 @@ function HomeIcon({ size = 18 }: { size?: number }) {
 }
 
 /** The cream, beveled, rounded-square button style shared by ?/-/+/autoplay. */
+/* Old-footer helpers — only the commented-out footer above used these; restore them with it.
 function ctrlButtonClass(active = false): string {
   return `flex h-12 w-12 items-center justify-center rounded-xl border-2 border-black/80 bg-gradient-to-b ${
     active ? "from-amber-200 to-amber-400" : "from-white to-neutral-200"
@@ -545,3 +608,4 @@ function AutoplayIcon() {
     </svg>
   );
 }
+*/

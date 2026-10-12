@@ -27,7 +27,8 @@ import superKenoBallsThumbnail from "../../public/symbols/superKenoBall/thumbnai
 import fishGameThumbanail from "../../public/symbols/fishGame/thumbnail.png";
 import zeusVsHadesThumbnail from "../../public/symbols/zeusVsHades/thumnail.png";
 
-const THUMBNAILS: Record<string, string> = {
+/** Card art per game slug — also used by /home2's game grid (pages/homepages/Home2). */
+export const THUMBNAILS: Record<string, string> = {
   "shamrock-spin": shamrockSpinThumbnail,
   "cash-machine": cashMachineThumbnail,
   "buffalo-777": buffalo777Thumbnail,

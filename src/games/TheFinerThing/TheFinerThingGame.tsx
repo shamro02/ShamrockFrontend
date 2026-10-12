@@ -20,6 +20,7 @@ import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 /** Design space = bg.png / freespinBg.png's own pixel size; every overlay below (reel canvas,
  * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
@@ -663,7 +664,7 @@ export function TheFinerThingGame() {
           )}
 
           {/* Controls — labels drawn onto the art's 7 purple buttons. */}
-          <CabinetButton index={0} label="EXIT" ariaLabel="Exit" onClick={() => navigate("/")} />
+          <CabinetButton index={0} label="EXIT" ariaLabel="Exit" onClick={() => navigate(GAME_EXIT_PATH)} />
           <CabinetButton
             index={1}
             label="HELP"

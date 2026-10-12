@@ -5,8 +5,8 @@ import React, { useEffect, useRef, useState } from "react";
  * E:\Office Games\game-controller reference project (info / bet stepper / WIN count-up with
  * big-win sparkle rain / FAST toggle / SPIN). Styled entirely with Tailwind utility classes
  * (arbitrary-value syntax for the many gradients/shadows with no named Tailwind equivalent),
- * same convention as `SlotControlBar.tsx` in this folder — no injected stylesheet. The three
- * custom keyframe animations it uses (gc-fast-pulse, gc-win-pop, gc-stop-blink) are registered
+ * same convention as `SlotControlBar.tsx` in this folder — no injected stylesheet. The custom
+ * keyframe animation it uses (gc-win-pop) is registered
  * in tailwind.config.js's theme.extend.keyframes/animation, same place this app's other custom
  * animations live.
  *
@@ -33,6 +33,8 @@ import React, { useEffect, useRef, useState } from "react";
 
 export interface GameControllerProps {
   betAmount: number;
+  /** Player's balance, shown as BAL under BET. Omit to show BET only. */
+  credit?: number;
   onBetDecrease: () => void;
   onBetIncrease: () => void;
   betDecreaseDisabled?: boolean;
@@ -49,12 +51,23 @@ export interface GameControllerProps {
   /** Default true, matching the reference. Set false for a game whose spin can't be interrupted
    * once started — the button then just stays put (not stoppable) while `spinning` is true. */
   allowQuickStop?: boolean;
-  fast: boolean;
-  onToggleFast: () => void;
+  /** Turbo state + toggle. Omit onToggleFast for a game without a turbo mode — the TURBO key is then
+   * hidden and AUTO sits alone, centred between WIN and SPIN. */
+  fast?: boolean;
+  onToggleFast?: () => void;
   /** Win >= betAmount * this triggers the sparkle "big win" rain. Matches the reference's own
    * default. */
   bigWinMultiplier?: number;
   onInfo?: () => void;
+  /** Max-bet action. A game without a turbo mode can pass this instead of onToggleFast — the TURBO
+   * slot then shows a MAX BET key (same round design, "MAX BET" text). TURBO wins if both are given. */
+  onMaxBet?: () => void;
+  /** True when the bet is already at the top level — MAX BET then shows as active (bright) and can't
+   * be pressed again; below max it shows as inactive (dim) and can be pressed. */
+  maxBetDisabled?: boolean;
+  /** Sound state + toggle for the Sound key stacked under Info. Omit onToggleMute to show Info alone. */
+  muted?: boolean;
+  onToggleMute?: () => void;
   className?: string;
 }
 
@@ -95,117 +108,314 @@ function useCountUp(target: number, durationMs: number, key: number): number {
 /*  Sub-components                                                     */
 /* ------------------------------------------------------------------ */
 
-function InfoButton({ onClick }: { onClick?: () => void }) {
+/** Square key in the info style — crimson rim, chrome-silver face, black glyph with a gold
+ * outline. Used by the stacked Info and Sound (mute) buttons, 60 × 60 each. */
+function SquareKey({ ariaLabel, ariaPressed, onClick, children }: { ariaLabel: string; ariaPressed?: boolean; onClick?: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
-      aria-label="Game info"
+      aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
       onClick={onClick}
-      className="group relative h-[124px] w-[64px] rounded-full p-[3px] shadow-[0_4px_8px_rgba(0,0,0,.6)] transition active:scale-95 bg-[linear-gradient(180deg,#1c2a2a,#060b0d)]"
+      className="group relative h-[60px] w-[60px] rounded-[12px] p-[3px] shadow-[0_4px_8px_rgba(0,0,0,.6)] transition active:scale-95 bg-[linear-gradient(180deg,#7a0a14,#1a0205)]"
     >
-      <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full shadow-[inset_0_-6px_10px_rgba(0,40,10,.55),inset_0_3px_4px_rgba(255,255,255,.35)] bg-[radial-gradient(ellipse_at_35%_18%,#c4f7a8_0%,#86dd72_30%,#4fb355_62%,#1d6b31_100%)]">
-        <span className="absolute left-[10px] top-[8px] h-[38px] w-[20px] rounded-full bg-white/25 blur-[2px]" />
-        <svg viewBox="0 0 40 90" className="relative h-[74px] w-[34px] group-hover:brightness-110">
-          <defs>
-            <linearGradient id="gcInfoGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#2ee57a" />
-              <stop offset="1" stopColor="#03923f" />
-            </linearGradient>
-          </defs>
-          <ellipse cx="25" cy="13" rx="9" ry="9" fill="url(#gcInfoGrad)" stroke="#04381a" strokeWidth="3.5" />
-          <path
-            d="M18 30 L33 30 L23 84 L8 84 Z"
-            fill="url(#gcInfoGrad)"
-            stroke="#063d1c"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          <path d="M20 34 L27 34 L21 66" stroke="#b9ffcf" strokeWidth="2" fill="none" opacity=".6" strokeLinecap="round" />
-          <circle cx="22" cy="10" r="2.5" fill="#d9ffe4" opacity=".8" />
-        </svg>
+      <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[10px] shadow-[inset_0_-6px_10px_rgba(60,0,0,.45),inset_0_3px_4px_rgba(255,255,255,.35)] bg-[radial-gradient(ellipse_at_35%_18%,#ffffff_0%,#e6e8ee_30%,#b9bdc8_62%,#6e7380_100%)]">
+        <span className="absolute left-[7px] top-[5px] h-[18px] w-[28px] rounded-full bg-white/25 blur-[2px]" />
+        {children}
       </span>
     </button>
   );
 }
 
-function StepButton({ kind, disabled, onClick }: { kind: "minus" | "plus"; disabled?: boolean; onClick?: () => void }) {
-  const symbolClass = disabled
-    ? "bg-[#33373d] shadow-[inset_0_2px_2px_rgba(0,0,0,.6),0_1px_0_rgba(255,255,255,.12)]"
-    : "bg-[linear-gradient(180deg,#6dff8f,#18c446_60%,#0d8f30)] shadow-[0_0_8px_rgba(36,216,86,.7),0_2px_0_#064f1b]";
-
+function InfoButton({ onClick }: { onClick?: () => void }) {
   return (
-    <button
-      type="button"
-      aria-label={kind === "minus" ? "Decrease bet" : "Increase bet"}
+    <SquareKey ariaLabel="Game info" onClick={onClick}>
+      <svg viewBox="0 0 40 90" className="relative h-[40px] w-[18px] group-hover:brightness-110">
+        <defs>
+          <linearGradient id="gcInfoGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#4a4a4f" />
+            <stop offset="1" stopColor="#0a0a0c" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="25" cy="13" rx="9" ry="9" fill="url(#gcInfoGrad)" stroke="#b8860b" strokeWidth="3.5" />
+        <path
+          d="M18 30 L33 30 L23 84 L8 84 Z"
+          fill="url(#gcInfoGrad)"
+          stroke="#b8860b"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path d="M20 34 L27 34 L21 66" stroke="#ffffff" strokeWidth="2" fill="none" opacity=".6" strokeLinecap="round" />
+        <circle cx="22" cy="10" r="2.5" fill="#ffffff" opacity=".8" />
+      </svg>
+    </SquareKey>
+  );
+}
+
+/** Sound on/off — same square key as Info: speaker with waves when on, speaker with an ✕ when muted. */
+function SoundButton({ muted, onToggle }: { muted: boolean; onToggle?: () => void }) {
+  return (
+    <SquareKey ariaLabel={muted ? "Unmute" : "Mute"} ariaPressed={muted} onClick={onToggle}>
+      <svg viewBox="0 0 48 48" className="relative h-[34px] w-[34px] group-hover:brightness-110" aria-hidden>
+        <defs>
+          <linearGradient id="gcSoundGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#4a4a4f" />
+            <stop offset="1" stopColor="#0a0a0c" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M6 18 H15 L26 8 V40 L15 30 H6 Z"
+          fill="url(#gcSoundGrad)"
+          stroke="#b8860b"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        {muted ? (
+          <path d="M32 18 L44 30 M44 18 L32 30" stroke="#0a0a0c" strokeWidth="5" strokeLinecap="round" fill="none" />
+        ) : (
+          <>
+            <path d="M31 17 Q36 24 31 31" stroke="#0a0a0c" strokeWidth="4" strokeLinecap="round" fill="none" />
+            <path d="M36 11 Q45 24 36 37" stroke="#0a0a0c" strokeWidth="4" strokeLinecap="round" fill="none" />
+          </>
+        )}
+      </svg>
+    </SquareKey>
+  );
+}
+
+/** Gold −/+ icon sized for the tall 110px key. */
+const STEP_ICON_CLASS = "relative h-[52px] w-[52px] [filter:drop-shadow(0_3px_0_#5a2a00)]";
+
+/** Bet −/+ — a straight (tall) key in the same design as TURBO / AUTO, with a gold − or + icon. Fires on press-down so
+ * the bet changes the instant the key goes down; dims (and doesn't press) when unavailable. */
+function StepButton({ kind, disabled, onClick }: { kind: "minus" | "plus"; disabled?: boolean; onClick?: () => void }) {
+  const gradId = kind === "minus" ? "gcMinusGold" : "gcPlusGold";
+  return (
+    <RoundKey
+      ariaLabel={kind === "minus" ? "Decrease bet" : "Increase bet"}
+      shape="tall"
+      iconOn={!disabled}
       disabled={disabled}
-      onClick={onClick}
-      className="relative h-[126px] w-[72px] rounded-[10px] p-[3px] shadow-[0_4px_8px_rgba(0,0,0,.55)] transition enabled:hover:brightness-110 enabled:active:scale-95 bg-[linear-gradient(180deg,#1b2026,#07090c)]"
+      onPress={onClick}
     >
-      <span
-        className={`relative flex h-full w-full items-center justify-center rounded-[8px] shadow-[inset_0_2px_1px_rgba(255,255,255,.25),inset_0_-4px_6px_rgba(0,0,0,.45)] ${
-          disabled
-            ? "bg-[linear-gradient(180deg,#61666d_0%,#4a4f56_45%,#3a3e44_100%)]"
-            : "bg-[linear-gradient(180deg,#5d6b6c_0%,#46585a_45%,#2f4042_100%)]"
-        }`}
-      >
-        <span className={`absolute h-[12px] w-[44px] rounded-[3px] ${symbolClass}`} />
-        {kind === "plus" && <span className={`absolute h-[44px] w-[12px] rounded-[3px] ${symbolClass}`} />}
-      </span>
-    </button>
+      <svg viewBox="0 0 48 48" className={STEP_ICON_CLASS} aria-hidden>
+        <GoldGradientDef id={gradId} />
+        <path
+          d={kind === "minus" ? "M8 20 H40 V28 H8 Z" : "M20 8 H28 V20 H40 V28 H28 V40 H20 V28 H8 V20 H20 Z"}
+          fill={`url(#${gradId})`}
+          stroke="#7a4a00"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </RoundKey>
   );
 }
 
 /** The LINE PLAY/TOTAL PLAY panel in the reference — shows Crazy777's single flat bet instead,
  * same chassis/styling, one row. */
-function BetPanel({ betAmount }: { betAmount: number }) {
+/** One label/value row of the bet panel (BET, BAL) — gold label, amber LCD value. */
+function PanelRow({ label, value, compact }: { label: string; value: string; compact: boolean }) {
   return (
-    <div className="flex h-[124px] w-[274px] flex-col items-center justify-center rounded-[8px] border-[3px] border-[#1c7f6a] shadow-[0_0_0_2px_#05141b,inset_0_0_14px_rgba(0,0,0,.55),0_0_6px_rgba(43,215,167,.25)] bg-[linear-gradient(180deg,#132845_0%,#0c1c34_100%)]">
-      <div className="flex w-full flex-1 items-center justify-between pl-[26px] pr-[36px]">
-        <span className="font-['Oswald',Arial_Narrow,sans-serif] text-[26px] font-semibold leading-none tracking-tight text-[#9be28c] [text-shadow:0_1px_0_#03150c]">
-          BET:
-        </span>
-        <span className="font-['Oswald',Arial_Narrow,sans-serif] text-[44px] font-semibold leading-none tabular-nums text-[#f4f1d6] [text-shadow:0_2px_0_#000,0_0_4px_rgba(0,0,0,.8)]">
-          {betAmount.toFixed(2)}
-        </span>
-      </div>
+    <div className="flex w-full flex-1 items-center justify-between pl-[26px] pr-[36px]">
+      <span
+        className={`font-['Oswald',Arial_Narrow,sans-serif] font-semibold leading-none tracking-tight text-[#ffd700] [text-shadow:0_1px_0_#3a1e08] ${
+          compact ? "text-[22px]" : "text-[26px]"
+        }`}
+      >
+        {label}
+      </span>
+      <span
+        className={`font-['Oswald',Arial_Narrow,sans-serif] font-semibold leading-none tabular-nums text-[#ffe37a] [text-shadow:0_2px_0_#000,0_0_8px_rgba(255,179,0,.45)] ${
+          compact ? "text-[36px]" : "text-[44px]"
+        }`}
+      >
+        {value}
+      </span>
     </div>
   );
 }
 
-function FastButton({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
-  const ring = enabled ? "#ffc23a" : "#ff4fa0";
+/** BET (and, when the game passes `credit`, the player's balance as BAL directly below it) —
+ * both rows styled identically; slightly smaller text when there are two rows so they fit. */
+function BetPanel({ betAmount, credit }: { betAmount: number; credit?: number }) {
+  const twoRows = credit !== undefined;
+  return (
+    <div className={`flex h-[132px] w-[274px] flex-col items-center justify-center rounded-[8px] border-[2px] border-[#d4a017] shadow-[0_0_0_2px_#0a0102,inset_0_0_14px_rgba(0,0,0,.65),0_0_6px_rgba(255,179,0,.3)] bg-[linear-gradient(180deg,#1f0406_0%,#0a0102_100%)] ${
+      twoRows ? "py-[8px]" : ""
+    }`}>
+      <PanelRow label="BET:" value={betAmount.toFixed(2)} compact={twoRows} />
+      {twoRows && <PanelRow label="BAL:" value={credit.toFixed(2)} compact />}
+    </div>
+  );
+}
+
+/** The round key shared by TURBO, AUTO and the bet −/+: the same border as SPIN (2px dark-gold
+ * outline around a dark bronze frame, 3px bright-gold inner ring), a brushed metallic-black core
+ * (conic light streaks + darkened rim) with SPIN's gloss band, and a centred gold icon. No glow.
+ * `iconOn` = full gold; otherwise the icon is dimmed (a toggle that's off, or an unavailable key).
+ * Activation: `onClick` (on release, for toggles) or `onPress` (on press-down, for −/+).
+ * Shape: "round" (TURBO / AUTO, 112×112) or "tall" (bet −/+, a 110×132 straight key) — same design. */
+const KEY_SHAPE = {
+  round: {
+    button: "h-[112px] w-[112px] rounded-full",
+    core: "rounded-full",
+    gloss: "left-[14%] top-[5px] h-[42%] w-[72%] rounded-full",
+  },
+  tall: {
+    button: "h-[132px] w-[110px] rounded-[12px]",
+    core: "rounded-[9px]",
+    gloss: "left-[10%] top-[4px] h-[34%] w-[80%] rounded-[8px]",
+  },
+} as const;
+
+function RoundKey({
+  ariaLabel,
+  ariaPressed,
+  shape = "round",
+  iconOn,
+  disabled,
+  onClick,
+  onPress,
+  children,
+}: {
+  ariaLabel: string;
+  ariaPressed?: boolean;
+  shape?: keyof typeof KEY_SHAPE;
+  iconOn: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  onPress?: () => void;
+  children: React.ReactNode;
+}) {
+  const sh = KEY_SHAPE[shape];
   return (
     <button
       type="button"
-      aria-pressed={enabled}
-      aria-label="Fast spin"
-      onClick={onToggle}
-      className={`relative h-[124px] w-[124px] animate-gc-fast-pulse rounded-full p-[5px] transition active:scale-95 ${
-        enabled
-          ? "bg-[linear-gradient(180deg,#fff2a0,#ffb21a_60%,#c26a00)]"
-          : "bg-[linear-gradient(180deg,#ffd3ea,#ff5ba8_55%,#c4106a)]"
-      }`}
-      style={{ "--gc-ring": ring } as React.CSSProperties}
+      aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
+      disabled={disabled}
+      onClick={(e) => {
+        if (onPress) {
+          // keyboard only (Enter/Space report detail 0) — a pointer press already fired onPointerDown
+          if (e.detail === 0) onPress();
+        } else {
+          onClick?.();
+        }
+      }}
+      onPointerDown={
+        onPress
+          ? (e) => {
+              if (e.button === 0 && !disabled) onPress();
+            }
+          : undefined
+      }
+      className={`relative ${sh.button} p-[4px] shadow-[0_0_0_2px_#b8860b,0_6px_12px_rgba(0,0,0,.6)] [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] transition enabled:active:scale-95 disabled:cursor-default bg-[linear-gradient(180deg,#7a1a00,#2a0800)]`}
     >
-      <span className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full shadow-[inset_0_-8px_14px_rgba(70,0,0,.55),inset_0_4px_6px_rgba(255,255,255,.35)] bg-[radial-gradient(circle_at_50%_30%,#ff6a4a_0%,#f2202a_45%,#b40018_80%,#7a0010_100%)]">
-        <span className="absolute top-[6px] h-[34px] w-[70%] rounded-full bg-gradient-to-b from-white/35 to-transparent" />
-        <span className="relative -mt-[6px] font-['Oswald',Arial_Narrow,sans-serif] text-[44px] font-bold leading-none tracking-tight text-white [text-shadow:0_3px_0_#6b0010,0_0_2px_#6b0010]">
-          FAST
-        </span>
-        <span className="relative mt-[6px] flex gap-[5px] rounded-full bg-[#5a0010] px-[9px] py-[4px] shadow-[inset_0_2px_3px_rgba(0,0,0,.6)]">
-          {[0, 1, 2].map((i) => (
-            <span
-              key={i}
-              className={`h-[9px] w-[9px] rounded-full ${enabled ? "bg-[#fff27a] shadow-[0_0_6px_#ffe94a]" : "bg-[#ffb84a]"}`}
-            />
-          ))}
+      <span className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden ${sh.core} shadow-[inset_0_0_0_3px_#ffd700,inset_0_-10px_16px_rgba(0,0,0,.55),inset_0_6px_6px_rgba(255,255,255,.35)] bg-[radial-gradient(circle_at_50%_50%,transparent_58%,rgba(0,0,0,.55)_100%),conic-gradient(from_20deg,#050506,#3a3b40_10%,#0b0b0c_22%,#2a2b2f_34%,#050506_46%,#3a3b40_58%,#0b0b0c_70%,#2a2b2f_82%,#050506)]`}>
+        {/* SPIN's finish in round form: its glossy highlight band (same strength, sized for a circle)
+            and inner depth shading (black instead of SPIN's brown, to keep the metal black). */}
+        <span className={`pointer-events-none absolute ${sh.gloss} bg-gradient-to-b from-white/35 to-white/0`} />
+        <span
+          className={`relative flex items-center justify-center transition-[opacity,filter] duration-150 ${
+            iconOn ? "opacity-100" : "opacity-50 saturate-50"
+          }`}
+        >
+          {children}
         </span>
       </span>
     </button>
   );
 }
 
-/** Falling blue/violet glitter rain shown behind the WIN amount on big wins — ported verbatim
+/** TURBO / AUTO: a RoundKey that toggles — full-gold icon when on, dimmed when off. */
+function RoundToggleButton({
+  enabled,
+  onToggle,
+  ariaLabel,
+  children,
+}: {
+  enabled: boolean;
+  onToggle: () => void;
+  ariaLabel: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <RoundKey ariaLabel={ariaLabel} ariaPressed={enabled} iconOn={enabled} onClick={onToggle}>
+      {children}
+    </RoundKey>
+  );
+}
+
+/** Gold icon for the round keys (TURBO, AUTO, −, +) with a small depth shadow (no glow). */
+const TOGGLE_ICON_CLASS = "relative h-[58px] w-[58px] [filter:drop-shadow(0_3px_0_#5a2a00)]";
+
+function GoldGradientDef({ id }: { id: string }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#fff2a0" />
+        <stop offset="0.5" stopColor="#ffd700" />
+        <stop offset="1" stopColor="#e09b00" />
+      </linearGradient>
+    </defs>
+  );
+}
+
+/** Turbo / fast-spin toggle — a gold lightning bolt (like Crazy777's own turbo art). */
+function FastButton({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
+  return (
+    <RoundToggleButton enabled={enabled} onToggle={onToggle} ariaLabel="Turbo spin">
+      <svg viewBox="0 0 48 48" className={TOGGLE_ICON_CLASS} aria-hidden>
+        <GoldGradientDef id="gcTurboGold" />
+        <path
+          d="M28 3 L9 27 H22 L18 45 L39 19 H26 L31 3 Z"
+          fill="url(#gcTurboGold)"
+          stroke="#7a4a00"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </RoundToggleButton>
+  );
+}
+
+/** Autoplay toggle — same chassis as FAST, with an icon (two circling arrows around a play
+ * triangle) instead of a text label, in FAST's gold. */
+/** MAX BET — the same round key as TURBO / AUTO, with gold "MAX BET" text in place of an icon.
+ * Reads like TURBO / AUTO: dim = inactive (bet below max), bright gold = active (bet at max, i.e.
+ * MAX BET has been pressed). Fires on press-down (like −/+) and jumps the bet to the top level;
+ * can't be pressed while already at max or mid-spin. */
+function MaxBetButton({ active, disabled, onPress }: { active: boolean; disabled?: boolean; onPress: () => void }) {
+  return (
+    <RoundKey ariaLabel="Max bet" ariaPressed={active} iconOn={active} disabled={disabled} onPress={onPress}>
+      <span className="flex flex-col items-center font-['Oswald',Arial_Narrow,sans-serif] text-[26px] font-bold leading-[0.95] tracking-[0.02em] [background-image:linear-gradient(180deg,#fff2a0_0%,#ffd700_50%,#e09b00_100%)] [-webkit-background-clip:text] [background-clip:text] text-transparent [filter:drop-shadow(0_3px_0_#5a2a00)]">
+        <span>MAX</span>
+        <span>BET</span>
+      </span>
+    </RoundKey>
+  );
+}
+
+function AutoButton({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
+  return (
+    <RoundToggleButton enabled={enabled} onToggle={onToggle} ariaLabel={enabled ? "Stop autoplay" : "Autoplay"}>
+      <svg viewBox="0 0 48 48" className={TOGGLE_ICON_CLASS} aria-hidden>
+        <GoldGradientDef id="gcAutoGold" />
+        {/* upper arc + arrowhead (clockwise) */}
+        <path d="M9 22 A15 15 0 0 1 36.5 13.5" fill="none" stroke="url(#gcAutoGold)" strokeWidth="5" strokeLinecap="round" />
+        <path d="M30.5 8.5 L40.5 11.5 L35.5 20.5 Z" fill="url(#gcAutoGold)" />
+        {/* lower arc + arrowhead */}
+        <path d="M39 26 A15 15 0 0 1 11.5 34.5" fill="none" stroke="url(#gcAutoGold)" strokeWidth="5" strokeLinecap="round" />
+        <path d="M17.5 39.5 L7.5 36.5 L12.5 27.5 Z" fill="url(#gcAutoGold)" />
+        {/* play triangle */}
+        <path d="M20 17.5 L31 24 L20 30.5 Z" fill="url(#gcAutoGold)" />
+      </svg>
+    </RoundToggleButton>
+  );
+}
+
+/** Falling fiery orange/gold glitter rain shown behind the WIN amount on big wins — ported verbatim
  * (canvas drawing isn't expressible as Tailwind classes, it's genuine per-frame JS drawing). */
 function Sparkles({ active }: { active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -233,7 +443,7 @@ function Sparkles({ active }: { active: boolean }) {
       y: Math.random() * -H,
       len: 20 + Math.random() * 90,
       speed: 3 + Math.random() * 7,
-      hue: 200 + Math.random() * 80,
+      hue: 15 + Math.random() * 40,
       alpha: 0.4 + Math.random() * 0.6,
       size: 1 + Math.random() * 3,
     });
@@ -245,7 +455,7 @@ function Sparkles({ active }: { active: boolean }) {
 
     let raf = 0;
     const draw = () => {
-      ctx.fillStyle = "rgba(14,30,110,0.32)";
+      ctx.fillStyle = "rgba(60,5,5,0.32)";
       ctx.fillRect(0, 0, W, H);
       for (const s of streaks) {
         const g = ctx.createLinearGradient(s.x, s.y - s.len, s.x, s.y);
@@ -268,7 +478,7 @@ function Sparkles({ active }: { active: boolean }) {
       }
       raf = requestAnimationFrame(draw);
     };
-    ctx.fillStyle = "#0e1e6e";
+    ctx.fillStyle = "#3a0505";
     ctx.fillRect(0, 0, W, H);
     draw();
     return () => cancelAnimationFrame(raf);
@@ -284,17 +494,17 @@ function Sparkles({ active }: { active: boolean }) {
 
 function WinDisplay({ value, bigWin, popKey }: { value: number; bigWin: boolean; popKey: number }) {
   return (
-    <div className="relative h-[162px] w-[508px] rounded-full p-[4px] shadow-[0_0_0_3px_#04121a,0_0_14px_rgba(43,215,167,.45),0_6px_12px_rgba(0,0,0,.6)] bg-[linear-gradient(180deg,#45f0c4_0%,#1d9f7f_50%,#2bd7a7_100%)]">
-      <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full shadow-[inset_0_0_0_3px_#071019,inset_0_8px_18px_rgba(0,0,0,.6)] bg-[radial-gradient(ellipse_at_50%_35%,#12304a_0%,#0b1c30_55%,#07121f_100%)]">
+    <div className="relative h-[162px] w-[508px] rounded-full p-[4px] shadow-[0_0_0_3px_#0a0102,0_0_14px_rgba(255,179,0,.5),0_6px_12px_rgba(0,0,0,.6)] bg-[linear-gradient(180deg,#ffe58a_0%,#c8901c_50%,#ffd700_100%)]">
+      <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full shadow-[inset_0_0_0_3px_#0a0102,inset_0_8px_18px_rgba(0,0,0,.6)] bg-[radial-gradient(ellipse_at_50%_35%,#4a0a10_0%,#24050a_55%,#100204_100%)]">
         <Sparkles active={bigWin} />
         <span className="pointer-events-none absolute left-[12%] top-[6px] h-[40px] w-[76%] rounded-full bg-gradient-to-b from-white/10 to-transparent" />
         <span
           key={popKey}
-          className="relative animate-gc-win-pop font-['Oswald',Arial_Narrow,sans-serif] text-[66px] font-bold leading-[1] tracking-[0.08em] tabular-nums [background:linear-gradient(180deg,#fff6a8_0%,#ffd83a_38%,#f5a300_62%,#c86a00_100%)] [-webkit-background-clip:text] [background-clip:text] text-transparent [-webkit-text-stroke:1.5px_#5a2a00] [filter:drop-shadow(0_2px_0_#2a1400)_drop-shadow(0_0_6px_rgba(255,170,0,.35))]"
+          className="relative animate-gc-win-pop font-['Oswald',Arial_Narrow,sans-serif] text-[66px] font-bold leading-[1] tracking-[0.08em] tabular-nums [background-image:linear-gradient(180deg,#fff6a8_0%,#ffd83a_38%,#f5a300_62%,#c86a00_100%)] [-webkit-background-clip:text] [background-clip:text] text-transparent [-webkit-text-stroke:1.5px_#5a2a00] [filter:drop-shadow(0_2px_0_#2a1400)_drop-shadow(0_0_6px_rgba(255,170,0,.35))]"
         >
           {value.toFixed(2)}
         </span>
-        <span className="relative mt-[6px] font-['Oswald',Arial_Narrow,sans-serif] text-[38px] font-bold leading-none tracking-wide [background:linear-gradient(180deg,#fff6a8_0%,#ffd83a_38%,#f5a300_62%,#c86a00_100%)] [-webkit-background-clip:text] [background-clip:text] text-transparent [-webkit-text-stroke:1.5px_#5a2a00] [filter:drop-shadow(0_2px_0_#2a1400)_drop-shadow(0_0_6px_rgba(255,170,0,.35))]">
+        <span className="relative mt-[6px] font-['Oswald',Arial_Narrow,sans-serif] text-[38px] font-bold leading-none tracking-wide [background-image:linear-gradient(180deg,#fff6a8_0%,#ffd83a_38%,#f5a300_62%,#c86a00_100%)] [-webkit-background-clip:text] [background-clip:text] text-transparent [-webkit-text-stroke:1.5px_#5a2a00] [filter:drop-shadow(0_2px_0_#2a1400)_drop-shadow(0_0_6px_rgba(255,170,0,.35))]">
           WIN
         </span>
       </div>
@@ -302,7 +512,8 @@ function WinDisplay({ value, bigWin, popKey }: { value: number; bigWin: boolean;
   );
 }
 
-type SpinVisual = "ready" | "busy" | "stop";
+/** SPIN's look: "ready" (idle) or "busy" (reels turning) — the same for manual and auto spins. */
+type SpinVisual = "ready" | "busy";
 
 function SpinButton({
   visual,
@@ -338,53 +549,63 @@ function SpinButton({
 
   const busy = visual === "busy";
 
+  /* Every spin start (ready → busy) plays the same press animation a finger/mouse press gives:
+   * a brief 98% squeeze that springs back — so spins started by AUTO look exactly like a manual
+   * SPIN press. A manual press is already squeezed via :active, so this adds nothing there. */
+  const [autoPress, setAutoPress] = useState(false);
+  const prevBusy = useRef(busy);
+  useEffect(() => {
+    const started = busy && !prevBusy.current;
+    prevBusy.current = busy;
+    if (!started) return;
+    setAutoPress(true);
+    const t = window.setTimeout(() => setAutoPress(false), 150);
+    return () => window.clearTimeout(t);
+  }, [busy]);
+
   return (
     <button
       type="button"
-      aria-label={visual === "stop" ? "Stop autospin" : "Spin"}
+      aria-label="Spin"
       onPointerDown={down}
       onPointerUp={up}
       onPointerLeave={cancel}
       onContextMenu={(e) => e.preventDefault()}
-      className="relative h-[126px] w-[486px] select-none rounded-full p-[4px] shadow-[0_0_0_2px_#0e5a33,0_6px_12px_rgba(0,0,0,.6)] transition active:scale-[0.98] bg-[linear-gradient(180deg,#0c3a22,#04140b)]"
+      className={`relative h-[126px] w-[400px] select-none rounded-full p-[4px] shadow-[0_0_0_2px_#b8860b,0_6px_12px_rgba(0,0,0,.6)] transition active:scale-[0.98] bg-[linear-gradient(180deg,#7a1a00,#2a0800)] ${
+        autoPress ? "scale-[0.98]" : ""
+      }`}
     >
       <span
-        className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full shadow-[inset_0_0_0_3px_#128a40,inset_0_-10px_16px_rgba(0,60,20,.55),inset_0_6px_6px_rgba(255,255,255,.35)] transition-[filter] duration-300 bg-[linear-gradient(180deg,#7cf08c_0%,#3fd462_22%,#22b844_55%,#14903a_85%,#0f7a31_100%)] ${
+        className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-full shadow-[inset_0_0_0_3px_#ffd700,inset_0_-10px_16px_rgba(120,40,0,.55),inset_0_6px_6px_rgba(255,255,255,.35)] transition-[filter] duration-300 bg-[linear-gradient(180deg,#ffe680_0%,#ffc61a_22%,#ff9f0a_55%,#f07a00_85%,#c45a00_100%)] ${
           busy ? "saturate-[.85] brightness-90" : ""
         }`}
       >
         <span className="pointer-events-none absolute left-[6%] top-[5px] h-[42%] w-[88%] rounded-full bg-gradient-to-b from-white/35 to-white/0" />
 
-        {visual === "stop" ? (
-          <span className="relative animate-gc-stop-blink font-['Audiowide',Oswald,sans-serif] text-[78px] leading-none tracking-[0.04em] [background:linear-gradient(180deg,#fff6a8_0%,#ffd83a_38%,#f5a300_62%,#c86a00_100%)] [-webkit-background-clip:text] [background-clip:text] text-transparent [-webkit-text-stroke:1.5px_#5a2a00] [filter:drop-shadow(0_2px_0_#2a1400)_drop-shadow(0_0_6px_rgba(255,170,0,.35))]">
-            STOP
-          </span>
-        ) : (
-          <>
+        <>
             <span
               className={`relative -mb-[2px] font-['Audiowide',Oswald,sans-serif] text-[70px] leading-[0.95] tracking-[0.04em] ${
                 busy
-                  ? "text-[#14492a] [text-shadow:0_2px_0_rgba(150,255,170,.35),0_-1px_0_rgba(0,0,0,.4)]"
-                  : "text-[#effcd2] [text-shadow:0_4px_0_#0a5a26,0_0_3px_#0a5a26]"
+                  ? "text-[#7a3000] [text-shadow:0_2px_0_rgba(255,230,160,.35),0_-1px_0_rgba(0,0,0,.4)]"
+                  : "text-[#fff4c2] [text-shadow:0_4px_0_#8a3a00,0_0_3px_#8a3a00]"
               }`}
             >
               SPIN
             </span>
-            <span
+            {/* <span
               className={`relative font-['Oswald',Arial_Narrow,sans-serif] text-[28px] font-semibold leading-none tracking-[0.03em] ${
-                busy ? "text-[#14492a] [text-shadow:0_1px_0_rgba(150,255,170,.3)]" : "text-[#effcd2] [text-shadow:0_2px_0_#0a5a26]"
+                busy ? "text-[#7a3000] [text-shadow:0_1px_0_rgba(255,230,160,.3)]" : "text-[#fff4c2] [text-shadow:0_2px_0_#8a3a00]"
               }`}
             >
               HOLD FOR AUTOSPIN
-            </span>
-          </>
-        )}
+            </span> */}
+        </>
       </span>
     </button>
   );
 }
 
-/** Dark metallic bar with a glowing teal top edge and the raised hump behind the WIN display —
+/** Crimson-to-black bar with a glowing gold top edge and the raised hump behind the WIN display —
  * ported verbatim (an SVG shape isn't expressible as Tailwind classes). */
 function BarBackground() {
   const hump =
@@ -394,26 +615,26 @@ function BarBackground() {
     <svg className="absolute inset-0" width={DESIGN_W} height={DESIGN_H} viewBox={`0 0 ${DESIGN_W} ${DESIGN_H}`} aria-hidden>
       <defs>
         <linearGradient id="gcBarFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3a4654" />
-          <stop offset="0.18" stopColor="#262f3a" />
-          <stop offset="0.55" stopColor="#1b212b" />
-          <stop offset="1" stopColor="#13262c" />
+          <stop offset="0" stopColor="#5a0a12" />
+          <stop offset="0.18" stopColor="#3a060c" />
+          <stop offset="0.55" stopColor="#1f0306" />
+          <stop offset="1" stopColor="#0d0102" />
         </linearGradient>
         <linearGradient id="gcEdge" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#2fb79c" />
-          <stop offset="0.5" stopColor="#52f0cc" />
-          <stop offset="1" stopColor="#2fb79c" />
+          <stop offset="0" stopColor="#b8860b" />
+          <stop offset="0.5" stopColor="#ffd700" />
+          <stop offset="1" stopColor="#b8860b" />
         </linearGradient>
         <filter id="gcGlow" x="-5%" y="-200%" width="110%" height="500%">
           <feGaussianBlur stdDeviation="3" />
         </filter>
       </defs>
       <path d={`${hump} L${DESIGN_W} ${DESIGN_H} L0 ${DESIGN_H} Z`} fill="url(#gcBarFill)" />
-      <path d={hump} transform="translate(0 6)" stroke="#0b1016" strokeWidth="6" fill="none" opacity=".7" />
-      <path d={hump} stroke="#3ce0bd" strokeWidth="6" fill="none" filter="url(#gcGlow)" opacity=".8" />
+      <path d={hump} transform="translate(0 6)" stroke="#0a0102" strokeWidth="6" fill="none" opacity=".7" />
+      <path d={hump} stroke="#ffb300" strokeWidth="6" fill="none" filter="url(#gcGlow)" opacity=".8" />
       <path d={hump} stroke="url(#gcEdge)" strokeWidth="3" fill="none" />
-      <path d={hump} transform="translate(0 3)" stroke="#0e3b36" strokeWidth="2" fill="none" />
-      <rect x="0" y={DESIGN_H - 14} width={DESIGN_W} height="14" fill="#0f2f33" opacity=".5" />
+      <path d={hump} transform="translate(0 3)" stroke="#5a0a0a" strokeWidth="2" fill="none" />
+      <rect x="0" y={DESIGN_H - 14} width={DESIGN_W} height="14" fill="#2a0505" opacity=".5" />
     </svg>
   );
 }
@@ -433,6 +654,7 @@ function FontLinks() {
 
 export default function GameController({
   betAmount,
+  credit,
   onBetDecrease,
   onBetIncrease,
   betDecreaseDisabled,
@@ -445,10 +667,14 @@ export default function GameController({
   onToggleAuto,
   onQuickStop,
   allowQuickStop = true,
-  fast,
+  fast = false,
   onToggleFast,
   bigWinMultiplier = 10,
   onInfo,
+  onMaxBet,
+  maxBetDisabled,
+  muted = false,
+  onToggleMute,
   className = "",
 }: GameControllerProps) {
   /* ---------- responsive scaling ---------- */
@@ -483,7 +709,8 @@ export default function GameController({
   const countDuration = fast ? 450 : 1100;
   const shownWin = useCountUp(win, countDuration, winKey);
 
-  const visual: SpinVisual = auto ? "stop" : spinning ? "busy" : "ready";
+  // Autoplay uses SPIN's normal look; stop it with the AUTO button (or by tapping SPIN mid-spin).
+  const visual: SpinVisual = spinning ? "busy" : "ready";
 
   return (
     <div ref={wrapRef} className={`relative w-full select-none ${className}`} style={{ height: DESIGN_H * scale }}>
@@ -491,25 +718,37 @@ export default function GameController({
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: DESIGN_W, height: DESIGN_H, transform: `scale(${scale})` }}>
         <BarBackground />
 
-        <div className="absolute" style={{ left: 12, top: BAR_TOP + 24 }}>
+        <div className="absolute flex flex-col gap-[12px]" style={{ left: 78, top: BAR_TOP + 14 }}>
           <InfoButton onClick={onInfo} />
+          {onToggleMute && <SoundButton muted={muted} onToggle={onToggleMute} />}
         </div>
-        <div className="absolute" style={{ left: 106, top: BAR_TOP + 23 }}>
+        <div className="absolute" style={{ left: 194, top: BAR_TOP + 14 }}>
           <StepButton kind="minus" disabled={spinDisabled || betDecreaseDisabled} onClick={onBetDecrease} />
         </div>
-        <div className="absolute" style={{ left: 184, top: BAR_TOP + 24 }}>
-          <BetPanel betAmount={betAmount} />
+        <div className="absolute" style={{ left: 304, top: BAR_TOP + 14 }}>
+          <BetPanel betAmount={betAmount} credit={credit} />
         </div>
-        <div className="absolute" style={{ left: 462, top: BAR_TOP + 23 }}>
+        <div className="absolute" style={{ left: 578, top: BAR_TOP + 14 }}>
           <StepButton kind="plus" disabled={spinDisabled || betIncreaseDisabled} onClick={onBetIncrease} />
         </div>
         <div className="absolute" style={{ left: 704, top: BAR_TOP - 10 }}>
           <WinDisplay value={shownWin} bigWin={bigWin} popKey={winKey} />
         </div>
-        <div className="absolute" style={{ left: 1265, top: BAR_TOP + 24 }}>
-          <FastButton enabled={fast} onToggle={onToggleFast} />
+        {/* The slot left of AUTO is dynamic per game: TURBO if the game has a turbo mode, otherwise
+            MAX BET if it offers one, otherwise empty (AUTO then sits alone, centred). */}
+        {onToggleFast ? (
+          <div className="absolute" style={{ left: 1239, top: BAR_TOP + 24 }}>
+            <FastButton enabled={fast} onToggle={onToggleFast} />
+          </div>
+        ) : onMaxBet ? (
+          <div className="absolute" style={{ left: 1239, top: BAR_TOP + 24 }}>
+            <MaxBetButton active={!!maxBetDisabled} disabled={spinDisabled || maxBetDisabled} onPress={onMaxBet} />
+          </div>
+        ) : null}
+        <div className="absolute" style={{ left: onToggleFast || onMaxBet ? 1365 : 1302, top: BAR_TOP + 24 }}>
+          <AutoButton enabled={auto} onToggle={onToggleAuto} />
         </div>
-        <div className="absolute" style={{ left: 1420, top: BAR_TOP + 23 }}>
+        <div className="absolute" style={{ left: 1504, top: BAR_TOP + 14 }}>
           <SpinButton
             visual={visual}
             onSpin={onSpin}

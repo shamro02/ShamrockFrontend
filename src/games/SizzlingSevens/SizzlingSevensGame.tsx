@@ -9,6 +9,7 @@ import { ANY_BAR_PAYOUT } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const BG_URL = "/symbols/sizzling7s/bg.webp";
 const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3";
@@ -367,7 +368,7 @@ export function SizzlingSevensGame() {
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
               aria-label="Home"
             >

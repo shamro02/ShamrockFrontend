@@ -9,6 +9,7 @@ import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
@@ -275,7 +276,7 @@ export function RubberDuckGame() {
         >
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex bg-white/70 h-20 w-20 items-center justify-center rounded-full border-4 border-black text-black font-bold hover:bg-white"
               aria-label="Home"
             >

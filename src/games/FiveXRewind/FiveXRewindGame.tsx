@@ -9,6 +9,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import SlotControlBar from "../shared/SlotControlBar";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -141,11 +142,9 @@ export function FiveXRewindGame() {
     setWinAmount(0);
     // setCelebrationGifActive(false);
 
-    // A previous spin's win glow must stay visible for at least WIN_GLOW_MIN_DISPLAY_MS
-    // before this new spin can clear it, even if the player hits SPIN again immediately.
+    // A new spin clears the previous win glow right away, so a SPIN press never waits.
+    // (Autoplay still holds the glow for WIN_GLOW_MIN_DISPLAY_MS — see its effect below.)
     if (winGlowActiveRef.current) {
-      const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current);
-      if (remaining > 0) await new Promise((r) => window.setTimeout(r, remaining));
       sceneRef.current?.setWinGlow(false);
       winGlowActiveRef.current = false;
     }
@@ -192,11 +191,20 @@ export function FiveXRewindGame() {
     }
   }, [betAmount, spinning, user, setBalance, turbo]);
 
+  // First autoplay spin fires the instant AUTO is switched on; later ones pause 700ms and
+  // also let a win glow show for its full WIN_GLOW_MIN_DISPLAY_MS.
+  const autoFirstSpinRef = useRef(true);
+  useEffect(() => {
+    if (!autoplay) autoFirstSpinRef.current = true;
+  }, [autoplay]);
   useEffect(() => {
     if (!autoplay || spinning || !ready) return;
+    const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
+    const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
+      autoFirstSpinRef.current = false;
       runSpin();
-    }, 700);
+    }, delay);
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, runSpin]);
 
@@ -234,7 +242,7 @@ export function FiveXRewindGame() {
 
       <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
         <Link
-          to="/"
+          to={GAME_EXIT_PATH}
           className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
           aria-label="Home"
         >

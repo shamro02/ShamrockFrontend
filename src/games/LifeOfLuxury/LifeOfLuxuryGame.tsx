@@ -19,6 +19,7 @@ import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
@@ -535,7 +536,7 @@ export function LifeOfLuxuryGame() {
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">
               <Link
-                to="/"
+                to={GAME_EXIT_PATH}
                 className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-black bg-white text-black hover:bg-white"
                 aria-label="Home"
               >

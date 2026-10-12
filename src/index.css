@@ -98,6 +98,26 @@ body {
   .force-landscape-wrapper .loading-screen-root {
     inset: 0 !important;
   }
+
+  /* Same rotation for scrolling pages (currently /home2's lobby): identical box + transform as
+   * .force-landscape-wrapper above, plus it scrolls inside its own rotated box (a lobby is taller
+   * than the screen) and starts at the top instead of centering — centered overflow would clip
+   * the top of the page out of reach. Tailwind's `forced-landscape:` variant (tailwind.config.js)
+   * uses this same media query for in-page layout tweaks. */
+  .force-landscape-page {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    width: 100vh !important;
+    height: 100vw !important;
+    min-height: 0 !important;
+    transform: translate(-50%, -50%) rotate(90deg) !important;
+    transform-origin: center center !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    align-items: flex-start !important;
+  }
 }
 
 /* --- /home1 /home2 /home3 design tokens (ported from a separate GameFun project) ---------

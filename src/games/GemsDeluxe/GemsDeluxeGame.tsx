@@ -17,6 +17,7 @@ import {
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
@@ -379,7 +380,7 @@ export function GemsDeluxeGame() {
         >
           <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex bg-white h-20 w-20 items-center justify-center rounded-full border-4 border-black text-black font-bold hover:bg-white"
               aria-label="Home"
             >

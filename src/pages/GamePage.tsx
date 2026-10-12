@@ -2,7 +2,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
-import { exitFullscreenSafe, requestFullscreenSafe } from "../games/shared/fullscreen";
 
 export function GamePage() {
   const { slug } = useParams();
@@ -63,20 +62,10 @@ export function GamePage() {
     };
   }, [slug]);
 
-  /**
-   * Best-effort: goes fullscreen right away, on the same tick as mount, while the tap/click that
-   * navigated here is still a fresh user gesture — works on most Chrome-family browsers and
-   * silently no-ops where refused (notably iOS Safari, or a stale gesture), which just falls
-   * back to the normal (non-fullscreen) browser view. Uses the *Safe wrappers specifically
-   * because iPhone browsers have no Element.requestFullscreen at all — calling it directly
-   * throws synchronously and crashes the React tree into a blank page (see fullscreen.ts).
-   */
-  useEffect(() => {
-    requestFullscreenSafe(pageRef.current);
-    return () => {
-      exitFullscreenSafe();
-    };
-  }, [slug]);
+  /* No fullscreen request on purpose: entering fullscreen makes Chrome on Android show its
+   * "to exit full screen, drag from the top…" banner on every game open, which players found
+   * too intrusive. Landscape presentation on phones/tablets doesn't depend on fullscreen — it's
+   * the pure-CSS rotation on ".force-landscape-wrapper" (index.css) + useFitScale. */
 
   if (!game || !game.component) {
     return <Navigate to="/" replace />;

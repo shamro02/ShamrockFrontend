@@ -9,6 +9,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import "./SuperKenoBalls.css";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const swalDarkStyle = {
   background: "#0e1b2e",
@@ -152,7 +153,7 @@ export function SuperKenoBallsGame() {
     if (document.fullscreenElement) {
       await document.exitFullscreen().catch(() => {});
     }
-    navigate("/");
+    navigate(GAME_EXIT_PATH);
   }
 
   function handleHelp() {

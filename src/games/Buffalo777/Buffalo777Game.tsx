@@ -16,6 +16,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { BullsStampede, preloadBullsRunFrames } from "./BullsStampede";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -402,7 +403,7 @@ export function Buffalo777Game() {
         style={{ left: 52, top: 52, width: 70, height: 70, transform: "translate(-50%, -50%)" }}
       >
         <Link
-          to="/"
+          to={GAME_EXIT_PATH}
           aria-label="Home"
           className="block h-[40px] w-[40px] transition-transform duration-100 ease-out active:scale-90"
         >
