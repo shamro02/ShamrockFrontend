@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   VegasHitsRtpConfig,
+  VegasHitsStats,
   TierKey,
   WildRules,
   DEFAULT_VEGASHITS_TARGET_RTP_PERCENT,
@@ -9,31 +11,49 @@ import {
   getVegasHitsDefaultConfig,
   getVegasHitsRtpConfig,
   setVegasHitsRtpConfig,
-  solveVegasHitsLossPercent,
-  solveVegasHitsRtpPercent,
+  solveVegasHitsPays,
 } from "../games/VegasHits/api";
 
 const TIER_LABELS: Record<TierKey, string> = {
-  GREEN_7: "1 Green 7 (weight + 3x pay)",
-  DOUBLE_GREEN_7: "2 Green 7s (weight + 3x pay)",
-  TRIPLE_GREEN_7: "3 Green 7s (weight + 3x pay)",
-  RED_7: "RED 7 (weight + 3x pay)",
-  BLUE_7: "BLUE 7 (weight + 3x pay)",
-  WILD: "WILD (weight + pure-Wild pay)",
-  BONUS: "BONUS (weight + scatter pay)",
+  GREEN_7: "1 Green 7",
+  DOUBLE_GREEN_7: "2 Green 7s",
+  TRIPLE_GREEN_7: "3 Green 7s",
+  RED_7: "Red 7",
+  BLUE_7: "Blue 7",
+  WILD: "Wild (RED HOT 3X) — pays by the rules below",
+  BONUS: "Bonus — 3 anywhere start free games",
 };
 
-const TIER_IMAGES: Record<TierKey, string> = {
-  GREEN_7: "/symbols/vegasHit/Green7.png",
-  DOUBLE_GREEN_7: "/symbols/vegasHit/DoubleGreen7.png",
-  TRIPLE_GREEN_7: "/symbols/vegasHit/TripleGreen7.png",
-  RED_7: "/symbols/vegasHit/Red7.png",
-  BLUE_7: "/symbols/vegasHit/Blue7.png",
-  WILD: "/symbols/vegasHit/redHot.png",
-  BONUS: "/symbols/vegasHit/Bonus.png",
+const TIER_IMAGES: Record<TierKey, string[]> = {
+  GREEN_7: ["/symbols/vegasHit/Green7.png"],
+  DOUBLE_GREEN_7: ["/symbols/vegasHit/DoubleGreen7.png"],
+  TRIPLE_GREEN_7: ["/symbols/vegasHit/TripleGreen7.png"],
+  RED_7: ["/symbols/vegasHit/Red7.png"],
+  BLUE_7: ["/symbols/vegasHit/Blue7.png"],
+  WILD: ["/symbols/vegasHit/redHot.png"],
+  BONUS: ["/symbols/vegasHit/Bonus.png"],
 };
 
+/** Every pay is stored relative to the game's internal LINE_COST (see games/VegasHits/api.ts),
+ * i.e. 30x the real "x bet" value. This page shows and edits them as x bet. */
 const LINE_COST = 30;
+const toX = (stored: number) => +(stored / LINE_COST).toFixed(4);
+const fromX = (x: number) => x * LINE_COST;
+
+/** RTP is a simulation estimate (wins are heavy-tailed), so it's allowed a wider band than the
+ * exact-math pages' ±0.5%. */
+const RTP_TOLERANCE = 1.0;
+
+const WILD_BET_FIELDS: { key: keyof WildRules; label: string }[] = [
+  { key: "onePureBet", label: "1 Wild anywhere on screen" },
+  { key: "twoPureBet", label: "2 Wilds anywhere on screen" },
+  { key: "threePureBet", label: "3 Wilds anywhere on screen" },
+  { key: "anyMixBet", label: "Any 7s mixed on a line (no Wild)" },
+];
+const WILD_RATIO_FIELDS: { key: keyof WildRules; label: string }[] = [
+  { key: "oneCompleteMultiplier", label: "1 Wild completes a line (x the symbol's pay)" },
+  { key: "twoCompleteMultiplier", label: "2 Wilds complete a line (x the symbol's pay)" },
+];
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
@@ -41,75 +61,81 @@ function inputClass(invalid = false): string {
   }`;
 }
 
+type Run = { kind: "solve" | "measure"; fraction: number };
+
 /**
- * Vegas Hits is a fully offline, client-side test game (no backend) — this tab is its own
- * separate RTP control. Unlike every other dedicated page, RTP and loss% here are *estimated* via
- * a 200,000-round seeded Monte Carlo simulation (the real math — 5 overlapping paylines × wild ×
- * scatter × a retriggering free-games chain — is combinatorially too large to enumerate exactly),
- * ported from the same simulation the generic admin page already ran for this game, synchronously
- * on every render, with no debouncing — this page matches that existing behavior rather than
- * adding new UX for it. There's also no dedicated "loss" row (every one of the 7 symbols is a
- * real, always-drawn reel symbol), so changing Target RTP % or Target Loss % runs a gamma-search
- * that reshapes all 7 weights together (deferred behind a "Solving..." state, since each search
- * pass itself runs thousands of cheaper simulated rounds) rather than a plain proportional
- * rescale. The saved config *is* the live odds `spinRequest` reads from (see
- * games/VegasHits/api.ts) — a change here takes effect on the very next spin.
+ * Vegas Hits is a fully offline, client-side game (no backend) — this page is its own separate
+ * RTP control, and the saved config *is* the live odds `spinRequest` reads (see
+ * games/VegasHits/api.ts), so a change takes effect on the very next spin.
+ *
+ * RTP can't be computed exactly here (5 overlapping paylines × wild × scatter × a retriggering
+ * free-games chain), so it's measured by a 2M-round simulation, on demand rather than on every
+ * edit. "Solve for target" scales every payout together (symbol pays and the Wild's flat pays) —
+ * RTP is linear in the pays, so that lands on the target precisely, unlike reshaping the symbol
+ * weights. Loss rate is shown for information only.
  */
 export function AdminVegasHitsRtpPage() {
   const [config, setConfig] = useState<VegasHitsRtpConfig>(() => getVegasHitsRtpConfig());
+  const [stats, setStats] = useState<VegasHitsStats | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
   const [savedOk, setSavedOk] = useState(false);
-  const [solving, setSolving] = useState(false);
+  /** Bumped to abandon a running simulation (on unmount or when a new one starts). */
+  const runId = useRef(0);
 
-  const stats = computeVegasHitsStats(config);
   const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
-  const rtpValid = Math.abs(stats.rtpPercent - config.targetRtpPercent) <= 0.5;
-  const lossValid = Math.abs(stats.lossPercent - config.targetLossPercent) <= 1.0;
-  const isValid = frequencyValid && rtpValid && lossValid && !solving;
+  const rtpValid = stats !== null && Math.abs(stats.rtpPercent - config.targetRtpPercent) <= RTP_TOLERANCE;
+  const isValid = frequencyValid && rtpValid && run === null;
+
+  async function measure(target: VegasHitsRtpConfig) {
+    const id = ++runId.current;
+    setRun({ kind: "measure", fraction: 0 });
+    const result = await computeVegasHitsStats(target, {
+      onProgress: (fraction) => runId.current === id && setRun({ kind: "measure", fraction }),
+    });
+    if (runId.current !== id) return;
+    setStats(result);
+    setRun(null);
+  }
+
+  async function solve() {
+    const id = ++runId.current;
+    setSavedOk(false);
+    setRun({ kind: "solve", fraction: 0 });
+    const result = await solveVegasHitsPays(config, config.targetRtpPercent, (fraction) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction });
+    });
+    if (runId.current !== id) return;
+    setConfig(result.config);
+    setStats(result.stats);
+    setRun(null);
+  }
+
+  // Measure what's currently saved when the page opens.
+  useEffect(() => {
+    void measure(config);
+    return () => {
+      runId.current++;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Any change to the odds invalidates the last measurement. */
+  function edit(patch: (prev: VegasHitsRtpConfig) => VegasHitsRtpConfig) {
+    runId.current++;
+    setRun(null);
+    setSavedOk(false);
+    setStats(null);
+    setConfig(patch);
+  }
 
   function updateTier(key: TierKey, patch: Partial<VegasHitsRtpConfig["tiers"][number]>) {
-    setSavedOk(false);
-    setConfig((prev) => ({
-      ...prev,
-      tiers: prev.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
-    }));
+    edit((prev) => ({ ...prev, tiers: prev.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)) }));
   }
 
   function updateThreshold(field: keyof VegasHitsRtpConfig["amountThresholds"], value: number) {
     setSavedOk(false);
     setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, [field]: value } }));
-  }
-
-  function updateWildRules(patch: Partial<WildRules>) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, wildRules: { ...prev.wildRules, ...patch } }));
-  }
-
-  function updateReelState(centerRowChancePercent: number) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, reelStateConfig: { centerRowChancePercent } }));
-  }
-
-  // Deferred a tick behind a "Solving..." state rather than freezing the page — each search pass
-  // runs several thousand simulated rounds per gamma candidate tried.
-  function setTargetRtp(newTarget: number) {
-    setSavedOk(false);
-    setSolving(true);
-    window.setTimeout(() => {
-      const tiers = solveVegasHitsRtpPercent(config, newTarget);
-      setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
-      setSolving(false);
-    }, 0);
-  }
-
-  function setTargetLoss(newTarget: number) {
-    setSavedOk(false);
-    setSolving(true);
-    window.setTimeout(() => {
-      const tiers = solveVegasHitsLossPercent(config, newTarget);
-      setConfig((prev) => ({ ...prev, targetLossPercent: newTarget, tiers }));
-      setSolving(false);
-    }, 0);
   }
 
   function save() {
@@ -120,14 +146,14 @@ export function AdminVegasHitsRtpPage() {
   }
 
   function resetToDefault() {
-    setSavedOk(false);
-    setConfig(getVegasHitsDefaultConfig());
+    edit(() => getVegasHitsDefaultConfig());
   }
 
   return (
     <div>
       <AdminPageHeader
         title="Vegas Hits RTP"
+        gameSlugs={["vegas-hits"]}
         description="Vegas Hits is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -139,44 +165,65 @@ export function AdminVegasHitsRtpPage() {
               type="number"
               step="0.01"
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
-              disabled={solving}
-              className={inputClass(!rtpValid)}
+              onChange={(e) => {
+                setSavedOk(false);
+                setConfig((prev) => ({ ...prev, targetRtpPercent: Number(e.target.value) }));
+              }}
+              disabled={run !== null}
+              className={inputClass(stats !== null && !rtpValid)}
             />
-            <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
-              Effective RTP: {stats.rtpPercent.toFixed(2)}%
-              {rtpValid ? " ✓" : ""}
-            </div>
-            {solving && <div className="text-sm font-medium text-slate-500">Solving...</div>}
+            <button
+              onClick={() => void solve()}
+              disabled={run !== null || !frequencyValid || !(config.targetRtpPercent > 0)}
+              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            >
+              Solve for target
+            </button>
+            <button
+              onClick={() => void measure(config)}
+              disabled={run !== null || !frequencyValid}
+              className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            >
+              Measure current
+            </button>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <label className="text-sm font-semibold text-slate-800">Target Loss %</label>
-            <input
-              type="number"
-              step="0.01"
-              value={config.targetLossPercent}
-              onChange={(e) => setTargetLoss(Number(e.target.value))}
-              disabled={solving}
-              className={inputClass(!lossValid)}
-            />
-            <div className={`text-sm font-medium ${lossValid ? "text-emerald-600" : "text-rose-600"}`}>
-              Effective Loss: {stats.lossPercent.toFixed(2)}%
-              {lossValid ? " ✓" : ""}
+          {run && (
+            <div className="mt-4">
+              <div className="text-xs text-slate-500">
+                {run.kind === "solve" ? "Solving" : "Measuring"} — simulating spins… {Math.round(run.fraction * 100)}%
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full bg-indigo-500 transition-all" style={{ width: `${run.fraction * 100}%` }} />
+              </div>
             </div>
-          </div>
+          )}
+
+          {!run && stats && (
+            <div className="mt-3 flex flex-wrap gap-6 text-sm">
+              <div className={`font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
+                Effective RTP: {stats.rtpPercent.toFixed(2)}%{rtpValid ? " ✓" : ""}
+              </div>
+              <div className="text-slate-600">Loss rate (info): {stats.lossPercent.toFixed(2)}% of spins pay nothing</div>
+            </div>
+          )}
+          {!run && !stats && (
+            <p className="mt-3 text-sm text-amber-600">Changed since last measured — click "Solve for target" or "Measure current".</p>
+          )}
+          {!run && stats && !rtpValid && (
+            <p className="mt-2 text-sm text-rose-600">
+              RTP is more than ±{RTP_TOLERANCE}% away from the target — click "Solve for target".
+            </p>
+          )}
 
           <p className="mt-3 text-xs text-slate-500">
-            Both numbers are estimated from a 200,000-round simulation — exact enumeration isn't possible here (5
-            overlapping paylines × wild × scatter × a retriggering free-games chain). Changing either target
-            reshapes all 7 symbol weights together via a search (no dedicated "loss" row exists to absorb slack
-            the way most other games' tables do); payout multipliers and wild rules are never touched by this.
+            RTP is estimated from a 2,000,000-spin simulation (it can't be computed exactly here), so it can move by
+            about 1% between runs. "Solve for target" scales every payout below up or down together — the symbol pays
+            and the Wild's flat pays — keeping their proportions; symbol frequencies stay as you set them.
           </p>
 
           {!frequencyValid && (
-            <p className="mt-3 text-sm text-rose-600">
-              Frequencies must sum to 100% — currently {frequencySum.toFixed(2)}%.
-            </p>
+            <p className="mt-3 text-sm text-rose-600">Frequencies must sum to 100% — currently {frequencySum.toFixed(2)}%.</p>
           )}
         </div>
 
@@ -186,17 +233,14 @@ export function AdminVegasHitsRtpPage() {
               <tr>
                 <th className="px-3 py-2">Symbol</th>
                 <th className="px-3 py-2">Frequency %</th>
-                <th className="px-3 py-2">3-match payout (x line bet)</th>
+                <th className="px-3 py-2">3 on a line pays (x bet)</th>
               </tr>
             </thead>
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
                   <td className="px-3 py-2 font-medium text-slate-800">
-                    <div className="flex items-center gap-2">
-                      <img src={TIER_IMAGES[tier.key]} alt="" className="h-7 w-7 rounded object-contain bg-slate-100" />
-                      {TIER_LABELS[tier.key]}
-                    </div>
+                    <SymbolLabel images={TIER_IMAGES[tier.key]}>{TIER_LABELS[tier.key]}</SymbolLabel>
                   </td>
                   <td className="px-3 py-2">
                     <input
@@ -214,8 +258,8 @@ export function AdminVegasHitsRtpPage() {
                       <input
                         type="number"
                         step="0.01"
-                        value={tier.payoutMultiplier}
-                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                        value={toX(tier.payoutMultiplier)}
+                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: fromX(Number(e.target.value)) })}
                         className={inputClass()}
                       />
                     )}
@@ -227,86 +271,46 @@ export function AdminVegasHitsRtpPage() {
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">RED HOT 3X wild rules</div>
-          <p className="mt-1 text-xs text-slate-500">
-            None of these correspond to a reel symbol above — they're the wild's own payout rules. The 4 "bet"
-            fields use the same internal LINE_COST=30 reference every symbol payout above does (hence the x-bet
-            conversion shown under each); the 2 multiplier fields are plain ratios applied to whatever real symbol
-            the wild helped complete.
+          <SymbolLabel images={TIER_IMAGES.WILD}>
+            <span className="text-sm font-semibold text-slate-800">RED HOT 3X Wild rules</span>
+          </SymbolLabel>
+          <p className="mt-2 text-xs text-slate-500">
+            Flat pays are x bet and are scaled by "Solve for target" along with the symbol pays. The two "completes a line"
+            values are boosts on the symbol's own pay and are left as you set them.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs text-slate-500">1 Wild, no match (bet)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={config.wildRules.onePureBet}
-                onChange={(e) => updateWildRules({ onePureBet: Number(e.target.value) })}
-                className={`${inputClass()} mt-1 w-32`}
-              />
-              <div className="mt-1 text-[11px] text-slate-500">= x{(config.wildRules.onePureBet / LINE_COST).toFixed(4)} bet</div>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500">2 Wild, no match (bet)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={config.wildRules.twoPureBet}
-                onChange={(e) => updateWildRules({ twoPureBet: Number(e.target.value) })}
-                className={`${inputClass()} mt-1 w-32`}
-              />
-              <div className="mt-1 text-[11px] text-slate-500">= x{(config.wildRules.twoPureBet / LINE_COST).toFixed(4)} bet</div>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500">3 Wild (bet)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={config.wildRules.threePureBet}
-                onChange={(e) => updateWildRules({ threePureBet: Number(e.target.value) })}
-                className={`${inputClass()} mt-1 w-32`}
-              />
-              <div className="mt-1 text-[11px] text-slate-500">= x{(config.wildRules.threePureBet / LINE_COST).toFixed(4)} bet</div>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500">Any 7 mixed, no Wild (bet)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={config.wildRules.anyMixBet}
-                onChange={(e) => updateWildRules({ anyMixBet: Number(e.target.value) })}
-                className={`${inputClass()} mt-1 w-32`}
-              />
-              <div className="mt-1 text-[11px] text-slate-500">= x{(config.wildRules.anyMixBet / LINE_COST).toFixed(4)} bet</div>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500">1 Wild completes a match (x)</label>
-              <input
-                type="number"
-                step="0.1"
-                value={config.wildRules.oneCompleteMultiplier}
-                onChange={(e) => updateWildRules({ oneCompleteMultiplier: Number(e.target.value) })}
-                className={`${inputClass()} mt-1 w-32`}
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-500">2 Wild complete a match (x)</label>
-              <input
-                type="number"
-                step="0.1"
-                value={config.wildRules.twoCompleteMultiplier}
-                onChange={(e) => updateWildRules({ twoCompleteMultiplier: Number(e.target.value) })}
-                className={`${inputClass()} mt-1 w-32`}
-              />
-            </div>
+            {WILD_BET_FIELDS.map(({ key, label }) => (
+              <div key={key}>
+                <label className="block text-xs text-slate-500">{label} (x bet)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={toX(config.wildRules[key])}
+                  onChange={(e) => edit((prev) => ({ ...prev, wildRules: { ...prev.wildRules, [key]: fromX(Number(e.target.value)) } }))}
+                  className={`${inputClass()} mt-1 w-32`}
+                />
+              </div>
+            ))}
+            {WILD_RATIO_FIELDS.map(({ key, label }) => (
+              <div key={key}>
+                <label className="block text-xs text-slate-500">{label}</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={config.wildRules[key]}
+                  onChange={(e) => edit((prev) => ({ ...prev, wildRules: { ...prev.wildRules, [key]: Number(e.target.value) } }))}
+                  className={`${inputClass()} mt-1 w-32`}
+                />
+              </div>
+            ))}
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="text-sm font-semibold text-slate-800">Reel state chance</div>
           <p className="mt-1 text-xs text-slate-500">
-            Each reel always shows either 1 symbol on the center payline or 2 symbols on the top+bottom paylines —
-            never all 3. This is the chance it picks the center-only state.
+            Each reel always shows either 1 symbol on the center payline or 2 symbols on the top+bottom paylines — never
+            all 3. This is the chance it picks the center-only state.
           </p>
           <div className="mt-3">
             <label className="block text-xs text-slate-500">Center-row chance (%)</label>
@@ -316,7 +320,7 @@ export function AdminVegasHitsRtpPage() {
               min={0}
               max={100}
               value={config.reelStateConfig.centerRowChancePercent}
-              onChange={(e) => updateReelState(Number(e.target.value))}
+              onChange={(e) => edit((prev) => ({ ...prev, reelStateConfig: { centerRowChancePercent: Number(e.target.value) } }))}
               className={`${inputClass()} mt-1 w-32`}
             />
           </div>
@@ -325,8 +329,7 @@ export function AdminVegasHitsRtpPage() {
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="text-sm font-semibold text-slate-800">Celebration thresholds</div>
           <p className="mt-1 text-xs text-slate-500">
-            Cosmetic only — the real payout comes from the tables above. These are just the win-size cutoffs (as a
-            multiple of total bet) that decide which celebration overlay a spin shows.
+            Cosmetic only — these are the win sizes (x total bet) that decide which celebration overlay a spin shows.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {(
@@ -359,10 +362,14 @@ export function AdminVegasHitsRtpPage() {
           </button>
           <button
             onClick={resetToDefault}
-            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
+            disabled={run !== null}
+            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
           >
             Reset to default ({DEFAULT_VEGASHITS_TARGET_RTP_PERCENT}%)
           </button>
+          {!isValid && run === null && (
+            <span className="text-xs text-slate-500">Save unlocks when the measured RTP is on target.</span>
+          )}
           {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
         </div>
       </div>

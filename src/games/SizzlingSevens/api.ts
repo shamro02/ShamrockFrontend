@@ -34,6 +34,7 @@ import {
   MYSTERY_MULTIPLIER_POOL,
   LINE_COST,
   BET_LEVELS,
+  FREE_GAMES_MIN_WIN_X,
 } from "./config";
 import { Cell, Grid, Paytable, PureWildPayout, calculateSpinWin, triggerFreeGames, pickFreeSpinMultiplier } from "./winCalc";
 
@@ -268,6 +269,159 @@ export async function spinRequest(
     balance,
     meta: { forced: false },
   };
+}
+
+// --- RTP measurement + solve -------------------------------------------------------------
+//
+// Simulates the real game with the same winCalc functions spinRequest uses: each reel lands
+// either 1 symbol on the middle row or 2 on top+bottom (the strip alternates symbol/blank — see
+// pixi/Reel.ts), symbols drawn by the admin weights; Bonus triggers play the full Free Games
+// round (awards, Mystery Pick, retriggers, per-spin multipliers) and the round's minimum-win
+// floor, exactly as SizzlingSevensGame.tsx plays them.
+
+/** Rounds per measurement — free-games multipliers up to 30x make wins heavy-tailed, so ~2M
+ * rounds is what ~1% accuracy costs (run in chunks so the page stays responsive). */
+export const SIZZLING_SIMS = 2_000_000;
+const CHUNK = 50_000;
+const SOLVE_SEED = 0xc0ffee;
+/** Safety cap on one Free Games round's length (retriggers can chain). */
+const MAX_FREE_SPINS_PER_ROUND = 5000;
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function simGrid(tiers: SizzlingTierRow[], totalWeight: number, rng: () => number): Grid {
+  const pick = (): SizzlingSymbol => {
+    let roll = rng() * totalWeight;
+    for (const t of tiers) {
+      roll -= t.frequencyPercent;
+      if (roll < 0) return t.key;
+    }
+    return tiers[tiers.length - 1].key;
+  };
+  const grid: Grid = [];
+  for (let reel = 0; reel < 3; reel++) grid.push(rng() < 0.5 ? [null, pick(), null] : [pick(), null, pick()]);
+  return grid;
+}
+
+export interface SizzlingStats {
+  rtpPercent: number;
+  /** Percent of base spins that pay nothing at all — informational. */
+  lossPercent: number;
+}
+
+/** Simulates `sims` base spins at a 1-unit bet, each with the full Free Games round it
+ * triggers. Seeded, so a given (config, seed) always gives the same numbers. */
+export async function computeSizzlingStats(
+  config: SizzlingRtpConfig,
+  opts: { sims?: number; seed?: number; onProgress?: (fraction: number) => void } = {}
+): Promise<SizzlingStats> {
+  const sims = opts.sims ?? SIZZLING_SIMS;
+  const rng = mulberry32(opts.seed ?? SOLVE_SEED);
+  const paytable = paytableFrom(config.tiers);
+  const pureWildPayout = pureWildPayoutFrom(config.tiers);
+  const totalWeight = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
+  const betMultiplier = 1 / LINE_COST;
+  const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
+
+  let total = 0;
+  let losses = 0;
+  for (let i = 0; i < sims; i++) {
+    if (i > 0 && i % CHUNK === 0) {
+      opts.onProgress?.(i / sims);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const base = calculateSpinWin(simGrid(config.tiers, totalWeight, rng), paytable, betMultiplier, 1, pureWildPayout);
+    total += base.finalWin;
+    if (base.finalWin === 0) losses++;
+    if (!base.triggeredFreeGames) continue;
+
+    let award = triggerFreeGames(rng);
+    let remaining = award.freeSpins;
+    let roundWin = 0;
+    for (let played = 0; remaining > 0 && played < MAX_FREE_SPINS_PER_ROUND; played++) {
+      const multiplier = pickFreeSpinMultiplier(award.multiplierPool, rng);
+      const spin = calculateSpinWin(simGrid(config.tiers, totalWeight, rng), paytable, betMultiplier, multiplier, pureWildPayout);
+      roundWin += spin.finalWin;
+      remaining--;
+      if (spin.triggeredFreeGames) {
+        award = triggerFreeGames(rng);
+        remaining += award.freeSpins;
+      } else if (remaining === 0) {
+        // The round's last spin: top up to the minimum-win floor, as the game does.
+        roundWin = Math.max(roundWin, minX + rng() * (maxX - minX));
+      }
+    }
+    total += roundWin;
+  }
+  opts.onProgress?.(1);
+  return { rtpPercent: (total / sims) * 100, lossPercent: (losses / sims) * 100 };
+}
+
+/** Every pay in the table scaled by `factor` (the 5 symbols, Bonus and 3-Wild). The fixed parts
+ * of the game — the mixed-bar pay, the 1/2-Wild pays and the free-games minimum-win floor —
+ * aren't admin settings and stay as they are. */
+export function scaleSizzlingPays(config: SizzlingRtpConfig, factor: number): SizzlingRtpConfig {
+  return {
+    ...config,
+    tiers: config.tiers.map((t) => ({ ...t, payoutMultiplier: Math.round(t.payoutMultiplier * factor * 10000) / 10000 })),
+  };
+}
+
+/**
+ * Scales the pay table so the game returns `targetRtpPercent`, keeping the pays' proportions.
+ * RTP isn't exactly proportional to the scale (the fixed parts above don't scale), so this
+ * steps toward the target with the secant method on one fixed seed — ~3-4 measurements — then
+ * re-measures the result on a fresh seed for an honest estimate. `reachable` is false when even
+ * zero pays can't get below the target (the fixed parts alone pay more).
+ */
+export async function solveSizzlingPays(
+  config: SizzlingRtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: SizzlingRtpConfig; stats: SizzlingStats; reachable: boolean }> {
+  const MAX_STEPS = 5;
+  let step = 0;
+  const measure = async (f: number) =>
+    (
+      await computeSizzlingStats(scaleSizzlingPays(config, f), {
+        onProgress: (p) => onProgress?.((step + p) / (MAX_STEPS + 1)),
+      })
+    ).rtpPercent;
+
+  let f0 = 0;
+  let r0 = await measure(0);
+  step++;
+  const reachable = r0 < targetRtpPercent;
+  let f1 = 1;
+  let r1 = await measure(1);
+  step++;
+  if (reachable) {
+    while (step < MAX_STEPS && Math.abs(r1 - targetRtpPercent) > 0.05 && r1 !== r0) {
+      const f2 = Math.max(0, f1 + ((targetRtpPercent - r1) * (f1 - f0)) / (r1 - r0));
+      f0 = f1;
+      r0 = r1;
+      f1 = f2;
+      r1 = await measure(f1);
+      step++;
+    }
+  } else {
+    f1 = 0;
+  }
+  step = MAX_STEPS;
+  const solved = { ...scaleSizzlingPays(config, f1), targetRtpPercent };
+  const stats = await computeSizzlingStats(solved, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (p) => onProgress?.((MAX_STEPS + p) / (MAX_STEPS + 1)),
+  });
+  return { config: solved, stats, reachable };
 }
 
 export async function getSizzlingSevensConfig(): Promise<SizzlingSevensConfigResponse> {

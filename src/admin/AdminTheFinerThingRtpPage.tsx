@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import {
   TheFinerThingRtpConfig,
+  TheFinerThingStats,
   TheFinerThingSymbol,
   DEFAULT_TFT_TARGET_RTP_PERCENT,
-  computeTheFinerThingRtpPercent,
+  computeTheFinerThingStats,
   getTheFinerThingDefaultConfig,
   getTheFinerThingRtpConfig,
   setTheFinerThingRtpConfig,
+  solveTheFinerThingPays,
 } from "../games/TheFinerThing/api";
 
 type RegularSymbol = Exclude<TheFinerThingSymbol, "COIN" | "WILD">;
@@ -53,6 +55,12 @@ const REGULAR_SYMBOLS: RegularSymbol[] = [
   "BRONZE_BAR",
 ];
 
+/** RTP is a simulation estimate (the wild bonus makes wins heavy-tailed), so it's allowed a wider
+ * band than the exact-math pages' ±0.5%. */
+const RTP_TOLERANCE = 1.0;
+
+type Run = { kind: "solve" | "measure"; fraction: number };
+
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
     invalid ? "border-rose-500" : "border-slate-300"
@@ -61,27 +69,71 @@ function inputClass(invalid = false): string {
 
 /**
  * Final Thing is a fully offline, client-side test game (no backend) — this tab is its own
- * separate RTP control, built the same way AdminLifeOfLuxuryRtpPage.tsx works (this game is a
- * replica of Life of Luxury under a new name/id), splitting reel-strip weight (`tiers`) and
- * payout (`symbolPayouts`) into two independent tables, plus a scatter-rules and
- * celebration-thresholds section. No auto-rescale-to-target button: there's no single
- * well-defined lever to scale (weights? payouts? both?), so Target RTP is a validated number the
- * admin tunes toward manually while watching the live "Effective RTP" readout. The saved config
- * *is* the live odds `spinRequest` reads from (see games/TheFinerThing/api.ts) — a change here
- * takes effect on the very next spin.
+ * separate RTP control (this game is a replica of Life of Luxury under a new name/id), splitting
+ * reel-strip weight (`tiers`) and payout (`symbolPayouts`) into two tables, plus scatter rules and
+ * celebration thresholds. The saved config *is* the live odds `spinRequest` reads (see
+ * games/TheFinerThing/api.ts), so a change takes effect on the very next spin.
+ *
+ * RTP is measured by a 2M-round simulation of the real game (base spin + the full free-spins
+ * round and its round-end wild bonus), on demand rather than on every edit. "Solve for target"
+ * scales every pay together — RTP is exactly proportional to the pays, so it lands on target.
  */
 export function AdminTheFinerThingRtpPage() {
   const [config, setConfig] = useState<TheFinerThingRtpConfig>(() => getTheFinerThingRtpConfig());
   const [savedOk, setSavedOk] = useState(false);
+  const [stats, setStats] = useState<TheFinerThingStats | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  /** Bumped to abandon a running simulation (on unmount, on edit, or when a new one starts). */
+  const runId = useRef(0);
 
-  const computedRtp = computeTheFinerThingRtpPercent(config);
   const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
-  const rtpValid = Math.abs(computedRtp - config.targetRtpPercent) <= 0.5;
-  const isValid = frequencyValid && rtpValid;
+  const rtpValid = stats !== null && Math.abs(stats.rtpPercent - config.targetRtpPercent) <= RTP_TOLERANCE;
+  const isValid = frequencyValid && rtpValid && run === null;
+
+  async function measure(target: TheFinerThingRtpConfig) {
+    const id = ++runId.current;
+    setRun({ kind: "measure", fraction: 0 });
+    const result = await computeTheFinerThingStats(target, {
+      onProgress: (fraction) => runId.current === id && setRun({ kind: "measure", fraction }),
+    });
+    if (runId.current !== id) return;
+    setStats(result);
+    setRun(null);
+  }
+
+  async function solve() {
+    const id = ++runId.current;
+    setSavedOk(false);
+    setRun({ kind: "solve", fraction: 0 });
+    const result = await solveTheFinerThingPays(config, config.targetRtpPercent, (fraction) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction });
+    });
+    if (runId.current !== id) return;
+    setConfig(result.config);
+    setStats(result.stats);
+    setRun(null);
+  }
+
+  // Measure what's currently saved when the page opens.
+  useEffect(() => {
+    void measure(config);
+    return () => {
+      runId.current++;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Any change to the odds or pays invalidates the last measurement. */
+  function invalidate() {
+    runId.current++;
+    setRun(null);
+    setStats(null);
+  }
 
   function updateTier(key: TheFinerThingSymbol, frequencyPercent: number) {
     setSavedOk(false);
+    invalidate();
     setConfig((prev) => ({
       ...prev,
       tiers: prev.tiers.map((t) => (t.key === key ? { ...t, frequencyPercent } : t)),
@@ -90,6 +142,7 @@ export function AdminTheFinerThingRtpPage() {
 
   function updateSymbolPayout(symbol: RegularSymbol, patch: Partial<{ x3: number; x4: number; x5: number }>) {
     setSavedOk(false);
+    invalidate();
     setConfig((prev) => ({
       ...prev,
       symbolPayouts: { ...prev.symbolPayouts, [symbol]: { ...prev.symbolPayouts[symbol], ...patch } },
@@ -98,6 +151,7 @@ export function AdminTheFinerThingRtpPage() {
 
   function updateScatterRules(patch: Partial<TheFinerThingRtpConfig["scatterRules"]>) {
     setSavedOk(false);
+    invalidate();
     setConfig((prev) => ({ ...prev, scatterRules: { ...prev.scatterRules, ...patch } }));
   }
 
@@ -120,6 +174,7 @@ export function AdminTheFinerThingRtpPage() {
 
   function resetToDefault() {
     setSavedOk(false);
+    invalidate();
     setConfig(getTheFinerThingDefaultConfig());
   }
 
@@ -127,6 +182,7 @@ export function AdminTheFinerThingRtpPage() {
     <div>
       <AdminPageHeader
         title="Final Thing RTP"
+        gameSlugs={["the-finer-thing"]}
         description="Final Thing is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -139,23 +195,63 @@ export function AdminTheFinerThingRtpPage() {
               step="0.01"
               value={config.targetRtpPercent}
               onChange={(e) => setTargetRtp(Number(e.target.value))}
-              className={inputClass(!rtpValid)}
+              disabled={run !== null}
+              className={inputClass(stats !== null && !rtpValid)}
             />
-            <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
-              Effective RTP: {computedRtp.toFixed(2)}%
-              {rtpValid ? " ✓" : ""}
-            </div>
+            <button
+              onClick={() => void solve()}
+              disabled={run !== null || !frequencyValid || !(config.targetRtpPercent > 0)}
+              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            >
+              Solve for target
+            </button>
+            <button
+              onClick={() => void measure(config)}
+              disabled={run !== null || !frequencyValid}
+              className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            >
+              Measure current
+            </button>
           </div>
+
+          {run && (
+            <div className="mt-4">
+              <div className="text-xs text-slate-500">
+                {run.kind === "solve" ? "Solving" : "Measuring"} — simulating spins… {Math.round(run.fraction * 100)}%
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full bg-indigo-500 transition-all" style={{ width: `${run.fraction * 100}%` }} />
+              </div>
+            </div>
+          )}
+
+          {!run && stats && (
+            <div className="mt-3 flex flex-wrap gap-6 text-sm">
+              <div className={`font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
+                Effective RTP: {stats.rtpPercent.toFixed(2)}%{rtpValid ? " ✓" : ""}
+              </div>
+              <div className="text-slate-600">Loss rate (info): {stats.lossPercent.toFixed(2)}% of spins pay nothing</div>
+            </div>
+          )}
+          {!run && !stats && (
+            <p className="mt-3 text-sm text-amber-600">Changed since last measured — click "Solve for target" or "Measure current".</p>
+          )}
+          {!run && stats && !rtpValid && (
+            <p className="mt-2 text-sm text-rose-600">
+              RTP is more than ±{RTP_TOLERANCE}% away from the target — click "Solve for target".
+            </p>
+          )}
+
+          <p className="mt-3 text-xs text-slate-500">
+            RTP is measured by simulating 2,000,000 spins of the real game, including every free-spins round and its
+            end-of-round wild bonus, so it can move by about 1% between runs. "Solve for target" scales every symbol pay
+            and Coin pay up or down together, keeping their proportions; frequencies, Coin chance and free spins stay as
+            you set them.
+          </p>
 
           {!frequencyValid && (
             <p className="mt-3 text-sm text-rose-600">
               Frequencies must sum to 100% — currently {frequencySum.toFixed(2)}%.
-            </p>
-          )}
-          {frequencyValid && !rtpValid && (
-            <p className="mt-3 text-sm text-rose-600">
-              Computed RTP ({computedRtp.toFixed(2)}%) doesn't match the target ({config.targetRtpPercent.toFixed(2)}%,
-              ±0.5%). Adjust weights, symbol payouts, or scatter rules below.
             </p>
           )}
         </div>
@@ -193,9 +289,10 @@ export function AdminTheFinerThingRtpPage() {
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">Symbol payouts (x line bet)</div>
+          <div className="text-sm font-semibold text-slate-800">Symbol payouts (x total bet, per winning line)</div>
           <p className="mt-1 text-xs text-slate-500">
-            Each symbol's own 3/4/5-of-a-kind payout — matched left-to-right on an active line, minimum 3. These
+            Each symbol's own 3/4/5-of-a-kind payout — matched left-to-right on any of the 15 lines, minimum 3, and each
+            winning line pays this many times the player's whole bet. These
             don't correspond to the Frequency % rows above (those are reel-strip draw weight); this is the actual
             paytable.
           </p>
@@ -339,10 +436,14 @@ export function AdminTheFinerThingRtpPage() {
           </button>
           <button
             onClick={resetToDefault}
-            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
+            disabled={run !== null}
+            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
           >
             Reset to default ({DEFAULT_TFT_TARGET_RTP_PERCENT}%)
           </button>
+          {!isValid && run === null && (
+            <span className="text-xs text-slate-500">Save unlocks when the measured RTP is on target.</span>
+          )}
           {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
         </div>
       </div>

@@ -26,17 +26,8 @@ import {
   type WildClipId,
 } from "../art";
 
-/** Display names, used by the paytable/info screen. */
-export const SYMBOL_NAMES: Record<Profile, Record<number, string>> = {
-  olympus: {
-    1: "Scatter", 2: "Wild", 3: "Zeus", 4: "Pegasus", 5: "Eagle", 6: "Helmet", 7: "Chalice",
-    8: "Ace", 9: "King", 10: "Queen", 11: "Jack", 12: "Ten", 13: "Expanding Wild",
-  },
-  hades: {
-    1: "Scatter", 2: "Wild", 3: "Hades", 4: "Cerberus", 5: "Fire Eagle", 6: "Helmet", 7: "Chalice",
-    8: "Ace", 9: "King", 10: "Queen", 11: "Jack", 12: "Ten", 13: "Expanding Wild",
-  },
-};
+/** Display names now live in art.ts (so non-Pixi code can use them without loading Pixi). */
+export { SYMBOL_NAMES } from "../art";
 
 export interface SymbolTextures {
   get(symbol: number, profile: Profile): Texture;

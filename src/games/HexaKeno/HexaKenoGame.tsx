@@ -248,7 +248,7 @@ export function HexaKenoGame() {
     setLastWin(0);
 
     try {
-      const result = await spinHexaKeno(bet, picks);
+      const result = await spinHexaKeno(bet, picks, balance);
       setBalance(result.balance);
       setDrawn(result.drawn);
       setMatched(result.matched);

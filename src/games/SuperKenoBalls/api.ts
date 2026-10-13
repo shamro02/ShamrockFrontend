@@ -1,6 +1,13 @@
-import { apiClient } from "../../api/client";
+/**
+ * Super Keno Balls runs fully client-side: draws are resolved in the browser by
+ * games/shared/keno.ts with the admin's saved settings (admin/AdminKenoRtpPage.tsx), and the
+ * balance is updated through AuthContext. Same function names as the old network calls, so
+ * SuperKenoBallsGame.tsx barely changed.
+ */
+import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw, type WinTierName } from "../shared/keno";
+import { superKenoBallsMeta } from "./meta";
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
+export type { WinTierName };
 
 export interface SuperKenoBallsConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
@@ -26,14 +33,40 @@ export interface SuperKenoBallsSpinResponse {
 }
 
 export async function getSuperKenoBallsConfig(): Promise<SuperKenoBallsConfigResponse> {
-  const { data } = await apiClient.get<SuperKenoBallsConfigResponse>("/api/games/super-keno-balls/config");
-  return data;
+  const settings = getKenoRtpConfig()["super-keno-balls"];
+  return {
+    meta: {
+      id: superKenoBallsMeta.slug,
+      name: superKenoBallsMeta.name,
+      description: superKenoBallsMeta.description,
+      minBet: Math.min(...settings.betLevels),
+      maxBet: Math.max(...settings.betLevels),
+    },
+    paytable: settings.paytable,
+    betLevels: settings.betLevels,
+    poolSize: POOL_SIZE,
+    drawnCount: DRAWN_COUNT,
+    minPicks: MIN_PICKS,
+    maxPicks: MAX_PICKS,
+    bonusMultiplier: settings.bonusMultiplier ?? 1,
+  };
 }
 
-export async function spinSuperKenoBalls(betAmount: number, picks: number[]): Promise<SuperKenoBallsSpinResponse> {
-  const { data } = await apiClient.post<SuperKenoBallsSpinResponse>("/api/games/super-keno-balls/spin", {
-    betAmount,
-    picks,
-  });
-  return data;
+export async function spinSuperKenoBalls(
+  betAmount: number,
+  picks: number[],
+  balance: number
+): Promise<SuperKenoBallsSpinResponse> {
+  const r = playKenoDraw("super-keno-balls", betAmount, picks, balance);
+  return {
+    picks: r.picks,
+    drawn: r.drawn,
+    matched: r.matched,
+    bonusBall: r.bonusBall!,
+    bonusHit: r.bonusHit,
+    multiplier: r.multiplier,
+    winAmount: r.winAmount,
+    tier: r.tier,
+    balance: r.balance,
+  };
 }

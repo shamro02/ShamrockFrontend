@@ -5,13 +5,12 @@ import { useAuth } from "../../context/AuthContext";
 import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT, BIG_WIN_TIERS } from "./pixi/ZeusVsHadesScene";
 import { SYMBOL_NAMES } from "./pixi/symbols";
 import { CELEBRATION_FX, COLUMN_STONE, REEL_FRAMES, UI, symbolUrl } from "./art";
-import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, coinValueFor, playBuy, playSpin, spinCost, type PlayedRound } from "./api";
+import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, playBuy, playSpin, spinCost, type PlayedRound } from "./api";
 import {
-  FREE_SPINS_AWARDED,
-  MAX_WIN_X,
+  RULES,
   MULTIPLIER_VALUES,
   PAYLINES,
-  PAYTABLE,
+  PAYTABLES,
   SPECIAL_BET_COINS,
   SUPER2_MULTIPLIER,
   type BuyOption,
@@ -231,13 +230,13 @@ export function ZeusVsHadesGame() {
         let total = baseWin;
         for (let i = 0; i < fs.spins.length; i++) {
           const spin = fs.spins[i];
-          setMessage({ kind: "fsLeft", left: FREE_SPINS_AWARDED - i - 1, total });
+          setMessage({ kind: "fsLeft", left: RULES.freeSpinsAwarded - i - 1, total });
           sound.startReelSpinLoop();
           await scene.spin(spin, { ...spinOpts, turbo: turboRef.current, anticipation: false });
           sound.stopReelSpinLoop();
           const spinWin = round2(spin.coins * coinValue);
           total = round2(total + spinWin);
-          setMessage({ kind: "fsLeft", left: FREE_SPINS_AWARDED - i - 1, total });
+          setMessage({ kind: "fsLeft", left: RULES.freeSpinsAwarded - i - 1, total });
           if (spinWin > 0) {
             sound.playWinChime();
             await scene.presentWins(spin, turboRef.current);
@@ -1118,15 +1117,15 @@ function HadesFreeSpinsPanel({ banner, onDismiss }: { banner: Banner; onDismiss:
             <img src={`${HFS}/gem-h.png`} alt="" draggable={false} className="absolute left-[-46px] top-[24px] h-[48px] w-[66px]" />
             <img src={`${HFS}/gem-h.png`} alt="" draggable={false} className="absolute right-[-46px] top-[24px] h-[48px] w-[66px]" />
             <span className="text-[62px] leading-none" style={title}>
-              {banner.kind === "fsIntro" ? FREE_SPINS_AWARDED : money(banner.amount)}
+              {banner.kind === "fsIntro" ? RULES.freeSpinsAwarded : money(banner.amount)}
             </span>
           </div>
           <div className="mt-[18px] text-[56px] leading-none" style={title}>
             {banner.kind === "fsIntro"
               ? "FREE SPINS"
               : banner.capped
-                ? `MAX WIN ${MAX_WIN_X.toLocaleString()}x`
-                : `IN ${FREE_SPINS_AWARDED} FREE SPINS`}
+                ? `MAX WIN ${RULES.maxWinX.toLocaleString()}x`
+                : `IN ${RULES.freeSpinsAwarded} FREE SPINS`}
           </div>
           <div className="mt-[10px] text-[18px] text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]" style={{ fontFamily: FONT }}>
             PRESS ANYWHERE TO CONTINUE
@@ -1219,14 +1218,14 @@ function OlympusFreeSpinsPanel({ banner, profile, onDismiss }: { banner: Banner;
               boxShadow: "inset 0 0 12px rgba(0,0,0,0.7), 0 4px 10px rgba(0,0,0,0.5)",
             }}
           >
-            <span style={gold}>{banner.kind === "fsIntro" ? FREE_SPINS_AWARDED : money(banner.amount)}</span>
+            <span style={gold}>{banner.kind === "fsIntro" ? RULES.freeSpinsAwarded : money(banner.amount)}</span>
           </div>
           <div className="text-[50px] leading-none" style={gold}>
             {banner.kind === "fsIntro"
               ? "FREE SPINS"
               : banner.capped
-                ? `MAX WIN ${MAX_WIN_X.toLocaleString()}x`
-                : `IN ${FREE_SPINS_AWARDED} FREE SPINS`}
+                ? `MAX WIN ${RULES.maxWinX.toLocaleString()}x`
+                : `IN ${RULES.freeSpinsAwarded} FREE SPINS`}
           </div>
           <div className="mt-[10px] text-[17px] text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]">PRESS ANYWHERE TO CONTINUE</div>
         </div>
@@ -1296,7 +1295,7 @@ function ProfileChooser({ onChoose }: { onChoose: (p: Profile) => void }) {
 function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; onClose: () => void }) {
   const [page, setPage] = useState(0);
   const coin = coinValueFor(bet);
-  const pays = (s: number) => [2, 1, 0].map((i) => `${i + 3} - ${money(PAYTABLE[s][i] * coin)}`);
+  const pays = (s: number) => [2, 1, 0].map((i) => `${i + 3} - ${money(PAYTABLES[profile][s][i] * coin)}`);
   const pages: { title: string; body: ReactNode }[] = [
     {
       title: "GAME RULES",
@@ -1314,9 +1313,8 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
           <div className="mt-4 grid grid-cols-5 gap-y-4 text-center">
             {[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => (
               <div key={s}>
-                <div className="flex justify-center gap-1">
-                  <img src={symbolUrl(s, "olympus")} alt={SYMBOL_NAMES.olympus[s]} className="h-[58px] w-[70px] object-contain" />
-                  <img src={symbolUrl(s, "hades")} alt={SYMBOL_NAMES.hades[s]} className="h-[58px] w-[70px] object-contain" />
+                <div className="flex justify-center">
+                  <img src={symbolUrl(s, profile)} alt={SYMBOL_NAMES[profile][s]} className="h-[58px] w-[70px] object-contain" />
                 </div>
                 {pays(s).map((t) => (
                   <div key={t} className="text-[15px] leading-[18px]">
@@ -1367,7 +1365,7 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
           </div>
           <div>
             These are SCATTER symbols. They appear only on reels 1, 3 and 5 and only in the base game. Hit 3 SCATTER symbols to trigger
-            the FREE SPINS feature and get {FREE_SPINS_AWARDED} free spins. During the round any expanding WILD symbol that hits will
+            the FREE SPINS feature and get {RULES.freeSpinsAwarded} free spins. During the round any expanding WILD symbol that hits will
             expand, get a random multiplier from the same possible values as in the base game and will remain on the screen until the
             end of the round, for all free spins. The feature cannot be retriggered. Special reels are in play during the feature.
           </div>
@@ -1379,22 +1377,22 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
       body: (
         <div className="space-y-3 text-center">
           <p>The FREE SPINS round can be instantly triggered from the base game by buying it.</p>
-          <p>When in OLYMPUS mode: cost of 75x total bet awards a standard FREE SPINS feature; cost of 300x total bet awards a special FREE SPINS feature in which one expanding WILD is guaranteed to hit with a random multiplier and in a random position on the first free spin of the round.</p>
-          <p>When in HADES mode: cost of 150x total bet awards a standard FREE SPINS feature; cost of 300x total bet awards the special FREE SPINS feature.</p>
+          <p>When in OLYMPUS mode: cost of {buyCostX("olympus", "standard")}x total bet awards a standard FREE SPINS feature; cost of {buyCostX("olympus", "super")}x total bet awards a special FREE SPINS feature in which one expanding WILD is guaranteed to hit with a random multiplier and in a random position on the first free spin of the round.</p>
+          <p>When in HADES mode: cost of {buyCostX("hades", "standard")}x total bet awards a standard FREE SPINS feature; cost of {buyCostX("hades", "super")}x total bet awards the special FREE SPINS feature.</p>
           <p className="pt-4 text-[22px]" style={gold}>SPECIAL BETS</p>
           <p>
-            SUPER SPIN 1 - Bet multiplier 100x - on every spin 1 WILD symbol with random multiplier is guaranteed to hit in a random
+            SUPER SPIN 1 - Bet multiplier {SPECIAL_BET_COINS.super1}x - on every spin 1 WILD symbol with random multiplier is guaranteed to hit in a random
             position on the screen and expands if there will be at least a winning combination.
           </p>
           <p>
-            SUPER SPIN 2 - Bet multiplier 3000x - on every spin 1 WILD symbol with guaranteed multiplier {SUPER2_MULTIPLIER}x is
+            SUPER SPIN 2 - Bet multiplier {SPECIAL_BET_COINS.super2}x - on every spin 1 WILD symbol with guaranteed multiplier {SUPER2_MULTIPLIER}x is
             guaranteed to hit in a random position on the screen and expands if there will be at least a winning combination.
           </p>
           <p>Scatters do not appear while a special bet is active. Special bets are not applied to bought features.</p>
           <p className="pt-4 text-[22px]" style={gold}>MAX WIN</p>
           <p>
-            The maximum win amount is limited to {MAX_WIN_X.toLocaleString()}x bet in both base game and free spins. If the total win of
-            a FREE SPINS round reaches {MAX_WIN_X.toLocaleString()}x bet the round immediately ends, win is awarded and all remaining free
+            The maximum win amount is limited to {RULES.maxWinX.toLocaleString()}x bet in both base game and free spins. If the total win of
+            a FREE SPINS round reaches {RULES.maxWinX.toLocaleString()}x bet the round immediately ends, win is awarded and all remaining free
             spins are forfeited.
           </p>
         </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   CrystalCloverRtpConfig,
   TierKey,
@@ -62,6 +63,12 @@ const RULE_IMAGES: Record<WinRuleId, string> = {
   TWO_WILD: "/symbols/crystalClover/wild.png",
   THREE_WILD: "/symbols/crystalClover/wild.png",
 };
+
+/** Images of the win rules currently mapped to `tier` (the symbols that make up that tier). */
+function tierImages(ruleTierMap: Record<string, string>, tier: string): string[] {
+  const rules = Object.entries(ruleTierMap).filter(([, t]) => t === tier).map(([r]) => r as WinRuleId);
+  return [...new Set(rules.map((r) => RULE_IMAGES[r]))];
+}
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
@@ -150,7 +157,8 @@ export function AdminCrystalCloverRtpPage() {
   return (
     <div>
       <AdminPageHeader
-        title="Crystal Clover RTP"
+        title="7 Crystal Clover RTP"
+        gameSlugs={["crystal-clover"]}
         description="7 Crystal Clover is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -206,7 +214,7 @@ export function AdminCrystalCloverRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={tierImages(config.ruleTierMap, tier.key)}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"
@@ -253,7 +261,7 @@ export function AdminCrystalCloverRtpPage() {
               <tbody className="bg-white">
                 {config.specialReelTiers.map((tier) => (
                   <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-800">{SPECIAL_TIER_LABELS[tier.key]}</td>
+                    <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={tier.key === "specialEmpty" ? [] : ["/symbols/crystalClover/2X.png"]}>{SPECIAL_TIER_LABELS[tier.key]}</SymbolLabel></td>
                     <td className="px-3 py-2">
                       <input
                         type="number"

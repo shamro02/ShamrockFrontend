@@ -26,8 +26,12 @@
 export const REELS = 5;
 export const ROWS = 5;
 export const COINS_PER_BET = 10;
-export const FREE_SPINS_AWARDED = 10;
-export const MAX_WIN_X = 15000;
+/** Round rules the admin page can change (games/ZeusVsHades/api.ts applies the saved values). */
+export const RULES = {
+  freeSpinsAwarded: 10,
+  /** Max win per round in x total bet. */
+  maxWinX: 15000,
+};
 
 /**
  * TESTING ONLY — set to true to make the symbols that have win animations land (and win) on
@@ -52,13 +56,16 @@ export type Profile = "olympus" | "hades";
 export type BuyOption = "standard" | "super";
 export type SpecialBet = "none" | "super1" | "super2";
 
-/** Cost per spin in coins (one normal bet = 10 coins). */
+/** Cost per spin in coins (one normal bet = 10 coins). The special bets' prices are admin-set. */
 export const SPECIAL_BET_COINS: Record<SpecialBet, number> = { none: 10, super1: 100, super2: 3000 };
 /** Multiplier of the guaranteed wild in SUPER SPIN 2. */
 export const SUPER2_MULTIPLIER = 250;
 
-/** PAYTABLE[symbol] = [pays for 3, 4, 5 of a kind] in coins. */
-export const PAYTABLE: Record<number, [number, number, number]> = {
+export type Paytable = Record<number, [number, number, number]>;
+
+/** PAYTABLES[profile][symbol] = [pays for 3, 4, 5 of a kind] in coins. Both profiles start
+ * with the original game's shared paytable; the admin page can set each one separately. */
+const DEFAULT_PAYTABLE: Paytable = {
   2: [20, 100, 200],
   3: [20, 100, 200],
   4: [10, 50, 100],
@@ -70,6 +77,10 @@ export const PAYTABLE: Record<number, [number, number, number]> = {
   10: [1, 5, 10],
   11: [1, 5, 10],
   12: [1, 5, 10],
+};
+export const PAYTABLES: Record<Profile, Paytable> = {
+  olympus: JSON.parse(JSON.stringify(DEFAULT_PAYTABLE)) as Paytable,
+  hades: JSON.parse(JSON.stringify(DEFAULT_PAYTABLE)) as Paytable,
 };
 
 /** Row index on each reel, per payline. */
@@ -307,7 +318,8 @@ function landBoard(setName: ReelSetName, rng: Rng): { board: Board; stops: numbe
 
 /** Evaluates every payline given the active wild reels. Single (unexpanded) WILD/EXPANDING_WILD
  * cells substitute with no multiplier. */
-export function evaluateLines(board: Board, wildReels: WildReel[]): LineWin[] {
+export function evaluateLines(board: Board, wildReels: WildReel[], profile: Profile): LineWin[] {
+  const paytable = PAYTABLES[profile];
   const reelMult: number[] = new Array(REELS).fill(0);
   for (const w of wildReels) reelMult[w.reel] = w.multiplier;
   const isWild = (reel: number, row: number) => {
@@ -340,8 +352,8 @@ export function evaluateLines(board: Board, wildReels: WildReel[]): LineWin[] {
       for (let r = 0; r < n; r++) m += reelMult[r];
       return m > 0 ? m : 1;
     };
-    const wildBase = wildRun >= 3 ? PAYTABLE[WILD][wildRun - 3] : 0;
-    const symBase = count >= 3 && PAYTABLE[symbol] ? PAYTABLE[symbol][count - 3] : 0;
+    const wildBase = wildRun >= 3 ? paytable[WILD][wildRun - 3] : 0;
+    const symBase = count >= 3 && paytable[symbol] ? paytable[symbol][count - 3] : 0;
     const wildCoins = wildBase * multFor(wildRun);
     const symCoins = symBase * multFor(count);
     if (wildCoins <= 0 && symCoins <= 0) continue;
@@ -430,7 +442,7 @@ function playSpin(opts: SpinOptions): SpinResult {
     // Keep only wild reels that take part in at least one winning line; repeat until stable
     // because removing one can change which lines the others win on.
     for (;;) {
-      const wins = evaluateLines(board, [...sticky, ...expansions]);
+      const wins = evaluateLines(board, [...sticky, ...expansions], profile);
       const used = new Set<number>();
       for (const w of wins) for (const [r] of w.cells) used.add(r);
       const kept = expansions.filter((e) => used.has(e.reel));
@@ -440,7 +452,7 @@ function playSpin(opts: SpinOptions): SpinResult {
   }
 
   const wildReels = [...sticky, ...expansions];
-  const lineWins = evaluateLines(board, wildReels);
+  const lineWins = evaluateLines(board, wildReels, profile);
   const coins = lineWins.reduce((s, w) => s + w.coins, 0);
   return {
     reelSet: setName,
@@ -473,12 +485,12 @@ export interface RoundResult {
   /** Undefined for a buy-feature round (it goes straight to free spins). */
   base?: SpinResult;
   freeSpins?: FreeSpinsRound;
-  /** Total coins won this round, capped at MAX_WIN_X * 10. */
+  /** Total coins won this round, capped at RULES.maxWinX * 10. */
   coins: number;
   capped: boolean;
 }
 
-const MAX_WIN_COINS = MAX_WIN_X * COINS_PER_BET;
+const maxWinCoins = () => RULES.maxWinX * COINS_PER_BET;
 
 function chooseSet(pHit: number, hit: ReelSetName, cold: ReelSetName, rng: Rng): ReelSetName {
   return rng() < pHit ? hit : cold;
@@ -494,7 +506,7 @@ export function playFreeSpins(
   let sticky: WildReel[] = [];
   let coins = 0;
   let capped = false;
-  for (let i = 0; i < FREE_SPINS_AWARDED; i++) {
+  for (let i = 0; i < RULES.freeSpinsAwarded; i++) {
     const setName = chooseSet(TUNING.freeSpins[profile][kind], "freeSpins", "freeSpinsCold", rng);
     const spin = playSpin({
       profile,
@@ -507,8 +519,8 @@ export function playFreeSpins(
     spins.push(spin);
     sticky = spin.wildReels;
     coins += spin.coins;
-    if (alreadyWonCoins + coins >= MAX_WIN_COINS) {
-      coins = MAX_WIN_COINS - alreadyWonCoins;
+    if (alreadyWonCoins + coins >= maxWinCoins()) {
+      coins = maxWinCoins() - alreadyWonCoins;
       capped = true;
       break;
     }
@@ -539,8 +551,8 @@ export function playRound(profile: Profile, special: SpecialBet = "none", rng: R
     });
   }
 
-  let coins = Math.min(base.coins, MAX_WIN_COINS);
-  let capped = base.coins >= MAX_WIN_COINS;
+  let coins = Math.min(base.coins, maxWinCoins());
+  let capped = base.coins >= maxWinCoins();
   let freeSpins: FreeSpinsRound | undefined;
   if (!capped && special === "none" && base.scatterCells.length >= 3) {
     freeSpins = playFreeSpins(profile, "standard", coins, rng);

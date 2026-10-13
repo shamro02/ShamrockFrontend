@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   Mega10xPayRtpConfig,
   TierKey,
@@ -34,6 +35,25 @@ const TIER_LABELS: Record<TierKey, string> = {
   any3SevenSevenBar: "Any 3 (7 / 7-BAR mixed)",
   threeX: "3x 3X PAY",
   tenX: "3x 10X PAY",
+};
+
+/** Reel symbol art (as in games/Mega10XPay/pixi/symbols.ts) for each outcome. */
+const MX = (f: string) => `/symbols/mega10x/${f}`;
+const TIER_IMAGES: Record<TierKey, string[]> = {
+  loss: [],
+  oneCherry: [MX("cherry.png")],
+  twoCherry: [MX("cherry.png"), MX("cherry.png")],
+  cherry: [MX("cherry.png"), MX("cherry.png"), MX("cherry.png")],
+  singleBar: [MX("singleBar.png")],
+  doubleBar: [MX("doubleBar.png")],
+  tripleBar: [MX("TripleBar.png")],
+  sevenBar: [MX("7Bar.png")],
+  seven: [MX("7.png")],
+  any3BarFamilyMix: [MX("singleBar.png"), MX("doubleBar.png"), MX("TripleBar.png")],
+  any3SingleBarSevenBar: [MX("singleBar.png"), MX("7Bar.png")],
+  any3SevenSevenBar: [MX("7.png"), MX("7Bar.png")],
+  threeX: [MX("3x.png")],
+  tenX: [MX("10x.png")],
 };
 
 function inputClass(invalid = false): string {
@@ -104,6 +124,7 @@ export function AdminMega10XPayRtpPage() {
     <div>
       <AdminPageHeader
         title="Mega 10X Pay RTP"
+        gameSlugs={["mega-10x-pay"]}
         description="Mega 10X Pay is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -150,7 +171,7 @@ export function AdminMega10XPayRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={TIER_IMAGES[tier.key]}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"

@@ -274,91 +274,108 @@ export function setLifeOfLuxuryRtpConfig(config: LifeOfLuxuryRtpConfig): void {
   }
 }
 
-function nChooseK(n: number, k: number): number {
-  let result = 1;
-  for (let i = 0; i < k; i++) result = (result * (n - i)) / (i + 1);
-  return result;
+// --- RTP measurement + solve ----------------------------------------------------------------
+//
+// RTP is measured by simulating whole rounds with the game's own drawGrid/calculateSpinWin: a
+// closed form can't capture the round-end wild bonus exactly (bonus = round total × wilds seen,
+// and the wilds that raise the multiplier also create the line wins it multiplies).
+
+/** Rounds per measurement. The wild bonus multiplies a whole free-spins round by ~10x, so wins
+ * are heavy-tailed and ~2M rounds is what ~1% accuracy costs (run in chunks so the page stays
+ * responsive). */
+export const LOL_SIMS = 2_000_000;
+const CHUNK = 25_000;
+
+/** Deterministic seeded PRNG (mulberry32). */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface LifeOfLuxuryStats {
+  rtpPercent: number;
+  /** Percent of base spins that pay nothing at all — informational. */
+  lossPercent: number;
+}
+
+/** Simulates `sims` base spins at a 1-unit bet, each with the full free-spins round (and its
+ * round-end wild bonus) it triggers, exactly as spinRequest plays them. Seeded, so a given
+ * (config, seed) always gives the same numbers. */
+export async function computeLifeOfLuxuryStats(
+  config: LifeOfLuxuryRtpConfig,
+  opts: { sims?: number; seed?: number; onProgress?: (fraction: number) => void } = {}
+): Promise<LifeOfLuxuryStats> {
+  const sims = opts.sims ?? LOL_SIMS;
+  const rng = mulberry32(opts.seed ?? 0xc0ffee);
+  const { tiers, symbolPayouts, scatterRules } = config;
+  let total = 0;
+  let losses = 0;
+  for (let i = 0; i < sims; i++) {
+    if (i > 0 && i % CHUNK === 0) {
+      opts.onProgress?.(i / sims);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const base = calculateSpinWin(drawGrid(tiers, scatterRules.chancePercent, rng), symbolPayouts, 1, scatterRules);
+    total += base.finalWin;
+    if (base.finalWin === 0) losses++;
+    if (!base.scatter.triggered) continue;
+
+    let roundWin = 0;
+    let wilds = 0;
+    for (let k = 0; k < scatterRules.freeSpinsAwarded; k++) {
+      const grid = drawGrid(tiers, scatterRules.chancePercent, rng);
+      for (let reel = 0; reel < REEL_COUNT; reel++) for (const sym of grid[reel]) if (sym === WILD_SYMBOL) wilds++;
+      roundWin += calculateSpinWin(grid, symbolPayouts, 1, scatterRules).finalWin;
+    }
+    total += roundWin + roundWin * wilds;
+  }
+  opts.onProgress?.(1);
+  return { rtpPercent: (total / sims) * 100, lossPercent: (losses / sims) * 100 };
+}
+
+const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/** Every pay scaled by `factor`: the 9 symbols' 3/4/5-of-a-kind pays and the Coin's 3/4/5 pays.
+ * Weights, Coin chance and free spins awarded stay as they are. */
+export function scaleLifeOfLuxuryPays(config: LifeOfLuxuryRtpConfig, factor: number): LifeOfLuxuryRtpConfig {
+  const scale = (p: { x3: number; x4: number; x5: number }) => ({
+    x3: round3(p.x3 * factor),
+    x4: round3(p.x4 * factor),
+    x5: round3(p.x5 * factor),
+  });
+  return {
+    ...config,
+    symbolPayouts: Object.fromEntries(
+      REGULAR_SYMBOLS.map((sym) => [sym, scale(config.symbolPayouts[sym])])
+    ) as LifeOfLuxuryRtpConfig["symbolPayouts"],
+    scatterRules: { ...config.scatterRules, ...scale(config.scatterRules) },
+  };
 }
 
 /**
- * Closed-form, not simulated — ported verbatim from the backend's computeLifeOfLuxuryRtpPercent
- * (services/paytableConfig.ts), with one addition: a `wildBonusEV` term for the free-spin round's
- * end-of-round "totalWin × wildCount" bonus, which the original formula omitted entirely (it only
- * ever accounted for the average per-spin win during free spins, never the round-end bonus on top
- * of it). Every one of the 15 cells independently rolls: is this COIN (its own admin-configured
- * chance, NOT a share of `tiers`)? If not, draw from `tiers` (9 payers + WILD, WILD confined to
- * reels 2-4 — reels 1/5 draw only the 9 real symbols, renormalized). Because every line pays the
- * full bet (no per-line split) and every line shares the same reel-index structure, the total is
- * LINE_COUNT times one line's own expectation:
- *
- *   pOuter_s  = weight_s / (100 - wildWeight)      — symbol s's share on reels 1/5 (no WILD there)
- *   pMiddle_s = (weight_s + wildWeight) / 100       — symbol s's match share on reels 2-4
- *   m0(s)=m4(s) = (1-coinChance) * pOuter_s          — match prob at reel 1 / reel 5
- *   m1(s)=m2(s)=m3(s) = (1-coinChance) * pMiddle_s   — match prob at reels 2/3/4
- *   lineRTP = LINE_COUNT * sum over regular symbols s of
- *               [ m0*m1*m2*(1-m3)*x3 + m0*m1*m2*m3*(1-m4)*x4 + m0*m1*m2*m3*m4*x5 ]
- *   scatterRTP = sum_{k=3..15} C(15,k) coinChance^k (1-coinChance)^(15-k) * mult(k)
- *   freeSpinEV = triggerProb * freeSpinsAwarded * (lineRTP + scatterRTP) — average per-spin win
- *                across the round, exact (no retriggering to compound)
- *
- *   wildBonusEV (new): the round-end bonus is bonusWin = totalWin × wildCount (see spinRequest
- *   below), where totalWin and wildCount both accumulate across freeSpinsAwarded free spins.
- *   Treating them as independent (a first-order approximation — in reality a spin with more
- *   wilds also has slightly better odds of winning, so this modestly understates the true EV,
- *   in the same spirit as this file's other documented first-order approximations elsewhere in
- *   this codebase):
- *     expectedWildsPerSpin = 9 * (1-coinChance) * (wildWeight/100)   — 9 = the 3 middle reels x 3 rows,
- *                                                                        the only cells WILD can occupy
- *     expectedWildCountPerRound = freeSpinsAwarded * expectedWildsPerSpin
- *     expectedTotalWinPerRound  = freeSpinsAwarded * (lineRTP + scatterRTP)
- *     expectedBonusWinPerRound ~= expectedTotalWinPerRound * expectedWildCountPerRound
- *     wildBonusEV = triggerProb * expectedBonusWinPerRound
+ * Scales every pay so the game returns `targetRtpPercent`. Every win — base, free spins and the
+ * round-end wild bonus (round total × wilds seen, and the wild count doesn't depend on pays) — is
+ * proportional to the pays, so RTP(f) = f × RTP(1) exactly on a fixed seed: one measurement gives
+ * the factor. The result is then re-measured on a fresh seed for an honest estimate.
  */
-export function computeLifeOfLuxuryRtpPercent(config: LifeOfLuxuryRtpConfig): number {
-  const weightOf = (symbol: LifeOfLuxurySymbol): number => config.tiers.find((t) => t.key === symbol)?.frequencyPercent ?? 0;
-  const payoutOf = (symbol: RegularSymbol) => config.symbolPayouts[symbol];
-
-  const scatterRules = config.scatterRules;
-  const coinChance = scatterRules.chancePercent / 100;
-  const wildWeight = weightOf(WILD_SYMBOL);
-  const outerDenom = 100 - wildWeight;
-  const isMiddle = (reelIndex: number) => WILD_ALLOWED_REELS.includes(reelIndex);
-
-  let perLineSum = 0;
-  for (const symbol of REGULAR_SYMBOLS) {
-    const weight = weightOf(symbol);
-    const pOuter = outerDenom > 0 ? weight / outerDenom : 0;
-    const pMiddle = (weight + wildWeight) / 100;
-    const matchAt = (reelIndex: number) => (1 - coinChance) * (isMiddle(reelIndex) ? pMiddle : pOuter);
-    const m = [0, 1, 2, 3, 4].map(matchAt);
-
-    const payout = payoutOf(symbol);
-    const P3 = m[0] * m[1] * m[2] * (1 - m[3]);
-    const P4 = m[0] * m[1] * m[2] * m[3] * (1 - m[4]);
-    const P5 = m[0] * m[1] * m[2] * m[3] * m[4];
-    perLineSum += P3 * payout.x3 + P4 * payout.x4 + P5 * payout.x5;
-  }
-  const lineRTP = LINE_COUNT * perLineSum;
-
-  const cellCount = REEL_COUNT * ROW_COUNT;
-  let scatterRTP = 0;
-  let triggerProb = 0;
-  for (let k = SCATTER_TRIGGER_COUNT; k <= cellCount; k++) {
-    const prob = nChooseK(cellCount, k) * Math.pow(coinChance, k) * Math.pow(1 - coinChance, cellCount - k);
-    const multiplier = k === 3 ? scatterRules.x3 : k === 4 ? scatterRules.x4 : scatterRules.x5;
-    scatterRTP += prob * multiplier;
-    triggerProb += prob;
-  }
-
-  const freeSpinEV = triggerProb * scatterRules.freeSpinsAwarded * (lineRTP + scatterRTP);
-
-  const expectedWildsPerSpin = 9 * (1 - coinChance) * (wildWeight / 100);
-  const expectedWildCountPerRound = scatterRules.freeSpinsAwarded * expectedWildsPerSpin;
-  const expectedTotalWinPerRound = scatterRules.freeSpinsAwarded * (lineRTP + scatterRTP);
-  const expectedBonusWinPerRound = expectedTotalWinPerRound * expectedWildCountPerRound;
-  const wildBonusEV = triggerProb * expectedBonusWinPerRound;
-
-  return (lineRTP + scatterRTP + freeSpinEV + wildBonusEV) * 100;
+export async function solveLifeOfLuxuryPays(
+  config: LifeOfLuxuryRtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: LifeOfLuxuryRtpConfig; stats: LifeOfLuxuryStats }> {
+  const current = await computeLifeOfLuxuryStats(config, { onProgress: (f) => onProgress?.(f / 2) });
+  const factor = current.rtpPercent > 0 ? targetRtpPercent / current.rtpPercent : 1;
+  const solved = { ...scaleLifeOfLuxuryPays(config, factor), targetRtpPercent };
+  const stats = await computeLifeOfLuxuryStats(solved, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.5 + f / 2),
+  });
+  return { config: solved, stats };
 }
 
 // --- Win-calc — ported verbatim from backEnd/src/games/LifeOfLuxury/winCalc.ts --------------
@@ -450,9 +467,9 @@ function calculateSpinWin(
 /** Weighted-random symbol pick from the admin-configured `tiers` table — reads the admin's saved
  * tier table fresh on every call, so a change saved from the RTP admin tab takes effect on the
  * very next spin. */
-function weightedSymbol(tiers: { key: LifeOfLuxurySymbol; frequencyPercent: number }[]): LifeOfLuxurySymbol {
+function weightedSymbol(tiers: { key: LifeOfLuxurySymbol; frequencyPercent: number }[], rng: () => number): LifeOfLuxurySymbol {
   const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
+  let roll = rng() * total;
   for (const tier of tiers) {
     roll -= tier.frequencyPercent;
     if (roll < 0) return tier.key;
@@ -464,14 +481,18 @@ function weightedSymbol(tiers: { key: LifeOfLuxurySymbol; frequencyPercent: numb
  * from the 10-row weight table (9 payers + WILD) — except on a reel outside WILD_ALLOWED_REELS,
  * where WILD's row is excluded first (the remaining 9 payers' proportions renormalize
  * automatically), so WILD can never land there. */
-function drawGrid(tiers: { key: LifeOfLuxurySymbol; frequencyPercent: number }[], scatterChancePercent: number): Grid {
+function drawGrid(
+  tiers: { key: LifeOfLuxurySymbol; frequencyPercent: number }[],
+  scatterChancePercent: number,
+  rng: () => number = Math.random
+): Grid {
   const tiersNoWild = tiers.filter((t) => t.key !== "WILD");
   const grid: Grid = [];
   for (let reel = 0; reel < REEL_COUNT; reel++) {
     const reelTiers = WILD_ALLOWED_REELS.includes(reel) ? tiers : tiersNoWild;
     const column: LifeOfLuxurySymbol[] = [];
     for (let row = 0; row < ROW_COUNT; row++) {
-      column.push(Math.random() * 100 < scatterChancePercent ? SCATTER_SYMBOL : weightedSymbol(reelTiers));
+      column.push(rng() * 100 < scatterChancePercent ? SCATTER_SYMBOL : weightedSymbol(reelTiers, rng));
     }
     grid.push(column);
   }

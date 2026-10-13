@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { SymbolLabel } from "./SymbolLabel";
 import {
   ShamrockRtpConfig,
   TierKey,
@@ -61,6 +62,15 @@ const RULE_IMAGES: Record<WinRuleId, string> = {
   TWO_WILDS: "/symbols/shamrockSpin/Shamrock Spin.webp",
   ONE_WILD: "/symbols/shamrockSpin/Shamrock Spin.webp",
 };
+
+/** Images of the win rules currently mapped to `tier` (the symbols that make up that tier). */
+function tierImages(ruleTierMap: Record<string, string>, tier: string): string[] {
+  const rules = Object.entries(ruleTierMap).filter(([, t]) => t === tier).map(([r]) => r as WinRuleId);
+  return [...new Set(rules.map((r) => RULE_IMAGES[r]))];
+}
+
+/** The free-spins trigger isn't a win rule — it shows the Shamrock symbol the Free Spins info page uses. */
+const FREE_SPIN_IMAGE = ["/symbols/shamrockSpin/Shamrock Spin 3.webp"];
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
@@ -136,7 +146,8 @@ export function AdminShamrockRtpPage() {
   return (
     <div>
       <AdminPageHeader
-        title="Shamrock RTP"
+        title="Shamrock Spin RTP"
+        gameSlugs={["shamrock-spin"]}
         description="Shamrock Spin is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 
@@ -187,7 +198,7 @@ export function AdminShamrockRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800">{TIER_LABELS[tier.key]}</td>
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={tier.key === "freeSpin" ? FREE_SPIN_IMAGE : tierImages(config.ruleTierMap, tier.key)}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"

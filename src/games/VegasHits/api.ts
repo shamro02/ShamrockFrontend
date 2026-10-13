@@ -18,11 +18,9 @@
  *
  * RTP here can't be computed in closed form (5 overlapping paylines × wild × scatter × a
  * retriggering free-games chain is combinatorially far too large), so it's estimated via a
- * seeded Monte Carlo simulation — ported from `frontEnd/src/admin/adminApi.ts`'s own
- * `computeVegasHitsStats`/`solveVegasHitsRtpPercent`/`solveVegasHitsLossPercent`, which already
- * duplicated the backend's simulation logic independently (that file has no build-time link to
- * the backend package, so every per-game RTP mirror there is a from-scratch port, same convention
- * followed here).
+ * seeded Monte Carlo simulation (computeVegasHitsStats, originally ported from
+ * `frontEnd/src/admin/adminApi.ts`). The admin page's Solve scales every payout together to hit
+ * the target RTP (solveVegasHitsPays) — RTP is linear in the pays, so that lands precisely.
  *
  * The one exception is `logSpinResult`: a write-only, fire-and-forget call to a minimal backend
  * endpoint (`backEnd/src/games/VegasHits/routes.ts`) that just records the already-decided result
@@ -192,7 +190,6 @@ export interface VegasHitsTierRow {
 
 export interface VegasHitsRtpConfig {
   targetRtpPercent: number;
-  targetLossPercent: number;
   tiers: VegasHitsTierRow[];
   amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
   reelStateConfig: { centerRowChancePercent: number };
@@ -201,7 +198,6 @@ export interface VegasHitsRtpConfig {
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-vegashits-rtp-config";
 export const DEFAULT_VEGASHITS_TARGET_RTP_PERCENT = 85.0;
-export const DEFAULT_VEGASHITS_TARGET_LOSS_PERCENT = 94.64;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["vegas-hits"] — the actual live odds
  * this game shipped with, a hand-picked baseline (targeted search, confirmed by simulation)
@@ -222,7 +218,6 @@ const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 50 };
 export function getVegasHitsDefaultConfig(): VegasHitsRtpConfig {
   return {
     targetRtpPercent: DEFAULT_VEGASHITS_TARGET_RTP_PERCENT,
-    targetLossPercent: DEFAULT_VEGASHITS_TARGET_LOSS_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
     reelStateConfig: { ...BASE_REEL_STATE_CONFIG },
@@ -235,7 +230,6 @@ function isValidConfig(value: unknown): value is VegasHitsRtpConfig {
   const v = value as Record<string, unknown>;
   return (
     typeof v.targetRtpPercent === "number" &&
-    typeof v.targetLossPercent === "number" &&
     Array.isArray(v.tiers) &&
     v.tiers.length > 0 &&
     typeof v.amountThresholds === "object" &&
@@ -370,28 +364,40 @@ function simCalculateSpinWin(
   return { finalWin, triggeredFreeGames: scatterCount >= BONUS_TRIGGER_COUNT };
 }
 
-const SIMS = 200_000;
-const SEARCH_SIMS = 15_000;
+/** Spins per measurement. Wins here are heavy-tailed (3 Wilds pay 117.5x bet, Wild-completed
+ * Triple Green 7s ~200x, Chili multipliers in free games), so ~2M spins is what ~1% accuracy
+ * costs (about 1.5s, run in chunks so the page stays responsive). */
+export const VEGASHITS_SIMS = 2_000_000;
+const CHUNK = 50_000;
+const SOLVE_SEED = 0xc0ffee;
 
 export interface VegasHitsStats {
   rtpPercent: number;
+  /** Percent of base spins that pay nothing at all — informational. */
   lossPercent: number;
 }
 
-/** Vegas Hits' RTP and loss frequency are estimated (not exactly enumerated) via `sims` simulated
- * rounds at a 1-unit bet, using a fixed-seed RNG so the result is a deterministic function of
- * `config` alone. `sims` defaults to the full SIMS (what's shown/validated); pass SEARCH_SIMS for
- * a cheaper estimate while iterating toward a target (see the solvers below). */
-export function computeVegasHitsStats(config: VegasHitsRtpConfig, sims: number = SIMS): VegasHitsStats {
+/** Runs `sims` simulated rounds (base spin + any free games it triggers) at a 1-unit line bet,
+ * seeded so a given (config, seed) always gives the same numbers. Yields to the browser between
+ * chunks and reports progress (0..1). */
+export async function computeVegasHitsStats(
+  config: VegasHitsRtpConfig,
+  opts: { sims?: number; seed?: number; onProgress?: (fraction: number) => void } = {}
+): Promise<VegasHitsStats> {
+  const sims = opts.sims ?? VEGASHITS_SIMS;
   const paytable = paytableFrom(config.tiers);
   const wildRules = config.wildRules;
   const centerRowChancePercent = config.reelStateConfig.centerRowChancePercent;
-  const rng = mulberry32(0xc0ffee);
+  const rng = mulberry32(opts.seed ?? SOLVE_SEED);
   const totalBetUnits = LINE_COST;
 
   let total = 0;
   let lossCount = 0;
   for (let i = 0; i < sims; i++) {
+    if (i > 0 && i % CHUNK === 0) {
+      opts.onProgress?.(i / sims);
+      await new Promise((r) => setTimeout(r, 0));
+    }
     const grid = simDrawGrid(config.tiers, centerRowChancePercent, rng);
     const ev = simCalculateSpinWin(grid, paytable, wildRules, 1, totalBetUnits);
     total += ev.finalWin;
@@ -416,71 +422,48 @@ export function computeVegasHitsStats(config: VegasHitsRtpConfig, sims: number =
       }
     }
   }
+  opts.onProgress?.(1);
   return { rtpPercent: (total / LINE_COST / sims) * 100, lossPercent: (lossCount / sims) * 100 };
 }
 
-/** Log-spaced search grid for gamma, covering several orders of magnitude on both sides of 1 —
- * both RTP and loss% are non-monotonic in gamma (RTP dips to a minimum around gamma≈1-2 then
- * rises both directions; loss% peaks around gamma≈0.75 then falls both directions), so a plain
- * "assume monotonic, bisect" search would silently pick the wrong branch. */
-const GAMMA_GRID: number[] = (() => {
-  const points: number[] = [];
-  const steps = 28;
-  const logMin = Math.log(0.005);
-  const logMax = Math.log(200);
-  for (let i = 0; i <= steps; i++) points.push(Math.exp(logMin + ((logMax - logMin) * i) / steps));
-  return points;
-})();
+const round2 = (x: number) => Math.round(x * 100) / 100;
 
-/** Reshapes all 7 symbol weights via a single power-law exponent, renormalized back to sum to
- * 100 — Vegas Hits has no dedicated "loss" tier (every one of its 7 rows is a real, always-drawn
- * symbol), so a plain proportional rescale can't absorb slack without breaking the sum-to-100%
- * invariant. */
-function reweightByGamma(tiers: VegasHitsTierRow[], gamma: number): VegasHitsTierRow[] {
-  const total = tiers.reduce((sum, t) => sum + Math.pow(t.frequencyPercent, gamma), 0);
-  return tiers.map((t) => ({ ...t, frequencyPercent: (Math.pow(t.frequencyPercent, gamma) / total) * 100 }));
+/** Every payout scaled by `factor`: the 5 symbol pays and the Wild rules' 4 flat pays. The Wild
+ * "completes a match" ratios, the Bonus scatter pay and the symbol weights stay as they are. */
+export function scaleVegasHitsPays(config: VegasHitsRtpConfig, factor: number): VegasHitsRtpConfig {
+  const w = config.wildRules;
+  return {
+    ...config,
+    tiers: config.tiers.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: round2(t.payoutMultiplier * factor) })),
+    wildRules: {
+      ...w,
+      onePureBet: round2(w.onePureBet * factor),
+      twoPureBet: round2(w.twoPureBet * factor),
+      threePureBet: round2(w.threePureBet * factor),
+      anyMixBet: round2(w.anyMixBet * factor),
+    },
+  };
 }
 
-/** Finds the gamma whose resulting weights get `evaluate` closest to `target`, via a coarse
- * log-spaced grid pass followed by a local refine around the best point. Weights are the only
- * thing either solver below ever touches — payout multipliers stay exactly as the admin set
- * them. */
-function searchGamma(config: VegasHitsRtpConfig, evaluate: (c: VegasHitsRtpConfig) => number, target: number): VegasHitsTierRow[] {
-  let bestGamma = 1;
-  let bestDiff = Infinity;
-  for (const gamma of GAMMA_GRID) {
-    const diff = Math.abs(evaluate({ ...config, tiers: reweightByGamma(config.tiers, gamma) }) - target);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestGamma = gamma;
-    }
-  }
-  for (const factor of [0.7, 0.85, 1.18, 1.4]) {
-    const gamma = bestGamma * factor;
-    const diff = Math.abs(evaluate({ ...config, tiers: reweightByGamma(config.tiers, gamma) }) - target);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestGamma = gamma;
-    }
-  }
-  return reweightByGamma(config.tiers, bestGamma);
-}
-
-/** Finds a reweighting of the 7 symbol weights that gets the computed RTP close to
- * `targetRtpPercent`, leaving every payoutMultiplier untouched. A target beyond what the board
- * can structurally reach lands as close as the search can get, not at the literal number
- * requested — the page's own full-fidelity "Effective RTP" readout is the real source of truth
- * for whether it landed close enough. */
-export function solveVegasHitsRtpPercent(config: VegasHitsRtpConfig, targetRtpPercent: number): VegasHitsTierRow[] {
-  return searchGamma(config, (c) => computeVegasHitsStats(c, SEARCH_SIMS).rtpPercent, targetRtpPercent);
-}
-
-/** Finds a reweighting of the 7 symbol weights that gets the computed loss% (percent of base
- * spins that pay nothing at all) close to `targetLossPercent`, leaving every payoutMultiplier
- * untouched. Effective RTP shifts as a side effect (weights drive both stats at once) and is
- * left for the admin to re-set afterward via Target RTP % if they want it back. */
-export function solveVegasHitsLossPercent(config: VegasHitsRtpConfig, targetLossPercent: number): VegasHitsTierRow[] {
-  return searchGamma(config, (c) => computeVegasHitsStats(c, SEARCH_SIMS).lossPercent, targetLossPercent);
+/**
+ * Scales every payout so the game returns `targetRtpPercent`, keeping their proportions and the
+ * symbol weights. With a fixed seed every simulated spin lands the same board whatever the pays,
+ * so RTP is exactly linear in the scale: RTP(f) = f * A + B, where B is the Bonus scatter's flat
+ * pay (the one win that doesn't scale). Measuring f=1 and f=0 on the same seed gives A and B
+ * exactly; the result is then re-measured on a fresh seed for an honest estimate.
+ */
+export async function solveVegasHitsPays(
+  config: VegasHitsRtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: VegasHitsRtpConfig; stats: VegasHitsStats }> {
+  const part = (from: number) => (f: number) => onProgress?.((from + f) / 3);
+  const atOne = (await computeVegasHitsStats(config, { onProgress: part(0) })).rtpPercent;
+  const atZero = (await computeVegasHitsStats(scaleVegasHitsPays(config, 0), { onProgress: part(1) })).rtpPercent;
+  const factor = atOne > atZero ? Math.max(0, (targetRtpPercent - atZero) / (atOne - atZero)) : 1;
+  const solved = { ...scaleVegasHitsPays(config, factor), targetRtpPercent };
+  const stats = await computeVegasHitsStats(solved, { seed: Math.floor(Math.random() * 2 ** 31), onProgress: part(2) });
+  return { config: solved, stats };
 }
 
 // --- Win-line logic (real gameplay) — ported verbatim from backEnd/src/games/VegasHits/{engine,winCalc}.ts

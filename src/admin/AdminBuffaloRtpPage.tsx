@@ -121,7 +121,8 @@ export function AdminBuffaloRtpPage() {
   return (
     <div>
       <AdminPageHeader
-        title="Buffalo RTP"
+        title="Buffalo 777 RTP"
+        gameSlugs={["buffalo-777"]}
         description="Buffalo 777 is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
       />
 

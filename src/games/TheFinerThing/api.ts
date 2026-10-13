@@ -273,75 +273,114 @@ export function setTheFinerThingRtpConfig(config: TheFinerThingRtpConfig): void 
   }
 }
 
-function nChooseK(n: number, k: number): number {
-  let result = 1;
-  for (let i = 0; i < k; i++) result = (result * (n - i)) / (i + 1);
-  return result;
+// --- RTP measurement + solve ----------------------------------------------------------------
+//
+// RTP is measured by simulating whole rounds with the game's own drawGrid/calculateSpinWin: a
+// closed form can't capture the round-end wild bonus exactly (bonus = round total × wilds seen,
+// and the wilds that raise the multiplier also create the line wins it multiplies).
+
+/** The default config's own target — what the game was meant to pay. The shipped pays actually
+ * return ~171% (the wild bonus was never re-tuned), so the admin page's Solve is what brings the
+ * live game to this number. */
+export const DEFAULT_TFT_TARGET_RTP_PERCENT = 90.33;
+
+/** Rounds per measurement. The wild bonus multiplies a whole free-spins round by ~10x, so wins
+ * are heavy-tailed and ~2M rounds is what ~1% accuracy costs (run in chunks so the page stays
+ * responsive). */
+export const TFT_SIMS = 2_000_000;
+const CHUNK = 25_000;
+
+/** Deterministic seeded PRNG (mulberry32). */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface TheFinerThingStats {
+  rtpPercent: number;
+  /** Percent of base spins that pay nothing at all — informational. */
+  lossPercent: number;
+}
+
+/** Simulates `sims` base spins at a 1-unit bet, each with the full free-spins round (and its
+ * round-end wild bonus) it triggers, exactly as spinRequest plays them. Seeded, so a given
+ * (config, seed) always gives the same numbers. */
+export async function computeTheFinerThingStats(
+  config: TheFinerThingRtpConfig,
+  opts: { sims?: number; seed?: number; onProgress?: (fraction: number) => void } = {}
+): Promise<TheFinerThingStats> {
+  const sims = opts.sims ?? TFT_SIMS;
+  const rng = mulberry32(opts.seed ?? 0xc0ffee);
+  const { tiers, symbolPayouts, scatterRules } = config;
+  let total = 0;
+  let losses = 0;
+  for (let i = 0; i < sims; i++) {
+    if (i > 0 && i % CHUNK === 0) {
+      opts.onProgress?.(i / sims);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const base = calculateSpinWin(drawGrid(tiers, scatterRules.chancePercent, rng), symbolPayouts, 1, scatterRules);
+    total += base.finalWin;
+    if (base.finalWin === 0) losses++;
+    if (!base.scatter.triggered) continue;
+
+    let roundWin = 0;
+    let wilds = 0;
+    for (let k = 0; k < scatterRules.freeSpinsAwarded; k++) {
+      const grid = drawGrid(tiers, scatterRules.chancePercent, rng);
+      for (let reel = 0; reel < REEL_COUNT; reel++) for (const sym of grid[reel]) if (sym === WILD_SYMBOL) wilds++;
+      roundWin += calculateSpinWin(grid, symbolPayouts, 1, scatterRules).finalWin;
+    }
+    total += roundWin + roundWin * wilds;
+  }
+  opts.onProgress?.(1);
+  return { rtpPercent: (total / sims) * 100, lossPercent: (losses / sims) * 100 };
+}
+
+const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/** Every pay scaled by `factor`: the 9 symbols' 3/4/5-of-a-kind pays and the Coin's 3/4/5 pays.
+ * Weights, Coin chance and free spins awarded stay as they are. */
+export function scaleTheFinerThingPays(config: TheFinerThingRtpConfig, factor: number): TheFinerThingRtpConfig {
+  const scale = (p: { x3: number; x4: number; x5: number }) => ({
+    x3: round3(p.x3 * factor),
+    x4: round3(p.x4 * factor),
+    x5: round3(p.x5 * factor),
+  });
+  return {
+    ...config,
+    symbolPayouts: Object.fromEntries(
+      REGULAR_SYMBOLS.map((sym) => [sym, scale(config.symbolPayouts[sym])])
+    ) as TheFinerThingRtpConfig["symbolPayouts"],
+    scatterRules: { ...config.scatterRules, ...scale(config.scatterRules) },
+  };
 }
 
 /**
- * Closed-form, not simulated — ported verbatim from Life of Luxury's computeLifeOfLuxuryRtpPercent
- * (frontEnd/src/games/LifeOfLuxury/api.ts), since this game shares the exact same math (same
- * symbol set, same WILD_ALLOWED_REELS, same payline structure). See that file for the fuller
- * derivation comment — summary: every one of the 15 cells independently rolls COIN (its own
- * admin-configured chance, not a share of `tiers`) or else draws from `tiers` (9 payers + WILD,
- * WILD confined to reels 2-4). Because every line pays the full bet and shares the same
- * reel-index structure, the total is LINE_COUNT times one line's own expectation, plus a scatter
- * EV term, plus a free-spin-round EV term, plus a wildBonusEV term for the round-end
- * "totalWin × wildCount" bonus (a first-order approximation treating totalWin and wildCount as
- * independent, same as Life of Luxury's).
+ * Scales every pay so the game returns `targetRtpPercent`. Every win — base, free spins and the
+ * round-end wild bonus (round total × wilds seen, and the wild count doesn't depend on pays) — is
+ * proportional to the pays, so RTP(f) = f × RTP(1) exactly on a fixed seed: one measurement gives
+ * the factor. The result is then re-measured on a fresh seed for an honest estimate.
  */
-export function computeTheFinerThingRtpPercent(config: TheFinerThingRtpConfig): number {
-  const weightOf = (symbol: TheFinerThingSymbol): number => config.tiers.find((t) => t.key === symbol)?.frequencyPercent ?? 0;
-  const payoutOf = (symbol: RegularSymbol) => config.symbolPayouts[symbol];
-
-  const scatterRules = config.scatterRules;
-  const coinChance = scatterRules.chancePercent / 100;
-  const wildWeight = weightOf(WILD_SYMBOL);
-  const outerDenom = 100 - wildWeight;
-  const isMiddle = (reelIndex: number) => WILD_ALLOWED_REELS.includes(reelIndex);
-
-  let perLineSum = 0;
-  for (const symbol of REGULAR_SYMBOLS) {
-    const weight = weightOf(symbol);
-    const pOuter = outerDenom > 0 ? weight / outerDenom : 0;
-    const pMiddle = (weight + wildWeight) / 100;
-    const matchAt = (reelIndex: number) => (1 - coinChance) * (isMiddle(reelIndex) ? pMiddle : pOuter);
-    const m = [0, 1, 2, 3, 4].map(matchAt);
-
-    const payout = payoutOf(symbol);
-    const P3 = m[0] * m[1] * m[2] * (1 - m[3]);
-    const P4 = m[0] * m[1] * m[2] * m[3] * (1 - m[4]);
-    const P5 = m[0] * m[1] * m[2] * m[3] * m[4];
-    perLineSum += P3 * payout.x3 + P4 * payout.x4 + P5 * payout.x5;
-  }
-  const lineRTP = LINE_COUNT * perLineSum;
-
-  const cellCount = REEL_COUNT * ROW_COUNT;
-  let scatterRTP = 0;
-  let triggerProb = 0;
-  for (let k = SCATTER_TRIGGER_COUNT; k <= cellCount; k++) {
-    const prob = nChooseK(cellCount, k) * Math.pow(coinChance, k) * Math.pow(1 - coinChance, cellCount - k);
-    const multiplier = k === 3 ? scatterRules.x3 : k === 4 ? scatterRules.x4 : scatterRules.x5;
-    scatterRTP += prob * multiplier;
-    triggerProb += prob;
-  }
-
-  const freeSpinEV = triggerProb * scatterRules.freeSpinsAwarded * (lineRTP + scatterRTP);
-
-  const expectedWildsPerSpin = 9 * (1 - coinChance) * (wildWeight / 100);
-  const expectedWildCountPerRound = scatterRules.freeSpinsAwarded * expectedWildsPerSpin;
-  const expectedTotalWinPerRound = scatterRules.freeSpinsAwarded * (lineRTP + scatterRTP);
-  const expectedBonusWinPerRound = expectedTotalWinPerRound * expectedWildCountPerRound;
-  const wildBonusEV = triggerProb * expectedBonusWinPerRound;
-
-  return (lineRTP + scatterRTP + freeSpinEV + wildBonusEV) * 100;
+export async function solveTheFinerThingPays(
+  config: TheFinerThingRtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: TheFinerThingRtpConfig; stats: TheFinerThingStats }> {
+  const current = await computeTheFinerThingStats(config, { onProgress: (f) => onProgress?.(f / 2) });
+  const factor = current.rtpPercent > 0 ? targetRtpPercent / current.rtpPercent : 1;
+  const solved = { ...scaleTheFinerThingPays(config, factor), targetRtpPercent };
+  const stats = await computeTheFinerThingStats(solved, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.5 + f / 2),
+  });
+  return { config: solved, stats };
 }
-
-/** The actual RTP the defaults above yield, computed (not guessed) via the formula just above —
- * numerically identical to Life of Luxury's 90.33 since every input (weights, payouts, scatter
- * rules) is identical; only the celebration thresholds differ, and those don't affect RTP. */
-export const DEFAULT_TFT_TARGET_RTP_PERCENT = 90.33;
 
 // --- Win-calc — ported verbatim from backEnd/src/games/TheFinerThing/winCalc.ts --------------
 
@@ -432,9 +471,9 @@ function calculateSpinWin(
 /** Weighted-random symbol pick from the admin-configured `tiers` table — reads the admin's saved
  * tier table fresh on every call, so a change saved from the RTP admin tab takes effect on the
  * very next spin. */
-function weightedSymbol(tiers: { key: TheFinerThingSymbol; frequencyPercent: number }[]): TheFinerThingSymbol {
+function weightedSymbol(tiers: { key: TheFinerThingSymbol; frequencyPercent: number }[], rng: () => number): TheFinerThingSymbol {
   const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
+  let roll = rng() * total;
   for (const tier of tiers) {
     roll -= tier.frequencyPercent;
     if (roll < 0) return tier.key;
@@ -446,14 +485,18 @@ function weightedSymbol(tiers: { key: TheFinerThingSymbol; frequencyPercent: num
  * from the 10-row weight table (9 payers + WILD) — except on a reel outside WILD_ALLOWED_REELS,
  * where WILD's row is excluded first (the remaining 9 payers' proportions renormalize
  * automatically), so WILD can never land there. */
-function drawGrid(tiers: { key: TheFinerThingSymbol; frequencyPercent: number }[], scatterChancePercent: number): Grid {
+function drawGrid(
+  tiers: { key: TheFinerThingSymbol; frequencyPercent: number }[],
+  scatterChancePercent: number,
+  rng: () => number = Math.random
+): Grid {
   const tiersNoWild = tiers.filter((t) => t.key !== "WILD");
   const grid: Grid = [];
   for (let reel = 0; reel < REEL_COUNT; reel++) {
     const reelTiers = WILD_ALLOWED_REELS.includes(reel) ? tiers : tiersNoWild;
     const column: TheFinerThingSymbol[] = [];
     for (let row = 0; row < ROW_COUNT; row++) {
-      column.push(Math.random() * 100 < scatterChancePercent ? SCATTER_SYMBOL : weightedSymbol(reelTiers));
+      column.push(rng() * 100 < scatterChancePercent ? SCATTER_SYMBOL : weightedSymbol(reelTiers, rng));
     }
     grid.push(column);
   }

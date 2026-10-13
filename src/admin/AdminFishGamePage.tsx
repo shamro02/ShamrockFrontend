@@ -100,7 +100,8 @@ export function AdminFishGamePage() {
   return (
     <div className="max-w-6xl">
       <AdminPageHeader
-        title="Fish Game"
+        title="Fish Game RTP"
+        gameSlugs={["fish-game"]}
         description="Target RTP and the ×multiplier each creature pays when caught. Changes apply to the very next shot."
         actions={
           <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
