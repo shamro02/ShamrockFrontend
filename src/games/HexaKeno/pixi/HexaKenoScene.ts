@@ -11,6 +11,7 @@ import {
   Texture,
 } from "pixi.js";
 import { fixPointerMappingWhenRotated } from "../../shared/pixi/rotatedPointer";
+import { createValuePulse } from "../../shared/pixi/valuePulse";
 import { easeOutCubic, keyframes, tween } from "../../shared/pixi/tween";
 import {
   actionButtonTexture,
@@ -147,6 +148,8 @@ export interface HexaKenoView {
   spinning: boolean;
   canPlay: boolean;
   balance: number;
+  /** True while a win is counting up into CREDIT — the CREDIT value pulses meanwhile. */
+  creditCounting: boolean;
   lastWin: number;
   bet: number;
   betAtMin: boolean;
@@ -299,6 +302,7 @@ interface Ball {
 
 export class HexaKenoScene {
   private alive = true;
+  private readonly creditPulse: ReturnType<typeof createValuePulse>;
   private readonly isAlive = () => this.alive;
   private readonly ownedTextures: Texture[] = [];
   private readonly hexTextures: Record<CellState, Texture>;
@@ -438,6 +442,7 @@ export class HexaKenoScene {
     };
     label("CREDIT", 218, NEON_LABEL);
     this.creditValue = label("", 254, CYAN_VALUE);
+    this.creditPulse = createValuePulse(this.app, this.creditValue, 0x6fe0ff);
     label("WINS", 308, NEON_LABEL);
     this.winsValue = label("", 344, CYAN_VALUE);
     label("PICKS", 395, { ...NEON_LABEL, fontSize: 18 });
@@ -532,8 +537,9 @@ export class HexaKenoScene {
     this.picksBoxText.text = `PICKS ${view.maxPicks}`;
 
     // ---- Rail readouts ----
-    this.creditValue.text = view.balance.toFixed(2);
-    this.winsValue.text = view.lastWin.toFixed(2);
+    this.creditValue.text = `$ ${view.balance.toFixed(2)}`;
+    this.creditPulse.setActive(view.creditCounting);
+    this.winsValue.text = `$ ${view.lastWin.toFixed(2)}`;
     this.picksValue.text = `${view.picks.length}/${view.maxPicks}`;
     this.betValue.text = view.bet.toFixed(2);
 
@@ -657,6 +663,7 @@ export class HexaKenoScene {
 
   destroy() {
     this.alive = false;
+    this.creditPulse.destroy();
     for (const t of this.ownedTextures) t.destroy(true);
   }
 }

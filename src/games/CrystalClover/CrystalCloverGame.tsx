@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CrystalCloverScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CrystalCloverScene";
 import { getCrystalCloverConfig, spinRequest, logSpinResult, CrystalCloverConfigResponse } from "./api";
@@ -81,13 +83,13 @@ export function CrystalCloverGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         // frame.png's own margins (outside the gold-bordered reel windows) are transparent —
         // without this, Pixi's default opaque black clear color fills them instead of letting
@@ -138,6 +140,7 @@ export function CrystalCloverGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 

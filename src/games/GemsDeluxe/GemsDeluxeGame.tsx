@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { GemsDeluxeScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/GemsDeluxeScene";
 import {
@@ -171,13 +173,13 @@ export function GemsDeluxeGame() {
     // jerk/hitch the player saw — confirmed with user).
     sound.preloadBackgroundMusic(BG_MUSIC_URL, BG_MUSIC_TRIM_END_SECONDS);
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
       })
       .then(async () => {
@@ -222,6 +224,7 @@ export function GemsDeluxeGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
       sound.stopReelSpinLoop();
       sound.stopBonusAlarmLoop();
       sound.cancelSpeech();

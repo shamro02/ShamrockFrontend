@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT, BIG_WIN_TIERS } from "./pixi/ZeusVsHadesScene";
 import { SYMBOL_NAMES } from "./pixi/symbols";
@@ -124,12 +126,12 @@ export function ZeusVsHadesGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
     Promise.all([
       app.init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         background: 0x000000,
       }),
@@ -161,6 +163,7 @@ export function ZeusVsHadesGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, []);
 

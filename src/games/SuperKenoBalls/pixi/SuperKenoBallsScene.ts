@@ -1,5 +1,6 @@
 import { Application, ColorMatrixFilter, Container, Graphics, Rectangle, Sprite, Text, type TextStyleOptions, Texture } from "pixi.js";
 import { fixPointerMappingWhenRotated } from "../../shared/pixi/rotatedPointer";
+import { createValuePulse } from "../../shared/pixi/valuePulse";
 import { cubicBezier, keyframes, tween } from "../../shared/pixi/tween";
 import {
   ballTexture,
@@ -128,6 +129,8 @@ export interface SuperKenoBallsView {
   spinning: boolean;
   canPlay: boolean;
   balance: number;
+  /** True while a win is counting up into CASH — the CASH value pulses meanwhile. */
+  creditCounting: boolean;
   lastWin: number;
   bet: number;
   betAtMin: boolean;
@@ -294,6 +297,7 @@ export class SuperKenoBallsScene {
   private paytableKey = "";
 
   private readonly cashValue: Text;
+  private readonly cashPulse: ReturnType<typeof createValuePulse>;
   private readonly betValue: Text;
   private readonly winsValue: Text;
   private readonly picksValue: Text;
@@ -390,6 +394,7 @@ export class SuperKenoBallsScene {
       if (i < 2) dividers.moveTo(RAIL_IN.x + 10, y).lineTo(RAIL_IN.x + RAIL_IN.w - 10, y);
     }
     this.cashValue = readout("CASH", STACK.y + STACK.rowH / 2);
+    this.cashPulse = createValuePulse(this.app, this.cashValue, 0xffe066);
     this.betValue = readout("BET", STACK.y + STACK.rowH * 1.5, "#67e8f9");
     this.winsValue = readout("WINS", STACK.y + STACK.rowH * 2.5);
 
@@ -473,6 +478,7 @@ export class SuperKenoBallsScene {
 
     // ---- Rail ----
     this.cashValue.text = view.balance.toFixed(2);
+    this.cashPulse.setActive(view.creditCounting);
     this.betValue.text = view.bet.toFixed(2);
     this.winsValue.text = view.lastWin.toFixed(2);
     this.picksValue.text = String(view.picks.length);
@@ -622,6 +628,7 @@ export class SuperKenoBallsScene {
 
   destroy() {
     this.alive = false;
+    this.cashPulse.destroy();
     for (const t of this.ownedTextures) t.destroy(true);
   }
 }

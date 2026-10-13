@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Crazy777Scene";
 import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
@@ -16,8 +18,6 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
-/** Pixi canvas backing-store density cap (was 2x) — see the Application.init below. */
-const MAX_RENDER_RESOLUTION = 1.5;
 /** Pixi redraw cap while the reels are idle. Every animation here (reel motion, win-glow
  * pulses, the reel-4 reveal) runs on its own requestAnimationFrame and only *changes* sprites;
  * the ticker does the drawing — so capping it only lowers how often the GPU redraws, never an
@@ -99,16 +99,13 @@ export function Crazy777Game() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        // GPU budget (integrated GPUs sat at 90%+): the scene is image sprites, so MSAA adds cost
-        // with no visible gain, and capping the backing-store density at 1.5x (was 2x) cuts the
-        // pixels drawn per frame by ~44% on high-DPI screens while staying sharp.
-        antialias: false,
-        resolution: Math.min(window.devicePixelRatio || 1, MAX_RENDER_RESOLUTION),
+        ...gameRendererOptions(),
         autoDensity: true,
       })
       .then(async () => {
@@ -156,6 +153,7 @@ export function Crazy777Game() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 

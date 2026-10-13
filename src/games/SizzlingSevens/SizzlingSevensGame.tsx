@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { SizzlingSevensScene, CANVAS_WIDTH, CANVAS_HEIGHT, REEL_AREA_TOP } from "./pixi/SizzlingSevensScene";
 import { getSizzlingSevensConfig, spinRequest, logSpinResult, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
@@ -87,13 +89,13 @@ export function SizzlingSevensGame() {
     if (!config) return;
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -140,6 +142,7 @@ export function SizzlingSevensGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [config, initRetryKey]);
 
