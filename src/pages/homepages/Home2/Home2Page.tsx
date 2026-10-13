@@ -18,7 +18,7 @@ import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../Home1/SplashScreen";
 import { HOME_IMAGES } from "../shared/images";
 import { CATEGORIES, gameRegistry, type GameCategory } from "../../../games/registry";
-import { THUMBNAILS } from "../../../components/GameCard";
+import { GAME_THUMBNAILS as THUMBNAILS } from "../../../games/thumbnails";
 
 /* /home2 — "Featured Games" casino lobby: neon header (balance, BUY/DEAL, icon tiles), a
  * "FEATURED GAMES" title with a category dropdown, a single scrolling row of neon game cards
