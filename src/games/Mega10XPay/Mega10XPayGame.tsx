@@ -8,6 +8,7 @@ import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -223,7 +224,7 @@ export function Mega10XPayGame() {
               other game's control bar (per user request for a different controller UI). */}
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex h-12 w-20 items-center justify-center rounded-full bg-slate-800/90 text-white shadow-[inset_0_1px_2px_rgba(255,255,255,0.15),0_2px_4px_rgba(0,0,0,0.6)] hover:bg-slate-700/90"
               aria-label="Home"
             >

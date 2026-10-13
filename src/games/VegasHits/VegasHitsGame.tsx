@@ -8,6 +8,7 @@ import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const BG_URL = "/symbols/vegasHit/bg.gif";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -305,7 +306,7 @@ export function VegasHitsGame() {
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-between px-14 py-8">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex bg-white h-[88px] w-[100px] items-center justify-center rounded-xl border-4 border-black text-black font-bold hover:bg-white"
               aria-label="Home"
             >

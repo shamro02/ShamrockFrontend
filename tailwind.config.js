@@ -68,18 +68,21 @@ export default {
           "50%": { color: "#fff6a0", textShadow: "0 0 14px #ffd000, 0 2px 0 #3a2100" },
         },
         // shared/GameController.tsx — ported from the E:\Office Games\game-controller reference.
-        "gc-fast-pulse": {
-          "0%, 100%": { boxShadow: "0 0 0 0 var(--gc-ring, #ffc23a)" },
-          "50%": { boxShadow: "0 0 18px 6px var(--gc-ring, #ffc23a)" },
+        // shared/GameController2.tsx — idle pulse (opacity overlay), WIN count-up pop, rocket flame.
+        "gc2-pulse": {
+          "0%, 100%": { opacity: "0" },
+          "50%": { opacity: "1" },
+        },
+        "gc2-winpop": {
+          to: { transform: "scale(1.07)" },
+        },
+        "gc2-flame": {
+          to: { transform: "scaleY(1.35)" },
         },
         "gc-win-pop": {
           "0%": { transform: "scale(1)" },
           "40%": { transform: "scale(1.12)" },
           "100%": { transform: "scale(1)" },
-        },
-        "gc-stop-blink": {
-          "0%, 100%": { filter: "brightness(1)" },
-          "50%": { filter: "brightness(1.5)" },
         },
       },
       animation: {
@@ -90,11 +93,20 @@ export default {
         "scb-pop": "scb-pop .3s ease-out",
         "scb-pop-slow": "scb-pop .35s ease-out",
         "scb-win-hit": "scb-pop .35s ease-out, scb-win-flash .5s ease-in-out 3",
-        "gc-fast-pulse": "gc-fast-pulse 1.1s ease-in-out infinite",
         "gc-win-pop": "gc-win-pop 450ms ease-out",
-        "gc-stop-blink": "gc-stop-blink 0.9s ease-in-out infinite",
+        "gc2-pulse": "gc2-pulse 1.2s ease-in-out infinite",
+        "gc2-winpop": "gc2-winpop .35s ease-in-out infinite alternate",
+        "gc2-flame": "gc2-flame .12s linear infinite alternate",
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `forced-landscape:` — applies while a page is CSS-rotated into landscape on a touch device
+    // held in portrait (see .force-landscape-page in index.css; same media query). The viewport
+    // still reports its narrow portrait width then, so sm:/lg: breakpoints don't fire; this lets
+    // a rotated page opt into the layout it would get on a phone actually turned sideways.
+    function ({ addVariant }) {
+      addVariant("forced-landscape", "@media screen and (orientation: portrait) and (hover: none) and (pointer: coarse)");
+    },
+  ],
 };

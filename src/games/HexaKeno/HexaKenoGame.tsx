@@ -7,6 +7,7 @@ import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { KenoInfoPopup } from "../shared/KenoInfoPopup";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import { HexaKenoScene, CANVAS_WIDTH, CANVAS_HEIGHT, type HexaKenoHandlers, type HexaKenoView } from "./pixi/HexaKenoScene";
@@ -196,7 +197,7 @@ export function HexaKenoGame() {
     if (document.fullscreenElement) {
       await document.exitFullscreen().catch(() => {});
     }
-    navigate("/");
+    navigate(GAME_EXIT_PATH);
   }
 
   function handleHelp() {

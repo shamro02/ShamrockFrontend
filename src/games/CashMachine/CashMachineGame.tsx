@@ -8,7 +8,9 @@ import { WinCelebration, WinTierName } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import SlotControlBar from "../shared/SlotControlBar";
+// import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
+import GameController from "../shared/GameController";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
@@ -141,11 +143,9 @@ export function CashMachineGame() {
     setSpinning(true);
     setWinAmount(0);
 
-    // A previous spin's win glow must stay visible for at least WIN_GLOW_MIN_DISPLAY_MS
-    // before this new spin can clear it, even if the player hits SPIN again immediately.
+    // A new spin clears the previous win glow right away, so a SPIN press never waits.
+    // (Autoplay still holds the glow for WIN_GLOW_MIN_DISPLAY_MS — see its effect below.)
     if (winGlowActiveRef.current) {
-      const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current);
-      if (remaining > 0) await new Promise((r) => window.setTimeout(r, remaining));
       sceneRef.current?.setWinGlow(false);
       winGlowActiveRef.current = false;
     }
@@ -191,11 +191,20 @@ export function CashMachineGame() {
     }
   }, [betAmount, spinning, user, setBalance]);
 
+  // First autoplay spin fires the instant AUTO is switched on; later ones pause 700ms and
+  // also let a win glow show for its full WIN_GLOW_MIN_DISPLAY_MS.
+  const autoFirstSpinRef = useRef(true);
+  useEffect(() => {
+    if (!autoplay) autoFirstSpinRef.current = true;
+  }, [autoplay]);
   useEffect(() => {
     if (!autoplay || spinning || !ready || showInfo) return;
+    const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
+    const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
+      autoFirstSpinRef.current = false;
       runSpin();
-    }, 700);
+    }, delay);
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, showInfo, runSpin]);
 
@@ -210,6 +219,8 @@ export function CashMachineGame() {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
   };
 
+  // MAX BET: jump straight to the highest bet level (GameController shows it in the TURBO slot,
+  // since CashMachine has no turbo mode).
   const setMaxBet = () => setBetIndex(betLevels.length - 1);
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
@@ -229,7 +240,7 @@ export function CashMachineGame() {
     >
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
         <Link
-          to="/"
+          to={GAME_EXIT_PATH}
           className="flex bg-white h-12 w-12 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
           aria-label="Home"
         >
@@ -253,6 +264,8 @@ export function CashMachineGame() {
       )}
 
       <div className="absolute bottom-0 w-full">
+        {/* SlotControlBar — commented out per request; GameController below is the active footer
+            for CashMachine. To switch back: restore this block and its import.
         <SlotControlBar
           credit={user?.balance ?? 0}
           betLabel={betAmount.toFixed(2)}
@@ -271,6 +284,33 @@ export function CashMachineGame() {
           }}
           onMaxBet={setMaxBet}
           maxBetDisabled={betIndex === betLevels.length - 1}
+          muted={muted}
+          onToggleMute={() => {
+            sound.resumeAudio();
+            setMuted(sound.toggleMuted());
+          }}
+          onInfo={() => setShowInfo(true)}
+        />
+        */}
+        <GameController
+          betAmount={betAmount}
+          credit={user?.balance ?? 0}
+          onBetDecrease={() => changeBet(-1)}
+          onBetIncrease={() => changeBet(1)}
+          betDecreaseDisabled={betIndex === 0}
+          betIncreaseDisabled={betIndex === betLevels.length - 1}
+          win={winAmount}
+          spinning={spinning}
+          spinDisabled={!ready || spinning}
+          onSpin={() => runSpin()}
+          allowQuickStop={false}
+          onMaxBet={setMaxBet}
+          maxBetDisabled={betIndex === betLevels.length - 1}
+          auto={autoplay}
+          onToggleAuto={() => {
+            sound.resumeAudio();
+            setAutoplay((v) => !v);
+          }}
           muted={muted}
           onToggleMute={() => {
             sound.resumeAudio();

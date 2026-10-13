@@ -9,6 +9,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
@@ -247,7 +248,7 @@ export function CrystalCloverGame() {
           {/* Row 1: home button */}
           <div className="z-10 w-full flex items-center justify-start px-4 py-3">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/40 bg-black/50 text-amber-200 backdrop-blur-sm shadow-[0_0_12px_rgba(0,0,0,0.4)] transition-colors hover:border-amber-300/70 hover:bg-black/70"
               aria-label="Home"
             >

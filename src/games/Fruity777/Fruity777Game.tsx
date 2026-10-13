@@ -21,6 +21,7 @@ import { FreeGamesIntro, FreeGamesBigWin } from "./FreeGamesOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
@@ -339,7 +340,7 @@ export function Fruity777Game() {
         >
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
             <Link
-              to="/"
+              to={GAME_EXIT_PATH}
               className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
               aria-label="Home"
             >

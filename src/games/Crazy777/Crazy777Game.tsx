@@ -9,12 +9,20 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import SlotControlBar from "../shared/SlotControlBar";
-// import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
+// import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
+import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+/** Pixi canvas backing-store density cap (was 2x) — see the Application.init below. */
+const MAX_RENDER_RESOLUTION = 1.5;
+/** Pixi redraw cap while the reels are idle. Every animation here (reel motion, win-glow
+ * pulses, the reel-4 reveal) runs on its own requestAnimationFrame and only *changes* sprites;
+ * the ticker does the drawing — so capping it only lowers how often the GPU redraws, never an
+ * animation's timing. Lifted to the display's full rate while a spin is in flight. */
+const IDLE_MAX_FPS = 30;
 const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 // Safety cap for the special-reel bonus reveal (shake ~2s + drop ~0.4s ≈ 2.4s) — if the
 // animation ever gets stuck (backgrounded tab throttling rAF, etc.) this guarantees the spin
@@ -64,7 +72,8 @@ export function Crazy777Game() {
   // from `error` above, which is for in-game spin failures after the game has already loaded.
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
-  const [muted, setMuted] = useState(false);
+  // Sound on/off — drives GameController's Sound key (starts from the sound engine's saved state).
+  const [muted, setMuted] = useState(() => sound.isMuted());
   const [turbo, setTurbo] = useState(false);
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
@@ -95,8 +104,11 @@ export function Crazy777Game() {
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        // GPU budget (integrated GPUs sat at 90%+): the scene is image sprites, so MSAA adds cost
+        // with no visible gain, and capping the backing-store density at 1.5x (was 2x) cuts the
+        // pixels drawn per frame by ~44% on high-DPI screens while staying sharp.
+        antialias: false,
+        resolution: Math.min(window.devicePixelRatio || 1, MAX_RENDER_RESOLUTION),
         autoDensity: true,
       })
       .then(async () => {
@@ -105,6 +117,7 @@ export function Crazy777Game() {
           return;
         }
         appRef.current = app;
+        app.ticker.maxFPS = IDLE_MAX_FPS; // full speed only while spinning — see the effect below
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await Crazy777Scene.create(app);
@@ -146,6 +159,13 @@ export function Crazy777Game() {
     };
   }, [initRetryKey]);
 
+  // Full frame rate while a spin is in flight (incl. respins and the reel-4 half-stop reveal,
+  // which all happen inside `spinning`); back to the idle cap once it settles. 0 = uncapped.
+  useEffect(() => {
+    const app = appRef.current;
+    if (app) app.ticker.maxFPS = spinning ? 0 : IDLE_MAX_FPS;
+  }, [spinning, ready]);
+
   const retryInit = useCallback(() => {
     setInitError(null);
     setReady(false);
@@ -167,11 +187,9 @@ export function Crazy777Game() {
       setSpinning(true);
       if (!isRespin) setWinAmount(0);
 
-      // A previous spin's win glow must stay visible for at least WIN_GLOW_MIN_DISPLAY_MS
-      // before this new spin can clear it, even if the player hits SPIN again immediately.
+      // A new spin clears the previous win glow right away, so a SPIN press never waits.
+      // (Autoplay still holds the glow for WIN_GLOW_MIN_DISPLAY_MS — see its effect below.)
       if (winGlowActiveRef.current) {
-        const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current);
-        if (remaining > 0) await new Promise((r) => window.setTimeout(r, remaining));
         sceneRef.current?.setLineWinGlow(false);
         sceneRef.current?.setSpecialGlow(false);
         sceneRef.current?.setPaylineWon(false);
@@ -274,11 +292,20 @@ export function Crazy777Game() {
     }
   }, [inRespins, respinsTotalAwarded, spinning]);
 
+  // First autoplay spin fires the instant AUTO is switched on; later ones pause 700ms and
+  // also let a win glow show for its full WIN_GLOW_MIN_DISPLAY_MS.
+  const autoFirstSpinRef = useRef(true);
+  useEffect(() => {
+    if (!autoplay) autoFirstSpinRef.current = true;
+  }, [autoplay]);
   useEffect(() => {
     if (!autoplay || spinning || !ready || inRespins) return;
+    const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
+    const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
+      autoFirstSpinRef.current = false;
       runSpin(false);
-    }, 700);
+    }, delay);
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, inRespins, runSpin]);
 
@@ -309,7 +336,7 @@ export function Crazy777Game() {
     >
       <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
         <Link
-          to="/"
+          to={GAME_EXIT_PATH}
           className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
           aria-label="Home"
         >
@@ -350,6 +377,8 @@ export function Crazy777Game() {
       )}
 
       <div className="absolute bottom-0 w-full">
+        {/* SlotControlBar — commented out per request; GameController below is the active footer
+            for Crazy777. To switch back: restore this block, its import, and the `muted` state.
         <SlotControlBar
           credit={user?.balance ?? 0}
           betLabel={(inRespins ? lockedBetRef.current : betAmount).toFixed(2)}
@@ -376,10 +405,11 @@ export function Crazy777Game() {
           }}
           onInfo={() => setShowPaytable((v) => !v)}
         />
-        {/* GameController — ported from E:\Office Games\game-controller. Commented out per
-            request, SlotControlBar above is the active footer for Crazy777 again.
+        */}
+        {/* GameController — ported from E:\Office Games\game-controller. Active footer for Crazy777. */}
         <GameController
           betAmount={inRespins ? lockedBetRef.current : betAmount}
+          credit={user?.balance ?? 0}
           onBetDecrease={() => changeBet(-1)}
           onBetIncrease={() => changeBet(1)}
           betDecreaseDisabled={betIndex === 0 || inRespins}
@@ -397,8 +427,12 @@ export function Crazy777Game() {
           fast={turbo}
           onToggleFast={() => setTurbo((v) => !v)}
           onInfo={() => setShowPaytable((v) => !v)}
+          muted={muted}
+          onToggleMute={() => {
+            sound.resumeAudio();
+            setMuted(sound.toggleMuted());
+          }}
         />
-        */}
       </div>
     </div>
     </div>

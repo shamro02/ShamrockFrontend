@@ -20,6 +20,7 @@ import {
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
@@ -465,7 +466,7 @@ export function ZeusVsHadesGame() {
           )}
 
           <Link
-            to="/"
+            to={GAME_EXIT_PATH}
             aria-label="Home"
             className="absolute bottom-[6px] left-[10px] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/70 bg-black/40 text-white hover:bg-white/10"
           >

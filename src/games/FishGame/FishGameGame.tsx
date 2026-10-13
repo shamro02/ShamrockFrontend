@@ -6,7 +6,7 @@ import { useFitScale } from "../shared/useFitScale";
 import { useAuth } from "../../context/AuthContext";
 import { getFishGameConfig, type FishSessionSummary } from "./api";
 import { useFishSession } from "./useFishSession";
-import { exitFullscreenSafe, isFullscreen, requestFullscreenSafe } from "../shared/fullscreen";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 // Bet/credit controls around the gun, in canvas px (the whole card is scaled as one unit, so
 // these line up with the gun at any screen size). Tune here if the gun art moves.
@@ -21,7 +21,6 @@ const BET_READOUT_SIZE = 62;
  * without hitting releases its reservation.
  */
 export function FishGameGame() {
-  const pageRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<FishGameScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -91,27 +90,9 @@ export function FishGameGame() {
     sceneRef.current?.setAutoTarget(next);
   };
 
-  // Every other game opens fullscreen via GamePage (see pages/GamePage.tsx) — this route
-  // bypasses GamePage (it has no auth gate yet, and GamePage resolves its game from a ":slug"
-  // route param this literal "/games/fish-game" path doesn't have), so it needs the same
-  // best-effort fullscreen request here directly.
-  useEffect(() => {
-    // Safe wrapper: iPhone browsers have no requestFullscreen (a direct call throws there).
-    requestFullscreenSafe(pageRef.current);
-    return () => {
-      void exitFullscreenSafe();
-    };
-  }, []);
-
-  // Browsers only honor requestFullscreen() within a fresh user gesture, and by the time the
-  // async Pixi setup above finishes, the gesture from navigating onto this page is often too
-  // stale — so the effect above frequently gets silently refused. This is the fallback: any
-  // click on the page (while not already fullscreen) is itself a fresh gesture, so try again
-  // here. Doesn't interfere with the gun's own click-to-fire handling (a separate listener Pixi
-  // attaches to the canvas) — both just react to the same click independently.
-  const handleClickToFullscreen = () => {
-    if (!isFullscreen()) requestFullscreenSafe(pageRef.current);
-  };
+  // No fullscreen request here (nor in GamePage): entering fullscreen makes Chrome on Android
+  // show its "to exit full screen, drag from the top…" banner every time, which players found
+  // too intrusive. The game simply plays in the normal browser view.
 
   useEffect(() => {
     let cancelled = false;
@@ -158,8 +139,6 @@ export function FishGameGame() {
 
   return (
     <div
-      ref={pageRef}
-      onClick={handleClickToFullscreen}
       className="flex min-h-screen w-full items-center justify-center overflow-hidden bg-black"
     >
       <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
@@ -175,7 +154,7 @@ export function FishGameGame() {
           <div className="absolute top-0 z-10 flex items-center justify-between px-3 py-2">
             <button
               type="button"
-              onClick={() => (phase === "playing" || phase === "idle-warning" ? session.exit() : navigate("/"))}
+              onClick={() => (phase === "playing" || phase === "idle-warning" ? session.exit() : navigate(GAME_EXIT_PATH))}
               className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-black bg-white/70 font-bold text-black hover:bg-white"
               aria-label="Leave game"
             >
@@ -282,7 +261,7 @@ export function FishGameGame() {
                 )}
                 <div className="flex gap-6">
                   <DialogButton onClick={session.playAgain}>Play again</DialogButton>
-                  <DialogButton variant="secondary" onClick={() => navigate("/")}>
+                  <DialogButton variant="secondary" onClick={() => navigate(GAME_EXIT_PATH)}>
                     Back to lobby
                   </DialogButton>
                 </div>
@@ -294,7 +273,7 @@ export function FishGameGame() {
                 <p className="text-3xl text-rose-300">{error}</p>
                 <div className="flex gap-6">
                   <DialogButton onClick={session.playAgain}>Try again</DialogButton>
-                  <DialogButton variant="secondary" onClick={() => navigate("/")}>
+                  <DialogButton variant="secondary" onClick={() => navigate(GAME_EXIT_PATH)}>
                     Back to lobby
                   </DialogButton>
                 </div>
