@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
@@ -8,8 +8,11 @@ import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import SlotControlBar from "../shared/SlotControlBar";
+// import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController3rd below
 import { GAME_EXIT_PATH } from "../shared/gameExit";
+
+// Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
+const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -264,6 +267,8 @@ export function FiveXRewindGame() {
       )}
 
       <div className="absolute bottom-0 z-10 w-full">
+        {/* SlotControlBar — commented out; GameController3rd below is the active footer for
+            FiveXRewind. To switch back: restore this block and its import.
         <SlotControlBar
           credit={user?.balance ?? 0}
           betLabel={betAmount.toFixed(2)}
@@ -289,6 +294,35 @@ export function FiveXRewindGame() {
           }}
           onInfo={() => setShowPaytable((v) => !v)}
         />
+        */}
+        {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
+        <Suspense fallback={<div className="aspect-[1878/180] w-full bg-[#410117]" />}>
+          <GameController3rd
+            betAmount={betAmount}
+            credit={user?.balance ?? 0}
+            onBetDecrease={() => changeBet(-1)}
+            onBetIncrease={() => changeBet(1)}
+            betDecreaseDisabled={betIndex === 0}
+            betIncreaseDisabled={betIndex === betLevels.length - 1}
+            turbo={turbo}
+            onToggleTurbo={() => setTurbo((v) => !v)}
+            win={winAmount}
+            spinning={spinning}
+            spinDisabled={!ready || spinning}
+            onSpin={() => runSpin()}
+            auto={autoplay}
+            onToggleAuto={() => {
+              sound.resumeAudio();
+              setAutoplay((v) => !v);
+            }}
+            onInfo={() => setShowPaytable((v) => !v)}
+            muted={muted}
+            onToggleMute={() => {
+              sound.resumeAudio();
+              setMuted(sound.toggleMuted());
+            }}
+          />
+        </Suspense>
       </div>
     </div>
     </div>
