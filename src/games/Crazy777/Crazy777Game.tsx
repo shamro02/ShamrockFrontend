@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
+import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse } from "./api";
+import { InfoScreen } from "./InfoScreen";
 import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
@@ -33,17 +34,6 @@ function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);
 }
 
-const PAYOUT_LABELS: Record<PayoutRow["symbol"], string> = {
-  SEVEN_HIGH: "3× 777",
-  SEVEN_MID: "3× 77",
-  SEVEN_LOW: "3× 7",
-  DOUBLE_BAR: "3× Double Bar",
-  SINGLE_BAR: "3× Single Bar",
-  ANY_SEVEN: "Any 3 Sevens (mixed)",
-  ANY_BAR: "Any 3 Bars (mixed)",
-  ANY_GLOBAL: "Any mix of 7s & Bars",
-};
-
 export function Crazy777Game() {
   const { user, setBalance } = useAuth();
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -51,6 +41,8 @@ export function Crazy777Game() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<Crazy777ConfigResponse | null>(null);
@@ -106,6 +98,7 @@ export function Crazy777Game() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current),
         autoDensity: true,
       })
       .then(async () => {
@@ -163,6 +156,22 @@ export function Crazy777Game() {
     const app = appRef.current;
     if (app) app.ticker.maxFPS = spinning ? 0 : IDLE_MAX_FPS;
   }, [spinning, ready]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: it's 1672x941 in design
+  // space but CSS-scaled by fitScale, so on most screens a full-size backing buffer is mostly
+  // pixels the browser throws away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+      sceneRef.current?.setBackgroundResolution(resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -297,7 +306,7 @@ export function Crazy777Game() {
     if (!autoplay) autoFirstSpinRef.current = true;
   }, [autoplay]);
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inRespins) return;
+    if (!autoplay || spinning || !ready || inRespins || showPaytable) return;
     const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
     const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
@@ -305,7 +314,7 @@ export function Crazy777Game() {
       runSpin(false);
     }, delay);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inRespins, runSpin]);
+  }, [autoplay, spinning, ready, inRespins, showPaytable, runSpin]);
 
   // Keep the ladder's win-value LCD readouts in sync with the current bet.
   useEffect(() => {
@@ -435,7 +444,7 @@ export function Crazy777Game() {
     </div>
     </div>
 
-    {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+    {showPaytable && config && <InfoScreen bet={inRespins ? lockedBetRef.current : betAmount} onClose={() => setShowPaytable(false)} />}
 
     {celebration && (
       <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
@@ -454,66 +463,6 @@ export function Crazy777Game() {
       />
     )}
     </>
-  );
-}
-
-function PaytableModal({ config, onClose }: { config: Crazy777ConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-red-950 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-amber-400">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <p className="text-sm text-white/90">
-          Match 3 identical symbols straight across reels 1-2-3 to win. Base Win = Pay × Bet ÷ 2.
-        </p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.symbol}>
-                <td className="py-1">{PAYOUT_LABELS[row.symbol]}</td>
-                <td className="py-1 text-right font-semibold text-lime-300">x{row.payout}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="mt-3 rounded-lg bg-amber-900/40 p-3 text-xs text-amber-200">
-          <span className="font-semibold text-amber-300">Reel 4 — the Special Reel:</span> whenever reels 1-2-3
-          win, whatever lands on the 4th reel adds a bonus on top.
-        </div>
-        <table className="mt-2 w-full text-sm">
-          <tbody>
-            {config.specialPaytable.map((row: SpecialPayoutRow) => (
-              <tr key={row.symbol}>
-                <td className="py-1 font-semibold text-amber-300">{row.label}</td>
-                <td className="py-1 text-right text-white/80">{row.effect}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
   );
 }
 

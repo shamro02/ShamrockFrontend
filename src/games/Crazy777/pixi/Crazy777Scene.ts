@@ -1,6 +1,7 @@
-import { Application, BlurFilter, Container, Graphics, Sprite, Text, TextStyle } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { CrazySymbol, SpecialSymbol, PayoutRow, SpecialPayoutRow } from "../api";
-import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundTexture } from "./symbols";
+import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage, makeBackgroundTexture } from "./symbols";
+import { drawSoftRect } from "./softGlow";
 import { Reel } from "./Reel";
 
 const REEL_COUNT = 3;
@@ -99,15 +100,22 @@ export class Crazy777Scene {
   private specialAreaGlow: Graphics | null = null;
   private specialAreaGlowRafId: number | null = null;
 
+  private background: Sprite;
+  private backgroundImage: HTMLImageElement;
+  private backgroundResolution = 0;
+
   private constructor(
     app: Application,
-    background: Sprite,
+    backgroundImage: HTMLImageElement,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
     specialTextures: Awaited<ReturnType<typeof loadSpecialSymbolTextures>>
   ) {
     this.root = new Container();
     app.stage.addChild(this.root);
-    this.root.addChild(background);
+    this.backgroundImage = backgroundImage;
+    this.background = new Sprite();
+    this.root.addChild(this.background);
+    this.setBackgroundResolution(app.renderer.resolution);
 
     const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
     const windowTop = WINDOW_TOP_FRAC * app.screen.height;
@@ -146,10 +154,7 @@ export class Crazy777Scene {
 
     // Background glow spanning the whole special-reel box (not just the landed symbol's own
     // cell) — added first so it renders behind the reel/symbols. Toggled by setSpecialGlow.
-    const specialAreaGlow = new Graphics();
-    specialAreaGlow.rect(0, 0, specialWidth, VISIBLE_ROWS * SPECIAL_CELL_HEIGHT);
-    specialAreaGlow.fill({ color: 0xffb300 });
-    specialAreaGlow.filters = [new BlurFilter({ strength: 24 })];
+    const specialAreaGlow = drawSoftRect(new Graphics(), 0, 0, specialWidth, VISIBLE_ROWS * SPECIAL_CELL_HEIGHT, 0xffb300, 24, 0);
     specialAreaGlow.alpha = 0;
     specialWindow.addChild(specialAreaGlow);
     this.specialAreaGlow = specialAreaGlow;
@@ -206,10 +211,13 @@ export class Crazy777Scene {
    * and tinted — see setPaylineWon — so the color can switch (idle yellow / win blue) without
    * redrawing. */
   private drawPayline(left: number, right: number, y: number): void {
+    // Soft halo from stacked translucent strokes (widest/faintest first) instead of a
+    // BlurFilter — no filter render targets, no extra pass every frame.
     const glow = new Graphics();
-    glow.moveTo(left, y).lineTo(right, y);
-    glow.stroke({ color: 0xffffff, width: 20, alpha: 0.55 });
-    glow.filters = [new BlurFilter({ strength: 6 })];
+    for (const [width, alpha] of [[22, 0.12], [15, 0.16], [9, 0.22]] as const) {
+      glow.moveTo(left, y).lineTo(right, y);
+      glow.stroke({ color: 0xffffff, width, alpha, cap: "round" });
+    }
     this.root.addChild(glow);
 
     const line = new Graphics();
@@ -262,19 +270,30 @@ export class Crazy777Scene {
     }
   }
 
+  /** (Re)builds the background texture at the canvas's backing resolution — the art is
+   * 1672x941, so at a backing resolution under 1 a full-size texture is mostly wasted GPU memory.
+   * Call after changing the renderer's resolution. */
+  setBackgroundResolution(resolution: number): void {
+    const scale = Math.min(resolution, 1);
+    if (Math.abs(scale - this.backgroundResolution) < 0.01) return;
+    this.backgroundResolution = scale;
+    const old = this.background.texture;
+    this.background.texture = makeBackgroundTexture(this.backgroundImage, scale);
+    this.background.width = CANVAS_WIDTH;
+    this.background.height = CANVAS_HEIGHT;
+    if (old && old !== Texture.EMPTY) old.destroy(true);
+  }
+
   static async create(app: Application): Promise<Crazy777Scene> {
-    const [background, textures, specialTextures] = await Promise.all([
-      loadBackgroundTexture(),
+    const [backgroundImage, textures, specialTextures] = await Promise.all([
+      loadBackgroundImage(),
       loadSymbolTextures(),
       loadSpecialSymbolTextures(),
       // Make sure Digital-7 is actually loaded before the ladder's LCD Text objects are
       // created — otherwise the first paint can briefly fall back to the default font.
       document.fonts.load("40px Digital-7"),
     ]);
-    const bgSprite = new Sprite(background);
-    bgSprite.width = app.screen.width;
-    bgSprite.height = app.screen.height;
-    return new Crazy777Scene(app, bgSprite, textures, specialTextures);
+    return new Crazy777Scene(app, backgroundImage, textures, specialTextures);
   }
 
   /** Spins all 4 reels together (same start instant); the special reel runs a touch longer so
@@ -355,6 +374,8 @@ export class Crazy777Scene {
     if (this.specialAreaGlowRafId !== null) cancelAnimationFrame(this.specialAreaGlowRafId);
     this.reels.forEach((r) => r.destroy());
     this.specialReel.destroy();
+    const bgTexture = this.background.texture;
     this.root.destroy({ children: true });
+    if (bgTexture !== Texture.EMPTY) bgTexture.destroy(true);
   }
 }
