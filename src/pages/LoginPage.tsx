@@ -25,7 +25,7 @@ export function LoginPage() {
       } else {
         await register(identifier, username, password);
       }
-      navigate("/panel");
+      navigate("/home2");
     } catch (err: any) {
       setError(err?.response?.data?.error ?? "Something went wrong");
     } finally {
