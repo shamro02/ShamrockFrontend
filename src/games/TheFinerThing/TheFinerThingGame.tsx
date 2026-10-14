@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, CSSProperties, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import gsap from "gsap";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -23,6 +25,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 /** Design space = bg.png / freespinBg.png's own pixel size; every overlay below (reel canvas,
  * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
  * art, and the whole card is then CSS-scaled to fit the viewport (see useFitScale). */
@@ -229,15 +232,15 @@ export function TheFinerThingGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: GRID_WIDTH,
         height: GRID_HEIGHT,
-        antialias: true,
         // The card is CSS-scaled up to fill the viewport (the design space is only 1354px wide),
         // so the reels render at a higher backing resolution to stay crisp after that scale.
-        resolution: Math.min((window.devicePixelRatio || 1) * 2, 4),
+        ...gameRendererOptions(2),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -268,6 +271,7 @@ export function TheFinerThingGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, []);
 
@@ -537,6 +541,9 @@ export function TheFinerThingGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="the-finer-thing" />
+
           {/* Cabinet art — both layers always mounted (so the free-games swap never flashes while
               the second image loads), cross-faded by opacity. */}
           <img src={BG_SRC} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />

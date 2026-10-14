@@ -12,7 +12,7 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { BONUS_FREE_SPINS, Buffalo777TierKey, BuffaloSymbol, WinTierName, getBuffaloRtpConfig } from "./api";
+import { BONUS_FREE_SPINS, Buffalo777TierKey, BuffaloSymbol, getBuffaloRtpConfig } from "./api";
 
 const ASSET_BASE = "/symbols/buffalo777";
 
@@ -54,12 +54,6 @@ const ROWS: { key: Buffalo777TierKey; name: string; icons: BuffaloSymbol[] }[] =
   { key: "ten", name: "Ten", icons: ["TEN", "TEN", "TEN"] },
 ];
 
-const TIER_BADGE: Record<WinTierName, string> = {
-  "BIG WIN": "bg-amber-500/90 text-black",
-  "MEGA WIN": "bg-fuchsia-500/90 text-white",
-  JACKPOT: "bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-500 text-black",
-};
-
 /** Must match Buffalo777Game.tsx's BONUS_MIN_WIN_BET_MULTIPLE. */
 const BONUS_MIN_WIN_BET_MULTIPLE = 2;
 
@@ -70,20 +64,16 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
   const payout = (key: Buffalo777TierKey) => tierOf(key)?.payoutMultiplier ?? 0;
 
   const row = (r: (typeof ROWS)[number]) => {
-    const celebration = tierOf(r.key)?.celebration ?? null;
     const mult = payout(r.key);
     return (
-      <InfoCard key={r.key} className="relative flex items-center gap-3 !px-3 !py-2">
+      <InfoCard key={r.key} className="flex items-center gap-3 !px-3 !py-2">
         <div className="flex flex-none items-center">
           {r.icons.map((s, i) => (
             <InfoSymbol key={i} src={SYMBOL_IMAGES[s]} alt={i === 0 ? r.name : ""} size={52} />
           ))}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <InfoGradient className="text-[18px]">{r.name}</InfoGradient>
-            {celebration && <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${TIER_BADGE[celebration]}`}>{celebration}</span>}
-          </div>
+          <InfoGradient className="text-[18px]">{r.name}</InfoGradient>
           <div className="flex items-baseline gap-2 text-[15px]">
             <span className="text-white/60">{mult}x</span>
             <span className="text-white/40">=</span>

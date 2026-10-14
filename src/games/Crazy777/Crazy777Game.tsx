@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, PayoutRow, SpecialPayoutRow } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
+import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Crazy777Scene";
+import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse } from "./api";
+import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
 import { useFitScale } from "../shared/useFitScale";
@@ -13,11 +15,10 @@ import * as sound from "../shared/sound/soundEngine";
 import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
-/** Pixi canvas backing-store density cap (was 2x) — see the Application.init below. */
-const MAX_RENDER_RESOLUTION = 1.5;
 /** Pixi redraw cap while the reels are idle. Every animation here (reel motion, win-glow
  * pulses, the reel-4 reveal) runs on its own requestAnimationFrame and only *changes* sprites;
  * the ticker does the drawing — so capping it only lowers how often the GPU redraws, never an
@@ -33,17 +34,6 @@ function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);
 }
 
-const PAYOUT_LABELS: Record<PayoutRow["symbol"], string> = {
-  SEVEN_HIGH: "3× 777",
-  SEVEN_MID: "3× 77",
-  SEVEN_LOW: "3× 7",
-  DOUBLE_BAR: "3× Double Bar",
-  SINGLE_BAR: "3× Single Bar",
-  ANY_SEVEN: "Any 3 Sevens (mixed)",
-  ANY_BAR: "Any 3 Bars (mixed)",
-  ANY_GLOBAL: "Any mix of 7s & Bars",
-};
-
 export function Crazy777Game() {
   const { user, setBalance } = useAuth();
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -51,6 +41,8 @@ export function Crazy777Game() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<Crazy777ConfigResponse | null>(null);
@@ -64,9 +56,6 @@ export function Crazy777Game() {
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -99,16 +88,14 @@ export function Crazy777Game() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        // GPU budget (integrated GPUs sat at 90%+): the scene is image sprites, so MSAA adds cost
-        // with no visible gain, and capping the backing-store density at 1.5x (was 2x) cuts the
-        // pixels drawn per frame by ~44% on high-DPI screens while staying sharp.
-        antialias: false,
-        resolution: Math.min(window.devicePixelRatio || 1, MAX_RENDER_RESOLUTION),
+        ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
       })
       .then(async () => {
@@ -156,6 +143,7 @@ export function Crazy777Game() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -165,6 +153,22 @@ export function Crazy777Game() {
     const app = appRef.current;
     if (app) app.ticker.maxFPS = spinning ? 0 : IDLE_MAX_FPS;
   }, [spinning, ready]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: it's 1672x941 in design
+  // space but CSS-scaled by fitScale, so on most screens a full-size backing buffer is mostly
+  // pixels the browser throws away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale) * RENDER_QUALITY;
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+      sceneRef.current?.setBackgroundResolution(resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -250,13 +254,10 @@ export function Crazy777Game() {
           setRespinsRemaining((r) => r + result.respinsAwarded);
         }
 
-        if (result.tier) {
-          sound.playCelebration(result.tier);
-          setCelebration({ tier: result.tier, winAmount: result.winAmount });
-          setWinAmount(result.winAmount);
-        } else if (result.winAmount > 0) {
+        if (result.winAmount > 0) {
           sound.playWinChime();
-          // Plain win: the WIN box number is held back until the floating count-up popup
+          // Every win (BIG/MEGA/JACKPOT tiers included — there's no full-screen celebration in
+          // this game): the WIN box number is held back until the floating count-up popup
           // finishes dropping into it — SimpleWinPopup's onComplete sets it then.
           simpleWinIdRef.current += 1;
           setSimpleWinPopup({ id: simpleWinIdRef.current, amount: result.winAmount });
@@ -276,13 +277,12 @@ export function Crazy777Game() {
     [betAmount, spinning, user, setBalance, turbo]
   );
 
-  // Auto-continue while respins remain. Held off while the win celebration overlay is
-  // showing so the bonus round doesn't start spinning underneath it.
+  // Auto-continue while respins remain.
   useEffect(() => {
-    if (!inRespins || spinning || !ready || celebration) return;
+    if (!inRespins || spinning || !ready) return;
     const id = window.setTimeout(() => runSpin(true), 900);
     return () => window.clearTimeout(id);
-  }, [inRespins, spinning, ready, celebration, runSpin]);
+  }, [inRespins, spinning, ready, runSpin]);
 
   // Reset the respin tally once the bonus round ends.
   useEffect(() => {
@@ -299,7 +299,7 @@ export function Crazy777Game() {
     if (!autoplay) autoFirstSpinRef.current = true;
   }, [autoplay]);
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inRespins) return;
+    if (!autoplay || spinning || !ready || inRespins || showPaytable) return;
     const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
     const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
@@ -307,7 +307,7 @@ export function Crazy777Game() {
       runSpin(false);
     }, delay);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inRespins, runSpin]);
+  }, [autoplay, spinning, ready, inRespins, showPaytable, runSpin]);
 
   // Keep the ladder's win-value LCD readouts in sync with the current bet.
   useEffect(() => {
@@ -334,6 +334,9 @@ export function Crazy777Game() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="crazy-777" />
+
       <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
         <Link
           to={GAME_EXIT_PATH}
@@ -437,11 +440,8 @@ export function Crazy777Game() {
     </div>
     </div>
 
-    {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+    {showPaytable && config && <InfoScreen bet={inRespins ? lockedBetRef.current : betAmount} onClose={() => setShowPaytable(false)} />}
 
-    {celebration && (
-      <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-    )}
 
     {showLoadingScreen && (
       <LoadingScreen
@@ -456,66 +456,6 @@ export function Crazy777Game() {
       />
     )}
     </>
-  );
-}
-
-function PaytableModal({ config, onClose }: { config: Crazy777ConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-red-950 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-amber-400">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <p className="text-sm text-white/90">
-          Match 3 identical symbols straight across reels 1-2-3 to win. Base Win = Pay × Bet ÷ 2.
-        </p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.symbol}>
-                <td className="py-1">{PAYOUT_LABELS[row.symbol]}</td>
-                <td className="py-1 text-right font-semibold text-lime-300">x{row.payout}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="mt-3 rounded-lg bg-amber-900/40 p-3 text-xs text-amber-200">
-          <span className="font-semibold text-amber-300">Reel 4 — the Special Reel:</span> whenever reels 1-2-3
-          win, whatever lands on the 4th reel adds a bonus on top.
-        </div>
-        <table className="mt-2 w-full text-sm">
-          <tbody>
-            {config.specialPaytable.map((row: SpecialPayoutRow) => (
-              <tr key={row.symbol}>
-                <td className="py-1 font-semibold text-amber-300">{row.label}</td>
-                <td className="py-1 text-right text-white/80">{row.effect}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
   );
 }
 

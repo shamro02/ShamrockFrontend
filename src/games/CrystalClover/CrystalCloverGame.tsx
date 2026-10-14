@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CrystalCloverScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CrystalCloverScene";
 import { getCrystalCloverConfig, spinRequest, logSpinResult, CrystalCloverConfigResponse } from "./api";
@@ -11,6 +13,7 @@ import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -81,13 +84,13 @@ export function CrystalCloverGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         // frame.png's own margins (outside the gold-bordered reel windows) are transparent —
         // without this, Pixi's default opaque black clear color fills them instead of letting
@@ -138,6 +141,7 @@ export function CrystalCloverGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -244,6 +248,9 @@ export function CrystalCloverGame() {
             transformOrigin: "top left",
           }}
         >
+
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="crystal-clover" />
 
           {/* Row 1: home button */}
           <div className="z-10 w-full flex items-center justify-start px-4 py-3">

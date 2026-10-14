@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { FiveXRewindScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FiveXRewindScene";
 import { getFiveXRewindConfig, spinRequest, logSpinResult, FiveXRewindConfigResponse } from "./api";
@@ -13,6 +15,7 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -68,13 +71,13 @@ export function FiveXRewindGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -122,6 +125,7 @@ export function FiveXRewindGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -230,6 +234,9 @@ export function FiveXRewindGame() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="5x-rewind" />
+
       <img
         src={BG_GIF_URL}
         alt=""

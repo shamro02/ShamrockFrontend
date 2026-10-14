@@ -2,12 +2,13 @@ import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } fr
 import { BuffaloSymbol, PayoutRow } from "../api";
 import {
   loadSymbolTextures,
-  loadBackgroundTexture,
-  loadBonusBackgroundTexture,
+  loadBackgroundImage,
+  loadBonusBackgroundImage,
   loadWinGifAnimations,
   loadWinFrameAnimations,
 } from "./symbols";
 import { Reel } from "./Reel";
+import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -40,6 +41,11 @@ const BG_ASPECT = 1672 / 941;
 
 export const CANVAS_WIDTH = 1672;
 export const CANVAS_HEIGHT = Math.round(CANVAS_WIDTH / BG_ASPECT);
+
+/** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen
+ * pixel size (see Buffalo777Game's fitResolution use), and the backgrounds are sized to match.
+ * 1 = pixel-exact; lower = less GPU memory, slightly softer art. */
+export const RENDER_QUALITY = 0.85;
 
 const WINDOW_WIDTH = (WINDOW_RIGHT_FRAC - WINDOW_LEFT_FRAC) * CANVAS_WIDTH;
 const WINDOW_HEIGHT = (WINDOW_BOTTOM_FRAC - WINDOW_TOP_FRAC) * CANVAS_HEIGHT;
@@ -141,16 +147,24 @@ export class Buffalo777Scene {
   private coinTimeouts: number[] = [];
   private coinFrameCancels: Array<() => void> = [];
   private background: Sprite;
-  private normalBgTexture: Texture;
-  private bonusBgTexture: Promise<Texture> | null = null;
+  private normalBgImage: HTMLImageElement;
+  private bonusBgImage: Promise<HTMLImageElement> | null = null;
+  /** Which art the background shows right now, and the backing resolution its texture was
+   * built for — only one background texture is ever on the GPU, rebuilt from its image on
+   * a bonus switch or a resolution change. */
+  private currentBgImage: HTMLImageElement;
+  private bgResolution: number;
 
-  private constructor(app: Application, background: Sprite, textures: Awaited<ReturnType<typeof loadSymbolTextures>>) {
+  private constructor(app: Application, normalBgImage: HTMLImageElement, textures: Awaited<ReturnType<typeof loadSymbolTextures>>) {
     this.coinTexture = textures.COIN;
-    this.background = background;
-    this.normalBgTexture = background.texture;
+    this.normalBgImage = normalBgImage;
+    this.currentBgImage = normalBgImage;
+    this.bgResolution = app.renderer.resolution;
+    this.background = new Sprite();
     this.root = new Container();
     app.stage.addChild(this.root);
-    this.root.addChild(background);
+    this.root.addChild(this.background);
+    this.showBackground(normalBgImage);
 
     const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
     const windowTop = WINDOW_TOP_FRAC * app.screen.height;
@@ -208,11 +222,8 @@ export class Buffalo777Scene {
     // Only the reel-critical assets (background + symbol art, a couple MB) gate readiness —
     // the ~85MB of win-celebration .gifs/frame-PNGs load in the background afterwards (see
     // loadWinAnimationsInBackground) since they're not needed until a win actually happens.
-    const [background, textures] = await Promise.all([loadBackgroundTexture(), loadSymbolTextures()]);
-    const bgSprite = new Sprite(background);
-    bgSprite.width = app.screen.width;
-    bgSprite.height = app.screen.height;
-    const scene = new Buffalo777Scene(app, bgSprite, textures);
+    const [background, textures] = await Promise.all([loadBackgroundImage(), loadSymbolTextures()]);
+    const scene = new Buffalo777Scene(app, background, textures);
     scene.loadWinAnimationsInBackground();
     return scene;
   }
@@ -225,8 +236,8 @@ export class Buffalo777Scene {
   private loadWinAnimationsInBackground(): void {
     // Bonus assets — small, but only needed once a Gold Coin bonus triggers. Failures surface
     // when they're actually awaited (setBonusMode), which degrade gracefully.
-    this.bonusBgTexture = loadBonusBackgroundTexture();
-    this.bonusBgTexture.catch((err) => console.error("Buffalo777: bonus background failed to load", err));
+    this.bonusBgImage = loadBonusBackgroundImage();
+    this.bonusBgImage.catch((err) => console.error("Buffalo777: bonus background failed to load", err));
 
     Promise.all([loadWinGifAnimations(), loadWinFrameAnimations()])
       .then(([gifTemplates, frameAnimations]) => {
@@ -282,15 +293,36 @@ export class Buffalo777Scene {
   /** Swaps the background between the normal art and BonusSpinBg.webp for the free spins bonus. */
   async setBonusMode(active: boolean): Promise<void> {
     if (!active) {
-      this.background.texture = this.normalBgTexture;
+      this.showBackground(this.normalBgImage);
       return;
     }
     try {
-      const tex = await (this.bonusBgTexture ?? loadBonusBackgroundTexture());
-      if (!this.destroyed) this.background.texture = tex;
+      const img = await (this.bonusBgImage ?? loadBonusBackgroundImage());
+      if (!this.destroyed) this.showBackground(img);
     } catch {
       /* keep the normal background if the bonus art couldn't load */
     }
+  }
+
+  /** Rebuilds the background texture for a new backing resolution — call after changing the
+   * renderer's resolution. */
+  setBackgroundResolution(resolution: number): void {
+    if (Math.abs(resolution - this.bgResolution) < 0.01) return;
+    this.bgResolution = resolution;
+    this.showBackground(this.currentBgImage, true);
+  }
+
+  /** Shows `img` as the background, uploaded only as large as the canvas's backing resolution
+   * actually draws it (relative to the file's own size), and frees the previous texture. */
+  private showBackground(img: HTMLImageElement, force = false): void {
+    if (!force && img === this.currentBgImage && this.background.texture !== Texture.EMPTY) return;
+    this.currentBgImage = img;
+    const scale = Math.min(1, (this.bgResolution * CANVAS_WIDTH) / img.naturalWidth);
+    const old = this.background.texture;
+    this.background.texture = makeScaledTexture(img, scale);
+    this.background.width = CANVAS_WIDTH;
+    this.background.height = CANVAS_HEIGHT;
+    if (old !== Texture.EMPTY) old.destroy(true);
   }
 
   /** Spills a handful of coins out of the ladder sign for whichever payout line just won,
@@ -356,7 +388,8 @@ export class Buffalo777Scene {
     this.reels.forEach((r) => r.destroy());
     Object.values(this.gifTemplates).forEach((template) => template?.destroy());
     Object.values(this.frameAnimations).forEach((frames) => frames?.forEach((t) => t.destroy(true)));
+    const bgTexture = this.background.texture;
     this.root.destroy({ children: true });
-    this.bonusBgTexture?.then((t) => t.destroy(true)).catch(() => {});
+    if (bgTexture !== Texture.EMPTY) bgTexture.destroy(true);
   }
 }

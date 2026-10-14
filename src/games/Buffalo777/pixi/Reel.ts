@@ -1,4 +1,5 @@
-import { AnimatedSprite, BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { AnimatedSprite, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { drawSoftRect } from "../../shared/pixi/softGlow";
 import { AnimatedGIF } from "@pixi/gif";
 import { BuffaloSymbol } from "../api";
 import { FILL_CELL_SYMBOLS, WIN_FRAME_CONTENT_RECT, WIN_FRAME_LOOP_START, WIN_FRAME_NO_GLOW, WIN_FRAME_SPEED } from "./symbols";
@@ -485,17 +486,17 @@ export class Reel {
     // blurred edges meet with margin, not just a hairline touch.
     const glowHorizontalOutset = this.columnGapPx > 0 ? this.columnGapPx / 2 + 3 : 6;
 
-    // Soft blurred backdrop for a diffuse glow...
-    const backdrop = new Graphics();
-    backdrop.roundRect(
+    // Soft feathered backdrop for a diffuse glow (stacked translucent rects, not a BlurFilter —
+    // no filter render targets held in GPU memory, no extra pass every frame)...
+    const backdrop = drawSoftRect(
+      new Graphics(),
       -glowHorizontalOutset,
       -6,
       this.cellWidth + glowHorizontalOutset * 2,
       this.middleRowHeight + 12,
-      12
+      0xffb300,
+      18
     );
-    backdrop.fill({ color: 0xffb300 });
-    backdrop.filters = [new BlurFilter({ strength: 18 })];
 
     // ...plus a crisp pulsing border on top, so it reads clearly even against the light reel background.
     const border = new Graphics();
@@ -538,10 +539,17 @@ export class Reel {
       this.glowGraphics = null;
     }
     if (this.activeWinAnimation) {
-      this.activeWinAnimation.mask = null;
-      this.activeWinAnimation.parent?.removeChild(this.activeWinAnimation);
-      this.activeWinAnimation.destroy();
+      const anim = this.activeWinAnimation;
+      const frames = anim instanceof AnimatedSprite ? (anim.textures as Texture[]) : null;
+      anim.mask = null;
+      anim.parent?.removeChild(anim);
+      anim.destroy();
       this.activeWinAnimation = null;
+      // Free the frames' GPU copies — a win animation is ~20-130 frames, and once played they'd
+      // otherwise all stay uploaded. The decoded images stay in memory, so the next win with
+      // this symbol just re-uploads them (any reel still playing them re-uploads on its next
+      // frame too).
+      frames?.forEach((t) => t.source.unload());
     }
     if (this.activeWinAnimationMask) {
       this.activeWinAnimationMask.parent?.removeChild(this.activeWinAnimationMask);

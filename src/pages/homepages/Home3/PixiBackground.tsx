@@ -26,6 +26,7 @@ export function PixiBackground({ className = "" }: { className?: string }) {
         resizeTo: host!,
         backgroundAlpha: 0,
         antialias: true,
+        powerPreference: "low-power",
       });
 
       if (destroyed) {

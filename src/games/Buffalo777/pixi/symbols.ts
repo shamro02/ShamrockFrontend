@@ -27,21 +27,15 @@ export const FILL_CELL_SYMBOLS: Partial<Record<BuffaloSymbol, true>> = {
 
 /** Symbols with a bonus win animation — plays in place of the static image on the payline
  * cell when that symbol lands as part of a win. Add more here as more .gifs are provided. */
-const WIN_GIF_FILES: Partial<Record<BuffaloSymbol, string>> = {
-  QUEEN: "Q.gif",
-  SINGLE_BAR: "SingleBar.gif",
-  DOUBLE_BAR: "DoubleBar.gif",
-  TRIPLE_BAR: "TripleBar.gif",
-  COIN: "coin.gif",
-};
+const WIN_GIF_FILES: Partial<Record<BuffaloSymbol, string>> = {};
 
-/** Symbols whose bonus win animation is a numbered sequence of PNG frames (1.png, 2.png, ...)
+/** Symbols whose bonus win animation is a numbered sequence of WebP frames (1.webp, 2.webp, ...)
  * in its own folder, played as a PIXI.AnimatedSprite instead of a decoded .gif — add more here
  * as more frame sets are provided. Takes priority over WIN_GIF_FILES for the same symbol. */
 type FrameSetSpec = {
   dir: string;
   frameCount: number;
-  /** File name for 0-based frame index `i` — defaults to `${i + 1}.png`. */
+  /** File name for 0-based frame index `i` — defaults to `${i + 1}.webp`. */
   fileName?: (i: number) => string;
 };
 
@@ -50,6 +44,14 @@ const WIN_FRAME_SETS: Partial<Record<BuffaloSymbol, FrameSetSpec>> = {
   JACK: { dir: "J symbole sprite", frameCount: 20 },
   KING: { dir: "K symbole sprite", frameCount: 23 },
   BULL: { dir: "bull", frameCount: 70, fileName: (i) => `bull_${String(i).padStart(5, "0")}.webp` },
+  QUEEN: { dir: "Q symbol sprite", frameCount: 130, fileName: (i) => `Q_${String(i).padStart(3, "0")}.webp` },
+  SINGLE_BAR: { dir: "SingleBar", frameCount: 79, fileName: (i) => `SingleBar_${String(i).padStart(3, "0")}.webp` },
+  DOUBLE_BAR: { dir: "DoubleBar", frameCount: 41, fileName: (i) => `DoubleBar_${String(i).padStart(3, "0")}.webp` },
+  TRIPLE_BAR: { dir: "TripleBar", frameCount: 35, fileName: (i) => `TripleBar_${String(i).padStart(3, "0")}.webp` },
+  // Spinning 3D A generated from A.webp in the K/J style (36 frames = one full turn).
+  ACE: { dir: "ASpin", frameCount: 36, fileName: (i) => `ASpin_${String(i).padStart(3, "0")}.webp` },
+  // Spinning coin generated from Coin.webp (36 frames = one full turn, loops seamlessly).
+  COIN: { dir: "coinSpin", frameCount: 36, fileName: (i) => `coinSpin_${String(i).padStart(3, "0")}.webp` },
 };
 
 /** Symbols whose frame animation plays once from frame 0 as an intro, then loops only from this
@@ -58,12 +60,15 @@ export const WIN_FRAME_LOOP_START: Partial<Record<BuffaloSymbol, number>> = {
   BULL: 20,
 };
 
+/** Bull frames were downscaled from 1080px to 512px — WIN_FRAME_CONTENT_RECT below is in 1080px units. */
+const BULL_FRAME_SCALE = 512 / 1080;
+
 /** Source-pixel rect of the gold card inside each frame (frames are padded squares with the card
  * offset right/bottom and horns sticking out above it). When set, the animation is scaled so this
  * card — not the whole padded frame — fills the reel column, and it's left unmasked so the horns
  * can pop out above the payline row instead of being clipped. */
 export const WIN_FRAME_CONTENT_RECT: Partial<Record<BuffaloSymbol, { x: number; y: number; w: number; h: number }>> = {
-  BULL: { x: 94, y: 187, w: 935, h: 888 },
+  BULL: { x: 94 * BULL_FRAME_SCALE, y: 187 * BULL_FRAME_SCALE, w: 935 * BULL_FRAME_SCALE, h: 888 * BULL_FRAME_SCALE },
 };
 
 /** Symbols whose win animation shows without the yellow glow backdrop/pulsing border. */
@@ -74,6 +79,14 @@ export const WIN_FRAME_NO_GLOW: Partial<Record<BuffaloSymbol, true>> = {
 /** Per-symbol AnimatedSprite speed override (default 0.2 in Reel.ts). */
 export const WIN_FRAME_SPEED: Partial<Record<BuffaloSymbol, number>> = {
   BULL: 0.4,
+  // These five replaced 30fps .gifs — 0.5 plays them at the same 30fps (0.5 × 60fps ticker).
+  QUEEN: 0.5,
+  SINGLE_BAR: 0.5,
+  DOUBLE_BAR: 0.5,
+  TRIPLE_BAR: 0.5,
+  COIN: 0.5,
+  // 36 frames at 18fps ≈ 2s per turn, about the same pace as the K/J/10 sprites.
+  ACE: 0.3,
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -137,15 +150,13 @@ export async function loadSymbolTextures(): Promise<Record<BuffaloSymbol, Textur
   return Object.fromEntries(entries) as Record<BuffaloSymbol, Texture>;
 }
 
-export async function loadBackgroundTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/bg.webp`);
-  return Texture.from(img);
+export function loadBackgroundImage(): Promise<HTMLImageElement> {
+  return loadImage(`${ASSET_BASE}/bg.webp`);
 }
 
 /** Background shown for the whole Gold Coin free spins bonus (same layout as bg.webp). */
-export async function loadBonusBackgroundTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/BonusSpinBg.webp`);
-  return Texture.from(img);
+export function loadBonusBackgroundImage(): Promise<HTMLImageElement> {
+  return loadImage(`${ASSET_BASE}/BonusSpinBg.webp`);
 }
 
 /** Decoded (but not playing) template `AnimatedGIF` per symbol that has a win animation —
@@ -177,7 +188,7 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<BuffaloSymb
 async function loadFrameSet({ dir, frameCount, fileName }: FrameSetSpec): Promise<Texture[]> {
   return Promise.all(
     Array.from({ length: frameCount }, async (_, i) => {
-      const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.png`}`);
+      const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.webp`}`);
       return Texture.from(img);
     })
   );

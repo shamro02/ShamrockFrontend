@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, useCallback, CSSProperties } from "react";
 import { Application } from "pixi.js";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Buffalo777Scene";
+import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Buffalo777Scene";
 import {
   getBuffalo777Config,
   spinRequest,
@@ -11,13 +12,15 @@ import {
   PayoutRow,
   BONUS_FREE_SPINS,
 } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { BullsStampede, preloadBullsRunFrames } from "./BullsStampede";
 import { InfoScreen } from "./InfoScreen";
+import { GameMenu, BUFFALO_MENU_THEME } from "../shared/GameMenu";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { useJackpot } from "../shared/jackpot/useJackpot";
+import { JackpotBar } from "../shared/jackpot/JackpotBar";
+import { JackpotPending } from "../shared/jackpot/jackpotApi";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -32,6 +35,10 @@ const BONUS_MEGA_WIN_BET_MULTIPLE = 4;
  * still short going into the last free spin, that spin is guaranteed to cover the difference. */
 const BONUS_MIN_WIN_BET_MULTIPLE = 2;
 const WINNING_BOARD_URL = "/symbols/buffalo777/winningBoard.jpg";
+/** Jackpot result sequence on the winning board: the tier win and the bonus win each show this
+ * long (or until tapped), then the total stays until tapped. */
+const JACKPOT_STEP_MS = 2800;
+const BOARD_COUNT_UP_MS = 1200;
 
 const COIN_IMAGE_URL = "/symbols/buffalo777/Coin.webp";
 /** Gold coins raining over the winning board (loops until the board is tapped). */
@@ -42,7 +49,6 @@ const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 const BG_MUSIC_URL = "/Sound/atlasaudio-game-game-music-576637.mp3";
 
 const BUTTON_IMAGES = {
-  home: "/symbols/buffalo777/Home Button Buffalo777.webp",
   minus: "/symbols/buffalo777/Minus Button Buffalo777.webp",
   plus: "/symbols/buffalo777/Plus Button Buffalo777.webp",
   setting: "/symbols/buffalo777/Setting Button Buffalo777.webp",
@@ -76,6 +82,8 @@ export function Buffalo777Game() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<Buffalo777ConfigResponse | null>(null);
@@ -85,10 +93,9 @@ export function Buffalo777Game() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -97,9 +104,18 @@ export function Buffalo777Game() {
   const [muted, setMuted] = useState(false);
   const [turbo, setTurbo] = useState(false);
   const [freeSpinsLeft, setFreeSpinsLeft] = useState<number | null>(null);
-  const [bonusBoard, setBonusBoard] = useState<{ title: "BIG WIN" | "MEGA WIN"; amount: number } | null>(null);
+  /** The winning board: `from` is where the amount counts up from; `autoCloseMs` closes it by
+   * itself (a tap still closes it sooner); without it, it stays until tapped. */
+  const [bonusBoard, setBonusBoard] = useState<{
+    title: string;
+    amount: number;
+    from: number;
+    highlight: boolean;
+    autoCloseMs?: number;
+  } | null>(null);
   const bonusBoardCloseRef = useRef<(() => void) | null>(null);
   const [showStampede, setShowStampede] = useState(false);
+  const { info: jackpotInfo, takePending: takeJackpotHit, claim: claimJackpot } = useJackpot("buffalo-777", { canDeliver: true });
   const stampedeDoneRef = useRef<(() => void) | null>(null);
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
@@ -125,13 +141,14 @@ export function Buffalo777Game() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
       })
       .then(async () => {
@@ -178,8 +195,25 @@ export function Buffalo777Game() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: it's 1672x941 in design
+  // space but CSS-scaled by fitScale, so on most screens a full-size backing buffer is mostly
+  // pixels the browser throws away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale) * RENDER_QUALITY;
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+      sceneRef.current?.setBackgroundResolution(resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -199,8 +233,27 @@ export function Buffalo777Game() {
 
   /** Gold Coin bonus: the coin animation plays on the payline, the herd stampedes across the
    * bottom, the background switches to BonusSpinBg, then BONUS_FREE_SPINS spins run on their own
-   * at the triggering bet (no bet deducted). Ends on the winning board with the bonus total. */
-  const runFreeSpinsBonus = async (balanceAtStart: number) => {
+   * at the triggering bet (no bet deducted). Ends on the winning board with the bonus total.
+   * When `jackpotHit` is set (the bonus was forced for a jackpot), the jackpot is claimed and
+   * credited on top of the free spins' own wins, and the board shows tier win → bonus win →
+   * total. */
+  /** Shows the winning board and resolves when it's tapped (or auto-closes). */
+  const showBoard = (board: NonNullable<typeof bonusBoard>) =>
+    new Promise<void>((resolve) => {
+      let timer: number | null = null;
+      const close = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        if (bonusBoardCloseRef.current !== close) return;
+        bonusBoardCloseRef.current = null;
+        setBonusBoard(null);
+        resolve();
+      };
+      bonusBoardCloseRef.current = close;
+      setBonusBoard(board);
+      if (board.autoCloseMs) timer = window.setTimeout(close, board.autoCloseMs);
+    });
+
+  const runFreeSpinsBonus = async (balanceAtStart: number, jackpotHit: JackpotPending | null) => {
     const scene = sceneRef.current;
     if (!scene) return;
 
@@ -259,16 +312,25 @@ export function Buffalo777Game() {
     }
     setFreeSpinsLeft(0);
 
-    const title = bonusTotal < betAmount * BONUS_MEGA_WIN_BET_MULTIPLE ? "BIG WIN" : "MEGA WIN";
-    sound.playCelebration(title);
-    setBonusBoard({ title, amount: bonusTotal });
-    await new Promise<void>((resolve) => {
-      bonusBoardCloseRef.current = () => {
-        bonusBoardCloseRef.current = null;
-        setBonusBoard(null);
-        resolve();
-      };
-    });
+    // A forced jackpot bonus is paid first, so the board can show it: "MINI WIN" (or MAJOR /
+    // MEGA / JACKPOT), then "BONUS WIN", then "TOTAL WIN" counting up from the jackpot to the
+    // sum. If the payout fails (it then waits for an admin retry), only the bonus board shows.
+    const paid = jackpotHit ? await claimJackpot(jackpotHit.hitId) : null;
+    if (paid) {
+      balance = Math.round((balance + paid.amount) * 100) / 100;
+      setBalance(balance);
+      const total = Math.round((paid.amount + bonusTotal) * 100) / 100;
+      sound.playCelebration("JACKPOT");
+      await showBoard({ title: `${paid.label.toUpperCase()} WIN`, amount: paid.amount, from: 0, highlight: true, autoCloseMs: JACKPOT_STEP_MS });
+      sound.playWinChime();
+      await showBoard({ title: "BONUS WIN", amount: bonusTotal, from: 0, highlight: false, autoCloseMs: JACKPOT_STEP_MS });
+      sound.playCelebration("MEGA WIN");
+      await showBoard({ title: "TOTAL WIN", amount: total, from: paid.amount, highlight: true });
+    } else {
+      const title = bonusTotal < betAmount * BONUS_MEGA_WIN_BET_MULTIPLE ? "BIG WIN" : "MEGA WIN";
+      sound.playCelebration(title);
+      await showBoard({ title, amount: bonusTotal, from: bonusTotal, highlight: title === "MEGA WIN" });
+    }
 
     await clearWinGlow();
     sceneRef.current?.setWinGlow(false);
@@ -300,8 +362,11 @@ export function Buffalo777Game() {
     }
     if (!sceneRef.current) return;
 
+    // A jackpot hit that's ready for this player forces the free spins bonus on this spin.
+    const jackpotHit = takeJackpotHit();
+
     try {
-      const result = await spinRequest(betAmount);
+      const result = await spinRequest(betAmount, false, 0, jackpotHit !== null);
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
@@ -321,22 +386,25 @@ export function Buffalo777Game() {
         tier: result.tier,
       }).catch(() => {});
 
-      if (result.winAmount > 0) {
+      // The glow is what plays the payline symbol's win animation — including the 3x Gold Coin
+      // animation before the bonus, which also runs when a jackpot forces the bonus (that
+      // trigger spin pays 0, so it can't rely on winAmount alone).
+      if (result.winAmount > 0 || result.bonusTriggered) {
         sceneRef.current.setWinGlow(true);
         winGlowActiveRef.current = true;
         winGlowStartRef.current = Date.now();
-
+      }
+      if (result.winAmount > 0) {
         const ladderSymbol = result.winTierKey ? TIER_KEY_TO_LADDER_SYMBOL[result.winTierKey] : undefined;
         if (ladderSymbol) sceneRef.current.playCoinFall(ladderSymbol);
       }
 
       if (result.bonusTriggered) {
         sound.playWinChime();
-        await runFreeSpinsBonus(newBalance);
-      } else if (result.tier) {
-        sound.playCelebration(result.tier);
-        setCelebration({ tier: result.tier, winAmount: result.winAmount });
+        await runFreeSpinsBonus(newBalance, jackpotHit);
       } else if (result.winAmount > 0) {
+        // Every win (BIG/MEGA/JACKPOT tiers included — there's no full-screen celebration in
+        // this game) gets the plain chime.
         sound.playWinChime();
       }
     } catch (err) {
@@ -347,15 +415,15 @@ export function Buffalo777Game() {
     } finally {
       setSpinning(false);
     }
-  }, [betAmount, spinning, user, setBalance, turbo]);
+  }, [betAmount, spinning, user, setBalance, turbo, takeJackpotHit]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || showInfo) return;
+    if (!autoplay || spinning || !ready || showInfo || recordsOpen) return;
     const id = window.setTimeout(() => {
       runSpin();
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, showInfo, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, recordsOpen, runSpin]);
 
   // Keep the ladder's win-value readouts in sync with the current bet.
   useEffect(() => {
@@ -383,21 +451,7 @@ export function Buffalo777Game() {
         transformOrigin: "top left",
       }}
     >
-      {/* Home sits on the pre-drawn badge baked into bg.webp's own art, top-left corner. */}
-      <div
-        className="absolute z-10"
-        style={{ left: 52, top: 52, width: 70, height: 70, transform: "translate(-50%, -50%)" }}
-      >
-        <Link
-          to={GAME_EXIT_PATH}
-          aria-label="Home"
-          className="block h-[40px] w-[40px] transition-transform duration-100 ease-out active:scale-90"
-        >
-          <img src={BUTTON_IMAGES.home} alt="Home" className="h-full w-full select-none object-contain" draggable={false} />
-        </Link>
-      </div>
-
-      <div className="relative mt-1 overflow-hidden rounded-lg">
+      <div className="relative overflow-hidden rounded-lg">
         <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
         {!ready && (
           <div className="absolute inset-0 flex items-center justify-center bg-amber-950 text-amber-300/70">
@@ -417,23 +471,9 @@ export function Buffalo777Game() {
        * art (gear/minus/plus/win-panel/turbo/auto/spin) — absolute, in canvas pixels
        * (CANVAS_WIDTH x CANVAS_HEIGHT = 1672x941), centered on each element via
        * translate(-50%, -50%). First-pass estimate read off the art; tune by eye as needed,
-       * same convention as Buffalo777Scene.ts's own LADDER_POSITIONS. Mute has no slot in this
-       * art (not part of the original design) so it lives in the top-right corner instead,
-       * clear of everything else.
+       * same convention as Buffalo777Scene.ts's own LADDER_POSITIONS. Home and sound on/off
+       * live in the menu opened from the settings button (see GameMenu).
        */}
-      <div className="absolute z-10" style={{ right: 16, top: 16 }}>
-        <CtrlButton
-          onClick={() => {
-            sound.resumeAudio();
-            setMuted(sound.toggleMuted());
-          }}
-          active={muted}
-          ariaLabel={muted ? "Unmute" : "Mute"}
-          className="h-10 w-10"
-        >
-          <SoundIcon muted={muted} />
-        </CtrlButton>
-      </div>
 
       {/* Warm amber-to-dark-wood gradient bar grounding the whole control row — bg.webp's own
        * art here is just open sky/desert fading to sand, with no distinct control-bar shape
@@ -453,8 +493,23 @@ export function Buffalo777Game() {
       />
 
       <div className="absolute" style={{ left: 49, top: 880, width: 84, height: 74, transform: "translate(-50%, -50%)" }}>
-        <ImgButton onClick={() => setShowInfo(true)} active={showInfo} src={BUTTON_IMAGES.setting} alt="Game rules and information" className="h-full w-full" />
+        <ImgButton onClick={() => setShowMenu((v) => !v)} active={showMenu} src={BUTTON_IMAGES.setting} alt="Menu" className="h-full w-full" />
       </div>
+
+      {/* Menu that opens from the settings button: Home, sound on/off, game info. */}
+      {showMenu && (
+        <GameMenu
+          theme={BUFFALO_MENU_THEME}
+          muted={muted}
+          onToggleSound={() => {
+            sound.resumeAudio();
+            setMuted(sound.toggleMuted());
+          }}
+          onInfo={() => setShowInfo(true)}
+          onClose={() => setShowMenu(false)}
+          style={{ left: 4, bottom: CANVAS_HEIGHT - 836 }}
+        />
+      )}
 
       <div
         className="absolute flex flex-col items-center justify-center leading-tight rounded-xl border"
@@ -544,7 +599,7 @@ export function Buffalo777Game() {
         />
       </div>
 
-      <div className="absolute" style={{ left: 1534, top: 878, width: 245, height: 105, transform: "translate(-50%, -50%)" }}>
+      <div className="absolute" style={{ left: 1409, top: 834, width: 245, height: 105, transform: "translate(-50%, -50%)," }}>
         <ImgButton
           onClick={() => runSpin()}
           disabled={!ready || spinning}
@@ -555,13 +610,17 @@ export function Buffalo777Game() {
         />
       </div>
 
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <JackpotBar info={jackpotInfo} onRecordsOpenChange={setRecordsOpen} />
+
       {/* Free spins remaining — beside BonusSpinBg's own "FREE 10 GAMES" title. */}
       {freeSpinsLeft !== null && (
         <div
           className="absolute z-10 flex items-center gap-2 rounded-xl border px-5 py-2"
           style={{
             left: 1190,
-            top: 58,
+            // Drops below the jackpot bar when it's showing.
+            top: jackpotInfo?.inPool ? 108 : 58,
             transform: "translate(-50%, -50%)",
             background: "linear-gradient(180deg, rgba(122,72,24,0.92), rgba(52,27,8,0.95))",
             borderColor: "rgba(255,205,110,0.6)",
@@ -585,7 +644,8 @@ export function Buffalo777Game() {
         />
       )}
 
-      {/* End-of-bonus result on the wooden winning board — stays (with coins raining) until tapped. */}
+      {/* End-of-bonus result on the wooden winning board (with coins raining) — a jackpot shows
+       * tier win → bonus win → total win on it in turn. */}
       {bonusBoard && (
         <div
           className="absolute inset-0 z-20 flex items-center justify-center bg-black/55"
@@ -594,6 +654,8 @@ export function Buffalo777Game() {
           tabIndex={0}
         >
           <div
+            // Re-keyed per step so each one pops in again.
+            key={bonusBoard.title}
             className="relative flex flex-col items-center justify-center gap-6"
             style={{
               width: 690,
@@ -613,10 +675,11 @@ export function Buffalo777Game() {
                
             </div>
             <div
-              className="text-8xl font-black uppercase"
+              // Longer titles ("JACKPOT WIN", "TOTAL WIN") step down so they fit the board.
+              className={`${bonusBoard.title.length > 8 ? "text-7xl" : "text-8xl"} whitespace-nowrap font-black uppercase`}
               style={{
                 animation: "buffaloWinPulse 1.2s ease-in-out infinite",
-                color: bonusBoard.title === "MEGA WIN" ? "#ffd23f" : "#fff1b8",
+                color: bonusBoard.highlight ? "#ffd23f" : "#fff1b8",
                 WebkitTextStroke: "3px #5a2a06",
                 textShadow: "0 5px 0 #5a2a06, 0 10px 18px rgba(0,0,0,0.45)",
               }}
@@ -632,21 +695,19 @@ export function Buffalo777Game() {
                 animation: "buffaloWinPulse 1.2s ease-in-out 0.15s infinite",
               }}
             >
-              {bonusBoard.amount.toFixed(2)}
+              <BoardAmount from={bonusBoard.from} to={bonusBoard.amount} />
             </div>
             <div className="text-lg font-bold uppercase tracking-wide text-amber-900/70">Tap to continue</div>
           </div>
           <CoinRain />
         </div>
       )}
+
     </div>
     </div>
 
     {showInfo && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
 
-    {celebration && (
-      <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-    )}
 
     {showLoadingScreen && (
       <LoadingScreen
@@ -666,6 +727,27 @@ export function Buffalo777Game() {
 
 /** Gold coins falling from the top of the screen to the bottom, on a loop, for as long as it's
  * mounted — each coin gets its own random column, size, speed, start delay and spin. */
+/** The board's amount, counting up from `from` to `to` (ease-out) when the step appears. */
+function BoardAmount({ from, to }: { from: number; to: number }) {
+  const [shown, setShown] = useState(from);
+  useEffect(() => {
+    if (to <= from) {
+      setShown(to);
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / BOARD_COUNT_UP_MS);
+      setShown(from + (to - from) * (1 - (1 - t) ** 3));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [from, to]);
+  return <>{shown.toFixed(2)}</>;
+}
+
 function CoinRain() {
   const coins = useMemo(
     () =>
@@ -746,76 +828,5 @@ function ImgButton({
     >
       <img src={src} alt={alt} className="z-10 h-full w-full select-none object-contain" draggable={false} />
     </button>
-  );
-}
-
-/**
- * A physical, "pressable" 3D button: a solid drop-shadow ledge beneath it gives it real
- * thickness, and clicking collapses that ledge while nudging the button down into it — the
- * classic skeuomorphic push-button illusion, used for every round control (info/mute/bet/
- * turbo/auto) and the SPIN button.
- */
-function CtrlButton({
-  onClick,
-  active = false,
-  disabled = false,
-  ariaLabel,
-  className = "",
-  children,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const ledge = active ? "#92400e" : "#0a0a0a";
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-full border-2 bg-gradient-to-b transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${
-        active
-          ? "border-amber-800 from-amber-200 via-amber-400 to-amber-600"
-          : "border-black/70 from-white via-neutral-100 to-neutral-300"
-      } ${className}`}
-      style={{
-        boxShadow: `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`,
-      }}
-      onMouseDown={(e) => {
-        e.currentTarget.style.boxShadow = `0 0px 0 ${ledge}, 0 1px 2px rgba(0,0,0,0.4), inset 0 3px 6px rgba(0,0,0,0.4)`;
-      }}
-      onMouseUp={(e) => {
-        e.currentTarget.style.boxShadow = `0 4px 0 ${ledge}, 0 7px 10px rgba(0,0,0,0.5), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow = `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`;
-      }}
-    >
-      {/* Glossy highlight — a soft light streak across the top half, like a domed cap. */}
-      <span
-        className="pointer-events-none absolute inset-x-[16%] top-[9%] h-[36%] rounded-full bg-white/55"
-        style={{ filter: "blur(2px)" }}
-      />
-      {children}
-    </button>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
   );
 }

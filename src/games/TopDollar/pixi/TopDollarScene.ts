@@ -1,7 +1,8 @@
 import { Application, BlurFilter, Container, FillGradient, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { ReelResult } from "../api";
-import { loadSymbolTextures, loadBottomScreenTexture, loadTopScreenTexture, loadNoteBundleTexture } from "./symbols";
-import { Reel } from "./Reel";
+import { loadSymbolTextures, loadBottomScreenImage, loadTopScreenImage, loadNoteBundleTexture } from "./symbols";
+import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
+import { Reel, SYMBOL_ICON_SCALE, SYMBOL_PADDING, WIN_PULSE_PEAK } from "./Reel";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -133,6 +134,20 @@ const SCROLL_DURATION_MS = 2000;
 const GLOW_PAD = 26;
 const GLOW_BLUR_STRENGTH = 20;
 
+/** Largest scale a bundle container reaches (chase highlight 1.14, wobble peak 1.17). */
+const BUNDLE_MAX_SCALE = 1.17;
+/** Symbol art's own size — every file in symbols.ts's SYMBOL_FILES is 500x500. */
+const SYMBOL_ART_SIZE = 500;
+/** notes.png's own native width. */
+const NOTE_ART_WIDTH = 1754;
+
+/** Texture scale (≤ 1 of the art's own size) for art drawn at most `drawnPx` wide in design
+ * px — sized for a backing resolution of at least 1, so it's never softer than the full art was
+ * at the default resolution, and matches it exactly on higher-DPI backings. */
+function artScale(drawnPx: number, artPx: number, resolution: number): number {
+  return Math.min(1, (drawnPx * Math.max(1, resolution)) / artPx);
+}
+
 export class TopDollarScene {
   private reels: Reel[] = [];
   /** Scrolls between showing the bottom screen (y = -CANVAS_HEIGHT) and the top screen
@@ -157,16 +172,27 @@ export class TopDollarScene {
   private activeWobbleCancels: Map<number, () => void> = new Map();
   private betValueText!: Text;
   private winValueText!: Text;
+  /** Both background screens keep their decoded image so setBackgroundResolution can rebuild
+   * their textures at the canvas's current backing resolution. */
+  private backgrounds: { sprite: Sprite; image: HTMLImageElement; scale: number }[];
 
   private constructor(
     app: Application,
-    bottomBg: Sprite,
-    topBg: Sprite,
+    bottomImage: HTMLImageElement,
+    topImage: HTMLImageElement,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
     noteTexture: Texture
   ) {
     this.camera = new Container();
     app.stage.addChild(this.camera);
+
+    const bottomBg = new Sprite(Texture.EMPTY);
+    const topBg = new Sprite(Texture.EMPTY);
+    this.backgrounds = [
+      { sprite: bottomBg, image: bottomImage, scale: 0 },
+      { sprite: topBg, image: topImage, scale: 0 },
+    ];
+    this.setBackgroundResolution(app.renderer.resolution);
 
     const bottomScreen = new Container();
     bottomScreen.y = CANVAS_HEIGHT;
@@ -343,7 +369,9 @@ export class TopDollarScene {
         .roundRect(-GLOW_PAD, -GLOW_PAD, NOTE_WIDTH + GLOW_PAD * 2, NOTE_HEIGHT + GLOW_PAD * 2, 24)
         .fill({ color: spot.colorLight });
       glow.filters = [new BlurFilter({ strength: GLOW_BLUR_STRENGTH })];
-      glow.alpha = 0;
+      // Hidden while unlit, so its blur filter isn't run (or its render targets held) for all
+      // 10 bundles every frame — see setGlowAlpha.
+      this.setGlowAlpha(glow, 0);
       container.addChild(glow);
       this.bundleGlows.push(glow);
 
@@ -405,7 +433,13 @@ export class TopDollarScene {
     if (!container || !glow) return;
     container.scale.set(active ? 1.14 : 1);
     container.rotation = 0;
-    glow.alpha = active ? 0.6 : 0;
+    this.setGlowAlpha(glow, active ? 0.6 : 0);
+  }
+
+  /** Sets a bundle glow's alpha, hiding it entirely at 0 (see buildBonusBundles). */
+  private setGlowAlpha(glow: Graphics, alpha: number): void {
+    glow.alpha = alpha;
+    glow.visible = alpha > 0;
   }
 
   /** Locks a bundle in as "picked": an infinite scale/rotation/glow wobble loop that keeps
@@ -416,6 +450,7 @@ export class TopDollarScene {
     const container = this.bundleContainers[index];
     const glow = this.bundleGlows[index];
     if (!container || !glow) return;
+    glow.visible = true;
     const start = performance.now();
     let rafId = 0;
     const tick = (now: number) => {
@@ -442,7 +477,7 @@ export class TopDollarScene {
         container.scale.set(1);
         container.rotation = 0;
       }
-      if (glow) glow.alpha = 0;
+      if (glow) this.setGlowAlpha(glow, 0);
     }
     this.activeWobbleCancels.clear();
   }
@@ -556,23 +591,38 @@ export class TopDollarScene {
     }
   }
 
+  /** (Re)builds both background textures at the canvas's backing resolution — at a backing
+   * resolution below the art's own size, a full-size texture is mostly wasted GPU memory. Call
+   * after changing the renderer's resolution. */
+  setBackgroundResolution(resolution: number): void {
+    for (const bg of this.backgrounds) {
+      const scale = Math.min(1, (resolution * CANVAS_WIDTH) / bg.image.naturalWidth);
+      if (Math.abs(scale - bg.scale) < 0.01) continue;
+      bg.scale = scale;
+      const old = bg.sprite.texture;
+      bg.sprite.texture = makeScaledTexture(bg.image, scale);
+      bg.sprite.width = CANVAS_WIDTH;
+      bg.sprite.height = CANVAS_HEIGHT;
+      if (old && old !== Texture.EMPTY) old.destroy(true);
+    }
+  }
+
   static async create(app: Application): Promise<TopDollarScene> {
-    const [bottomTex, topTex, textures, noteTexture] = await Promise.all([
-      loadBottomScreenTexture(),
-      loadTopScreenTexture(),
-      loadSymbolTextures(),
-      loadNoteBundleTexture(),
+    const resolution = app.renderer.resolution;
+    // Largest a symbol is ever drawn: fit inside its cell, times Reel's icon scale and its
+    // win-highlight pulse peak.
+    const symbolFit = Math.min(CELL_WIDTH - SYMBOL_PADDING * 2, CELL_HEIGHT - SYMBOL_PADDING * 2);
+    const symbolDrawnPx = symbolFit * SYMBOL_ICON_SCALE * WIN_PULSE_PEAK;
+    const [bottomImage, topImage, textures, noteTexture] = await Promise.all([
+      loadBottomScreenImage(),
+      loadTopScreenImage(),
+      loadSymbolTextures(artScale(symbolDrawnPx, SYMBOL_ART_SIZE, resolution)),
+      loadNoteBundleTexture(artScale(NOTE_WIDTH * BUNDLE_MAX_SCALE, NOTE_ART_WIDTH, resolution)),
       // Make sure Digital-7 is actually loaded before the BET/WIN Text objects are created —
       // otherwise the first paint can briefly fall back to the default font.
       document.fonts.load(`${READOUT_FONT_SIZE}px Digital-7`),
     ]);
-    const bottomBg = new Sprite(bottomTex);
-    bottomBg.width = CANVAS_WIDTH;
-    bottomBg.height = CANVAS_HEIGHT;
-    const topBg = new Sprite(topTex);
-    topBg.width = CANVAS_WIDTH;
-    topBg.height = CANVAS_HEIGHT;
-    return new TopDollarScene(app, bottomBg, topBg, textures, noteTexture);
+    return new TopDollarScene(app, bottomImage, topImage, textures, noteTexture);
   }
 
   /** Spins all 3 reels and lands on the given result. Resolves once every reel has stopped.
