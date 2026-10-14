@@ -12,6 +12,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import SlotControlBar from "../shared/SlotControlBar";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -230,6 +231,9 @@ export function FiveXRewindGame() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="5x-rewind" />
+
       <img
         src={BG_GIF_URL}
         alt=""

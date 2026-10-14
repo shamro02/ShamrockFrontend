@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
-import { Link } from "react-router-dom";
+import { Menu } from "lucide-react";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -23,8 +23,9 @@ import { FreeGamesIntro, FreeGamesBigWin } from "./FreeGamesOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
@@ -76,6 +77,7 @@ export function Fruity777Game() {
   const [autoplay, setAutoplay] = useState(false);
   const [fastSpin, setFastSpin] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const winEffectActiveRef = useRef(false);
   const winEffectStartRef = useRef(0);
 
@@ -341,14 +343,10 @@ export function Fruity777Game() {
             transformOrigin: "top left",
           }}
         >
-          <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
-            <Link
-              to={GAME_EXIT_PATH}
-              className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-              aria-label="Home"
-            >
-              <HomeIcon size={26} />
-            </Link>
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="fruity-777" />
+
+          <div className="absolute top-0 z-10 flex w-full items-center justify-center px-3 py-2">
             {inFreeGames && (
               <div className="flex items-center gap-4 rounded-full bg-black/80 border-2 border-amber-400 px-6 py-2 text-amber-300 font-black text-2xl tracking-wide">
                 <span>FREE SPINS</span>
@@ -383,25 +381,10 @@ export function Fruity777Game() {
           <div className="f7-console-wrap absolute bottom-0 z-10 w-full px-5">
             <div className="f7-deck">
               <div className="flex h-full items-center gap-5 px-7">
-                <div className="flex items-center gap-4">
-                  <ConsoleKey tone="blue" size={78} ariaLabel="Game rules and information" onClick={() => setShowInfo(true)}>
-                    <span className="text-[44px] font-black italic leading-none text-[#d9d9d9]" style={{ fontFamily: "Georgia, serif", textShadow: "0 2px 2px rgba(0,0,0,.99)" }}>
-                      i
-                    </span>
-                  </ConsoleKey>
-                  <ConsoleKey
-                    tone="chrome"
-                    size={78}
-                    on={muted}
-                    ariaLabel={muted ? "Unmute" : "Mute"}
-                    onClick={() => {
-                      sound.resumeAudio();
-                      setMuted(sound.toggleMuted());
-                    }}
-                  >
-                    <SoundIcon muted={muted} />
-                  </ConsoleKey>
-                </div>
+                {/* Opens the menu: Home, sound on/off, game info. */}
+                <ConsoleKey tone="blue" size={78} on={showMenu} ariaLabel="Menu" onClick={() => setShowMenu((v) => !v)}>
+                  <Menu size={42} strokeWidth={3} className="text-white" style={{ filter: "drop-shadow(0 2px 1px rgba(0,0,0,.9))" }} />
+                </ConsoleKey>
 
                 <LcdDisplay label="Credit" value={(user?.balance ?? 0).toFixed(2)} color="#7dd3fc" className="w-[270px]" />
 
@@ -474,6 +457,20 @@ export function Fruity777Game() {
             </div>
             <div className="f7-deck-front" />
           </div>
+
+          {showMenu && (
+            <GameMenu
+              theme={FRUITY_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {
+                sound.resumeAudio();
+                setMuted(sound.toggleMuted());
+              }}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              style={{ left: 38, bottom: 166 }}
+            />
+          )}
 
           {showInfo && (
             <InfoScreen
@@ -987,15 +984,6 @@ function InfoScreen({
 // Icons
 // ------------------------------------------------------------------------------------------
 
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 function MinusPlusIcon({ plus }: { plus: boolean }) {
   return (
     <svg width="30" height="30" viewBox="0 0 24 24" stroke="#1f1b2b" strokeWidth="4" strokeLinecap="round">
@@ -1020,22 +1008,6 @@ function AutoIcon({ spinning = false, size = 32 }: { spinning?: boolean; size?: 
       <path d="M4 4v4h4" />
       <path d="M4 13a8 8 0 0 0 14.3 4.9" />
       <path d="M20 20v-4h-4" />
-    </svg>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#1f1b2b" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="#1f1b2b" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
     </svg>
   );
 }

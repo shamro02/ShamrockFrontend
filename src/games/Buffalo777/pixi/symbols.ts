@@ -46,9 +46,12 @@ const WIN_FRAME_SETS: Partial<Record<BuffaloSymbol, FrameSetSpec>> = {
   BULL: { dir: "bull", frameCount: 70, fileName: (i) => `bull_${String(i).padStart(5, "0")}.webp` },
   QUEEN: { dir: "Q symbol sprite", frameCount: 130, fileName: (i) => `Q_${String(i).padStart(3, "0")}.webp` },
   SINGLE_BAR: { dir: "SingleBar", frameCount: 79, fileName: (i) => `SingleBar_${String(i).padStart(3, "0")}.webp` },
-  DOUBLE_BAR: { dir: "DoubleBar", frameCount: 79, fileName: (i) => `DoubleBar_${String(i).padStart(3, "0")}.webp` },
+  DOUBLE_BAR: { dir: "DoubleBar", frameCount: 41, fileName: (i) => `DoubleBar_${String(i).padStart(3, "0")}.webp` },
   TRIPLE_BAR: { dir: "TripleBar", frameCount: 35, fileName: (i) => `TripleBar_${String(i).padStart(3, "0")}.webp` },
-  COIN: { dir: "coin", frameCount: 57, fileName: (i) => `coin_${String(i).padStart(3, "0")}.webp` },
+  // Spinning 3D A generated from A.webp in the K/J style (36 frames = one full turn).
+  ACE: { dir: "ASpin", frameCount: 36, fileName: (i) => `ASpin_${String(i).padStart(3, "0")}.webp` },
+  // Spinning coin generated from Coin.webp (36 frames = one full turn, loops seamlessly).
+  COIN: { dir: "coinSpin", frameCount: 36, fileName: (i) => `coinSpin_${String(i).padStart(3, "0")}.webp` },
 };
 
 /** Symbols whose frame animation plays once from frame 0 as an intro, then loops only from this
@@ -82,6 +85,8 @@ export const WIN_FRAME_SPEED: Partial<Record<BuffaloSymbol, number>> = {
   DOUBLE_BAR: 0.5,
   TRIPLE_BAR: 0.5,
   COIN: 0.5,
+  // 36 frames at 18fps ≈ 2s per turn, about the same pace as the K/J/10 sprites.
+  ACE: 0.3,
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -145,15 +150,13 @@ export async function loadSymbolTextures(): Promise<Record<BuffaloSymbol, Textur
   return Object.fromEntries(entries) as Record<BuffaloSymbol, Texture>;
 }
 
-export async function loadBackgroundTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/bg.webp`);
-  return Texture.from(img);
+export function loadBackgroundImage(): Promise<HTMLImageElement> {
+  return loadImage(`${ASSET_BASE}/bg.webp`);
 }
 
 /** Background shown for the whole Gold Coin free spins bonus (same layout as bg.webp). */
-export async function loadBonusBackgroundTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/BonusSpinBg.webp`);
-  return Texture.from(img);
+export function loadBonusBackgroundImage(): Promise<HTMLImageElement> {
+  return loadImage(`${ASSET_BASE}/BonusSpinBg.webp`);
 }
 
 /** Decoded (but not playing) template `AnimatedGIF` per symbol that has a win animation —

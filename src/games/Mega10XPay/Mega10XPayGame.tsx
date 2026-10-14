@@ -13,6 +13,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/what-s-next-nick-petrov-main-version-48836-02-22.mp3";
@@ -223,6 +224,9 @@ export function Mega10XPayGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="mega-10x-pay" />
+
           {/* Top bar — back pill + coin balance readout, distinct pill/LCD styling from every
               other game's control bar (per user request for a different controller UI). */}
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">

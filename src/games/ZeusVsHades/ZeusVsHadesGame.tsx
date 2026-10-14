@@ -24,6 +24,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
 const START_BG_URL = "/symbols/zeusVsHades/bgStart.gif";
@@ -357,6 +358,9 @@ export function ZeusVsHadesGame() {
             fontFamily: FONT,
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="zeus-vs-hades" />
+
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
           {bigWinActive && (

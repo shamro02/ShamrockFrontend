@@ -15,6 +15,7 @@ import GameController from "../shared/GameController";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/mondamusic-retro-arcade-game-music-512837.mp3";
@@ -241,6 +242,9 @@ export function CashMachineGame() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="cash-machine" />
+
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
         <Link
           to={GAME_EXIT_PATH}

@@ -12,6 +12,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_URL = "/symbols/vegasHit/bg.gif";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 const REEL_SPIN_SOUND_URL = "/Sound/mixkit-arcade-slot-machine-wheel-1933.wav";
@@ -305,6 +306,9 @@ export function VegasHitsGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="vegas-hits" />
+
           <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-between px-14 py-8">

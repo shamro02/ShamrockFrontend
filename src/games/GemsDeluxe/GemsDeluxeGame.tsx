@@ -21,6 +21,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
  * bonus trigger (see runSpin). */
@@ -381,6 +382,9 @@ export function GemsDeluxeGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="gems-deluxe" />
+
           <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
             <Link
               to={GAME_EXIT_PATH}

@@ -4,10 +4,9 @@ import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Crazy777Scene";
+import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Crazy777Scene";
 import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse } from "./api";
 import { InfoScreen } from "./InfoScreen";
-import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
 import { useFitScale } from "../shared/useFitScale";
@@ -16,6 +15,7 @@ import * as sound from "../shared/sound/soundEngine";
 import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -56,9 +56,6 @@ export function Crazy777Game() {
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -98,7 +95,7 @@ export function Crazy777Game() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
-        resolution: fitResolution(fitScaleRef.current),
+        resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
       })
       .then(async () => {
@@ -165,7 +162,7 @@ export function Crazy777Game() {
     const id = window.setTimeout(() => {
       const app = appRef.current;
       if (!app) return;
-      const resolution = fitResolution(fitScale);
+      const resolution = fitResolution(fitScale) * RENDER_QUALITY;
       if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
       app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
       sceneRef.current?.setBackgroundResolution(resolution);
@@ -257,13 +254,10 @@ export function Crazy777Game() {
           setRespinsRemaining((r) => r + result.respinsAwarded);
         }
 
-        if (result.tier) {
-          sound.playCelebration(result.tier);
-          setCelebration({ tier: result.tier, winAmount: result.winAmount });
-          setWinAmount(result.winAmount);
-        } else if (result.winAmount > 0) {
+        if (result.winAmount > 0) {
           sound.playWinChime();
-          // Plain win: the WIN box number is held back until the floating count-up popup
+          // Every win (BIG/MEGA/JACKPOT tiers included — there's no full-screen celebration in
+          // this game): the WIN box number is held back until the floating count-up popup
           // finishes dropping into it — SimpleWinPopup's onComplete sets it then.
           simpleWinIdRef.current += 1;
           setSimpleWinPopup({ id: simpleWinIdRef.current, amount: result.winAmount });
@@ -283,13 +277,12 @@ export function Crazy777Game() {
     [betAmount, spinning, user, setBalance, turbo]
   );
 
-  // Auto-continue while respins remain. Held off while the win celebration overlay is
-  // showing so the bonus round doesn't start spinning underneath it.
+  // Auto-continue while respins remain.
   useEffect(() => {
-    if (!inRespins || spinning || !ready || celebration) return;
+    if (!inRespins || spinning || !ready) return;
     const id = window.setTimeout(() => runSpin(true), 900);
     return () => window.clearTimeout(id);
-  }, [inRespins, spinning, ready, celebration, runSpin]);
+  }, [inRespins, spinning, ready, runSpin]);
 
   // Reset the respin tally once the bonus round ends.
   useEffect(() => {
@@ -341,6 +334,9 @@ export function Crazy777Game() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="crazy-777" />
+
       <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
         <Link
           to={GAME_EXIT_PATH}
@@ -446,9 +442,6 @@ export function Crazy777Game() {
 
     {showPaytable && config && <InfoScreen bet={inRespins ? lockedBetRef.current : betAmount} onClose={() => setShowPaytable(false)} />}
 
-    {celebration && (
-      <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-    )}
 
     {showLoadingScreen && (
       <LoadingScreen

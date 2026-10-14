@@ -2,7 +2,12 @@ import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { TopDollarSymbol } from "../api";
 
 const FILLER_COUNT = 28;
-const SYMBOL_PADDING = 5;
+export const SYMBOL_PADDING = 5;
+/** Symbol size relative to fitting inside its cell (see buildCell). */
+export const SYMBOL_ICON_SCALE = 2.5;
+/** Peak of playWinHighlight's scale pulse (1.16 + 0.08) — TopDollarScene sizes symbol textures
+ * for this, so the pulse never stretches a symbol past its texture's own pixels. */
+export const WIN_PULSE_PEAK = 1.24;
 /** The win-highlight glow is a blurred box-shadow-style halo behind a winning symbol (same
  * technique as the bonus board's selected-bundle glow — see TopDollarScene's GLOW_PAD/
  * GLOW_BLUR_STRENGTH), plus a scale pulse on the symbol sprite itself. */
@@ -76,7 +81,7 @@ export class Reel {
     sprite.anchor.set(0.5);
     const maxW = this.cellWidth - SYMBOL_PADDING * 2;
     const maxH = this.cellHeight - SYMBOL_PADDING * 2;
-    const scale = Math.min(maxW / sprite.texture.width, maxH / sprite.texture.height) * 2.5;
+    const scale = Math.min(maxW / sprite.texture.width, maxH / sprite.texture.height) * SYMBOL_ICON_SCALE;
     sprite.scale.set(scale);
     sprite.x = this.cellWidth / 2;
     sprite.y = this.cellHeight / 2;

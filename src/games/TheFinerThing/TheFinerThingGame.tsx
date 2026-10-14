@@ -25,6 +25,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 /** Design space = bg.png / freespinBg.png's own pixel size; every overlay below (reel canvas,
  * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
  * art, and the whole card is then CSS-scaled to fit the viewport (see useFitScale). */
@@ -540,6 +541,9 @@ export function TheFinerThingGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="the-finer-thing" />
+
           {/* Cabinet art — both layers always mounted (so the free-games swap never flashes while
               the second image loads), cross-faded by opacity. */}
           <img src={BG_SRC} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />

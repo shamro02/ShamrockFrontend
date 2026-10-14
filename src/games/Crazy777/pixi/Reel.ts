@@ -1,8 +1,8 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
-import { drawSoftRect } from "./softGlow";
+import { drawSoftRect } from "../../shared/pixi/softGlow";
 
 const FILLER_COUNT = 18;
-const SYMBOL_PADDING = 1;
+export const SYMBOL_PADDING = 1;
 const GLOW_PULSE_PERIOD_MS = 520;
 /** Skew applied to the above/below rows (radians) so they read as curving away around a
  * cylindrical wheel — the middle/payline row stays perfectly flat/front-facing. */

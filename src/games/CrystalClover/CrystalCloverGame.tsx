@@ -13,6 +13,7 @@ import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -247,6 +248,9 @@ export function CrystalCloverGame() {
             transformOrigin: "top left",
           }}
         >
+
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="crystal-clover" />
 
           {/* Row 1: home button */}
           <div className="z-10 w-full flex items-center justify-start px-4 py-3">

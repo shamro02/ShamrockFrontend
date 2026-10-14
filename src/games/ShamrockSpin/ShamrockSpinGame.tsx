@@ -15,6 +15,7 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
@@ -284,6 +285,9 @@ export function ShamrockSpinGame() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="shamrock-spin" />
+
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
         <Link
           to={GAME_EXIT_PATH}

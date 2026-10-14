@@ -23,6 +23,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
@@ -535,6 +536,9 @@ export function LifeOfLuxuryGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="life-of-luxury" />
+
           {/* Header */}
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">

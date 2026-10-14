@@ -1,8 +1,9 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { CrazySymbol, SpecialSymbol, PayoutRow, SpecialPayoutRow } from "../api";
-import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage, makeBackgroundTexture } from "./symbols";
-import { drawSoftRect } from "./softGlow";
-import { Reel } from "./Reel";
+import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage } from "./symbols";
+import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
+import { drawSoftRect } from "../../shared/pixi/softGlow";
+import { Reel, SYMBOL_PADDING } from "./Reel";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -32,8 +33,32 @@ const WINDOW_HEIGHT = (WINDOW_BOTTOM_FRAC - WINDOW_TOP_FRAC) * CANVAS_HEIGHT;
 export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_COUNT;
 export const CELL_HEIGHT = WINDOW_HEIGHT / VISIBLE_ROWS;
 
+const SPECIAL_WIDTH = (SPECIAL_RIGHT_FRAC - SPECIAL_LEFT_FRAC) * CANVAS_WIDTH;
 const SPECIAL_HEIGHT = (SPECIAL_BOTTOM_FRAC - SPECIAL_TOP_FRAC) * CANVAS_HEIGHT;
 export const SPECIAL_CELL_HEIGHT = SPECIAL_HEIGHT / VISIBLE_ROWS;
+
+/** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen
+ * pixel size (see Crazy777Game's fitResolution use), and every texture — background and
+ * symbols — is sized to match. 1 = pixel-exact; lower = less GPU memory, slightly softer art. */
+export const RENDER_QUALITY = 0.85;
+
+/** Icon-size multipliers passed to Reel (see its constructor) — also used to size each
+ * symbol's texture to how big it's actually drawn. */
+const LINE_SYMBOL_SCALE = 1.3;
+const SPECIAL_SYMBOL_SCALE = 2;
+// singleDollar.png's artwork fills its own canvas more tightly than its siblings, so it
+// renders oversized once fit-scaled to the cell like the others — shrink it specifically.
+const SPECIAL_SCALE_OVERRIDES: Partial<Record<SpecialSymbol, number>> = { DOLLAR_PLUS: 2 };
+/** Reel's win-glow pulse grows the payline symbol by up to 9%. */
+const WIN_PULSE_GROWTH = 1.09;
+
+/** Texture scale for art drawn fit inside a `cellW`x`cellH` cell at `iconScale` — the largest
+ * it's ever drawn in design px, times RENDER_QUALITY (textures are sized for a backing
+ * resolution of up to 1; higher-DPI backings just sample them a little softer). */
+function symbolTextureScale(img: HTMLImageElement, cellW: number, cellH: number, iconScale: number): number {
+  const fit = Math.min((cellW - SYMBOL_PADDING * 2) / img.naturalWidth, (cellH - SYMBOL_PADDING * 2) / img.naturalHeight);
+  return Math.min(1, fit * iconScale * WIN_PULSE_GROWTH * RENDER_QUALITY);
+}
 
 /** Fractional (x, y) center of each LCD readout baked into bg.png's paytable ladder —
  * measured this session via a pixel grid overlaid on the actual art. First-pass estimate;
@@ -131,7 +156,7 @@ export class Crazy777Scene {
       reelWindow.addChild(mask);
       reelWindow.mask = mask;
 
-      const reel = new Reel<CrazySymbol>(textures, CELL_WIDTH, CELL_HEIGHT);
+      const reel = new Reel<CrazySymbol>(textures, CELL_WIDTH, CELL_HEIGHT, {}, LINE_SYMBOL_SCALE);
       reelWindow.addChild(reel.container);
 
       const idleTarget: [CrazySymbol, CrazySymbol, CrazySymbol] = ["SEVEN_LOW", "SINGLE_BAR", "DOUBLE_BAR"];
@@ -159,16 +184,12 @@ export class Crazy777Scene {
     specialWindow.addChild(specialAreaGlow);
     this.specialAreaGlow = specialAreaGlow;
 
-    // singleDollar.png's artwork fills its own canvas more tightly than its siblings, so it
-    // renders oversized once fit-scaled to the cell like the others — shrink it specifically.
-    // The 1.5 base below (vs. the other reels' default 1.25, see Reel.ts) makes every icon on
-    // this reel bigger.
     this.specialReel = new Reel<SpecialSymbol>(
       specialTextures,
       specialWidth,
       SPECIAL_CELL_HEIGHT,
-      { DOLLAR_PLUS: 2 },
-      2
+      SPECIAL_SCALE_OVERRIDES,
+      SPECIAL_SYMBOL_SCALE
     );
     specialWindow.addChild(this.specialReel.container);
     this.specialReel.showStatic(["MULT_2X", "RESPIN", "MULT_5X"]);
@@ -270,15 +291,16 @@ export class Crazy777Scene {
     }
   }
 
-  /** (Re)builds the background texture at the canvas's backing resolution — the art is
-   * 1672x941, so at a backing resolution under 1 a full-size texture is mostly wasted GPU memory.
+  /** (Re)builds the background texture at the canvas's backing resolution — at a backing
+   * resolution below the art's own size, a full-size texture is mostly wasted GPU memory.
    * Call after changing the renderer's resolution. */
   setBackgroundResolution(resolution: number): void {
-    const scale = Math.min(resolution, 1);
+    // Relative to the file's own size, which may be smaller than the 1672-wide design space.
+    const scale = Math.min(1, (resolution * CANVAS_WIDTH) / this.backgroundImage.naturalWidth);
     if (Math.abs(scale - this.backgroundResolution) < 0.01) return;
     this.backgroundResolution = scale;
     const old = this.background.texture;
-    this.background.texture = makeBackgroundTexture(this.backgroundImage, scale);
+    this.background.texture = makeScaledTexture(this.backgroundImage, scale);
     this.background.width = CANVAS_WIDTH;
     this.background.height = CANVAS_HEIGHT;
     if (old && old !== Texture.EMPTY) old.destroy(true);
@@ -287,8 +309,10 @@ export class Crazy777Scene {
   static async create(app: Application): Promise<Crazy777Scene> {
     const [backgroundImage, textures, specialTextures] = await Promise.all([
       loadBackgroundImage(),
-      loadSymbolTextures(),
-      loadSpecialSymbolTextures(),
+      loadSymbolTextures((_, img) => symbolTextureScale(img, CELL_WIDTH, CELL_HEIGHT, LINE_SYMBOL_SCALE)),
+      loadSpecialSymbolTextures((symbol, img) =>
+        symbolTextureScale(img, SPECIAL_WIDTH, SPECIAL_CELL_HEIGHT, SPECIAL_SCALE_OVERRIDES[symbol] ?? SPECIAL_SYMBOL_SCALE)
+      ),
       // Make sure Digital-7 is actually loaded before the ladder's LCD Text objects are
       // created — otherwise the first paint can briefly fall back to the default font.
       document.fonts.load("40px Digital-7"),

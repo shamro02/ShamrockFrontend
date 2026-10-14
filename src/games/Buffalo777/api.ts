@@ -17,6 +17,7 @@
  */
 
 import { apiClient } from "../../api/client";
+import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
 
 export type BuffaloSymbol =
   | "TEN"
@@ -309,9 +310,17 @@ export const FORCE_COIN_BONUS = false;
 /** Weighted-random pick of one tier by frequencyPercent — reads the admin's saved tier table
  * fresh on every call, so a change saved from the "Buffalo RTP" admin tab takes effect on the
  * very next spin. */
-function rollTier(freeSpin: boolean, minMultiplier = 0): TierRow {
+function rollTier(freeSpin: boolean, minMultiplier = 0, forceBonus = false): TierRow {
+  const configTiers = getBuffaloRtpConfig().tiers;
+  if (forceBonus && !freeSpin) {
+    const coin = configTiers.find((t) => t.key === "coin");
+    if (coin) return coin;
+  }
+  // While this game is in the jackpot pool, the base game gives up the pool's contribution %.
+  const jackpotScale = getJackpotRtpScale("buffalo-777", computeBuffaloRtpPercent(configTiers));
+  const liveTiers = jackpotScale < 1 ? rescaleBuffaloTiers(configTiers, jackpotScale) : configTiers;
   // Coins can't retrigger the bonus during free spins — the coin tier is left out of the draw.
-  let tiers = getBuffaloRtpConfig().tiers.filter((t) => !freeSpin || t.key !== "coin");
+  let tiers = liveTiers.filter((t) => !freeSpin || t.key !== "coin");
   if (minMultiplier > 0) {
     // Guaranteed win: only winning tiers paying at least minMultiplier stay in the draw (still
     // weighted by frequency, so the smallest qualifying win is by far the most likely).
@@ -346,12 +355,18 @@ function rollTier(freeSpin: boolean, minMultiplier = 0): TierRow {
  * kept as an async function purely so call sites can keep using `await spinRequest(...)`
  * unchanged. */
 /** `minWinAmount` > 0 guarantees this spin wins at least that much (used to make sure the free
- * spins bonus pays out its minimum). */
-export async function spinRequest(betAmount: number, freeSpin = false, minWinAmount = 0): Promise<SpinResponse> {
+ * spins bonus pays out its minimum). `forceBonus` lands 3x Gold Coin to start the free spins for a
+ * jackpot hit — that trigger line pays nothing itself, since the jackpot is the prize. */
+export async function spinRequest(
+  betAmount: number,
+  freeSpin = false,
+  minWinAmount = 0,
+  forceBonus = false
+): Promise<SpinResponse> {
   const minMultiplier = minWinAmount > 0 && betAmount > 0 ? minWinAmount / betAmount : 0;
-  const tier = rollTier(freeSpin, minMultiplier);
+  const tier = rollTier(freeSpin, minMultiplier, forceBonus);
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
-  const multiplier = tier.key === "loss" ? 0 : (tier.payoutMultiplier ?? 0);
+  const multiplier = tier.key === "loss" || (forceBonus && !freeSpin) ? 0 : (tier.payoutMultiplier ?? 0);
   const winAmount = Math.round(multiplier * betAmount * 100) / 100;
   const reels = lineSymbols.map((mid) => [randomSymbol(), mid, randomSymbol()]) as [
     BuffaloSymbol,

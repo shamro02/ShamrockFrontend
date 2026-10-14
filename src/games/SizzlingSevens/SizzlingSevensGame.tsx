@@ -13,6 +13,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_URL = "/symbols/sizzling7s/bg.webp";
 const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3";
 /** How long an auto-played free spin stays continuously "spinning" before it lands on its own
@@ -363,6 +364,9 @@ export function SizzlingSevensGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="sizzling-7s" />
+
           <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">

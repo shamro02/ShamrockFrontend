@@ -1,5 +1,6 @@
 import { Texture } from "pixi.js";
 import { CrazySymbol, SpecialSymbol } from "../api";
+import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
 
 // Note: the actual asset folder on disk is spelled "carzy777" (not "crazy777").
 const ASSET_BASE = "/symbols/carzy777";
@@ -30,38 +31,28 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function loadSymbolTextures(): Promise<Record<CrazySymbol, Texture>> {
+/** Picks the texture scale (≤ 1 of the art's own size) for one symbol's image — lets the
+ * scene size each texture to what's actually drawn on screen instead of uploading full art. */
+export type TextureScaleFor<S extends string> = (symbol: S, img: HTMLImageElement) => number;
+
+async function loadScaledTextures<S extends string>(files: Record<S, string>, scaleFor: TextureScaleFor<S>): Promise<Record<S, Texture>> {
   const entries = await Promise.all(
-    (Object.entries(SYMBOL_FILES) as [CrazySymbol, string][]).map(
-      async ([symbol, file]) => [symbol, await Texture.from(await loadImage(`${ASSET_BASE}/${file}`))] as const
-    )
+    (Object.entries(files) as [S, string][]).map(async ([symbol, file]) => {
+      const img = await loadImage(`${ASSET_BASE}/${file}`);
+      return [symbol, makeScaledTexture(img, scaleFor(symbol, img))] as const;
+    })
   );
-  return Object.fromEntries(entries) as Record<CrazySymbol, Texture>;
+  return Object.fromEntries(entries) as Record<S, Texture>;
 }
 
-export async function loadSpecialSymbolTextures(): Promise<Record<SpecialSymbol, Texture>> {
-  const entries = await Promise.all(
-    (Object.entries(SPECIAL_SYMBOL_FILES) as [SpecialSymbol, string][]).map(
-      async ([symbol, file]) => [symbol, await Texture.from(await loadImage(`${ASSET_BASE}/${file}`))] as const
-    )
-  );
-  return Object.fromEntries(entries) as Record<SpecialSymbol, Texture>;
+export function loadSymbolTextures(scaleFor: TextureScaleFor<CrazySymbol>): Promise<Record<CrazySymbol, Texture>> {
+  return loadScaledTextures(SYMBOL_FILES, scaleFor);
+}
+
+export function loadSpecialSymbolTextures(scaleFor: TextureScaleFor<SpecialSymbol>): Promise<Record<SpecialSymbol, Texture>> {
+  return loadScaledTextures(SPECIAL_SYMBOL_FILES, scaleFor);
 }
 
 export function loadBackgroundImage(): Promise<HTMLImageElement> {
   return loadImage(`${ASSET_BASE}/bg.webp`);
-}
-
-/** Background texture at `scale` of the art's own size (1 = full size). Below 1 it's drawn
- * through a canvas first, so only the smaller copy is ever uploaded to the GPU. */
-export function makeBackgroundTexture(img: HTMLImageElement, scale: number): Texture {
-  if (scale >= 1) return Texture.from(img);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return Texture.from(img);
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return Texture.from(canvas);
 }
