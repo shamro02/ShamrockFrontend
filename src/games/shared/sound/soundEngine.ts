@@ -21,9 +21,24 @@ function getContext(): AudioContext {
     masterGain.gain.value = MASTER_VOLUME;
     masterGain.connect(audioCtx.destination);
   }
-  if (audioCtx.state === "suspended") audioCtx.resume();
+  // Stays paused while the tab is in the background (see the visibilitychange handler below),
+  // even if something tries to play a sound meanwhile.
+  if (audioCtx.state === "suspended" && !document.hidden) audioCtx.resume();
   return audioCtx;
 }
+
+// Pauses all game audio (music and effects) while the tab is hidden — switched away from or
+// minimized — and picks it back up automatically when the player returns.
+document.addEventListener("visibilitychange", () => {
+  if (!audioCtx) return;
+  if (document.hidden) {
+    audioCtx.suspend().catch(() => {});
+    streamingMusic?.pause();
+  } else {
+    audioCtx.resume().catch(() => {});
+    if (streamingMusic?.paused) streamingMusic.play().catch(() => {});
+  }
+});
 
 /** Resumes (or lazily creates) the shared AudioContext. Must be called synchronously from
  * within a real click/tap handler, before any `await` — background music now starts from
@@ -32,6 +47,9 @@ function getContext(): AudioContext {
  * like this resumes it from an actual click. */
 export function resumeAudio(): void {
   getContext();
+  // A streamed track started outside a click (see startStreamingMusic) can be blocked by the
+  // autoplay policy — retry it from this real gesture.
+  if (streamingMusic?.paused) streamingMusic.play().catch(() => {});
 }
 
 export function isMuted(): boolean {
@@ -257,6 +275,9 @@ let musicGain: GainNode | null = null;
 const musicBufferCache = new Map<string, AudioBuffer>();
 const musicBufferPromiseCache = new Map<string, Promise<AudioBuffer>>();
 let musicSource: AudioBufferSourceNode | null = null;
+/** The <audio> element behind startStreamingMusic, routed through musicGain like a buffer track. */
+let streamingMusic: HTMLAudioElement | null = null;
+let streamingMusicNode: MediaElementAudioSourceNode | null = null;
 let musicToken = 0;
 
 function loadMusicBuffer(ctx: AudioContext, url: string, trimEndSeconds?: number): Promise<AudioBuffer> {
@@ -324,8 +345,44 @@ export function startBackgroundMusic(url: string, trimEndSeconds?: number): void
   });
 }
 
+/**
+ * Same as startBackgroundMusic (same volume, mute and stop), but streams the file through an
+ * <audio> element instead of decoding it whole. A decoded track is raw PCM — a 3-minute song is
+ * ~65 MB held for as long as it plays — while streaming only keeps a small buffer. The one
+ * difference: an <audio> loop can have a tiny gap at the loop point, and there's no
+ * `trimEndSeconds`.
+ */
+export function startStreamingMusic(url: string): void {
+  stopBackgroundMusic();
+  const ctx = getContext();
+
+  if (!musicGain) {
+    musicGain = ctx.createGain();
+    musicGain.gain.value = MUSIC_VOLUME;
+    musicGain.connect(masterGain!);
+  }
+
+  const audio = new Audio(url);
+  audio.loop = true;
+  audio.preload = "auto";
+  streamingMusicNode = ctx.createMediaElementSource(audio);
+  streamingMusicNode.connect(musicGain);
+  streamingMusic = audio;
+  // Rejected when no click has happened yet — resumeAudio() retries from the next one.
+  audio.play().catch(() => {});
+}
+
 export function stopBackgroundMusic(): void {
   musicToken++;
+  if (streamingMusic) {
+    streamingMusic.pause();
+    // Drops the element's buffered audio so it can be freed.
+    streamingMusic.removeAttribute("src");
+    streamingMusic.load();
+    streamingMusicNode?.disconnect();
+    streamingMusic = null;
+    streamingMusicNode = null;
+  }
   if (!musicSource) return;
   try {
     musicSource.stop();

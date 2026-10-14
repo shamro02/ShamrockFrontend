@@ -456,6 +456,12 @@ export class Reel {
     return this.stripHolder.y + this.restY(row);
   }
 
+  /** The symbol row `row` currently shows, or null for a blank slot / nothing there. */
+  getRowSymbol(row: number): Cell {
+    const cell = this.visibleCells[row];
+    return cell ? cellSymbol(cell) : null;
+  }
+
   /** Hides (or restores) row `row`'s own static sprite. The win overlay is only ~50% opaque,
    * so without this the original PNG still shows through it, dimmed, around/behind the
    * detached gif highlight Scene.ts draws on top (see buildWinVisual) — this is what actually

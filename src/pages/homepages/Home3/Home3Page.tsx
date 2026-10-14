@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
 import { HOME_IMAGES } from "../shared/images";
@@ -6,7 +7,9 @@ import { GamingFooter } from "./GamingFooter";
 import { HeroSection } from "./HeroSection";
 import { PromoGrid } from "./PromoGrid";
 import { GameSection } from "./GameSection";
-import { popularGames } from "./data";
+import { PopularGame } from "./data";
+import { useVisibleLobbyGames } from "../../../api/lobbyApi";
+import { GAME_THUMBNAILS } from "../../../games/thumbnails";
 
 /** Ported from GameFun's /new-home — a modular "premium gaming" dashboard layout (hero +
  * promo cards, a Popular Games carousel, its own purple/gold palette). Wired to this app's own
@@ -14,6 +17,21 @@ import { popularGames } from "./data";
 export function Home3Page() {
   const { requireAuth } = useHomeAuthActions();
   const deposit = requireAuth();
+  // The live lobby list — the admin's Lobby Games page controls which cards show and their badges.
+  const lobbyGames = useVisibleLobbyGames();
+  const popularGames = useMemo<PopularGame[]>(
+    () =>
+      lobbyGames.map(({ game, tag }) => ({
+        id: game.slug,
+        title: game.name,
+        image: GAME_THUMBNAILS[game.slug],
+        gradient: game.thumbnailGradient,
+        icon: game.icon,
+        badge: tag,
+        comingSoon: game.status === "coming-soon",
+      })),
+    [lobbyGames]
+  );
 
   return (
     <div className="flex min-h-screen flex-col font-ui text-slate-100">

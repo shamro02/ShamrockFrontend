@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   LuChevronDown,
@@ -17,7 +17,8 @@ import { initialsOf } from "../shared/initials";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../Home1/SplashScreen";
 import { HOME_IMAGES } from "../shared/images";
-import { CATEGORIES, gameRegistry, type GameCategory } from "../../../games/registry";
+import { CATEGORIES, GAME_TAGS, type GameCategory } from "../../../games/registry";
+import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { GAME_THUMBNAILS as THUMBNAILS } from "../../../games/thumbnails";
 
 /* /home2 — "Featured Games" casino lobby: neon header (balance, BUY/DEAL, icon tiles), a
@@ -35,20 +36,23 @@ const CARD_NEON = [
   "border-fuchsia-400 shadow-[0_0_18px_rgba(232,121,249,0.55)]",
 ];
 
-/** Every game in the registry (same list as the "/" lobby). Playable ones link to
+/** The games the admin has switched on (same live list as the "/" lobby). Playable ones link to
  * /games/<slug> — ProtectedRoute sends signed-out players to /login; "coming soon" ones have no
  * game yet and render as locked cards. */
-const GAMES = gameRegistry.map((g, i) => ({
-  slug: g.slug,
-  title: g.name,
-  category: g.category,
-  image: THUMBNAILS[g.slug] as string | undefined,
-  icon: g.icon,
-  gradient: g.thumbnailGradient,
-  comingSoon: g.status === "coming-soon",
-  neon: CARD_NEON[i % CARD_NEON.length],
-}));
-type HomeGame = (typeof GAMES)[number];
+function toHomeGames(lobbyGames: LobbyGameState[]) {
+  return lobbyGames.map(({ game: g, tag }, i) => ({
+    slug: g.slug,
+    title: g.name,
+    category: g.category,
+    tag,
+    image: THUMBNAILS[g.slug] as string | undefined,
+    icon: g.icon,
+    gradient: g.thumbnailGradient,
+    comingSoon: g.status === "coming-soon",
+    neon: CARD_NEON[i % CARD_NEON.length],
+  }));
+}
+type HomeGame = ReturnType<typeof toHomeGames>[number];
 
 /** Dropdown options: the registry's categories, with "Lobby" shown as "All games". */
 const CATEGORY_OPTIONS = CATEGORIES.map((c) => ({ id: c.id, label: c.id === "all" ? "All games" : c.label }));
@@ -93,6 +97,15 @@ function GameCard({ game }: { game: HomeGame }) {
     </span>
   );
 
+  const tagStyle = GAME_TAGS.find((t) => t.id === game.tag);
+  const badge = tagStyle && !game.comingSoon && (
+    <span
+      className={`absolute left-1.5 top-1.5 z-10 rounded-full px-1.5 py-0.5 font-title text-[8px] font-extrabold uppercase tracking-wider shadow-md lg:left-2 lg:top-2 lg:px-2 lg:text-[10px] xl:text-xs ${tagStyle.className}`}
+    >
+      {tagStyle.label}
+    </span>
+  );
+
   const panel = (pill: React.ReactNode) => (
     <div className="shrink-0 bg-gradient-to-b from-[#0d1838] to-[#070d24] px-2 pb-2 pt-1.5 lg:px-3 lg:pb-3 lg:pt-2 xl:px-4 xl:pb-4 xl:pt-3">
       <p className="truncate text-center font-title text-[10px] font-bold uppercase tracking-wide text-white lg:text-sm xl:text-base">
@@ -129,6 +142,7 @@ function GameCard({ game }: { game: HomeGame }) {
     >
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">{art}</div>
+        {badge}
       </div>
       {panel(
         <span className="mx-auto mt-1 flex w-[85%] items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 py-1 font-title text-[10px] font-extrabold text-slate-900 shadow-[0_3px_8px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.6)] lg:mt-1.5 lg:py-1.5 lg:text-sm xl:mt-2 xl:gap-2.5 xl:py-2 xl:text-lg">
@@ -273,7 +287,9 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
 export function Home2Page() {
   const { user, requireAuth, goToDashboard } = useHomeAuthActions();
   const [category, setCategory] = useState<"all" | GameCategory>("all");
-  const games = category === "all" ? GAMES : GAMES.filter((g) => g.category === category);
+  const lobbyGames = useVisibleLobbyGames();
+  const allGames = useMemo(() => toHomeGames(lobbyGames), [lobbyGames]);
+  const games = category === "all" ? allGames : allGames.filter((g) => g.category === category);
 
   /* Same splash screen as /home1 (loading image + gold progress bar, ~3s) before the page shows.
    * Stable callback: SplashScreen restarts its timers whenever onFinish changes identity, so an

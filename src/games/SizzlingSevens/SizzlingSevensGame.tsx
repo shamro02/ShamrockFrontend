@@ -175,7 +175,9 @@ export function SizzlingSevensGame() {
 
       if (result.winAmount > 0) sound.playWinChime();
       const celebrationTier = result.tier ?? (SHOW_EVERY_WIN_AS_BIG_WIN && result.winAmount > 0 ? "BIG WIN" : null);
-      if (celebrationTier) {
+      // During Free Games the banner waits for the round to end and shows its total instead
+      // (see the auto-continue effect below).
+      if (celebrationTier && !isFreeSpin) {
         sound.playCelebration(celebrationTier);
         setBanners((q) => [...q, { kind: "bigWin", winAmount: result.winAmount }]);
       }
@@ -333,7 +335,10 @@ export function SizzlingSevensGame() {
     if (!freeGames || spinning || !ready || banners.length > 0 || showPaytable) return;
     if (freeGames.remaining <= 0) {
       // Round over — show its total in the Big Win banner.
-      if (freeGames.totalWin > 0) setBanners((q) => [...q, { kind: "bigWin", winAmount: freeGames.totalWin }]);
+      if (freeGames.totalWin > 0) {
+        sound.playCelebration("BIG WIN");
+        setBanners((q) => [...q, { kind: "bigWin", winAmount: freeGames.totalWin }]);
+      }
       setFreeGames(null);
       return;
     }
@@ -496,7 +501,7 @@ export function SizzlingSevensGame() {
           onRetry={retryInit}
           onDone={() => {
             setShowLoadingScreen(false);
-            sound.startBackgroundMusic(BG_MUSIC_URL);
+            sound.startStreamingMusic(BG_MUSIC_URL);
           }}
         />
       )}

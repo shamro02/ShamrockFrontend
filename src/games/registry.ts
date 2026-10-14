@@ -26,7 +26,16 @@ import { fishGameMeta } from "./FishGame/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
-export type GameTag = "HOT" | "NEW";
+/** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
+ * LOBBY_TAGS in backEnd/src/models/LobbyGame.ts. */
+export const GAME_TAGS = [
+  { id: "HOT", label: "Hot", className: "bg-red-500 text-white" },
+  { id: "NEW", label: "New", className: "bg-emerald-500 text-white" },
+  { id: "TOP", label: "Top", className: "bg-sky-500 text-white" },
+  { id: "JACKPOT", label: "Jackpot", className: "bg-amber-400 text-slate-900" },
+  { id: "EXCLUSIVE", label: "Exclusive", className: "bg-fuchsia-500 text-white" },
+] as const;
+export type GameTag = (typeof GAME_TAGS)[number]["id"];
 
 export interface GameRegistryEntry {
   slug: string;

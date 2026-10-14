@@ -28,7 +28,7 @@ export function GameSection({ games, viewAll = false }: GameSectionProps) {
         items={games}
         navRef={viewAll ? emblaRef : undefined}
         renderItem={(game) => (
-          <GameCard title={game.title} image={game.image} badge={game.badge} />
+          <GameCard game={game} />
         )}
       />
     </motion.section>

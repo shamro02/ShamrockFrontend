@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, TrendingUp, Users, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge, Fish, Trophy, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Users, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge, Fish, Trophy, LayoutGrid, type LucideIcon } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { useAuth } from "../context/AuthContext";
 
@@ -18,6 +18,7 @@ const NAV: NavItem[] = [
   { to: "/admin/users", label: "Players", icon: Users },
   { to: "/admin/force-outcome", label: "Force Outcome", icon: Zap },
   { to: "/admin/jackpot", label: "Jackpot", icon: Trophy },
+  { to: "/admin/lobby-games", label: "Lobby Games", icon: LayoutGrid },
   { to: "/admin/rtp", label: "RTP Control", icon: Sliders },
   { to: "/admin/buffalo-rtp", label: "Buffalo 777 RTP", icon: Gauge, games: ["buffalo-777"] },
   { to: "/admin/fish-game", label: "Fish Game", icon: Fish, games: ["fish-game"] },

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CATEGORIES, gameRegistry, type GameCategory } from "../games/registry";
+import { CATEGORIES, type GameCategory } from "../games/registry";
+import { useLobbyGames } from "../api/lobbyApi";
 import { Sidebar } from "../components/Sidebar";
 import { TopBar } from "../components/TopBar";
 import { HeroBanner } from "../components/HeroBanner";
@@ -12,9 +13,12 @@ export function HomePage() {
   const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const games = gameRegistry.filter((game) => {
+  const lobbyGames = useLobbyGames();
+
+  const games = lobbyGames.filter(({ game, visible, tag }) => {
+    if (!visible) return false;
     if (category !== "all" && game.category !== category) return false;
-    if (tagFilter !== "all" && game.tag !== tagFilter) return false;
+    if (tagFilter !== "all" && tag !== tagFilter) return false;
     if (search.trim() && !game.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
     return true;
   });
@@ -36,13 +40,13 @@ export function HomePage() {
 
           {games.length > 0 ? (
             <section className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:gap-5">
-              {games.map((game) => (
+              {games.map(({ game, tag }) => (
                 <GameCard
                   key={game.slug}
                   slug={game.slug}
                   name={game.name}
                   description={game.description}
-                  tag={game.tag}
+                  tag={tag ?? undefined}
                   status={game.status}
                   thumbnailGradient={game.thumbnailGradient}
                   icon={game.icon}
