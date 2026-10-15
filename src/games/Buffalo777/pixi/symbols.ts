@@ -1,8 +1,17 @@
 import { Texture } from "pixi.js";
 import { AnimatedGIF } from "@pixi/gif";
 import { BuffaloSymbol } from "../api";
+import { makeFittedTexture } from "../../shared/pixi/scaledTexture";
 
 const ASSET_BASE = "/symbols/buffalo777";
+
+/** GPU-memory knobs: longest side (px) every symbol / win-animation frame texture is shrunk to
+ * on load. A reel cell is ~257 design px and the canvas renders at <= ~0.94x (see RENDER_QUALITY),
+ * so the 500-1080px source art was mostly pixels the GPU held and never showed. The bull's frames
+ * get a bit more because its padded frame is drawn larger than the cell (the card fills it). */
+const SYMBOL_TEXTURE_SIZE = 256;
+const WIN_FRAME_TEXTURE_SIZE = 256;
+const BULL_FRAME_TEXTURE_SIZE = 300;
 
 const SYMBOL_FILES: Record<BuffaloSymbol, string> = {
   TEN: "10.webp",
@@ -60,15 +69,12 @@ export const WIN_FRAME_LOOP_START: Partial<Record<BuffaloSymbol, number>> = {
   BULL: 20,
 };
 
-/** Bull frames were downscaled from 1080px to 512px — WIN_FRAME_CONTENT_RECT below is in 1080px units. */
-const BULL_FRAME_SCALE = 512 / 1080;
-
-/** Source-pixel rect of the gold card inside each frame (frames are padded squares with the card
+/** Rect (as fractions of the frame's width/height, so it holds at any texture size) of the gold card inside each frame (frames are padded squares with the card
  * offset right/bottom and horns sticking out above it). When set, the animation is scaled so this
  * card — not the whole padded frame — fills the reel column, and it's left unmasked so the horns
  * can pop out above the payline row instead of being clipped. */
 export const WIN_FRAME_CONTENT_RECT: Partial<Record<BuffaloSymbol, { x: number; y: number; w: number; h: number }>> = {
-  BULL: { x: 94 * BULL_FRAME_SCALE, y: 187 * BULL_FRAME_SCALE, w: 935 * BULL_FRAME_SCALE, h: 888 * BULL_FRAME_SCALE },
+  BULL: { x: 94 / 1080, y: 187 / 1080, w: 935 / 1080, h: 888 / 1080 },
 };
 
 /** Symbols whose win animation shows without the yellow glow backdrop/pulsing border. */
@@ -105,7 +111,7 @@ async function loadChromaKeyedTexture(url: string, trim = false): Promise<Textur
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
 
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -132,12 +138,12 @@ async function loadChromaKeyedTexture(url: string, trim = false): Promise<Textur
       const trimmed = document.createElement("canvas");
       trimmed.width = maxX - minX + 1;
       trimmed.height = maxY - minY + 1;
-      trimmed.getContext("2d")!.drawImage(canvas, -minX, -minY);
-      return Texture.from(trimmed);
+      trimmed.getContext("2d", { willReadFrequently: true })!.drawImage(canvas, -minX, -minY);
+      return makeFittedTexture(trimmed, SYMBOL_TEXTURE_SIZE);
     }
   }
 
-  return Texture.from(canvas);
+  return makeFittedTexture(canvas, SYMBOL_TEXTURE_SIZE);
 }
 
 export async function loadSymbolTextures(): Promise<Record<BuffaloSymbol, Texture>> {
@@ -185,11 +191,11 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<BuffaloSymb
   return Object.fromEntries(entries.filter(([, template]) => template)) as Partial<Record<BuffaloSymbol, AnimatedGIF>>;
 }
 
-async function loadFrameSet({ dir, frameCount, fileName }: FrameSetSpec): Promise<Texture[]> {
+async function loadFrameSet({ dir, frameCount, fileName }: FrameSetSpec, maxSize: number): Promise<Texture[]> {
   return Promise.all(
     Array.from({ length: frameCount }, async (_, i) => {
       const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.webp`}`);
-      return Texture.from(img);
+      return makeFittedTexture(img, maxSize);
     })
   );
 }
@@ -206,7 +212,8 @@ export async function loadWinFrameAnimations(): Promise<Partial<Record<BuffaloSy
         // (e.g. frameCount drifting out of sync with what's actually in the folder) only drops
         // that one symbol's animation instead of rejecting every symbol's.
         try {
-          return [symbol, await loadFrameSet(spec)] as const;
+          const size = symbol === "BULL" ? BULL_FRAME_TEXTURE_SIZE : WIN_FRAME_TEXTURE_SIZE;
+          return [symbol, await loadFrameSet(spec, size)] as const;
         } catch (err) {
           console.error(`Buffalo777: failed to load win frame animation for ${symbol} (${spec.dir})`, err);
           return [symbol, undefined] as const;

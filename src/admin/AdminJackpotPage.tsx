@@ -324,6 +324,38 @@ function hitStatusText(tier: JackpotTierOverview): { label: string; tone: string
   return { label: `Waiting for ${hit.username ?? "winner"} to play`, tone: "bg-amber-500" };
 }
 
+/** Live time left until a date hit, ticking every second ("2d 03h 14m 05s"), with the full hit
+ * date (year included) underneath. */
+function HitCountdown({ at }: { at: string }) {
+  const target = new Date(at).getTime();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const totalSeconds = Math.max(0, Math.floor((target - now) / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  return (
+    <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-indigo-500">
+        {totalSeconds > 0 ? "Hits in" : "Hit time reached"}
+      </div>
+      <div className="font-mono text-xl font-bold tabular-nums text-indigo-700">
+        {days}d {pad(hours)}h {pad(minutes)}m {pad(seconds)}s
+      </div>
+      <div className="text-[11px] text-indigo-400">
+        {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+      </div>
+    </div>
+  );
+}
+
 /** Pick a player by typing their username or user ID. Read-only when `disabled`. */
 function PlayerSearch({
   users,
@@ -536,6 +568,9 @@ function TierCard({
           {lateWarning && " — won't reach max by the hit time; the winner gets whatever is collected"}
         </div>
       </div>
+
+      {/* Countdown only for tiers with a date hit (Auto tiers hit when full, so there's no time). */}
+      {hit?.trigger === "date" && <HitCountdown at={hit.scheduledAt} />}
 
       <div className="mt-4 flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
         <div>

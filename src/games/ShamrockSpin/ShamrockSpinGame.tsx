@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
-import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { SlotMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SlotMachineScene";
-import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse, WinTierName } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
+import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse } from "./api";
 import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -15,12 +12,9 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
-/** How long the "Free spins complete — won …" message stays up after a bonus round ends. */
-const FREE_SPINS_DONE_MS = 2000;
 
 export function ShamrockSpinGame() {
   const { user, setBalance } = useAuth();
@@ -42,7 +36,6 @@ export function ShamrockSpinGame() {
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
   const [freeSpinCelebration, setFreeSpinCelebration] = useState<{ count: number } | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
@@ -50,11 +43,11 @@ export function ShamrockSpinGame() {
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [muted, setMuted] = useState(false);
-  const pendingCelebrationRef = useRef<{ tier: WinTierName; winAmount: number } | null>(null);
 
   const [freeSpinsRemaining, setFreeSpinsRemaining] = useState(0);
-  const [freeSpinsTotalAwarded, setFreeSpinsTotalAwarded] = useState(0);
+  const freeSpinsTotalAwardedRef = useRef(0);
   const [freeSpinsWinnings, setFreeSpinsWinnings] = useState(0);
+  const [freeSpinsDoneWon, setFreeSpinsDoneWon] = useState<number | null>(null);
   const lockedBetRef = useRef(0);
   const winGlowActiveRef = useRef(false);
 
@@ -76,14 +69,15 @@ export function ShamrockSpinGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
-    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        ...gameRendererOptions(),
+        antialias: false,
+        resolution: 1,
         autoDensity: true,
+        powerPreference: "low-power",
       })
       .then(async () => {
         if (cancelled || !canvasHostRef.current) {
@@ -91,6 +85,7 @@ export function ShamrockSpinGame() {
           return;
         }
         appRef.current = app;
+        app.ticker.maxFPS = 30;
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await SlotMachineScene.create(app);
@@ -129,9 +124,14 @@ export function ShamrockSpinGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
-      releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Full frame rate while a spin is in flight; back to idle cap once it settles. 0 = uncapped.
+  useEffect(() => {
+    const app = appRef.current;
+    if (app) app.ticker.maxFPS = spinning ? 0 : 30;
+  }, [spinning, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -142,7 +142,7 @@ export function ShamrockSpinGame() {
   const runSpin = useCallback(
     async (freeSpin: boolean) => {
       sound.resumeAudio();
-      if (!sceneRef.current || spinning) return;
+      if (!sceneRef.current || spinning || freeSpinsDoneWon !== null) return;
       const stake = freeSpin ? lockedBetRef.current : betAmount;
       if (!freeSpin && (!user || user.balance < stake)) {
         setError("Insufficient balance");
@@ -189,24 +189,15 @@ export function ShamrockSpinGame() {
         if (result.freeSpinsAwarded > 0) {
           sound.playFreeSpinsJingle();
           if (!freeSpin) lockedBetRef.current = betAmount;
-          setFreeSpinsTotalAwarded((total) => {
-            const room = Math.max(maxTotalFreeSpins - total, 0);
-            const addable = Math.min(result.freeSpinsAwarded, room);
-            setFreeSpinsRemaining((r) => r + addable);
-            return total + addable;
-          });
+          const room = Math.max(maxTotalFreeSpins - freeSpinsTotalAwardedRef.current, 0);
+          const addable = Math.min(result.freeSpinsAwarded, room);
+          freeSpinsTotalAwardedRef.current += addable;
+          setFreeSpinsRemaining((r) => r + addable);
           setFreeSpinCelebration({ count: result.freeSpinsAwarded });
         }
 
         if (result.tier) {
           sound.playCelebration(result.tier);
-          // If a free-spin celebration is about to show for this same spin, queue the
-          // win celebration to appear after it's dismissed instead of stacking both overlays.
-          if (result.freeSpinsAwarded > 0) {
-            pendingCelebrationRef.current = { tier: result.tier, winAmount: result.winAmount };
-          } else {
-            setCelebration({ tier: result.tier, winAmount: result.winAmount });
-          }
         } else if (result.winAmount > 0) {
           sound.playWinChime();
         }
@@ -220,7 +211,7 @@ export function ShamrockSpinGame() {
         if (freeSpin) setFreeSpinsRemaining((r) => Math.max(r - 1, 0));
       }
     },
-    [betAmount, spinning, user, setBalance, maxTotalFreeSpins]
+    [betAmount, spinning, user, setBalance, maxTotalFreeSpins, freeSpinsDoneWon]
   );
 
   // Auto-continue while free spins remain. Held off while the free-spin
@@ -238,33 +229,26 @@ export function ShamrockSpinGame() {
     sceneRef.current?.setFreeSpinOverlay(inFreeSpins);
   }, [inFreeSpins]);
 
-  // When the bonus round ends: capture its winnings for the "Free spins complete" message, reset
-  // the round's tallies right away, and show the message for exactly FREE_SPINS_DONE_MS. The timer
-  // is its own — starting the next spin (or autoplay) no longer cancels/extends it, which is what
-  // used to keep the message up for a whole extra spin plus 3s.
-  const [freeSpinsDoneWon, setFreeSpinsDoneWon] = useState<number | null>(null);
+  // When all free spins are completed, display the card showing total amount won.
+  // The card remains visible until the player clicks it, and only then closes.
   const prevInFreeSpins = useRef(inFreeSpins);
-  const freeSpinsDoneTimer = useRef<number>();
   useEffect(() => {
     const ended = prevInFreeSpins.current && !inFreeSpins;
     prevInFreeSpins.current = inFreeSpins;
     if (!ended) return;
     setFreeSpinsDoneWon(freeSpinsWinnings);
-    setFreeSpinsTotalAwarded(0);
+    freeSpinsTotalAwardedRef.current = 0;
     setFreeSpinsWinnings(0);
-    window.clearTimeout(freeSpinsDoneTimer.current);
-    freeSpinsDoneTimer.current = window.setTimeout(() => setFreeSpinsDoneWon(null), FREE_SPINS_DONE_MS);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the round ending only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on round ending only
   }, [inFreeSpins]);
-  useEffect(() => () => window.clearTimeout(freeSpinsDoneTimer.current), []);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inFreeSpins || showInfo) return;
+    if (!autoplay || spinning || !ready || inFreeSpins || showInfo || freeSpinsDoneWon !== null) return;
     const id = window.setTimeout(() => {
       runSpin(false);
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inFreeSpins, showInfo, runSpin]);
+  }, [autoplay, spinning, ready, inFreeSpins, showInfo, freeSpinsDoneWon, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -285,9 +269,6 @@ export function ShamrockSpinGame() {
         transformOrigin: "top left",
       }}
     >
-      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-      <GameJackpotBar gameId="shamrock-spin" />
-
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
         <Link
           to={GAME_EXIT_PATH}
@@ -315,31 +296,51 @@ export function ShamrockSpinGame() {
             Loading reels...
           </div>
         )}
-        {inFreeSpins && (
-          <div className="absolute left-1/2 top-10 -translate-x-1/2 rounded-full bg-black/90 px-10 py-5 text-5xl font-bold text-amber-300 shadow z-10">
-            FREE SPINS: {freeSpinsRemaining} left (of {freeSpinsTotalAwarded})
+        {inFreeSpins && !freeSpinCelebration && (
+          <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded-full bg-black/90 border-2 border-amber-400/60 px-7 py-2.5 shadow-[0_0_30px_rgba(0,150,12,0.8),0_4px_20px_rgba(0,0,0,0.9)] z-20 whitespace-nowrap flex items-center gap-3">
+            <span className="text-3xl font-black uppercase tracking-wider text-amber-300 [text-shadow:0_2px_4px_rgba(0,0,0,0.9),0_0_12px_rgba(251,191,36,0.6)]">
+              FREE SPINS:
+            </span>
+            <span className="text-3xl font-black text-amber-200 tabular-nums">
+              {freeSpinsRemaining}
+            </span>
           </div>
         )}
       </div>
 
       {error && <div className="absolute left-1/2 top-1/2 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-5xl text-center text-red-100">{error}</div>}
 
-      {/* Free-spins result plaque — shown for FREE_SPINS_DONE_MS after a bonus round. Static by
-          design: no animation, transition, glow or blur (only a solid text offset for legibility). */}
+      {/* Free-spins completion card — displays total amount won after all free spins finish, remains visible until player clicks it */}
       {!inFreeSpins && freeSpinsDoneWon !== null && (
-        <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-[linear-gradient(180deg,#fff2a8_0%,#f5c33b_35%,#a86a06_70%,#ffe07a_100%)] p-[6px]">
-          <div className="min-w-[620px] rounded-[22px] bg-[linear-gradient(180deg,#118a42_0%,#0a5f2d_55%,#053a1b_100%)] px-16 py-9 text-center shadow-[inset_0_0_0_2px_rgba(255,226,130,0.55)]">
-            <div className="text-4xl font-black uppercase tracking-[0.14em] text-[#ffe27a] [text-shadow:0_3px_0_#3a2600]">
-              Free Spins Complete
-            </div>
-            <div className="my-5 flex items-center justify-center gap-5" aria-hidden>
-              <span className="h-[3px] w-28 rounded-full bg-[#f5c33b]" />
-              <span className="text-4xl leading-none text-[#ffe27a]">☘</span>
-              <span className="h-[3px] w-28 rounded-full bg-[#f5c33b]" />
-            </div>
-            <div className="text-2xl font-bold uppercase tracking-[0.35em] text-[#c9f5d6]">You Won</div>
-            <div className="mt-3 text-8xl font-black tabular-nums leading-none text-white [text-shadow:0_5px_0_#053a1b]">
-              {freeSpinsDoneWon.toFixed(2)}
+        <div
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm cursor-pointer select-none"
+          onClick={() => {
+            sound.playWinChime();
+            setFreeSpinsDoneWon(null);
+          }}
+          role="button"
+          tabIndex={0}
+          aria-label="Free Spins Complete - Click to close"
+        >
+          <div className="relative rounded-[28px] bg-[linear-gradient(180deg,#fff2a8_0%,#f5c33b_35%,#a86a06_70%,#ffe07a_100%)] p-[6px] shadow-[0_0_60px_rgba(0,150,12,0.9),0_12px_36px_rgba(0,0,0,0.9)] animate-in fade-in zoom-in-95 duration-200">
+            <div className="min-w-[560px] max-w-[660px] rounded-[22px] bg-[linear-gradient(180deg,#118a42_0%,#0a5f2d_55%,#053a1b_100%)] px-14 py-8 text-center shadow-[inset_0_0_0_2px_rgba(255,226,130,0.55)]">
+              <div className="text-4xl font-black uppercase tracking-[0.14em] text-[#ffe27a] [text-shadow:0_3px_0_#3a2600]">
+                Free Spins Complete
+              </div>
+              <div className="my-4 flex items-center justify-center gap-5" aria-hidden>
+                <span className="h-[3px] w-24 rounded-full bg-[#f5c33b]" />
+                <span className="text-3xl leading-none text-[#ffe27a]">☘</span>
+                <span className="h-[3px] w-24 rounded-full bg-[#f5c33b]" />
+              </div>
+              <div className="text-xl font-bold uppercase tracking-[0.35em] text-[#c9f5d6]">Total Won</div>
+              <div className="mt-2 text-7xl font-black tabular-nums leading-none text-white [text-shadow:0_5px_0_#053a1b]">
+                ${freeSpinsDoneWon.toFixed(2)}
+              </div>
+              <div className="mt-7">
+                <span className="inline-block rounded-full bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-400 px-8 py-3 text-lg font-black uppercase tracking-wider text-green-950 shadow-lg hover:brightness-110 active:scale-95 transition-all">
+                  TAP ANYWHERE TO CONTINUE
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -428,18 +429,27 @@ export function ShamrockSpinGame() {
         </div>
       </div>
       */}
+      {freeSpinCelebration && (
+        <FreeSpinCelebration
+          count={freeSpinCelebration.count}
+          onDismiss={() => {
+            setFreeSpinCelebration(null);
+          }}
+        />
+      )}
+
       <div className="absolute bottom-0 w-full">
         <GameController2
           credit={user?.balance ?? 0}
           betAmount={inFreeSpins ? lockedBetRef.current : betAmount}
           onBetDecrease={() => changeBet(-1)}
           onBetIncrease={() => changeBet(1)}
-          betDecreaseDisabled={betIndex === 0 || inFreeSpins}
-          betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeSpins}
+          betDecreaseDisabled={betIndex === 0 || inFreeSpins || freeSpinsDoneWon !== null}
+          betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeSpins || freeSpinsDoneWon !== null}
           win={winAmount}
           // the free-spin bonus round runs on its own, so the bar shows STOP / busy for all of it
           spinning={spinning || inFreeSpins}
-          spinDisabled={!ready || spinning || inFreeSpins}
+          spinDisabled={!ready || spinning || inFreeSpins || freeSpinsDoneWon !== null}
           onSpin={() => runSpin(false)}
           // ShamrockSpin's reels can't be cut short once a spin starts
           allowQuickStop={false}
@@ -448,7 +458,7 @@ export function ShamrockSpinGame() {
             sound.resumeAudio();
             setAutoplay((v) => !v);
           }}
-          autoDisabled={inFreeSpins}
+          autoDisabled={inFreeSpins || freeSpinsDoneWon !== null}
           muted={muted}
           onToggleMute={() => {
             sound.resumeAudio();
@@ -462,27 +472,6 @@ export function ShamrockSpinGame() {
 
     {showInfo && config && (
       <InfoScreen bet={betAmount} maxTotalFreeSpins={config.maxTotalFreeSpins} onClose={() => setShowInfo(false)} />
-    )}
-
-    {celebration && (
-      <WinCelebration
-        tier={celebration.tier}
-        winAmount={celebration.winAmount}
-        onDismiss={() => setCelebration(null)}
-      />
-    )}
-
-    {freeSpinCelebration && (
-      <FreeSpinCelebration
-        count={freeSpinCelebration.count}
-        onDismiss={() => {
-          setFreeSpinCelebration(null);
-          if (pendingCelebrationRef.current) {
-            setCelebration(pendingCelebrationRef.current);
-            pendingCelebrationRef.current = null;
-          }
-        }}
-      />
     )}
 
     {showLoadingScreen && (

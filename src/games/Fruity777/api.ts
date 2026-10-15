@@ -94,7 +94,7 @@ const MIN_FREE_SPINS = 10;
  * (bell animation, popup, free-spin round), so the bonus flow can be checked without waiting
  * ~3,300 spins for a natural trigger. Free spins themselves still play normally. MUST be false
  * before going live. */
-const FORCE_BONUS_TRIGGER = false;
+const FORCE_BONUS_TRIGGER = true;
 const MAX_FREE_SPINS = 10;
 
 /** Static reference paytable for the rules popup — cosmetic/display only, matches the backend's

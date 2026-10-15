@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Texture } from "pixi.js";
 import { AnimatedGIF } from "@pixi/gif";
 import { Reel } from "./Reel";
-import { loadSymbolTextures, loadWinGifAnimations, loadWinFrameAnimations } from "./symbols";
+import { loadSymbolTextures, loadWinGifAnimations, WinFrameCache } from "./symbols";
 import { Cell, Grid, SizzlingSymbol } from "../api";
 
 export const CANVAS_WIDTH = 1920;
@@ -14,6 +14,20 @@ const REEL_AREA_RIGHT = 0.778;
 /** Exported so the Free Games status bar (SizzlingSevensGame.tsx) can sit just above the reels. */
 export const REEL_AREA_TOP = 0.335;
 const REEL_AREA_BOTTOM = 0.875;
+
+/** The Pixi canvas only covers the reel area plus this margin (px) — everything else on screen
+ * (background, HUD) is HTML, so a full 1920x1080 canvas was mostly transparent pixels the GPU
+ * still had to hold. The margin fits the backdrop's 12px outset and win animations' 40px bleed
+ * above/below their row (see Reel.ts's WIN_ANIMATION_EXTRA_HEIGHT). */
+const VIEW_MARGIN = 64;
+export const VIEW_LEFT = Math.floor(CANVAS_WIDTH * REEL_AREA_LEFT - VIEW_MARGIN);
+export const VIEW_TOP = Math.floor(CANVAS_HEIGHT * REEL_AREA_TOP - VIEW_MARGIN);
+export const VIEW_WIDTH = Math.ceil(CANVAS_WIDTH * REEL_AREA_RIGHT + VIEW_MARGIN) - VIEW_LEFT;
+export const VIEW_HEIGHT = Math.ceil(CANVAS_HEIGHT * REEL_AREA_BOTTOM + VIEW_MARGIN) - VIEW_TOP;
+
+/** GPU-memory knob: the canvas renders at this fraction of its on-screen pixel size (see
+ * SizzlingSevensGame's fitResolution use). 1 = pixel-exact; lower = less memory, softer art. */
+export const RENDER_QUALITY = 0.75;
 const REEL_GAP_FRAC = 0.032;
 /** Per-reel resting-position offset (fraction of a row) — all 0 (no offset). A prior version
  * shifted reel 2 by half a row for visual variety, but that broke paylines: a "MMM" line's 3
@@ -50,7 +64,10 @@ export class SizzlingSevensScene {
   private root: Container;
   private reels: Reel[] = [];
   private gifTemplates: Partial<Record<SizzlingSymbol, AnimatedGIF>>;
-  private frameAnimations: Partial<Record<SizzlingSymbol, Texture[]>>;
+  private winFrames = new WinFrameCache();
+  /** Bumped on every show/clear, so a frame load that finishes after its win was cleared (or
+   * replaced by a newer one) doesn't draw anything. */
+  private winGeneration = 0;
   /** Live from GET /config (see api.ts) — used only to decide, purely visually, whether a
    * peeked grid is a winner (see isWinningGrid/freezeSpin), never to compute a payout. */
   private paylines: [number, number, number][];
@@ -71,14 +88,14 @@ export class SizzlingSevensScene {
     app: Application,
     textures: Record<SizzlingSymbol, Texture>,
     gifTemplates: Partial<Record<SizzlingSymbol, AnimatedGIF>>,
-    frameAnimations: Partial<Record<SizzlingSymbol, Texture[]>>,
     symbolWeights: Partial<Record<SizzlingSymbol, number>>,
     paylines: [number, number, number][]
   ) {
     this.gifTemplates = gifTemplates;
-    this.frameAnimations = frameAnimations;
     this.paylines = paylines;
     this.root = new Container();
+    // Layout below stays in full 1920x1080 design coordinates; shift it into the cropped canvas.
+    this.root.position.set(-VIEW_LEFT, -VIEW_TOP);
     app.stage.addChild(this.root);
 
     const areaLeft = CANVAS_WIDTH * REEL_AREA_LEFT;
@@ -104,7 +121,7 @@ export class SizzlingSevensScene {
       const reel = new Reel(
         textures,
         gifTemplates,
-        frameAnimations,
+        this.winFrames.frames,
         cellWidth,
         cellHeight,
         symbolWeights,
@@ -159,12 +176,9 @@ export class SizzlingSevensScene {
     symbolWeights: Partial<Record<SizzlingSymbol, number>> = {},
     paylines: [number, number, number][] = []
   ): Promise<SizzlingSevensScene> {
-    const [textures, gifTemplates, frameAnimations] = await Promise.all([
-      loadSymbolTextures(),
-      loadWinGifAnimations(),
-      loadWinFrameAnimations(),
-    ]);
-    return new SizzlingSevensScene(app, textures, gifTemplates, frameAnimations, symbolWeights, paylines);
+    // Win-animation frames are not preloaded — see WinFrameCache.
+    const [textures, gifTemplates] = await Promise.all([loadSymbolTextures(), loadWinGifAnimations()]);
+    return new SizzlingSevensScene(app, textures, gifTemplates, symbolWeights, paylines);
   }
 
   showStaticGrid(grid: Grid): void {
@@ -232,6 +246,23 @@ export class SizzlingSevensScene {
     this.clearWinAnimations();
     if (positions.length === 0) return;
 
+    // Decode just the winning symbols' frame sets, then draw the highlight in one go (overlay
+    // and animations together, same as before — just after the decode instead of at startup).
+    const generation = this.winGeneration;
+    const symbols = positions
+      .map(([reelIndex, rowIndex]) => this.reels[reelIndex]?.getRowSymbol(rowIndex))
+      .filter((symbol): symbol is SizzlingSymbol => !!symbol);
+    this.winFrames
+      .ensure(symbols)
+      .catch((err) => console.warn("[sizzling7s] win animation frames failed to load", err))
+      .then(() => {
+        // The game closed mid-load — free what just finished decoding.
+        if (this.root.destroyed) this.winFrames.releaseAll();
+        else if (generation === this.winGeneration) this.drawWinHighlights(positions);
+      });
+  }
+
+  private drawWinHighlights(positions: [number, number][]): void {
     this.winOverlay.visible = true;
 
     const seen = new Set<string>();
@@ -259,18 +290,20 @@ export class SizzlingSevensScene {
   }
 
   clearWinAnimations(): void {
+    this.winGeneration++;
     this.winOverlay.visible = false;
     this.activeWinVisuals.forEach((v) => v.destroy());
     this.activeWinVisuals = [];
     this.hiddenSpriteRows.forEach(({ reel, row }) => reel.setRowSpriteVisible(row, true));
     this.hiddenSpriteRows = [];
+    // Nothing uses the frames once the visuals above are destroyed — free them until the next win.
+    this.winFrames.releaseAll();
   }
 
   destroy(): void {
     this.clearWinAnimations();
     this.reels.forEach((r) => r.destroy());
     Object.values(this.gifTemplates).forEach((template) => template?.destroy());
-    Object.values(this.frameAnimations).forEach((frames) => frames?.forEach((t) => t.destroy(true)));
     this.root.destroy({ children: true });
   }
 }

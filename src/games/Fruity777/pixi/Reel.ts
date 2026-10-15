@@ -1,5 +1,6 @@
 import gsap from "gsap";
-import { AnimatedSprite, Container, Sprite, Texture } from "pixi.js";
+import { Container, Sprite, Texture } from "pixi.js";
+import { Flipbook } from "./flipbook";
 import { FruitySymbol } from "../api";
 
 const FILLER_COUNT = 18;
@@ -136,7 +137,7 @@ export class Reel {
   private starSweepLayer: Container | null = null;
   private starSweepTimeline: gsap.core.Timeline | null = null;
   /** The swinging bell shown in place of the payline BONUS symbol on a free-spins trigger. */
-  private bellAnim: AnimatedSprite | null = null;
+  private bellAnim: Flipbook | null = null;
 
   constructor(
     textures: Record<FruitySymbol, Texture>,
@@ -294,24 +295,24 @@ export class Reel {
   /** Free-spins trigger treatment for this reel's payline BONUS symbol: hides the static
    * bonus.png and plays the bell swing animation in its place (looping), with the rainbow glow
    * behind it. Stays until stopWinEffect() — i.e. the next spin starts. */
-  startBellEffect(frames: Texture[]): void {
+  startBellEffect(frames: HTMLImageElement[]): void {
     this.stopWinAnimation();
     const middle = this.visibleCells[1];
     const sprite = middle?.children[0] as (Sprite & { baseScale: number }) | undefined;
     if (!middle || !sprite || frames.length === 0) return;
 
-    const bell = new AnimatedSprite(frames);
+    // One small canvas texture per bell instead of 30 GPU textures — see Flipbook.
+    const book = new Flipbook(frames, BELL_FPS);
+    const bell = book.sprite;
     bell.anchor.set(0.5);
-    // Bell frames share bonus.png's 500x500 canvas, so the symbol's own fit-to-cell scale applies.
-    bell.scale.set((sprite.baseScale * BELL_SCALE * sprite.texture.width) / frames[0].width);
+    // Bell frames share bonus.webp's square canvas, so the symbol's own fit-to-cell scale applies.
+    bell.scale.set((sprite.baseScale * BELL_SCALE * sprite.texture.width) / book.width);
     bell.x = sprite.x;
     bell.y = sprite.y;
-    bell.animationSpeed = BELL_FPS / 60;
-    bell.loop = true;
-    bell.play();
+    book.play();
     sprite.visible = false;
     middle.addChild(bell);
-    this.bellAnim = bell;
+    this.bellAnim = book;
 
     this.playGlowEffect(middle, sprite);
   }
@@ -429,7 +430,7 @@ export class Reel {
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
 
     // Soft glow halo.
     const glow = ctx.createRadialGradient(c, c, 0, c, c, c * 0.55);
@@ -494,7 +495,7 @@ export class Reel {
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     const cx = size / 2;
     const cy = size / 2;
     const radius = diameter / 2 - blurPx;
@@ -600,7 +601,6 @@ export class Reel {
       this.starSweepLayer = null;
     }
     if (this.bellAnim) {
-      this.bellAnim.stop();
       this.bellAnim.destroy();
       this.bellAnim = null;
     }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../context/AuthContext";
+// import { useAuth } from "../context/AuthContext";
 import {
-  claimDemoCreditsRequest,
+  // claimDemoCreditsRequest,
   getSpinHistoryRequest,
   getBalanceHistoryRequest,
   SpinHistoryEntry,
@@ -9,33 +9,33 @@ import {
 } from "../api/userApi";
 
 export function UserPanelPage() {
-  const { user, setBalance } = useAuth();
+  // const { user, setBalance } = useAuth();
   const [spins, setSpins] = useState<SpinHistoryEntry[]>([]);
   const [balanceHistory, setBalanceHistory] = useState<BalanceHistoryEntry[]>([]);
-  const [claiming, setClaiming] = useState(false);
+  // const [claiming, setClaiming] = useState(false);
 
   useEffect(() => {
     getSpinHistoryRequest().then(setSpins).catch(() => setSpins([]));
     getBalanceHistoryRequest().then(setBalanceHistory).catch(() => setBalanceHistory([]));
   }, []);
 
-  const claim = async () => {
-    setClaiming(true);
-    try {
-      const balance = await claimDemoCreditsRequest();
-      setBalance(balance);
-      getBalanceHistoryRequest().then(setBalanceHistory);
-    } finally {
-      setClaiming(false);
-    }
-  };
+  // const claim = async () => {
+  //   setClaiming(true);
+  //   try {
+  //     const balance = await claimDemoCreditsRequest();
+  //     setBalance(balance);
+  //     getBalanceHistoryRequest().then(setBalanceHistory);
+  //   } finally {
+  //     setClaiming(false);
+  //   }
+  // };
 
   return (
     <div className="min-h-[calc(100vh-56px)] bg-slate-950 px-6 py-10">
       <div className="mx-auto max-w-3xl">
         <h1 className="text-2xl font-bold text-white">My Account</h1>
 
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 p-4">
+        {/* <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 p-4">
           <div>
             <div className="text-sm text-slate-400">{user?.username}</div>
             {user?.email && <div className="text-sm text-slate-500">{user.email}</div>}
@@ -52,7 +52,7 @@ export function UserPanelPage() {
           className="mt-3 rounded-lg bg-gradient-to-b from-amber-400 to-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:brightness-110 disabled:opacity-50"
         >
           {claiming ? "Claiming..." : "Claim 100 demo credits"}
-        </button>
+        </button> */}
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div>

@@ -1,74 +1,82 @@
-import { Application, Container, Graphics, Sprite } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { SlotSymbol } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture } from "./symbols";
+import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture } from "./symbols";
 import { Reel } from "./Reel";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
-const COLUMN_GAP = 3;
 /** Base spin duration for the first reel to land; each subsequent reel lands REEL_STOP_STAGGER_MS
  * later than the previous one — all 3 start spinning at the same instant (right after the shared
  * nudge-up), only their stop times are staggered. */
 const SPIN_DURATION_MS = 900;
 const REEL_STOP_STAGGER_MS = 300;
 
-// Fractional position of the reel window within bg.webp (1484x1060 source art).
-const WINDOW_LEFT_FRAC = 0.201
-const WINDOW_RIGHT_FRAC = 0.800;
-const WINDOW_TOP_FRAC = 0.253;
-const WINDOW_BOTTOM_FRAC = 0.85;
-
 const BG_ASPECT = 1484 / 1060;
 
 export const CANVAS_WIDTH = 1300;
-export const CANVAS_HEIGHT = Math.round(CANVAS_WIDTH / BG_ASPECT);
+export const CANVAS_HEIGHT = Math.round(CANVAS_WIDTH / BG_ASPECT); // 929
 
-const WINDOW_WIDTH = (WINDOW_RIGHT_FRAC - WINDOW_LEFT_FRAC) * CANVAS_WIDTH;
-const WINDOW_HEIGHT = (WINDOW_BOTTOM_FRAC - WINDOW_TOP_FRAC) * CANVAS_HEIGHT;
-export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_COUNT;
-export const CELL_HEIGHT = WINDOW_HEIGHT / VISIBLE_ROWS;
+/**
+ * Pixel-perfect reel window metrics mapped from the master 1484x1060 art (bg.webp)
+ * scaled to the 1300x929 canvas:
+ * - Reel 0: x = 268, width = 236
+ * - Divider 0-1: x = 504..531 (fully preserved chrome divider with vertical green neon line)
+ * - Reel 1: x = 531, width = 237
+ * - Divider 1-2: x = 768..794 (fully preserved chrome divider with vertical green neon line)
+ * - Reel 2: x = 794, width = 237
+ */
+interface ReelGeometry {
+  x: number;
+  width: number;
+}
+
+const REEL_WINDOWS: ReelGeometry[] = [
+  { x: 268, width: 236 }, // Reel 0 (left)
+  { x: 531, width: 237 }, // Reel 1 (center)
+  { x: 794, width: 237 }, // Reel 2 (right)
+];
+
+const REEL_WINDOW_TOP = 229;
+const REEL_WINDOW_HEIGHT = 564;
+export const CELL_HEIGHT = REEL_WINDOW_HEIGHT / VISIBLE_ROWS; // 188
+export const CELL_WIDTH = 236;
 
 export class SlotMachineScene {
   private reels: Reel[] = [];
   private root: Container;
-  private freeSpinOverlays: Graphics[] = [];
+  private bgSprite: Sprite;
+  private bgNormalTexture: Texture;
+  private bgFreeSpinTexture: Texture;
 
-  private constructor(app: Application, background: Sprite, textures: Awaited<ReturnType<typeof loadSymbolTextures>>) {
+  private constructor(
+    app: Application,
+    bgSprite: Sprite,
+    bgNormalTexture: Texture,
+    bgFreeSpinTexture: Texture,
+    textures: Awaited<ReturnType<typeof loadSymbolTextures>>
+  ) {
     this.root = new Container();
     app.stage.addChild(this.root);
-    this.root.addChild(background);
 
-    const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
-    const windowTop = WINDOW_TOP_FRAC * app.screen.height;
+    this.bgSprite = bgSprite;
+    this.bgNormalTexture = bgNormalTexture;
+    this.bgFreeSpinTexture = bgFreeSpinTexture;
+    this.root.addChild(this.bgSprite);
 
     for (let i = 0; i < REEL_COUNT; i++) {
-      const reelX = windowLeft + i * (CELL_WIDTH + COLUMN_GAP);
-
-      // Tints just this reel's own column (behind its symbols, in front of bg.webp) while free
-      // spins are active — see setFreeSpinOverlay. One rect per reel, same width/height/gap as
-      // the reel columns themselves, so the 3 tinted blocks sit separately with a visible gap
-      // between them instead of one solid block across all 3.
-      const overlay = new Graphics();
-      overlay.rect(0, 0, CELL_WIDTH, WINDOW_HEIGHT);
-      overlay.fill({ color: 0x1fbf5c });
-      overlay.x = reelX;
-      overlay.y = windowTop;
-      overlay.alpha = 0.4;
-      overlay.visible = false;
-      this.root.addChild(overlay);
-      this.freeSpinOverlays.push(overlay);
+      const geo = REEL_WINDOWS[i];
 
       const reelWindow = new Container();
-      reelWindow.x = reelX;
-      reelWindow.y = windowTop;
+      reelWindow.x = geo.x;
+      reelWindow.y = REEL_WINDOW_TOP;
 
       const mask = new Graphics();
-      mask.rect(0, 0, CELL_WIDTH, VISIBLE_ROWS * CELL_HEIGHT);
+      mask.rect(0, 0, geo.width, REEL_WINDOW_HEIGHT);
       mask.fill({ color: 0xffffff });
       reelWindow.addChild(mask);
       reelWindow.mask = mask;
 
-      const reel = new Reel(textures, CELL_WIDTH, CELL_HEIGHT);
+      const reel = new Reel(textures, geo.width, CELL_HEIGHT);
       reelWindow.addChild(reel.container);
 
       const idleTarget: [SlotSymbol, SlotSymbol, SlotSymbol] = ["SINGLE_BAR", "SHAMROCK_1", "GREEN_SEVEN"];
@@ -78,31 +86,46 @@ export class SlotMachineScene {
       this.reels.push(reel);
     }
 
-    // Drawn after (in front of) the reels so it's never hidden behind symbol art —
-    // bg.webp's baked-in payline sits behind the reels and gets covered.
-    const paylineY = windowTop + 1.5 * CELL_HEIGHT;
-    const paylineLeft = windowLeft - 16;
-    const paylineRight = windowLeft + REEL_COUNT * CELL_WIDTH + (REEL_COUNT - 1) * COLUMN_GAP + 16;
+    // Payline across the middle row (payline center y = 511)
+    const paylineY = REEL_WINDOW_TOP + 1.5 * CELL_HEIGHT;
+    const paylineLeft = REEL_WINDOWS[0].x - 18;
+    const paylineRight = REEL_WINDOWS[2].x + REEL_WINDOWS[2].width + 18;
 
     const payline = new Graphics();
+    // Golden payline wire
     payline.moveTo(paylineLeft, paylineY);
     payline.lineTo(paylineRight, paylineY);
     payline.stroke({ color: 0xe8c15a, width: 3, alpha: 0.95 });
-    payline.circle(paylineLeft, paylineY, 7);
-    payline.circle(paylineRight, paylineY, 7);
-    payline.fill({ color: 0x7a1fa2 });
-    payline.circle(paylineLeft, paylineY, 7);
-    payline.circle(paylineRight, paylineY, 7);
-    payline.stroke({ color: 0xe8c15a, width: 1.5 });
+
+    // Left ruby indicator gem matching user reference screenshot
+    payline.circle(paylineLeft, paylineY, 8);
+    payline.fill({ color: 0xd32f2f });
+    payline.circle(paylineLeft, paylineY, 8);
+    payline.stroke({ color: 0xe8c15a, width: 2 });
+    payline.circle(paylineLeft - 2, paylineY - 2, 2.5);
+    payline.fill({ color: 0xffffff, alpha: 0.85 });
+
+    // Right ruby indicator gem matching user reference screenshot
+    payline.circle(paylineRight, paylineY, 8);
+    payline.fill({ color: 0xd32f2f });
+    payline.circle(paylineRight, paylineY, 8);
+    payline.stroke({ color: 0xe8c15a, width: 2 });
+    payline.circle(paylineRight - 2, paylineY - 2, 2.5);
+    payline.fill({ color: 0xffffff, alpha: 0.85 });
+
     this.root.addChild(payline);
   }
 
   static async create(app: Application): Promise<SlotMachineScene> {
-    const [background, textures] = await Promise.all([loadBackgroundTexture(), loadSymbolTextures()]);
+    const [background, freeSpinBg, textures] = await Promise.all([
+      loadBackgroundTexture(),
+      loadFreeSpinBackgroundTexture(),
+      loadSymbolTextures(),
+    ]);
     const bgSprite = new Sprite(background);
     bgSprite.width = app.screen.width;
     bgSprite.height = app.screen.height;
-    return new SlotMachineScene(app, bgSprite, textures);
+    return new SlotMachineScene(app, bgSprite, background, freeSpinBg, textures);
   }
 
   /**
@@ -124,9 +147,12 @@ export class SlotMachineScene {
     this.reels.forEach((reel) => (active ? reel.startWinGlow() : reel.stopWinGlow()));
   }
 
-  /** Green tint behind the symbols, one block per reel — on for the whole free-spin bonus round. */
+  /**
+   * Switches reel drums to vibrant emerald 3D cylindrical green for the whole free-spin bonus round,
+   * and seamlessly reverts to classic silver reels during regular play.
+   */
   setFreeSpinOverlay(active: boolean): void {
-    this.freeSpinOverlays.forEach((overlay) => (overlay.visible = active));
+    this.bgSprite.texture = active ? this.bgFreeSpinTexture : this.bgNormalTexture;
   }
 
   destroy(): void {

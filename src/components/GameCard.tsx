@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { GameTag } from "../games/registry";
+import { GAME_TAGS, type GameTag } from "../games/registry";
 import { GAME_THUMBNAILS as THUMBNAILS } from "../games/thumbnails";
 
 interface GameCardProps {
@@ -24,7 +24,7 @@ export function GameCard({ slug, name, tag, status, thumbnailGradient, icon }: G
       {tag && !isComingSoon && (
         <span
           className={`absolute left-2 top-2 z-10 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-            tag === "HOT" ? "bg-red-500 text-white" : "bg-emerald-500 text-white"
+            GAME_TAGS.find((t) => t.id === tag)?.className ?? "bg-slate-600 text-white"
           }`}
         >
           {tag}

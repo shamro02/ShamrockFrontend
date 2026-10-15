@@ -428,7 +428,6 @@ export default function GameController3rd({
 
   return (
     <div className={`w-full select-none bg-[#410117] pb-[env(safe-area-inset-bottom,0px)] ${className}`}>
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" />
       <div className="relative w-full" style={{ aspectRatio: `${BAR_W} / ${VIEW_H}` }}>
         {/* ---------- artwork ---------- */}
         <svg viewBox={`0 ${VIEW_Y} ${BAR_W} ${VIEW_H}`} preserveAspectRatio="none" className="absolute block h-full w-full overflow-visible" aria-hidden>

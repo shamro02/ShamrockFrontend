@@ -1,6 +1,25 @@
-import { Assets, Texture } from "pixi.js";
+import { Texture } from "pixi.js";
 import { AnimatedGIF } from "@pixi/gif";
 import { SizzlingSymbol } from "../api";
+import { makeFittedTexture } from "../../shared/pixi/scaledTexture";
+
+/** GPU-memory knob: longest side (px) every symbol / win frame texture is shrunk to on load. Symbols
+ * draw at most ~260px (win art ~300px, partly masked) and the canvas renders at <= ~0.94x (see
+ * RENDER_QUALITY), so the 512-1080px source art was mostly pixels the GPU held and never showed. */
+const TEXTURE_SIZE = 288;
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+    img.src = url;
+  });
+}
+
+async function loadFittedTexture(url: string): Promise<Texture> {
+  return makeFittedTexture(await loadImage(url), TEXTURE_SIZE);
+}
 
 const SYMBOL_PATHS: Record<SizzlingSymbol, string> = {
   RED_7: "/symbols/sizzling7s/red-7.webp",
@@ -41,7 +60,7 @@ const WIN_FRAME_SETS: Partial<Record<SizzlingSymbol, FrameSet>> = {
   BLUE_7: { dir: "blue 7 sprite", frameCount: 7, animationSpeed: 0.2 },
   BAR: { dir: "bar sprite", frameCount: 9, animationSpeed: 0.2 },
   DOUBLE_BAR: { dir: "bar2 sprite", frameCount: 14, animationSpeed: 0.2 },
-  WILD_2X: { dir: "2xWild", frameCount: 15, animationSpeed: 0.1, ext: "png" },
+  WILD_2X: { dir: "2xWild", frameCount: 15, animationSpeed: 0.1 },
   TRIPLE_BAR: { dir: "bar3 sprite", frameCount: 7, animationSpeed: 0.15 },
 };
 
@@ -54,7 +73,7 @@ export function getWinFrameAnimationSpeed(symbol: SizzlingSymbol): number {
 
 export async function loadSymbolTextures(): Promise<Record<SizzlingSymbol, Texture>> {
   const entries = Object.entries(SYMBOL_PATHS) as [SizzlingSymbol, string][];
-  const textures = await Promise.all(entries.map(([, path]) => Assets.load<Texture>(path)));
+  const textures = await Promise.all(entries.map(([, path]) => loadFittedTexture(path)));
   const result = {} as Record<SizzlingSymbol, Texture>;
   entries.forEach(([symbol], i) => (result[symbol] = textures[i]));
   return result;
@@ -75,20 +94,48 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<SizzlingSym
   return Object.fromEntries(entries) as Partial<Record<SizzlingSymbol, AnimatedGIF>>;
 }
 
-async function loadFrameSet({ dir, frameCount, ext = "webp" }: FrameSet): Promise<Texture[]> {
-  return Promise.all(
-    Array.from({ length: frameCount }, (_, i) => Assets.load<Texture>(`/symbols/sizzling7s/${dir}/${i + 1}.${ext}`))
-  );
+function frameSetUrls({ dir, frameCount, ext = "webp" }: FrameSet): string[] {
+  return Array.from({ length: frameCount }, (_, i) => `/symbols/sizzling7s/${dir}/${i + 1}.${ext}`);
 }
 
-/** Decoded frame `Texture[]` per symbol in WIN_FRAME_SETS — loaded exactly once here; Reel.ts
- * builds a fresh AnimatedSprite from the shared array every time that symbol's win animation is
- * needed, instead of re-fetching the frame set on every win. */
-export async function loadWinFrameAnimations(): Promise<Partial<Record<SizzlingSymbol, Texture[]>>> {
-  const entries = await Promise.all(
-    (Object.entries(WIN_FRAME_SETS) as [SizzlingSymbol, FrameSet][]).map(
-      async ([symbol, spec]) => [symbol, await loadFrameSet(spec)] as const
-    )
-  );
-  return Object.fromEntries(entries) as Partial<Record<SizzlingSymbol, Texture[]>>;
+/**
+ * Win-animation frames, loaded on demand and shrunk to TEXTURE_SIZE. Every source frame is
+ * ~1000x1000 (~4 MB of raw pixels), so preloading all 59 at startup held ~250 MB for animations
+ * that are rarely on screen at once. Instead a symbol's set is decoded only when it wins (`ensure`) and
+ * freed when the win display clears (`releaseAll`). Repeat loads come from the browser's HTTP
+ * cache, so only the decode is repeated.
+ *
+ * `frames` is the live record Reel.ts reads from — mutated in place, never replaced.
+ */
+export class WinFrameCache {
+  readonly frames: Partial<Record<SizzlingSymbol, Texture[]>> = {};
+  private loading = new Map<SizzlingSymbol, Promise<void>>();
+
+  /** Decodes the frame sets for `symbols` that have one and aren't loaded yet. */
+  ensure(symbols: Iterable<SizzlingSymbol>): Promise<void> {
+    const pending: Promise<void>[] = [];
+    for (const symbol of new Set(symbols)) {
+      const spec = WIN_FRAME_SETS[symbol];
+      if (!spec || this.frames[symbol]) continue;
+      let promise = this.loading.get(symbol);
+      if (!promise) {
+        promise = Promise.all(frameSetUrls(spec).map(loadFittedTexture))
+          .then((textures) => {
+            this.frames[symbol] = textures;
+          })
+          .finally(() => this.loading.delete(symbol));
+        this.loading.set(symbol, promise);
+      }
+      pending.push(promise);
+    }
+    return Promise.all(pending).then(() => undefined);
+  }
+
+  /** Frees every loaded frame set (CPU and GPU). Call only once no AnimatedSprite uses them. */
+  releaseAll(): void {
+    for (const symbol of Object.keys(this.frames) as SizzlingSymbol[]) {
+      this.frames[symbol]?.forEach((t) => t.destroy(true));
+      delete this.frames[symbol];
+    }
+  }
 }

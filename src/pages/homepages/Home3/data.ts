@@ -1,32 +1,18 @@
-import { CARD_IMAGES, SMALL_CARD_IMAGES } from "../shared/images";
+import type { GameTag } from "../../../games/registry";
 
-export type GameBadge = "HOT" | "NEW" | "JACKPOT" | "TRENDING" | "EXCLUSIVE";
-
+/** One card in the Popular Games carousel — a real game from the live lobby list (see
+ * Home3Page), so the admin's Lobby Games page controls which cards show and their badges. */
 export interface PopularGame {
+  /** The game's slug. */
   id: string;
   title: string;
-  image: string;
-  badge: GameBadge;
-  rating: number;
+  /** Thumbnail art; "coming soon" placeholders have none and use gradient + icon instead. */
+  image?: string;
+  gradient?: string;
+  icon?: string;
+  badge: GameTag | null;
+  comingSoon: boolean;
 }
-
-// Static content for the /home3 premium gaming page — no game API exists for these ported pages
-// yet, so this drives the Popular Games carousel locally, reusing the same card artwork /home1
-// and /home2 already use rather than inventing placeholder imagery.
-export const popularGames: PopularGame[] = [
-  { id: "p1", title: "Golden Dragon", image: CARD_IMAGES[0], badge: "HOT", rating: 4.8 },
-  { id: "p2", title: "Mega Wheel", image: CARD_IMAGES[1], badge: "HOT", rating: 4.7 },
-  { id: "p3", title: "Diamond Slots", image: CARD_IMAGES[2], badge: "NEW", rating: 4.6 },
-  { id: "p4", title: "Fortune King", image: CARD_IMAGES[3], badge: "HOT", rating: 4.8 },
-  { id: "p5", title: "Luxe 777", image: CARD_IMAGES[4], badge: "NEW", rating: 4.7 },
-  { id: "p6", title: "Fruit Blast", image: CARD_IMAGES[5], badge: "HOT", rating: 4.6 },
-  { id: "p7", title: "Starlight Quest", image: SMALL_CARD_IMAGES[0], badge: "NEW", rating: 4.4 },
-  { id: "p8", title: "Crimson Bandits", image: SMALL_CARD_IMAGES[1], badge: "TRENDING", rating: 4.3 },
-  { id: "p9", title: "Frost Kingdom", image: SMALL_CARD_IMAGES[2], badge: "HOT", rating: 4.6 },
-  { id: "p10", title: "Sunset Rally", image: SMALL_CARD_IMAGES[3], badge: "NEW", rating: 4.2 },
-  { id: "p11", title: "Void Runners", image: SMALL_CARD_IMAGES[4], badge: "EXCLUSIVE", rating: 4.5 },
-  { id: "p12", title: "Emerald Isle", image: SMALL_CARD_IMAGES[5], badge: "JACKPOT", rating: 4.7 },
-];
 
 export type PromoAccent = "violet" | "gold" | "green";
 

@@ -4,9 +4,9 @@ import cashMachineThumbnail from "../../public/symbols/moneyMachine/thumbnail.pn
 import buffalo777Thumbnail from "../../public/symbols/buffalo777/thumbnail.png";
 import crazy777Thumbnail from "../../public/symbols/carzy777/thumnail.webp";
 import fivexRewindThumbnail from "../../public/symbols/5xRewind/thumbnail.png";
-import sizzlingThumbnail from "../../public/symbols/sizzling7s/thumbnail.png";
+import sizzlingThumbnail from "../../public/symbols/sizzling7s/thumbnail.webp";
 import crystalCloverThumbnail from "../../public/symbols/crystalClover/thumbnail.png";
-import fruity777Thumbnail from "../../public/symbols/fruity777/thumbnail.png";
+import fruity777Thumbnail from "../../public/symbols/fruity777/thumbnail.webp";
 import mega10xPayThumbnail from "../../public/symbols/mega10x/thumbnail.png";
 import vegasHitsThumbnail from "../../public/symbols/vegasHit/thumbnail.png";
 import lifeOfLuxuryThumbnail from "../../public/symbols/lifeOfLuxury/thumbnail.png";

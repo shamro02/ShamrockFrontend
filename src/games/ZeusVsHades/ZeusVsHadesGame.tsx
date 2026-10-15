@@ -28,7 +28,6 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
 const START_BG_URL = "/symbols/zeusVsHades/bgStart.gif";
-const FONT_URL = "https://fonts.googleapis.com/css2?family=Lilita+One&display=swap";
 const FONT = "'Lilita One', 'Arial Black', sans-serif";
 const AUTOPLAY_DELAY_MS = 400;
 const BANNER_AUTO_DISMISS_MS = 2600;
@@ -58,15 +57,8 @@ const gold: CSSProperties = {
   filter: "drop-shadow(0 2px 0 rgba(0,0,0,0.65))",
 };
 
-let fontRequested = false;
+/** Lilita One is self-hosted (src/fonts.css), but the browser only fetches it once something uses it. */
 function ensureFont(): Promise<void> {
-  if (!fontRequested) {
-    fontRequested = true;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = FONT_URL;
-    document.head.appendChild(link);
-  }
   // Pixi text needs the font loaded before it rasterizes; never block the game on it for long.
   return Promise.race([
     document.fonts.load(`40px "Lilita One"`).then(() => undefined),

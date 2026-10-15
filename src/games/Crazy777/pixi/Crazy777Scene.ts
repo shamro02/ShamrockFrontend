@@ -44,7 +44,7 @@ export const RENDER_QUALITY = 0.85;
 
 /** Icon-size multipliers passed to Reel (see its constructor) — also used to size each
  * symbol's texture to how big it's actually drawn. */
-const LINE_SYMBOL_SCALE = 1.3;
+const LINE_SYMBOL_SCALE = 1.6;
 const SPECIAL_SYMBOL_SCALE = 2;
 // singleDollar.png's artwork fills its own canvas more tightly than its siblings, so it
 // renders oversized once fit-scaled to the cell like the others — shrink it specifically.

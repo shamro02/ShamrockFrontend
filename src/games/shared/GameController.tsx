@@ -669,14 +669,6 @@ function BarBackground() {
   );
 }
 
-function FontLinks() {
-  return (
-    <>
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&display=swap" />
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" />
-    </>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /*  Main component                                                     */
@@ -749,7 +741,6 @@ export default function GameController({
 
   return (
     <div ref={wrapRef} className={`relative w-full select-none ${className}`} style={{ height: DESIGN_H * scale }}>
-      <FontLinks />
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: DESIGN_W, height: DESIGN_H, transform: `scale(${scale})` }}>
         <BarBackground />
 

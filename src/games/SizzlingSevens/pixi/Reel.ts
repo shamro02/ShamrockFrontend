@@ -65,6 +65,19 @@ function easeOutBack(t: number): number {
   return 1 + c3 * x * x * x + c1 * x * x;
 }
 
+/** Frees each frame's GPU copy as soon as the next one shows, so a playing win animation keeps
+ * only its current frame uploaded instead of the whole set. Re-uploading one small frame per tick
+ * is cheap; another cell still showing a freed frame just re-uploads it. */
+function streamFrames(anim: AnimatedSprite): AnimatedSprite {
+  const frames = anim.textures as Texture[];
+  let shown = frames[0];
+  anim.onFrameChange = (index) => {
+    if (frames[index] !== shown) shown.source.unload();
+    shown = frames[index];
+  };
+  return anim;
+}
+
 type Mode = "idle" | "spinning";
 type Column = [Cell, Cell, Cell];
 const EMPTY_LABEL = "EMPTY";
@@ -456,6 +469,12 @@ export class Reel {
     return this.stripHolder.y + this.restY(row);
   }
 
+  /** The symbol row `row` currently shows, or null for a blank slot / nothing there. */
+  getRowSymbol(row: number): Cell {
+    const cell = this.visibleCells[row];
+    return cell ? cellSymbol(cell) : null;
+  }
+
   /** Hides (or restores) row `row`'s own static sprite. The win overlay is only ~50% opaque,
    * so without this the original PNG still shows through it, dimmed, around/behind the
    * detached gif highlight Scene.ts draws on top (see buildWinVisual) — this is what actually
@@ -482,7 +501,7 @@ export class Reel {
     // Fresh player around already-decoded assets either way (cheap) — never re-fetch/re-parse
     // the raw frame files or .gif on every win.
     const winAnim: AnimatedGIF | AnimatedSprite | undefined = frames
-      ? Object.assign(new AnimatedSprite(frames), { loop: true, animationSpeed: getWinFrameAnimationSpeed(symbol) })
+      ? streamFrames(Object.assign(new AnimatedSprite(frames), { loop: true, animationSpeed: getWinFrameAnimationSpeed(symbol) }))
       : template
         ? Object.assign(template.clone(), { loop: true })
         : undefined;
