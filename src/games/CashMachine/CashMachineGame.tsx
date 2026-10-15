@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
@@ -9,9 +9,12 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
-import GameController from "../shared/GameController";
+// import GameController from "../shared/GameController"; // footer swapped for GameController3rd below
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
+
+// Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
+const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -220,7 +223,7 @@ export function CashMachineGame() {
   };
 
   // MAX BET: jump straight to the highest bet level (GameController shows it in the TURBO slot,
-  // since CashMachine has no turbo mode).
+  // since CashMachine has no turbo mode; GameController3rd likewise turns its TURBO slot into MAX BET).
   const setMaxBet = () => setBetIndex(betLevels.length - 1);
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
@@ -292,6 +295,8 @@ export function CashMachineGame() {
           onInfo={() => setShowInfo(true)}
         />
         */}
+        {/* GameController — commented out; GameController3rd below is the active footer for
+            CashMachine. To switch back: restore this block and its import.
         <GameController
           betAmount={betAmount}
           credit={user?.balance ?? 0}
@@ -318,6 +323,35 @@ export function CashMachineGame() {
           }}
           onInfo={() => setShowInfo(true)}
         />
+        */}
+        {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
+        <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
+          <GameController3rd
+            betAmount={betAmount}
+            credit={user?.balance ?? 0}
+            onBetDecrease={() => changeBet(-1)}
+            onBetIncrease={() => changeBet(1)}
+            betDecreaseDisabled={betIndex === 0}
+            betIncreaseDisabled={betIndex === betLevels.length - 1}
+            onMaxBet={setMaxBet}
+            maxBetDisabled={betIndex === betLevels.length - 1}
+            win={winAmount}
+            spinning={spinning}
+            spinDisabled={!ready || spinning}
+            onSpin={() => runSpin()}
+            auto={autoplay}
+            onToggleAuto={() => {
+              sound.resumeAudio();
+              setAutoplay((v) => !v);
+            }}
+            muted={muted}
+            onToggleMute={() => {
+              sound.resumeAudio();
+              setMuted(sound.toggleMuted());
+            }}
+            onInfo={() => setShowInfo(true)}
+          />
+        </Suspense>
       </div>
     </div>
     </div>

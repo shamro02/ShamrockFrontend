@@ -17,8 +17,17 @@ const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+/** Pixi canvas backing-store density cap (was 2x). The 1920×1080 canvas is shown far smaller on a
+ * phone, so 2x (3840×2160, plus antialiasing, at 60fps) kept the phone's GPU / main thread saturated
+ * and every touch — the controller's press included — was handled 1–2s late. Same fix as Crazy777. */
+const MAX_RENDER_RESOLUTION = 1.5;
+/** Pixi redraw cap while the reels are idle; lifted to the display's full rate while a spin runs. */
+const IDLE_MAX_FPS = 30;
 const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
-const BG_GIF_URL = "/symbols/5xRewind/bg.gif";
+// Background loop as hardware-decoded video (bg.gif was 24.5 MB and decoded every frame on the
+// CPU — on phones that delayed touch handling). Same frames; bg.gif kept on disk.
+const BG_VIDEO_URL = "/symbols/5xRewind/bg.mp4";
+const BG_POSTER_URL = "/symbols/5xRewind/bg-poster.jpg";
 // const CELEBRATION_GIF_URL = "/symbols/5xRewind/celebration.gif";
 
 export function FiveXRewindGame() {
@@ -73,8 +82,8 @@ export function FiveXRewindGame() {
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        antialias: false,
+        resolution: Math.min(window.devicePixelRatio || 1, MAX_RENDER_RESOLUTION),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -84,6 +93,7 @@ export function FiveXRewindGame() {
           return;
         }
         appRef.current = app;
+        app.ticker.maxFPS = IDLE_MAX_FPS; // full speed only while spinning — see the effect below
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await FiveXRewindScene.create(app);
@@ -124,6 +134,12 @@ export function FiveXRewindGame() {
       }
     };
   }, [initRetryKey]);
+
+  // Full frame rate while a spin is in flight; back to the idle cap once it settles. 0 = uncapped.
+  useEffect(() => {
+    const app = appRef.current;
+    if (app) app.ticker.maxFPS = spinning ? 0 : IDLE_MAX_FPS;
+  }, [spinning, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -230,10 +246,17 @@ export function FiveXRewindGame() {
         transformOrigin: "top left",
       }}
     >
-      <img
-        src={BG_GIF_URL}
-        alt=""
-        className="absolute inset-0 h-full w-full object-cover"
+      <video
+        src={BG_VIDEO_URL}
+        poster={BG_POSTER_URL}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        disablePictureInPicture
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
         style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
       />
 
@@ -296,7 +319,7 @@ export function FiveXRewindGame() {
         />
         */}
         {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
-        <Suspense fallback={<div className="aspect-[1878/180] w-full bg-[#410117]" />}>
+        <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
           <GameController3rd
             betAmount={betAmount}
             credit={user?.balance ?? 0}

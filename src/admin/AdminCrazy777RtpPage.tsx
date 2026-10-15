@@ -47,14 +47,14 @@ const SPECIAL_TIER_LABELS: Record<SpecialTierKey, string> = {
 const C7 = (f: string) => `/symbols/carzy777/${f}`;
 const LINE_TIER_IMAGES: Record<LineTierKey, string[]> = {
   loss: [],
-  singleBar: [C7("singleBar.webp")],
+  singleBar: [C7("BAR1.webp")],
   doubleBar: [C7("doubleBar.webp")],
   sevenLow: [C7("7.webp")],
   sevenMid: [C7("77.webp")],
   sevenHigh: [C7("777.webp")],
   anySeven: [C7("7.webp"), C7("77.webp"), C7("777.webp")],
-  anyBar: [C7("singleBar.webp"), C7("doubleBar.webp")],
-  anyGlobal: [C7("7.webp"), C7("77.webp"), C7("singleBar.webp")],
+  anyBar: [C7("BAR1.webp"), C7("doubleBar.webp")],
+  anyGlobal: [C7("7.webp"), C7("77.webp"), C7("BAR1.webp")],
 };
 const SPECIAL_TIER_IMAGES: Record<SpecialTierKey, string[]> = {
   multiplier2x: [C7("2X.webp")],

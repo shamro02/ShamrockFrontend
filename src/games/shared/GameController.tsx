@@ -188,7 +188,22 @@ const STEP_ICON_CLASS = "relative h-[52px] w-[52px] [filter:drop-shadow(0_3px_0_
 
 /** Bet −/+ — a straight (tall) key in the same design as TURBO / AUTO, with a gold − or + icon. Fires on press-down so
  * the bet changes the instant the key goes down; dims (and doesn't press) when unavailable. */
-function StepButton({ kind, disabled, onClick }: { kind: "minus" | "plus"; disabled?: boolean; onClick?: () => void }) {
+/** ring of − / + / TURBO / AUTO: gold normally, dark olive while a spin runs or autoplay is on */
+const STEP_RING = "#ffd700";
+const STEP_RING_SPINNING = "#524500";
+
+function StepButton({
+  kind,
+  disabled,
+  spinning = false,
+  onClick,
+}: {
+  kind: "minus" | "plus";
+  disabled?: boolean;
+  /** spin running / autoplay on — ring turns dark, back to gold when it ends */
+  spinning?: boolean;
+  onClick?: () => void;
+}) {
   const gradId = kind === "minus" ? "gcMinusGold" : "gcPlusGold";
   return (
     <RoundKey
@@ -197,6 +212,7 @@ function StepButton({ kind, disabled, onClick }: { kind: "minus" | "plus"; disab
       iconOn={!disabled}
       disabled={disabled}
       onPress={onClick}
+      ringColor={spinning ? STEP_RING_SPINNING : STEP_RING}
     >
       <svg viewBox="0 0 48 48" className={STEP_ICON_CLASS} aria-hidden>
         <GoldGradientDef id={gradId} />
@@ -277,6 +293,7 @@ function RoundKey({
   disabled,
   onClick,
   onPress,
+  ringColor = "#ffd700",
   children,
 }: {
   ariaLabel: string;
@@ -286,6 +303,8 @@ function RoundKey({
   disabled?: boolean;
   onClick?: () => void;
   onPress?: () => void;
+  /** colour of the key's inner ring border (default gold) */
+  ringColor?: string;
   children: React.ReactNode;
 }) {
   const sh = KEY_SHAPE[shape];
@@ -312,7 +331,9 @@ function RoundKey({
       }
       className={`relative ${sh.button} p-[4px] shadow-[0_0_0_2px_#b8860b,0_6px_12px_rgba(0,0,0,.6)] [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] transition enabled:active:scale-95 disabled:cursor-default bg-[linear-gradient(180deg,#7a1a00,#2a0800)]`}
     >
-      <span className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden ${sh.core} shadow-[inset_0_0_0_3px_#ffd700,inset_0_-10px_16px_rgba(0,0,0,.55),inset_0_6px_6px_rgba(255,255,255,.35)] bg-[radial-gradient(circle_at_50%_50%,transparent_58%,rgba(0,0,0,.55)_100%),conic-gradient(from_20deg,#050506,#3a3b40_10%,#0b0b0c_22%,#2a2b2f_34%,#050506_46%,#3a3b40_58%,#0b0b0c_70%,#2a2b2f_82%,#050506)]`}>
+      <span
+        style={{ "--ring": ringColor } as React.CSSProperties}
+        className={`relative flex h-full w-full flex-col items-center justify-center overflow-hidden ${sh.core} shadow-[inset_0_0_0_3px_var(--ring),inset_0_-10px_16px_rgba(0,0,0,.55),inset_0_6px_6px_rgba(255,255,255,.35)] bg-[radial-gradient(circle_at_50%_50%,transparent_58%,rgba(0,0,0,.55)_100%),conic-gradient(from_20deg,#050506,#3a3b40_10%,#0b0b0c_22%,#2a2b2f_34%,#050506_46%,#3a3b40_58%,#0b0b0c_70%,#2a2b2f_82%,#050506)]`}>
         {/* SPIN's finish in round form: its glossy highlight band (same strength, sized for a circle)
             and inner depth shading (black instead of SPIN's brown, to keep the metal black). */}
         <span className={`pointer-events-none absolute ${sh.gloss} bg-gradient-to-b from-white/35 to-white/0`} />
@@ -333,15 +354,24 @@ function RoundToggleButton({
   enabled,
   onToggle,
   ariaLabel,
+  darkRing = false,
   children,
 }: {
   enabled: boolean;
   onToggle: () => void;
   ariaLabel: string;
+  /** dark ring (spin running / autoplay on), gold otherwise */
+  darkRing?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <RoundKey ariaLabel={ariaLabel} ariaPressed={enabled} iconOn={enabled} onClick={onToggle}>
+    <RoundKey
+      ariaLabel={ariaLabel}
+      ariaPressed={enabled}
+      iconOn={enabled}
+      onClick={onToggle}
+      ringColor={darkRing ? STEP_RING_SPINNING : STEP_RING}
+    >
       {children}
     </RoundKey>
   );
@@ -363,9 +393,9 @@ function GoldGradientDef({ id }: { id: string }) {
 }
 
 /** Turbo / fast-spin toggle — a gold lightning bolt (like Crazy777's own turbo art). */
-function FastButton({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
+function FastButton({ enabled, onToggle, darkRing }: { enabled: boolean; onToggle: () => void; darkRing?: boolean }) {
   return (
-    <RoundToggleButton enabled={enabled} onToggle={onToggle} ariaLabel="Turbo spin">
+    <RoundToggleButton enabled={enabled} onToggle={onToggle} ariaLabel="Turbo spin" darkRing={darkRing}>
       <svg viewBox="0 0 48 48" className={TOGGLE_ICON_CLASS} aria-hidden>
         <GoldGradientDef id="gcTurboGold" />
         <path
@@ -397,9 +427,9 @@ function MaxBetButton({ active, disabled, onPress }: { active: boolean; disabled
   );
 }
 
-function AutoButton({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
+function AutoButton({ enabled, onToggle, darkRing }: { enabled: boolean; onToggle: () => void; darkRing?: boolean }) {
   return (
-    <RoundToggleButton enabled={enabled} onToggle={onToggle} ariaLabel={enabled ? "Stop autoplay" : "Autoplay"}>
+    <RoundToggleButton enabled={enabled} onToggle={onToggle} ariaLabel={enabled ? "Stop autoplay" : "Autoplay"} darkRing={darkRing}>
       <svg viewBox="0 0 48 48" className={TOGGLE_ICON_CLASS} aria-hidden>
         <GoldGradientDef id="gcAutoGold" />
         {/* upper arc + arrowhead (clockwise) */}
@@ -709,6 +739,11 @@ export default function GameController({
   const countDuration = fast ? 450 : 1100;
   const shownWin = useCountUp(win, countDuration, winKey);
 
+  // − / + / TURBO rings go dark while a spin runs or autoplay is on; AUTO's goes dark only for a
+  // manual spin (on autoplay it stays gold — it's the button that stops it).
+  const darkRing = spinning || auto;
+  const autoDarkRing = spinning && !auto;
+
   // Autoplay uses SPIN's normal look; stop it with the AUTO button (or by tapping SPIN mid-spin).
   const visual: SpinVisual = spinning ? "busy" : "ready";
 
@@ -723,13 +758,13 @@ export default function GameController({
           {onToggleMute && <SoundButton muted={muted} onToggle={onToggleMute} />}
         </div>
         <div className="absolute" style={{ left: 194, top: BAR_TOP + 14 }}>
-          <StepButton kind="minus" disabled={spinDisabled || betDecreaseDisabled} onClick={onBetDecrease} />
+          <StepButton kind="minus" disabled={spinDisabled || betDecreaseDisabled} spinning={darkRing} onClick={onBetDecrease} />
         </div>
         <div className="absolute" style={{ left: 304, top: BAR_TOP + 14 }}>
           <BetPanel betAmount={betAmount} credit={credit} />
         </div>
         <div className="absolute" style={{ left: 578, top: BAR_TOP + 14 }}>
-          <StepButton kind="plus" disabled={spinDisabled || betIncreaseDisabled} onClick={onBetIncrease} />
+          <StepButton kind="plus" disabled={spinDisabled || betIncreaseDisabled} spinning={darkRing} onClick={onBetIncrease} />
         </div>
         <div className="absolute" style={{ left: 704, top: BAR_TOP - 10 }}>
           <WinDisplay value={shownWin} bigWin={bigWin} popKey={winKey} />
@@ -738,7 +773,7 @@ export default function GameController({
             MAX BET if it offers one, otherwise empty (AUTO then sits alone, centred). */}
         {onToggleFast ? (
           <div className="absolute" style={{ left: 1239, top: BAR_TOP + 24 }}>
-            <FastButton enabled={fast} onToggle={onToggleFast} />
+            <FastButton enabled={fast} onToggle={onToggleFast} darkRing={darkRing} />
           </div>
         ) : onMaxBet ? (
           <div className="absolute" style={{ left: 1239, top: BAR_TOP + 24 }}>
@@ -746,7 +781,7 @@ export default function GameController({
           </div>
         ) : null}
         <div className="absolute" style={{ left: onToggleFast || onMaxBet ? 1365 : 1302, top: BAR_TOP + 24 }}>
-          <AutoButton enabled={auto} onToggle={onToggleAuto} />
+          <AutoButton enabled={auto} onToggle={onToggleAuto} darkRing={autoDarkRing} />
         </div>
         <div className="absolute" style={{ left: 1504, top: BAR_TOP + 14 }}>
           <SpinButton

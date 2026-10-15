@@ -8,7 +8,7 @@ const SYMBOL_FILES: Record<CrazySymbol, string> = {
   SEVEN_LOW: "7.webp",
   SEVEN_MID: "77.webp",
   SEVEN_HIGH: "777.webp",
-  SINGLE_BAR: "singleBar.webp",
+  SINGLE_BAR: "BAR1.webp",
   DOUBLE_BAR: "doubleBar.webp",
 };
 
