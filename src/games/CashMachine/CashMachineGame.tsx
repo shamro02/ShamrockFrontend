@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -12,7 +11,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
 // import GameController from "../shared/GameController"; // footer swapped for GameController3rd below
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
@@ -250,13 +249,7 @@ export function CashMachineGame() {
       <GameJackpotBar gameId="cash-machine" />
 
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-        <Link
-          to={GAME_EXIT_PATH}
-          className="flex bg-white h-12 w-12 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-          aria-label="Home"
-        >
-          <HomeIcon size={30} />
-        </Link>
+        <GameHomeButton size={61} />
       </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
@@ -390,11 +383,3 @@ export function CashMachineGame() {
   );
 }
 
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

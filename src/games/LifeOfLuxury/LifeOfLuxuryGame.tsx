@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -21,7 +20,7 @@ import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 export const CANVAS_WIDTH = 1920;
@@ -542,13 +541,7 @@ export function LifeOfLuxuryGame() {
           {/* Header */}
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">
-              <Link
-                to={GAME_EXIT_PATH}
-                className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-black bg-white text-black hover:bg-white"
-                aria-label="Home"
-              >
-                <HomeIcon size={28} />
-              </Link>
+              <GameHomeButton size={81} />
               <div className="flex items-center gap-2 rounded-full border-2 border-amber-300 bg-black/70 px-5 py-2 shadow-[0_0_12px_rgba(0,0,0,0.6)]">
                 <CoinIcon size={30} />
                 <span className="text-2xl font-black text-white">{balance.toFixed(2)}</span>
@@ -816,15 +809,6 @@ function PaylineDot({
       </span>
       <span className="h-[8px] w-10" style={{ backgroundColor: tickColor, transform: `rotate(${angleDeg}deg)` }} />
     </div>
-  );
-}
-
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 

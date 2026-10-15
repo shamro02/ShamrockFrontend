@@ -41,6 +41,9 @@ export interface GameController3rdProps {
   auto: boolean;
   /** the AUTO key toggles it; holding SPIN also starts it and a tap on SPIN while on auto stops it */
   onToggleAuto: () => void;
+  /** game has no autoplay: AUTO is hidden (MAX BET / TURBO centres in the shared slot), SPIN has no
+   *  hold-for-auto and no "HOLD FOR AUTO" line, and reads STOP while the reels spin */
+  noAuto?: boolean;
   autoDisabled?: boolean;
   /** hold time that turns SPIN into AUTO (reference: 1000ms) */
   holdMs?: number;
@@ -395,6 +398,7 @@ export default function GameController3rd({
   onQuickStop,
   auto,
   onToggleAuto,
+  noAuto = false,
   autoDisabled,
   holdMs = 1000,
   onInfo,
@@ -581,7 +585,7 @@ export default function GameController3rd({
         {!onToggleTurbo && onMaxBet ? (
           <Key
             label="Max bet"
-            x={1330}
+            x={noAuto ? 1385 : 1330}
             y={25}
             w={90}
             h={106}
@@ -598,7 +602,7 @@ export default function GameController3rd({
         ) : (
           <Key
             label="Turbo"
-            x={1330}
+            x={noAuto ? 1385 : 1330}
             y={25}
             w={90}
             h={106}
@@ -614,6 +618,7 @@ export default function GameController3rd({
             </FitText>
           </Key>
         )}
+        {!noAuto && (
         <Key
           label={auto ? "Stop autoplay" : "Autoplay"}
           x={1440}
@@ -631,10 +636,11 @@ export default function GameController3rd({
             AUTO
           </FitText>
         </Key>
+        )}
 
         {/* SPIN — tap spins, hold starts autoplay; on auto it reads STOP / AUTO PLAY and a tap stops it */}
         <Key
-          label={auto ? "Stop autoplay" : "Spin, hold for auto"}
+          label={auto ? "Stop autoplay" : noAuto ? (spinning ? "Stop" : "Spin") : "Spin, hold for auto"}
           x={1546}
           y={18}
           w={305}
@@ -646,14 +652,25 @@ export default function GameController3rd({
           dim={spinDim}
           locked={spinLocked}
           onUp={spinTap}
-          onHold={auto || spinning ? undefined : onToggleAuto}
+          onHold={noAuto || auto || spinning ? undefined : onToggleAuto}
         >
-          <FitText box={[88, 22, 127, 41]} anchor="c" weight={700} fill={url("spinText")} sample="SPIN" strokeWidth={3.4} {...spinStroke}>
-            {auto ? "STOP" : "SPIN"}
+          {/* no autoplay: one centred line, SPIN → STOP while the reels spin (same lettering) */}
+          <FitText
+            box={noAuto ? [88, 40, 127, 41] : [88, 22, 127, 41]}
+            anchor="c"
+            weight={700}
+            fill={url("spinText")}
+            sample="SPIN"
+            strokeWidth={3.4}
+            {...spinStroke}
+          >
+            {auto || (noAuto && spinning) ? "STOP" : "SPIN"}
           </FitText>
-          <FitText box={[29, 75, 243, 20]} anchor="c" weight={600} fill={url("spinText")} sample="HOLD FOR AUTO" strokeWidth={2.6} {...spinStroke}>
-            {auto ? "AUTO PLAY" : "HOLD FOR AUTO"}
-          </FitText>
+          {!noAuto && (
+            <FitText box={[29, 75, 243, 20]} anchor="c" weight={600} fill={url("spinText")} sample="HOLD FOR AUTO" strokeWidth={2.6} {...spinStroke}>
+              {auto ? "AUTO PLAY" : "HOLD FOR AUTO"}
+            </FitText>
+          )}
         </Key>
       </div>
     </div>

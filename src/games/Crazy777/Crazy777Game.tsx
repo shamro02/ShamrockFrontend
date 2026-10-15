@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -13,7 +12,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
 import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
@@ -338,13 +337,7 @@ export function Crazy777Game() {
       <GameJackpotBar gameId="crazy-777" />
 
       <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
-        <Link
-          to={GAME_EXIT_PATH}
-          className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-          aria-label="Home"
-        >
-          <HomeIcon size={26} />
-        </Link>
+        <GameHomeButton size={70} />
       </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
@@ -456,15 +449,6 @@ export function Crazy777Game() {
       />
     )}
     </>
-  );
-}
-
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 

@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties, lazy, Suspense } from "react";
 import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -21,9 +20,12 @@ import { ANY_BAR_PAYOUT, FREE_GAMES_MIN_WIN_X } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+
+// Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
+const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 const BG_URL = "/symbols/sizzling7s/bg.webp";
 const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3";
 /** How long an auto-played free spin stays continuously "spinning" before it lands on its own
@@ -49,6 +51,18 @@ export function SizzlingSevensGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  // The controller now sits below the game area (not over the reels), so the card is taller than
+  // CANVAS_HEIGHT — track its real height so the scaled outer frame doesn't crop it.
+  const [cardHeight, setCardHeight] = useState(CANVAS_HEIGHT);
+  useEffect(() => {
+    const el = gameCardRef.current;
+    if (!el) return;
+    const update = () => setCardHeight(el.offsetHeight || CANVAS_HEIGHT);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const fitScaleRef = useRef(fitScale);
   fitScaleRef.current = fitScale;
 
@@ -382,10 +396,11 @@ export function SizzlingSevensGame() {
   };
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
-  const scaledHeight = CANVAS_HEIGHT * fitScale;
+  const scaledHeight = cardHeight * fitScale;
   const inFreeGames = freeGames !== null;
-  const spinButtonLabel = awaitingStop ? "STOP" : spinning ? "..." : "SPIN";
-  const spinButtonDisabled = !ready || inFreeGames || (spinning && !awaitingStop);
+  // (old footer only)
+  // const spinButtonLabel = awaitingStop ? "STOP" : spinning ? "..." : "SPIN";
+  // const spinButtonDisabled = !ready || inFreeGames || (spinning && !awaitingStop);
 
   return (
     <>
@@ -405,13 +420,7 @@ export function SizzlingSevensGame() {
           <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-            <Link
-              to={GAME_EXIT_PATH}
-              className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-              aria-label="Home"
-            >
-              <HomeIcon size={26} />
-            </Link>
+            <GameHomeButton size={81} />
           </div>
 
           {/* Free Games status — centered in the strip just above the reels. */}
@@ -444,6 +453,9 @@ export function SizzlingSevensGame() {
             </div>
           )}
 
+          {/* Old built-in footer — commented out; GameController3rd below is the active footer for
+              Sizzling 7s. To switch back: restore this block, spinButtonLabel / spinButtonDisabled
+              and the footer helpers (CtrlButton, InfoIcon, SoundIcon, TriangleIcon) at the bottom.
           <div className="absolute bottom-0 z-10 flex w-full items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-b from-neutral-800 via-neutral-900 to-black px-4 py-2.5">
             <div className="flex items-center gap-3">
               <div className="flex flex-col gap-1.5">
@@ -504,6 +516,42 @@ export function SizzlingSevensGame() {
                 {spinButtonLabel}
               </button>
             </div>
+          </div>
+          */}
+          {/* below the game area (in the card's flow), so it no longer covers the bottom of the reels */}
+          <div className="relative z-10 w-full">
+            {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
+            <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
+              <GameController3rd
+                betAmount={totalBet}
+                credit={user?.balance ?? 0}
+                onBetDecrease={() => changeBet(-1)}
+                onBetIncrease={() => changeBet(1)}
+                betDecreaseDisabled={betIndex === 0 || inFreeGames}
+                betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeGames}
+                // no turbo here, so the TURBO slot shows MAX BET (locked during free games)
+                onMaxBet={() => {
+                  if (!inFreeGames) setBetIndex(betLevels.length - 1);
+                }}
+                maxBetDisabled={betIndex === betLevels.length - 1 || inFreeGames}
+                win={winAmount}
+                spinning={spinning}
+                spinDisabled={!ready || inFreeGames}
+                onSpin={startManualSpin}
+                // tapping SPIN while the reels can be stopped stops them (the old STOP button)
+                onQuickStop={awaitingStop ? handleStopClick : undefined}
+                // Sizzling 7s has no autoplay — AUTO hidden, SPIN reads STOP while the reels spin
+                auto={false}
+                onToggleAuto={() => {}}
+                noAuto
+                muted={muted}
+                onToggleMute={() => {
+                  sound.resumeAudio();
+                  setMuted(sound.toggleMuted());
+                }}
+                onInfo={() => setShowPaytable((v) => !v)}
+              />
+            </Suspense>
           </div>
         </div>
       </div>
@@ -870,82 +918,75 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
   );
 }
 
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function CtrlButton({
-  onClick,
-  active = false,
-  disabled = false,
-  ariaLabel,
-  className = "",
-  children,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const ledge = active ? "#92400e" : "#0a0a0a";
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-full border-2 bg-gradient-to-b transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${
-        active
-          ? "border-amber-800 from-amber-200 via-amber-400 to-amber-600"
-          : "border-black/70 from-white via-neutral-100 to-neutral-300"
-      } ${className}`}
-      style={{
-        boxShadow: `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`,
-      }}
-    >
-      <span className="pointer-events-none absolute inset-x-[16%] top-[9%] h-[36%] rounded-full bg-white/55" style={{ filter: "blur(2px)" }} />
-      {children}
-    </button>
-  );
-}
-
-function TriangleIcon({ direction }: { direction: "left" | "right" }) {
-  const points = direction === "left" ? "15,4 6,12 15,20" : "9,4 18,12 9,20";
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24">
-      <polygon points={points} fill="black" />
-    </svg>
-  );
-}
-
-function InfoIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
-    </svg>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
-  );
-}
+// Old footer helpers (CtrlButton, TriangleIcon, InfoIcon, SoundIcon) — only the commented-out
+// built-in footer used them; GameController3rd is the active footer now.
+// function CtrlButton({
+//   onClick,
+//   active = false,
+//   disabled = false,
+//   ariaLabel,
+//   className = "",
+//   children,
+// }: {
+//   onClick: () => void;
+//   active?: boolean;
+//   disabled?: boolean;
+//   ariaLabel: string;
+//   className?: string;
+//   children: ReactNode;
+// }) {
+//   const ledge = active ? "#92400e" : "#0a0a0a";
+//   return (
+//     <button
+//       onClick={onClick}
+//       disabled={disabled}
+//       aria-label={ariaLabel}
+//       className={`relative flex items-center justify-center rounded-full border-2 bg-gradient-to-b transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${
+//         active
+//           ? "border-amber-800 from-amber-200 via-amber-400 to-amber-600"
+//           : "border-black/70 from-white via-neutral-100 to-neutral-300"
+//       } ${className}`}
+//       style={{
+//         boxShadow: `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`,
+//       }}
+//     >
+//       <span className="pointer-events-none absolute inset-x-[16%] top-[9%] h-[36%] rounded-full bg-white/55" style={{ filter: "blur(2px)" }} />
+//       {children}
+//     </button>
+//   );
+// }
+//
+// function TriangleIcon({ direction }: { direction: "left" | "right" }) {
+//   const points = direction === "left" ? "15,4 6,12 15,20" : "9,4 18,12 9,20";
+//   return (
+//     <svg width="16" height="16" viewBox="0 0 24 24">
+//       <polygon points={points} fill="black" />
+//     </svg>
+//   );
+// }
+//
+// function InfoIcon() {
+//   return (
+//     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
+//       <circle cx="12" cy="12" r="9.5" />
+//       <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
+//       <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
+//     </svg>
+//   );
+// }
+//
+// function SoundIcon({ muted }: { muted: boolean }) {
+//   return (
+//     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
+//       <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
+//       {muted ? (
+//         <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
+//       ) : (
+//         <>
+//           <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
+//           <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
+//         </>
+//       )}
+//     </svg>
+//   );
+// }

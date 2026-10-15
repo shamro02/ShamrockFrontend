@@ -9,6 +9,7 @@ import { useAuth } from "../../context/AuthContext";
 import { getFishGameConfig, type FishSessionSummary } from "./api";
 import { useFishSession } from "./useFishSession";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 // Bet/credit controls around the gun, in canvas px (the whole card is scaled as one unit, so
 // these line up with the gun at any screen size). Tune here if the gun art moves.
@@ -155,14 +156,7 @@ export function FishGameGame() {
           }}
         >
           <div className="absolute top-0 z-10 flex items-center justify-between px-3 py-2">
-            <button
-              type="button"
-              onClick={() => (phase === "playing" || phase === "idle-warning" ? session.exit() : navigate(GAME_EXIT_PATH))}
-              className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-black bg-white/70 font-bold text-black hover:bg-white"
-              aria-label="Leave game"
-            >
-              <HomeIcon size={46} />
-            </button>
+            <GameHomeButton size={81} ariaLabel="Leave game" onClick={() => (phase === "playing" || phase === "idle-warning" ? session.exit() : navigate(GAME_EXIT_PATH))} />
           </div>
 
           <div className="relative overflow-hidden">
@@ -405,15 +399,6 @@ function SessionSummary({ summary }: { summary: FishSessionSummary }) {
         </span>
       </div>
     </div>
-  );
-}
-
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 

@@ -8,6 +8,8 @@ export interface AuthUser {
   username: string;
   balance: number;
   role: UserRole;
+  /** profile picture URL, when the account has one */
+  avatarUrl?: string | null;
 }
 
 interface AuthResponse {

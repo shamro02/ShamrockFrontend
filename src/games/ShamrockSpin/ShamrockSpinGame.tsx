@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { SlotMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SlotMachineScene";
@@ -8,7 +7,7 @@ import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
 
@@ -270,19 +269,13 @@ export function ShamrockSpinGame() {
       }}
     >
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-        <Link
-          to={GAME_EXIT_PATH}
-          className="flex bg-white h-12 w-12 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-          aria-label="Home"
-        >
-          <HomeIcon size={30} />
-        </Link>
-        <div className="flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5">
+        <GameHomeButton size={55} />
+        {/* <div className="flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-yellow-400 text-xl font-bold text-cabinet-green">
             $
           </span>
           <span className="font-semibold text-xl text-cabinet-gold">{(user?.balance ?? 0).toFixed(2)}</span>
-        </div>
+        </div> */}
       </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
@@ -487,15 +480,6 @@ export function ShamrockSpinGame() {
       />
     )}
     </>
-  );
-}
-
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 

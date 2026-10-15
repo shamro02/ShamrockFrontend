@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -10,7 +9,7 @@ import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_URL = "/symbols/vegasHit/bg.gif";
@@ -312,13 +311,7 @@ export function VegasHitsGame() {
           <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-between px-14 py-8">
-            <Link
-              to={GAME_EXIT_PATH}
-              className="flex bg-white h-[88px] w-[100px] items-center justify-center rounded-xl border-4 border-black text-black font-bold hover:bg-white"
-              aria-label="Home"
-            >
-              <HomeIcon size={46} />
-            </Link>
+            <GameHomeButton size={88} />
             {inFreeGames && (
               <div className="flex items-center gap-4 rounded-full bg-black/80 border-2 border-red-500 px-6 py-2 text-red-300 font-black text-2xl tracking-wide">
                 <span>FREE GAMES</span>
@@ -767,15 +760,6 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
         </div>
       </div>
     </div>
-  );
-}
-
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
