@@ -124,7 +124,7 @@ function GameCard({ game }: { game: HomeGame }) {
           </div>
         </div>
         {panel(
-          <span className="mx-auto mt-1 flex w-[85%] items-center justify-center rounded-full bg-slate-600 py-1 font-title text-[9px] font-extrabold uppercase text-slate-200 lg:py-1.5 lg:text-xs xl:mt-2 xl:py-2 xl:text-sm">
+          <span className="mx-auto mt-1 flex w-[85%] items-center justify-center rounded-full  bg-slate-600 py-1 font-title text-[9px] font-extrabold uppercase text-slate-200 lg:py-1.5 lg:text-xs xl:mt-2 xl:py-2 xl:text-sm">
             Coming soon
           </span>
         )}
