@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/RubberDuckScene";
 import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse } from "./api";
@@ -12,6 +14,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
 const FREE_SPIN_GAP_MS = 900;
@@ -74,13 +77,13 @@ export function RubberDuckGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
       })
       .then(async () => {
@@ -127,6 +130,7 @@ export function RubberDuckGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -275,6 +279,9 @@ export function RubberDuckGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="rubber-duck" />
+
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
             <Link
               to={GAME_EXIT_PATH}

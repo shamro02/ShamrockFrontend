@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { GemsDeluxeScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/GemsDeluxeScene";
 import {
@@ -19,6 +21,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
  * bonus trigger (see runSpin). */
@@ -171,13 +174,13 @@ export function GemsDeluxeGame() {
     // jerk/hitch the player saw — confirmed with user).
     sound.preloadBackgroundMusic(BG_MUSIC_URL, BG_MUSIC_TRIM_END_SECONDS);
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
       })
       .then(async () => {
@@ -222,6 +225,7 @@ export function GemsDeluxeGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
       sound.stopReelSpinLoop();
       sound.stopBonusAlarmLoop();
       sound.cancelSpeech();
@@ -378,6 +382,9 @@ export function GemsDeluxeGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="gems-deluxe" />
+
           <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
             <Link
               to={GAME_EXIT_PATH}

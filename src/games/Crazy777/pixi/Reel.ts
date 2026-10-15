@@ -1,7 +1,8 @@
-import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { drawSoftRect } from "../../shared/pixi/softGlow";
 
 const FILLER_COUNT = 18;
-const SYMBOL_PADDING = 1;
+export const SYMBOL_PADDING = 1;
 const GLOW_PULSE_PERIOD_MS = 520;
 /** Skew applied to the above/below rows (radians) so they read as curving away around a
  * cylindrical wheel — the middle/payline row stays perfectly flat/front-facing. */
@@ -305,10 +306,7 @@ export class Reel<S extends string> {
     let backdrop: Graphics | null = null;
     let border: Graphics | null = null;
     if (withBackdrop) {
-      backdrop = new Graphics();
-      backdrop.roundRect(-6, -6, this.cellWidth + 12, this.cellHeight + 12, 12);
-      backdrop.fill({ color: 0xffb300 });
-      backdrop.filters = [new BlurFilter({ strength: 18 })];
+      backdrop = drawSoftRect(new Graphics(), -6, -6, this.cellWidth + 12, this.cellHeight + 12, 0xffb300, 18);
       glow.addChild(backdrop);
 
       border = new Graphics();

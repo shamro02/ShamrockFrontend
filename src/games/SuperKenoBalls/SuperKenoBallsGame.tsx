@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { getSuperKenoBallsConfig, spinSuperKenoBalls, SuperKenoBallsConfigResponse, WinTierName } from "./api";
 import { WinCelebration } from "../shared/WinCelebration";
@@ -18,6 +20,7 @@ import {
   type SuperKenoBallsView,
 } from "./pixi/SuperKenoBallsScene";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const INFO_THEME: InfoTheme = {
   background: "radial-gradient(ellipse at 50% 0%, #1d3a63 0%, #0e1b2e 50%, #050a12 100%)",
   accent: "#38bdf8",
@@ -33,6 +36,8 @@ const DEFAULT_MAX_PICKS = 10;
 const DEFAULT_BONUS_MULTIPLIER = 4;
 /** How long each drawn number takes to "land" during the reveal sequence. */
 const REVEAL_STAGGER_MS = 180;
+/** How long a win takes to count up into CASH after the draw. */
+const CREDIT_COUNT_MS = 1200;
 /** Spot count used by the "Quick pick" shortcut — a reasonable default, not a hard rule. */
 const QUICK_PICK_COUNT = 10;
 
@@ -71,6 +76,38 @@ export function SuperKenoBallsGame() {
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
+  /** What the CASH box shows while a draw plays out — the balance with only the bet taken off,
+   * then counting up as a win is added. null = show the real balance. The real balance itself is
+   * updated straight away, so leaving mid-draw never loses a win. */
+  const [creditShown, setCreditShown] = useState<number | null>(null);
+  /** True while a win is counting up into CASH (drives the CASH pulse). */
+  const [creditCounting, setCreditCounting] = useState(false);
+  const creditRaf = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (creditRaf.current !== null) cancelAnimationFrame(creditRaf.current);
+    },
+    []
+  );
+
+  /** Counts the CASH box from `from` up to `to` (ease-out), resolving when done. */
+  function countCredit(from: number, to: number): Promise<void> {
+    return new Promise((resolve) => {
+      const start = performance.now();
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / CREDIT_COUNT_MS);
+        const eased = 1 - Math.pow(1 - t, 3);
+        setCreditShown(from + (to - from) * eased);
+        if (t < 1) {
+          creditRaf.current = requestAnimationFrame(tick);
+        } else {
+          creditRaf.current = null;
+          resolve();
+        }
+      };
+      creditRaf.current = requestAnimationFrame(tick);
+    });
+  }
 
   useEffect(() => {
     getSuperKenoBallsConfig()
@@ -91,13 +128,13 @@ export function SuperKenoBallsGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         background: 0x000000,
       })
@@ -138,6 +175,7 @@ export function SuperKenoBallsGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -250,6 +288,9 @@ export function SuperKenoBallsGame() {
 
     try {
       const result = await spinSuperKenoBalls(bet, picks, balance);
+      // CASH drops by the bet the moment PLAY is hit; any win is added after the draw.
+      const afterBet = Math.round((balance - bet) * 100) / 100;
+      setCreditShown(afterBet);
       setBalance(result.balance);
       setDrawn(result.drawn);
       setMatched(result.matched);
@@ -276,9 +317,15 @@ export function SuperKenoBallsGame() {
       } else if (result.winAmount > 0) {
         sound.playWinChime();
       }
+      if (result.winAmount > 0) {
+        setCreditCounting(true);
+        await countCredit(afterBet, result.balance);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Draw failed");
     } finally {
+      setCreditShown(null);
+      setCreditCounting(false);
       setSpinning(false);
     }
   }
@@ -309,7 +356,8 @@ export function SuperKenoBallsGame() {
       matched: matched.filter((n) => revealedSet.has(n)),
       spinning,
       canPlay,
-      balance,
+      balance: creditShown ?? balance,
+      creditCounting,
       lastWin,
       bet,
       betAtMin: betIndex === 0,
@@ -330,6 +378,8 @@ export function SuperKenoBallsGame() {
     spinning,
     canPlay,
     balance,
+    creditShown,
+    creditCounting,
     lastWin,
     bet,
     betIndex,
@@ -358,6 +408,9 @@ export function SuperKenoBallsGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="super-keno-balls" />
+
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
           {initError && (

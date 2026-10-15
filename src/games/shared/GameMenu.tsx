@@ -1,0 +1,135 @@
+import { CSSProperties, ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { House, Info, Volume2, VolumeX } from "lucide-react";
+import { GAME_EXIT_PATH } from "./gameExit";
+
+/** Colours for one game's menu, so it matches that game's own art. */
+export interface GameMenuTheme {
+  panel: string;
+  panelBorder: string;
+  /** Rim around each round button. */
+  faceBorder: string;
+  /** Dark outline behind the white icons. */
+  iconShadow: string;
+  faces: { home: string; sound: string; info: string };
+}
+
+/** Buffalo 777 — desert palette: dark wood panel, gold rim, gold / copper / red-brown buttons. */
+export const BUFFALO_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(122,72,24,0.96), rgba(52,27,8,0.97))",
+  panelBorder: "rgba(255,205,110,0.75)",
+  faceBorder: "rgba(255,225,150,0.85)",
+  iconShadow: "rgba(60,20,0,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #ffd2a8 0%, #f6893a 30%, #c4501a 65%, #6e2508 100%)",
+    info: "radial-gradient(circle at 50% 28%, #f3b39a 0%, #c0502d 32%, #8a2a12 65%, #4a1206 100%)",
+  },
+};
+
+/** 777 Fruity — its console's palette: dark purple deck with a gold trim, chrome rims, and the
+ * console keys' orange (spin), cyan (fast) and violet (auto). */
+export const FRUITY_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(58,47,82,0.97) 0%, rgba(36,27,56,0.97) 45%, rgba(20,14,34,0.98) 100%)",
+  panelBorder: "rgba(255,214,120,0.8)",
+  faceBorder: "rgba(230,229,238,0.9)",
+  iconShadow: "rgba(20,10,40,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #ffe0b8 0%, #fb923c 30%, #ea580c 65%, #7c2d12 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #cffafe 0%, #22d3ee 30%, #0891b2 65%, #123c4a 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ede9fe 0%, #a78bfa 30%, #7c3aed 65%, #2e1065 100%)",
+  },
+};
+
+interface GameMenuProps {
+  theme: GameMenuTheme;
+  muted: boolean;
+  onToggleSound: () => void;
+  onInfo: () => void;
+  onClose: () => void;
+  /** Position of the menu panel, in the game's design pixels. */
+  style: CSSProperties;
+}
+
+/** Pop-up menu opened from a game's menu button: Home, sound on/off and game info, stacked in a
+ * tall pill. Tapping anywhere outside it closes it. Render it inside the game's scaled card. */
+export function GameMenu({ theme, muted, onToggleSound, onInfo, onClose, style }: GameMenuProps) {
+  return (
+    <>
+      <div className="absolute inset-0 z-20" onClick={onClose} aria-hidden />
+      <div
+        className="absolute z-30 flex flex-col items-center gap-5 rounded-full border-[3px] px-3 py-5"
+        style={{
+          background: theme.panel,
+          borderColor: theme.panelBorder,
+          boxShadow: "inset 0 2px 4px rgba(255,255,255,0.18), inset 0 -4px 8px rgba(0,0,0,0.45), 0 8px 24px rgba(0,0,0,0.6)",
+          transformOrigin: "bottom center",
+          animation: "gameMenuIn 220ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+          ...style,
+        }}
+        role="menu"
+      >
+        <style>{`@keyframes gameMenuIn { from { transform: scale(0.6) translateY(30px); opacity: 0 } to { transform: none; opacity: 1 } }`}</style>
+
+        <Link to={GAME_EXIT_PATH} aria-label="Home" role="menuitem">
+          <MenuFace theme={theme} face={theme.faces.home}>
+            <House size={34} strokeWidth={2.6} />
+          </MenuFace>
+        </Link>
+
+        <button type="button" onClick={onToggleSound} aria-label={muted ? "Sound on" : "Sound off"} role="menuitem">
+          <MenuFace theme={theme} face={theme.faces.sound} dimmed={muted}>
+            {muted ? <VolumeX size={34} strokeWidth={2.6} /> : <Volume2 size={34} strokeWidth={2.6} />}
+          </MenuFace>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onInfo();
+          }}
+          aria-label="Game rules and information"
+          role="menuitem"
+        >
+          <MenuFace theme={theme} face={theme.faces.info}>
+            <Info size={34} strokeWidth={2.6} />
+          </MenuFace>
+        </button>
+      </div>
+    </>
+  );
+}
+
+function MenuFace({
+  theme,
+  face,
+  dimmed = false,
+  children,
+}: {
+  theme: GameMenuTheme;
+  face: string;
+  dimmed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className="relative flex h-[68px] w-[68px] items-center justify-center rounded-full text-white transition-transform duration-100 ease-out active:scale-90"
+      style={{
+        background: face,
+        border: `2px solid ${theme.faceBorder}`,
+        boxShadow: "inset 0 -5px 8px rgba(0,0,0,0.35), 0 3px 6px rgba(0,0,0,0.55)",
+        filter: dimmed ? "grayscale(0.7) brightness(0.8)" : undefined,
+      }}
+    >
+      {/* Glossy highlight across the top of the button. */}
+      <span
+        className="pointer-events-none absolute left-1/2 top-[5px] h-[26px] w-[48px] -translate-x-1/2 rounded-full"
+        style={{ background: "linear-gradient(180deg, rgba(255,255,255,0.55), rgba(255,255,255,0))" }}
+      />
+      <span className="relative" style={{ filter: `drop-shadow(0 2px 1px ${theme.iconShadow})` }}>
+        {children}
+      </span>
+    </span>
+  );
+}

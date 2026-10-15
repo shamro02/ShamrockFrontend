@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import gsap from "gsap";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -21,6 +23,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
@@ -200,13 +203,13 @@ export function LifeOfLuxuryGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: GRID_WIDTH,
         height: GRID_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -257,6 +260,7 @@ export function LifeOfLuxuryGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -532,6 +536,9 @@ export function LifeOfLuxuryGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="life-of-luxury" />
+
           {/* Header */}
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">

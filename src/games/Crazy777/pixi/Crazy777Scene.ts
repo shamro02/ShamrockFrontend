@@ -1,7 +1,9 @@
-import { Application, BlurFilter, Container, Graphics, Sprite, Text, TextStyle } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { CrazySymbol, SpecialSymbol, PayoutRow, SpecialPayoutRow } from "../api";
-import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundTexture } from "./symbols";
-import { Reel } from "./Reel";
+import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage } from "./symbols";
+import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
+import { drawSoftRect } from "../../shared/pixi/softGlow";
+import { Reel, SYMBOL_PADDING } from "./Reel";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -31,8 +33,32 @@ const WINDOW_HEIGHT = (WINDOW_BOTTOM_FRAC - WINDOW_TOP_FRAC) * CANVAS_HEIGHT;
 export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_COUNT;
 export const CELL_HEIGHT = WINDOW_HEIGHT / VISIBLE_ROWS;
 
+const SPECIAL_WIDTH = (SPECIAL_RIGHT_FRAC - SPECIAL_LEFT_FRAC) * CANVAS_WIDTH;
 const SPECIAL_HEIGHT = (SPECIAL_BOTTOM_FRAC - SPECIAL_TOP_FRAC) * CANVAS_HEIGHT;
 export const SPECIAL_CELL_HEIGHT = SPECIAL_HEIGHT / VISIBLE_ROWS;
+
+/** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen
+ * pixel size (see Crazy777Game's fitResolution use), and every texture — background and
+ * symbols — is sized to match. 1 = pixel-exact; lower = less GPU memory, slightly softer art. */
+export const RENDER_QUALITY = 0.85;
+
+/** Icon-size multipliers passed to Reel (see its constructor) — also used to size each
+ * symbol's texture to how big it's actually drawn. */
+const LINE_SYMBOL_SCALE = 1.3;
+const SPECIAL_SYMBOL_SCALE = 2;
+// singleDollar.png's artwork fills its own canvas more tightly than its siblings, so it
+// renders oversized once fit-scaled to the cell like the others — shrink it specifically.
+const SPECIAL_SCALE_OVERRIDES: Partial<Record<SpecialSymbol, number>> = { DOLLAR_PLUS: 2 };
+/** Reel's win-glow pulse grows the payline symbol by up to 9%. */
+const WIN_PULSE_GROWTH = 1.09;
+
+/** Texture scale for art drawn fit inside a `cellW`x`cellH` cell at `iconScale` — the largest
+ * it's ever drawn in design px, times RENDER_QUALITY (textures are sized for a backing
+ * resolution of up to 1; higher-DPI backings just sample them a little softer). */
+function symbolTextureScale(img: HTMLImageElement, cellW: number, cellH: number, iconScale: number): number {
+  const fit = Math.min((cellW - SYMBOL_PADDING * 2) / img.naturalWidth, (cellH - SYMBOL_PADDING * 2) / img.naturalHeight);
+  return Math.min(1, fit * iconScale * WIN_PULSE_GROWTH * RENDER_QUALITY);
+}
 
 /** Fractional (x, y) center of each LCD readout baked into bg.png's paytable ladder —
  * measured this session via a pixel grid overlaid on the actual art. First-pass estimate;
@@ -99,15 +125,22 @@ export class Crazy777Scene {
   private specialAreaGlow: Graphics | null = null;
   private specialAreaGlowRafId: number | null = null;
 
+  private background: Sprite;
+  private backgroundImage: HTMLImageElement;
+  private backgroundResolution = 0;
+
   private constructor(
     app: Application,
-    background: Sprite,
+    backgroundImage: HTMLImageElement,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
     specialTextures: Awaited<ReturnType<typeof loadSpecialSymbolTextures>>
   ) {
     this.root = new Container();
     app.stage.addChild(this.root);
-    this.root.addChild(background);
+    this.backgroundImage = backgroundImage;
+    this.background = new Sprite();
+    this.root.addChild(this.background);
+    this.setBackgroundResolution(app.renderer.resolution);
 
     const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
     const windowTop = WINDOW_TOP_FRAC * app.screen.height;
@@ -123,7 +156,7 @@ export class Crazy777Scene {
       reelWindow.addChild(mask);
       reelWindow.mask = mask;
 
-      const reel = new Reel<CrazySymbol>(textures, CELL_WIDTH, CELL_HEIGHT);
+      const reel = new Reel<CrazySymbol>(textures, CELL_WIDTH, CELL_HEIGHT, {}, LINE_SYMBOL_SCALE);
       reelWindow.addChild(reel.container);
 
       const idleTarget: [CrazySymbol, CrazySymbol, CrazySymbol] = ["SEVEN_LOW", "SINGLE_BAR", "DOUBLE_BAR"];
@@ -146,24 +179,17 @@ export class Crazy777Scene {
 
     // Background glow spanning the whole special-reel box (not just the landed symbol's own
     // cell) — added first so it renders behind the reel/symbols. Toggled by setSpecialGlow.
-    const specialAreaGlow = new Graphics();
-    specialAreaGlow.rect(0, 0, specialWidth, VISIBLE_ROWS * SPECIAL_CELL_HEIGHT);
-    specialAreaGlow.fill({ color: 0xffb300 });
-    specialAreaGlow.filters = [new BlurFilter({ strength: 24 })];
+    const specialAreaGlow = drawSoftRect(new Graphics(), 0, 0, specialWidth, VISIBLE_ROWS * SPECIAL_CELL_HEIGHT, 0xffb300, 24, 0);
     specialAreaGlow.alpha = 0;
     specialWindow.addChild(specialAreaGlow);
     this.specialAreaGlow = specialAreaGlow;
 
-    // singleDollar.png's artwork fills its own canvas more tightly than its siblings, so it
-    // renders oversized once fit-scaled to the cell like the others — shrink it specifically.
-    // The 1.5 base below (vs. the other reels' default 1.25, see Reel.ts) makes every icon on
-    // this reel bigger.
     this.specialReel = new Reel<SpecialSymbol>(
       specialTextures,
       specialWidth,
       SPECIAL_CELL_HEIGHT,
-      { DOLLAR_PLUS: 2 },
-      2
+      SPECIAL_SCALE_OVERRIDES,
+      SPECIAL_SYMBOL_SCALE
     );
     specialWindow.addChild(this.specialReel.container);
     this.specialReel.showStatic(["MULT_2X", "RESPIN", "MULT_5X"]);
@@ -206,10 +232,13 @@ export class Crazy777Scene {
    * and tinted — see setPaylineWon — so the color can switch (idle yellow / win blue) without
    * redrawing. */
   private drawPayline(left: number, right: number, y: number): void {
+    // Soft halo from stacked translucent strokes (widest/faintest first) instead of a
+    // BlurFilter — no filter render targets, no extra pass every frame.
     const glow = new Graphics();
-    glow.moveTo(left, y).lineTo(right, y);
-    glow.stroke({ color: 0xffffff, width: 20, alpha: 0.55 });
-    glow.filters = [new BlurFilter({ strength: 6 })];
+    for (const [width, alpha] of [[22, 0.12], [15, 0.16], [9, 0.22]] as const) {
+      glow.moveTo(left, y).lineTo(right, y);
+      glow.stroke({ color: 0xffffff, width, alpha, cap: "round" });
+    }
     this.root.addChild(glow);
 
     const line = new Graphics();
@@ -262,19 +291,33 @@ export class Crazy777Scene {
     }
   }
 
+  /** (Re)builds the background texture at the canvas's backing resolution — at a backing
+   * resolution below the art's own size, a full-size texture is mostly wasted GPU memory.
+   * Call after changing the renderer's resolution. */
+  setBackgroundResolution(resolution: number): void {
+    // Relative to the file's own size, which may be smaller than the 1672-wide design space.
+    const scale = Math.min(1, (resolution * CANVAS_WIDTH) / this.backgroundImage.naturalWidth);
+    if (Math.abs(scale - this.backgroundResolution) < 0.01) return;
+    this.backgroundResolution = scale;
+    const old = this.background.texture;
+    this.background.texture = makeScaledTexture(this.backgroundImage, scale);
+    this.background.width = CANVAS_WIDTH;
+    this.background.height = CANVAS_HEIGHT;
+    if (old && old !== Texture.EMPTY) old.destroy(true);
+  }
+
   static async create(app: Application): Promise<Crazy777Scene> {
-    const [background, textures, specialTextures] = await Promise.all([
-      loadBackgroundTexture(),
-      loadSymbolTextures(),
-      loadSpecialSymbolTextures(),
+    const [backgroundImage, textures, specialTextures] = await Promise.all([
+      loadBackgroundImage(),
+      loadSymbolTextures((_, img) => symbolTextureScale(img, CELL_WIDTH, CELL_HEIGHT, LINE_SYMBOL_SCALE)),
+      loadSpecialSymbolTextures((symbol, img) =>
+        symbolTextureScale(img, SPECIAL_WIDTH, SPECIAL_CELL_HEIGHT, SPECIAL_SCALE_OVERRIDES[symbol] ?? SPECIAL_SYMBOL_SCALE)
+      ),
       // Make sure Digital-7 is actually loaded before the ladder's LCD Text objects are
       // created — otherwise the first paint can briefly fall back to the default font.
       document.fonts.load("40px Digital-7"),
     ]);
-    const bgSprite = new Sprite(background);
-    bgSprite.width = app.screen.width;
-    bgSprite.height = app.screen.height;
-    return new Crazy777Scene(app, bgSprite, textures, specialTextures);
+    return new Crazy777Scene(app, backgroundImage, textures, specialTextures);
   }
 
   /** Spins all 4 reels together (same start instant); the special reel runs a touch longer so
@@ -355,6 +398,8 @@ export class Crazy777Scene {
     if (this.specialAreaGlowRafId !== null) cancelAnimationFrame(this.specialAreaGlowRafId);
     this.reels.forEach((r) => r.destroy());
     this.specialReel.destroy();
+    const bgTexture = this.background.texture;
     this.root.destroy({ children: true });
+    if (bgTexture !== Texture.EMPTY) bgTexture.destroy(true);
   }
 }

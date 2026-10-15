@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { TopDollarScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/TopDollarScene";
 import {
@@ -20,6 +22,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { InfoScreen } from "./InfoScreen";
 
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
  * bonus trigger (see runSpin). */
@@ -80,6 +83,8 @@ export function TopDollarGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<TopDollarConfigResponse | null>(null);
@@ -129,13 +134,14 @@ export function TopDollarGame() {
     // hitch — same fix as GemsDeluxe).
     sound.preloadBackgroundMusic(BG_MUSIC_URL, BG_MUSIC_TRIM_END_SECONDS);
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current),
         autoDensity: true,
       })
       .then(async () => {
@@ -180,12 +186,29 @@ export function TopDollarGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
       sound.stopReelSpinLoop();
       sound.stopBonusAlarmLoop();
       sound.cancelSpeech();
       sound.stopBackgroundMusic();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: it's 1920x1080 in design
+  // space but CSS-scaled by fitScale, so on most screens a full-size backing buffer is mostly
+  // pixels the browser throws away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+      sceneRef.current?.setBackgroundResolution(resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -357,6 +380,9 @@ export function TopDollarGame() {
             transformOrigin: "top left",
           }}
         >
+          {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+          <GameJackpotBar gameId="top-dollar" />
+
           <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
             <Link
               to={GAME_EXIT_PATH}

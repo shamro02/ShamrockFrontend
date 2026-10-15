@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
+import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { FiveXRewindScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FiveXRewindScene";
 import { getFiveXRewindConfig, spinRequest, logSpinResult, FiveXRewindConfigResponse } from "./api";
@@ -13,14 +15,13 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
-/** Pixi canvas backing-store density cap (was 2x). The 1920×1080 canvas is shown far smaller on a
- * phone, so 2x (3840×2160, plus antialiasing, at 60fps) kept the phone's GPU / main thread saturated
- * and every touch — the controller's press included — was handled 1–2s late. Same fix as Crazy777. */
-const MAX_RENDER_RESOLUTION = 1.5;
+// Canvas resolution / antialiasing come from the shared gameRendererOptions() (capped, no MSAA) —
+// the 1920×1080 canvas at 2x with MSAA kept phones busy and delayed every touch by 1–2s.
 /** Pixi redraw cap while the reels are idle; lifted to the display's full rate while a spin runs. */
 const IDLE_MAX_FPS = 30;
 const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
@@ -77,13 +78,13 @@ export function FiveXRewindGame() {
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
+    const releaseTextures = trackGameTextures();
 
     app
       .init({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        antialias: false,
-        resolution: Math.min(window.devicePixelRatio || 1, MAX_RENDER_RESOLUTION),
+        ...gameRendererOptions(),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -132,6 +133,7 @@ export function FiveXRewindGame() {
         appRef.current.destroy(true, { children: true });
         appRef.current = null;
       }
+      releaseTextures();
     };
   }, [initRetryKey]);
 
@@ -246,6 +248,9 @@ export function FiveXRewindGame() {
         transformOrigin: "top left",
       }}
     >
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
+      <GameJackpotBar gameId="5x-rewind" />
+
       <video
         src={BG_VIDEO_URL}
         poster={BG_POSTER_URL}

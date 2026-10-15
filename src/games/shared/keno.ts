@@ -113,19 +113,69 @@ export function rowRtpPercent(settings: KenoGameSettings, picks: number): number
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
-const round3 = (x: number) => Math.round(x * 1000) / 1000;
+/** Pays are kept to one decimal place (e.g. 3.8x). */
+export const roundPay = (x: number) => Math.round(x * 10) / 10;
+/** Steps the fine-tune below may nudge a pay by. A 0.1 step on a frequent pay can move a row's
+ * RTP by ~3%, but the same step on a rare top pay barely moves it — so mixing steps across pays
+ * gets one-decimal pays close to the target. */
+const NUDGES = [0.1, 1, 10, 100];
 
 /**
- * Scales one row's pays so it returns the target RTP, keeping their proportions. Pays are
- * rounded to 3 decimals (cents would leave rows whose small, frequent pays dominate up to ~0.5%
- * off), so the result lands within a few hundredths of a percent of the target.
+ * Scales one row's pays so it returns the target RTP, keeping their proportions, rounded to one
+ * decimal place. Rounding alone can leave a row a few percent off, so it then fine-tunes greedily:
+ * each pass applies the single ±nudge (to a pay that isn't zero) that brings the row closest to
+ * the target, until nothing improves or it's within 0.05%.
  */
 export function balanceRow(settings: KenoGameSettings, picks: number): number[] {
   const row = settings.paytable[picks];
   const rtp = rowRtpPercent(settings, picks);
   if (!(rtp > 0)) return row;
   const scale = settings.targetRtpPercent / rtp;
-  return row.map((v) => round3(v * scale));
+  let best = row.map((v) => roundPay(v * scale));
+  const errorOf = (r: number[]) =>
+    Math.abs(rowRtpPercent({ ...settings, paytable: settings.paytable.map((x, p) => (p === picks ? r : x)) }, picks) - settings.targetRtpPercent);
+  let bestErr = errorOf(best);
+
+  for (let pass = 0; pass < 200 && bestErr > 0.05; pass++) {
+    let moved = false;
+    let candidate = best;
+    let candidateErr = bestErr;
+    best.forEach((v, m) => {
+      if (row[m] === 0) return; // keep pays the admin set to nothing at nothing
+      for (const step of NUDGES) {
+        for (const next of [roundPay(v + step), roundPay(v - step)]) {
+          if (next < 0.1) continue;
+          const trial = best.map((x, k) => (k === m ? next : x));
+          const err = errorOf(trial);
+          if (err < candidateErr - 1e-9) {
+            candidate = trial;
+            candidateErr = err;
+            moved = true;
+          }
+        }
+      }
+    });
+    if (!moved) break;
+    best = candidate;
+    bestErr = candidateErr;
+  }
+  return best;
+}
+
+/**
+ * How far from the target a row may land and still count as balanced: ±0.5%, or half the
+ * smallest RTP step a 0.1 change to one of its pays can make, if that's bigger. Only matters for
+ * rows with very few pays — e.g. Super Keno Balls with 1 pick, where 0.1 on its single pay moves
+ * RTP by ~2.9%, so one-decimal pays can't get closer than ~1.4%.
+ */
+export function rowTolerancePercent(settings: KenoGameSettings, picks: number): number {
+  const row = settings.paytable[picks] ?? [];
+  let smallestStep = Infinity;
+  for (let m = 0; m <= picks; m++) {
+    if (!(row[m] > 0)) continue;
+    smallestStep = Math.min(smallestStep, matchProbability(picks, m) * bonusFactor(settings, m) * 0.1 * 100);
+  }
+  return Math.max(0.5, Number.isFinite(smallestStep) ? smallestStep / 2 : 0.5);
 }
 
 /** Every row scaled to the target — each pick count is a separate bet the player chooses, so

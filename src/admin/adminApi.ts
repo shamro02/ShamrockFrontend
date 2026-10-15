@@ -1426,7 +1426,108 @@ export const adminApi = {
 
   listFishGameSessions: async (range: FishStatsRange, limit = 50): Promise<FishGameSessionRow[]> =>
     (await apiClient.get("/api/admin/fish-game/sessions", { params: { range, limit } })).data.sessions,
+
+  getJackpotOverview: async (): Promise<JackpotOverview> => (await apiClient.get("/api/admin/jackpot")).data,
+
+  updateJackpotSettings: async (settings: JackpotSettings): Promise<void> => {
+    await apiClient.put("/api/admin/jackpot/settings", settings);
+  },
+
+  createJackpotHit: async (payload: JackpotHitInput & { tier: JackpotTierKey }): Promise<void> => {
+    await apiClient.post("/api/admin/jackpot/hits", payload);
+  },
+
+  updateJackpotHit: async (id: string, payload: JackpotHitInput): Promise<void> => {
+    await apiClient.patch(`/api/admin/jackpot/hits/${id}`, payload);
+  },
+
+  updateJackpotAuto: async (tier: JackpotTierKey, payload: { enabled: boolean; userId: string | null }): Promise<void> => {
+    await apiClient.put(`/api/admin/jackpot/auto/${tier}`, payload);
+  },
+
+  retryJackpotHit: async (id: string): Promise<void> => {
+    await apiClient.patch(`/api/admin/jackpot/hits/${id}/retry`);
+  },
+
+  cancelJackpotHit: async (id: string): Promise<void> => {
+    await apiClient.patch(`/api/admin/jackpot/hits/${id}/cancel`);
+  },
+
+  listJackpotHistory: async (): Promise<JackpotHistoryEntry[]> =>
+    (await apiClient.get("/api/admin/jackpot/history")).data.history,
 };
+
+export type JackpotTierKey = "jackpot" | "mega" | "major" | "mini";
+
+export interface JackpotSettings {
+  amounts: Record<JackpotTierKey, number>;
+  baseContributionPercent: number;
+  poolGames: string[];
+}
+
+export type JackpotHitStatus = "scheduled" | "locked";
+
+export interface JackpotActiveHit {
+  _id: string;
+  amount: number;
+  scheduledAt: string;
+  status: JackpotHitStatus;
+  /** date: scheduled by an admin; auto: created when the tier reached its max in Auto mode. */
+  trigger: "date" | "auto";
+  /** A payout try was rejected; it waits for an admin Retry (the tier keeps its balance). */
+  paymentFailed: boolean;
+  lastError: string | null;
+  winnerMode: "random" | "player";
+  userId: string | null;
+  username: string | null;
+}
+
+export interface JackpotTierOverview {
+  key: JackpotTierKey;
+  label: string;
+  /** Auto mode: hits by itself every time the tier reaches its max. `userId` is the next round's
+   * picked winner (null = random). */
+  auto: { enabled: boolean; userId: string | null; username: string | null };
+  /** The tier's max — it stops filling here. */
+  amount: number;
+  /** Collected so far — what a winner would get right now. */
+  balance: number;
+  fillPercent: number;
+  /** Estimated minutes until it reaches its max at the current rate; null when nothing is coming in. */
+  minutesToFull: number | null;
+  hit: JackpotActiveHit | null;
+}
+
+export interface JackpotOverview {
+  settings: JackpotSettings;
+  contributionPercent: number;
+  wagerPerMinute: number;
+  tiers: JackpotTierOverview[];
+  poolPlayers: { userId: string; username: string; gameId: string }[];
+}
+
+export interface JackpotHitInput {
+  scheduledAt?: string;
+  winnerMode?: "random" | "player";
+  userId?: string | null;
+}
+
+export interface JackpotHistoryEntry {
+  _id: string;
+  tier: JackpotTierKey;
+  label: string;
+  amount: number;
+  winnerMode: "random" | "player";
+  trigger: "date" | "auto";
+  userId: string | null;
+  username: string | null;
+  gameId: string | null;
+  scheduledAt: string;
+  paidAt: string | null;
+  /** paid; failed = waiting for an admin Retry; retrying = retried, waiting for the winner. */
+  result: "paid" | "failed" | "retrying";
+  attempts: { at: string; gameId: string | null; ok: boolean; amount: number | null; reason: string | null }[];
+}
 
 export interface FishGameSessionRow {
   id: string;
