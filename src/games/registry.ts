@@ -246,33 +246,33 @@ export const gameRegistry: GameRegistryEntry[] = [
   // },
   // Fishing games are still in development — these are placeholder cards (no
   // component, no route) so the category isn't empty in the lobby while they're built.
-  {
-    slug: "fish-hunter",
-    name: "Fish Hunter",
-    description: "Lock onto a target and blast your way through the reef for a payout.",
-    category: "fishing",
-    status: "coming-soon",
-    thumbnailGradient: "from-amber-500 via-orange-600 to-red-700",
-    icon: "🎣",
-  },
-  {
-    slug: "deep-sea-reels",
-    name: "Deep Sea Reels",
-    description: "Cast your line into the depths and reel in escalating multipliers.",
-    category: "fishing",
-    status: "coming-soon",
-    thumbnailGradient: "from-orange-500 via-red-600 to-rose-700",
-    icon: "🐟",
-  },
-  {
-    slug: "golden-catch",
-    name: "Golden Catch",
-    description: "Chase the rarest catch of the day for the biggest payout in the reef.",
-    category: "fishing",
-    status: "coming-soon",
-    thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
-    icon: "🐠",
-  },
+  // {
+  //   slug: "fish-hunter",
+  //   name: "Fish Hunter",
+  //   description: "Lock onto a target and blast your way through the reef for a payout.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  //   thumbnailGradient: "from-amber-500 via-orange-600 to-red-700",
+  //   icon: "🎣",
+  // },
+  // {
+  //   slug: "deep-sea-reels",
+  //   name: "Deep Sea Reels",
+  //   description: "Cast your line into the depths and reel in escalating multipliers.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  //   thumbnailGradient: "from-orange-500 via-red-600 to-rose-700",
+  //   icon: "🐟",
+  // },
+  // {
+  //   slug: "golden-catch",
+  //   name: "Golden Catch",
+  //   description: "Chase the rarest catch of the day for the biggest payout in the reef.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  //   thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
+  //   icon: "🐠",
+  // },
 ];
 
 export function getGameBySlug(slug: string): GameRegistryEntry | undefined {
