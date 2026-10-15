@@ -1,24 +1,21 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
 import { Menu } from "lucide-react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { FruityScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FruityScene";
+import { FruityScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT } from "./pixi/FruityScene";
+import { BG_URL, FREE_GAME_BG_URL } from "./pixi/symbols";
 import { symbolUrl } from "./pixi/symbols";
 import { STAR_SWEEP_SECONDS, WIN_GLOW_START_OVERLAP_SECONDS } from "./pixi/Reel";
 import {
   getFruity777Config,
-  getFruityRtpConfig,
   spinRequest,
   logSpinResult,
   Fruity777ConfigResponse,
   FruitySymbol,
   PayoutRow,
-  TierKey,
-  WinTierName,
 } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
 import { FreeGamesIntro, FreeGamesBigWin } from "./FreeGamesOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -43,9 +40,13 @@ const AUTOPLAY_GAP_MS = 700;
 const BONUS_BELL_INTRO_MS = 2000;
 const FAST_WIN_GLOW_MIN_DISPLAY_MS = 1200 + STAR_INTRO_MS;
 const FAST_FREE_SPIN_GAP_MS = 350;
-// After the last free spin lands, pause this long (so its result is seen) before the Big Win.
-const FREE_GAMES_SUMMARY_DELAY_MS = 1500;
+// After the last free spin lands, pause this long (so its result is seen) before the Big Win total.
+const FREE_GAMES_END_DELAY_MS = 1500;
 const FAST_AUTOPLAY_GAP_MS = 250;
+
+/** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen pixel
+ * size (see fitResolution below). 1 = pixel-exact; lower = less GPU memory, slightly softer art. */
+const RENDER_QUALITY = 0.75;
 
 const BG_MUSIC_URL = "/Sound/mfcc-gambling-lottery-casino-gambling-music-120447.mp3";
 
@@ -57,17 +58,20 @@ export function Fruity777Game() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<Fruity777ConfigResponse | null>(null);
+  /** FreeGameBg from the free games intro until the Big Win total is collected. */
+  const [freeGameBg, setFreeGameBg] = useState(false);
+  /** Total won over the free spins round just finished — shows the Big Win screen while set. */
+  const [freeGamesTotal, setFreeGamesTotal] = useState<number | null>(null);
   const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -89,7 +93,6 @@ export function Fruity777Game() {
   } | null>(null);
   // Free spins count while the full-screen FREE GAMES intro is showing (null = not showing).
   const [freeIntro, setFreeIntro] = useState<number | null>(null);
-  const [freeGamesSummary, setFreeGamesSummary] = useState<{ totalWin: number; totalSpins: number } | null>(null);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -104,6 +107,13 @@ export function Fruity777Game() {
       });
   }, []);
 
+  // Warm the free games background and Big Win art so they don't flash in.
+  useEffect(() => {
+    for (const url of [FREE_GAME_BG_URL, "/symbols/fruity777/colorBg.webp", "/symbols/fruity777/bigWin.webp"]) {
+      new Image().src = url;
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const app = new Application();
@@ -111,10 +121,13 @@ export function Fruity777Game() {
 
     app
       .init({
-        width: CANVAS_WIDTH,
-        height: CANVAS_HEIGHT,
+        width: VIEW_WIDTH,
+        height: VIEW_HEIGHT,
         ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
+        // Transparent — the background is the <img> under the canvas.
+        backgroundAlpha: 0,
       })
       .then(async () => {
         if (cancelled || !canvasHostRef.current) {
@@ -122,6 +135,8 @@ export function Fruity777Game() {
           return;
         }
         appRef.current = app;
+        // The canvas only covers part of the design (see VIEW_* in FruityScene) — pin it there.
+        Object.assign(app.canvas.style, { position: "absolute", left: `${VIEW_LEFT}px`, top: `${VIEW_TOP}px` });
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await FruityScene.create(app);
@@ -163,6 +178,21 @@ export function Fruity777Game() {
       releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: it's 1920x1080 in design
+  // space but CSS-scaled by fitScale, so on most screens a full-size backing buffer is mostly
+  // pixels the browser throws away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale) * RENDER_QUALITY;
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(VIEW_WIDTH, VIEW_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -225,12 +255,7 @@ export function Fruity777Game() {
           winEffectStartRef.current = Date.now();
         }
 
-        if (result.tier) {
-          sound.playCelebration(result.tier);
-          setCelebration({ tier: result.tier, winAmount: result.winAmount });
-        } else if (result.winAmount > 0) {
-          sound.playWinChime();
-        }
+        if (result.winAmount > 0) sound.playWinChime();
 
         if (isFreeSpin) {
           setFreeGames((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
@@ -274,10 +299,9 @@ export function Fruity777Game() {
 
   // Autoplay — repeats a normal paid spin on a short delay until toggled off, balance runs
   // out, or a spin errors (see runSpin's catch block). Never fires during a Bonus round (that
-  // has its own auto-continue below), while a celebration overlay is showing, or while the
-  // rules screen is open.
+  // has its own auto-continue below), or while the rules screen is open.
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeGames || celebration || showInfo || freeIntro !== null || freeGamesSummary) return;
+    if (!autoplay || spinning || !ready || freeGames || showInfo || freeIntro !== null || freeGamesTotal !== null) return;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -288,36 +312,37 @@ export function Fruity777Game() {
       runSpin(false);
     }, fastSpin ? FAST_AUTOPLAY_GAP_MS : AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeGames, celebration, showInfo, freeIntro, freeGamesSummary, user, betAmount, runSpin, fastSpin]);
+  }, [autoplay, spinning, ready, freeGames, showInfo, freeIntro, freeGamesTotal, user, betAmount, runSpin, fastSpin]);
 
   // Auto-continue the Bonus round until it runs out (no retrigger — see backend engine.ts).
   useEffect(() => {
-    if (!freeGames || spinning || !ready || celebration || freeIntro !== null || showInfo) return;
+    if (!freeGames || spinning || !ready || freeIntro !== null || showInfo) return;
     if (freeGames.remaining <= 0) {
+      // Round over → Big Win screen with the round's total (COLLECT returns to the base game).
       const id = window.setTimeout(() => {
         sound.playCelebration("BIG WIN");
-        setFreeGamesSummary({ totalWin: freeGames.totalWin, totalSpins: freeGames.total });
+        setFreeGamesTotal(freeGames.totalWin);
         setFreeGames(null);
-      }, FREE_GAMES_SUMMARY_DELAY_MS);
+      }, FREE_GAMES_END_DELAY_MS);
       return () => window.clearTimeout(id);
     }
     const id = window.setTimeout(() => runSpin(true), fastSpin ? FAST_FREE_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeGames, spinning, ready, celebration, freeIntro, showInfo, runSpin, fastSpin]);
+  }, [freeGames, spinning, ready, freeIntro, showInfo, runSpin, fastSpin]);
 
   /** FREE GAMES intro finished → switch to the free games background; the auto-continue effect
    * above then starts the spins. */
   const closeFreeIntro = useCallback(() => {
     setFreeIntro(null);
-    sceneRef.current?.setFreeGameBackground(true);
+    setFreeGameBg(true);
   }, []);
 
-  /** Big Win summary collected → back to the normal background and base game. */
-  const closeFreeGamesSummary = useCallback(() => {
-    setFreeGamesSummary(null);
+  /** Big Win total collected → back to the normal background and base game. */
+  const collectFreeGamesTotal = useCallback(() => {
+    setFreeGamesTotal(null);
     sceneRef.current?.setWinEffect(false);
     winEffectActiveRef.current = false;
-    sceneRef.current?.setFreeGameBackground(false);
+    setFreeGameBg(false);
   }, []);
 
   const changeBet = (direction: 1 | -1) => {
@@ -359,7 +384,9 @@ export function Fruity777Game() {
           </div>
 
           <div className="relative overflow-hidden">
-            <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+            <div ref={canvasHostRef} className="relative mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}>
+              <img src={freeGameBg ? FREE_GAME_BG_URL : BG_URL} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+            </div>
             {!ready && (
               <div className="absolute inset-0 flex items-center justify-center bg-indigo-950 text-amber-300/70">
                 Loading reels...
@@ -375,7 +402,7 @@ export function Fruity777Game() {
 
           {freeIntro !== null && <FreeGamesIntro spins={freeIntro} onDone={closeFreeIntro} />}
 
-          {freeGamesSummary && <FreeGamesBigWin totalWin={freeGamesSummary.totalWin} onClose={closeFreeGamesSummary} />}
+          {freeGamesTotal !== null && <FreeGamesBigWin totalWin={freeGamesTotal} onClose={collectFreeGamesTotal} />}
 
           {/* ---------------- 3D control console ---------------- */}
           <div className="f7-console-wrap absolute bottom-0 z-10 w-full px-5">
@@ -483,9 +510,6 @@ export function Fruity777Game() {
         </div>
       </div>
 
-      {celebration && (
-        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-      )}
 
 
       {showLoadingScreen && (
@@ -703,28 +727,8 @@ const SYMBOL_NAMES: Record<FruitySymbol, string> = {
   BONUS: "Bonus",
 };
 
-const SYMBOL_TIER_KEY: Partial<Record<FruitySymbol, TierKey>> = {
-  APPLE: "apple",
-  LEMON: "lemon",
-  ORANGE: "orange",
-  PEACH: "peach",
-  PINEAPPLE: "pineapple",
-  GRAPE: "grape",
-  WATERMELON: "watermelon",
-  DRAGON_FRUIT: "dragonFruit",
-  SEVEN: "seven",
-  BAR: "bar",
-  STAR: "star",
-};
-
 const FRUITS: FruitySymbol[] = ["APPLE", "LEMON", "ORANGE", "PEACH", "PINEAPPLE", "GRAPE", "WATERMELON", "DRAGON_FRUIT"];
 const PREMIUMS: FruitySymbol[] = ["SEVEN", "BAR", "STAR"];
-
-const TIER_BADGE: Record<WinTierName, string> = {
-  "BIG WIN": "bg-amber-500/90 text-black",
-  "MEGA WIN": "bg-fuchsia-500/90 text-white",
-  JACKPOT: "bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-500 text-black",
-};
 
 const GOLD_TEXT: CSSProperties = {
   background: "linear-gradient(180deg, #fff7c2 0%, #fcd34d 45%, #d97706 100%)",
@@ -747,21 +751,13 @@ function InfoScreen({
   const [step, setStep] = useState(0);
   const spinsLabel = freeSpins.min === freeSpins.max ? `${freeSpins.min}` : `${freeSpins.min}–${freeSpins.max}`;
   const payout = (s: FruitySymbol) => paytable.find((r) => r.symbol === s)?.payout ?? 0;
-  const celebrationMap = getFruityRtpConfig().celebrationMap;
-  const tierOf = (s: FruitySymbol): WinTierName | null => {
-    const key = SYMBOL_TIER_KEY[s];
-    return key ? (celebrationMap[key] ?? null) : null;
-  };
-
   const symbolCard = (s: FruitySymbol, large = false) => {
-    const tier = tierOf(s);
     return (
       <div
         key={s}
         className="relative flex flex-col items-center rounded-2xl border border-amber-300/25 bg-gradient-to-b from-white/[0.09] to-white/[0.02] px-4 pb-4 pt-3"
         style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,.12), 0 8px 18px rgba(0,0,0,.35)" }}
       >
-        {tier && <span className={`absolute right-3 top-3 rounded-full px-3 py-0.5 text-[13px] font-black tracking-wide ${TIER_BADGE[tier]}`}>{tier}</span>}
         <div className="flex items-center">
           {[0, 1, 2].map((i) => (
             <img key={i} src={symbolUrl(s)} alt={i === 0 ? SYMBOL_NAMES[s] : ""} className={`${large ? "h-[110px] w-[110px]" : "h-[78px] w-[78px]"} -mx-1 object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]`} />
@@ -800,8 +796,7 @@ function InfoScreen({
       body: (
         <>
           <p className="mb-6 text-center text-[22px] text-white/80">
-            The highest paying symbols. Big combinations trigger a <b className="text-amber-300">BIG WIN</b>,{" "}
-            <b className="text-fuchsia-300">MEGA WIN</b> or <b className="text-yellow-300">JACKPOT</b> celebration.
+            The highest paying symbols.
           </p>
           <div className="grid grid-cols-3 gap-6">{PREMIUMS.map((s) => symbolCard(s, true))}</div>
           <div className="mt-6 flex items-center gap-6 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-fuchsia-500/10 px-6 py-4">
@@ -881,7 +876,7 @@ function InfoScreen({
             <li>Free spins play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing.</li>
             <li>Free spins use the same paytable as the base game. Every win is credited to your balance straight away.</li>
             <li>The feature cannot be retriggered during free spins.</li>
-            <li>Bet changes and AUTO are locked until the round ends; a summary of the total free spins win is shown at the end.</li>
+            <li>Bet changes and AUTO are locked until the round ends; your total free spins win is shown at the end.</li>
           </ul>
         </div>
       ),

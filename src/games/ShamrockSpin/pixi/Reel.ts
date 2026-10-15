@@ -1,7 +1,7 @@
-import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { SlotSymbol } from "../api";
 
-const FILLER_COUNT = 18;
+const FILLER_COUNT = 12;
 const SYMBOL_PADDING = 6;
 const GLOW_PULSE_PERIOD_MS = 520;
 /** Pre-spin anticipation: reel lifts this fraction of one cell's height before the main spin
@@ -196,14 +196,19 @@ export class Reel {
     const sprite = middle?.children[0] as (Sprite & { baseScale: number }) | undefined;
     if (!middle || !sprite) return;
 
-    // Soft blurred backdrop for a diffuse glow...
+    // Diffuse multi-layer gold glow without allocating WebGL BlurFilter renderbuffers
     const backdrop = new Graphics();
+    backdrop.roundRect(-10, -10, this.cellWidth + 20, this.cellHeight + 20, 16);
+    backdrop.fill({ color: 0xffb300, alpha: 0.18 });
     backdrop.roundRect(-6, -6, this.cellWidth + 12, this.cellHeight + 12, 12);
-    backdrop.fill({ color: 0xffb300 });
-    backdrop.filters = [new BlurFilter({ strength: 18 })];
+    backdrop.fill({ color: 0xffc107, alpha: 0.3 });
+    backdrop.roundRect(-2, -2, this.cellWidth + 4, this.cellHeight + 4, 8);
+    backdrop.fill({ color: 0xffd54f, alpha: 0.45 });
 
-    // ...plus a crisp pulsing border on top, so it reads clearly even against the light reel background.
+    // Crisp pulsing border on top
     const border = new Graphics();
+    border.roundRect(-4, -4, this.cellWidth + 8, this.cellHeight + 8, 10);
+    border.stroke({ color: 0xffd700, width: 4, alpha: 0.85 });
 
     const glow = new Container();
     glow.addChild(backdrop, border);
@@ -216,9 +221,7 @@ export class Reel {
       const pulse = 0.5 + 0.5 * Math.sin((elapsed / GLOW_PULSE_PERIOD_MS) * Math.PI * 2);
 
       backdrop.alpha = 0.5 + pulse * 0.5;
-      border.clear();
-      border.roundRect(-4, -4, this.cellWidth + 8, this.cellHeight + 8, 10);
-      border.stroke({ color: 0xffd700, width: 3 + pulse * 3, alpha: 0.7 + pulse * 0.3 });
+      border.alpha = 0.6 + pulse * 0.4;
 
       sprite.scale.set(sprite.baseScale * (1 + pulse * 0.09));
       sprite.tint = pulse > 0.5 ? 0xfff2c0 : 0xffffff;

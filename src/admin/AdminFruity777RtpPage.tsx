@@ -40,18 +40,18 @@ const TIER_LABELS: Record<TierKey, string> = {
 const FR = (f: string) => `/symbols/fruity777/${f}`;
 const TIER_IMAGES: Record<TierKey, string[]> = {
   loss: [],
-  freeSpin: [FR("bonus.png")],
-  apple: [FR("apple.png")],
-  lemon: [FR("lemon.png")],
-  orange: [FR("orange.png")],
-  peach: [FR("peach.png")],
-  pineapple: [FR("pineapple.png")],
-  grape: [FR("graps.png")],
-  watermelon: [FR("watermellon.png")],
-  dragonFruit: [FR("dragonFruit.png")],
-  seven: [FR("7.png")],
-  bar: [FR("bar.png")],
-  star: [FR("luckyStar.png")],
+  freeSpin: [FR("bonus.webp")],
+  apple: [FR("apple.webp")],
+  lemon: [FR("lemon.webp")],
+  orange: [FR("orange.webp")],
+  peach: [FR("peach.webp")],
+  pineapple: [FR("pineapple.webp")],
+  grape: [FR("graps.webp")],
+  watermelon: [FR("watermellon.webp")],
+  dragonFruit: [FR("dragonFruit.webp")],
+  seven: [FR("7.webp")],
+  bar: [FR("bar.webp")],
+  star: [FR("luckyStar.webp")],
 };
 
 function inputClass(invalid = false): string {

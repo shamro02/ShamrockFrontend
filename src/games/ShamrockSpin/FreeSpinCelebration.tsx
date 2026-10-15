@@ -1,19 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useFitScale } from "../shared/useFitScale";
+import { useEffect, useState } from "react";
 import "./FreeSpinCelebration.css";
-
-const HOLD_MS = 2200;
-const PARTICLE_COUNT = 320;
-const PARTICLE_COLORS = ["#ffe066", "#ff9f1c", "#ffd166", "#fff3bf", "#ffb300"];
-
-interface Particle {
-  id: number;
-  left: number;
-  delay: number;
-  duration: number;
-  color: string;
-  rotate: number;
-}
 
 interface FreeSpinCelebrationProps {
   count: number;
@@ -21,77 +7,192 @@ interface FreeSpinCelebrationProps {
 }
 
 /**
- * Full-screen banner celebrating a free-spin trigger — same visual language
- * as WinCelebration (particle burst, glow, pop-in, tap-to-skip, auto-dismiss)
- * but shows a flat spin count instead of a counting-up money amount.
+ * Free spin trigger banner matching the authentic Shamrock Spin cabinet art:
+ * - Large Western slab number "{count}" beside "FREE SPINS"
+ * - Authentic 3D layered gold metallic gradient with dark amber edge and neon emerald stroke
+ * - "PLAY TO START" casino flashing prompt below the payline
+ * - Punchy slot-machine slam-in animation + gentle breathing pulse + blink effect
+ * - Stays visible until the player clicks to start
  */
 export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationProps) {
   const [dismissing, setDismissing] = useState(false);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const fitScale = useFitScale([contentRef]);
-
-  const particles = useMemo<Particle[]>(
-    () =>
-      Array.from({ length: PARTICLE_COUNT }, (_, i) => ({
-        id: i,
-        left: Math.random() * 100,
-        delay: Math.random() * 0.6,
-        duration: 1.8 + Math.random() * 1.2,
-        color: PARTICLE_COLORS[i % PARTICLE_COLORS.length],
-        rotate: Math.random() * 360,
-      })),
-    []
-  );
-
-  useEffect(() => {
-    const dismissTimer = window.setTimeout(() => setDismissing(true), HOLD_MS);
-    return () => window.clearTimeout(dismissTimer);
-  }, []);
 
   useEffect(() => {
     if (!dismissing) return;
-    const timer = window.setTimeout(onDismiss, 300); // matches the fade-out CSS duration
+    const timer = window.setTimeout(onDismiss, 220);
     return () => window.clearTimeout(timer);
   }, [dismissing, onDismiss]);
 
-  function handleSkip() {
-    setDismissing(true);
+  function handleStart() {
+    if (!dismissing) {
+      setDismissing(true);
+    }
   }
 
   return (
     <div
-      className={`free-spin-celebration ${dismissing ? "free-spin-celebration--dismissing" : ""}`}
-      onClick={handleSkip}
+      className={`free-spin-celebration-overlay ${dismissing ? "free-spin-celebration-overlay--dismissing" : ""}`}
+      onClick={handleStart}
       role="button"
       tabIndex={0}
+      aria-label="Start Free Spins"
     >
-      <div className="free-spin-celebration-particles">
-        {particles.map((p) => (
-          <span
-            key={p.id}
-            className="free-spin-celebration-particle"
-            style={{
-              left: `${p.left}%`,
-              backgroundColor: p.color,
-              animationDelay: `${p.delay}s`,
-              animationDuration: `${p.duration}s`,
-              transform: `rotate(${p.rotate}deg)`,
-            }}
-          />
-        ))}
-      </div>
+      <div className="free-spin-celebration-banner">
+        <svg
+          viewBox="0 0 820 230"
+          className="free-spin-celebration-svg"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <linearGradient id="shamrockGoldGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fffde8" />
+              <stop offset="22%" stopColor="#ffea78" />
+              <stop offset="58%" stopColor="#f3a01a" />
+              <stop offset="100%" stopColor="#ca6b02" />
+            </linearGradient>
 
-      <div
-        ref={contentRef}
-        className="free-spin-celebration-fit"
-        style={fitScale < 1 ? { transform: `scale(${fitScale})` } : undefined}
-      >
-        <div className="free-spin-celebration-content">
-          <div className="free-spin-celebration-glow" />
-          <img className="free-spin-celebration-title-image" src="/images/freeSpin.webp" alt="Free Spins" />
-          <div className="free-spin-celebration-count">{count} FREE SPINS</div>
-          <div className="free-spin-celebration-hint">tap to skip</div>
-        </div>
+            <filter id="shamrock3DShadow" x="-30%" y="-30%" width="160%" height="170%">
+              <feDropShadow dx="0" dy="4" stdDeviation="0" floodColor="#01240a" floodOpacity="1" />
+              <feDropShadow dx="0" dy="7" stdDeviation="1" floodColor="#001806" floodOpacity="1" />
+              <feDropShadow dx="0" dy="10" stdDeviation="6" floodColor="#000000" floodOpacity="0.9" />
+              <feDropShadow dx="0" dy="0" stdDeviation="14" floodColor="#00e640" floodOpacity="0.75" />
+            </filter>
+          </defs>
+
+          {/* Top line: "{count} FREE SPINS" */}
+          <g className="free-spin-title-group" filter="url(#shamrock3DShadow)">
+            {/* 3D Downward Extrusion Shadow Layer */}
+            <text
+              x="50%"
+              y="105"
+              textAnchor="middle"
+              className="free-spin-svg-title free-spin-layer-shadow"
+              dy="5"
+              stroke="#01240a"
+              strokeWidth="16"
+              strokeLinejoin="round"
+              fill="#01240a"
+            >
+              <tspan className="free-spin-number-tspan" fontSize="118">
+                {count}
+              </tspan>
+              <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
+                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+              </tspan>
+            </text>
+
+            {/* Bright Emerald Green Stroke Layer */}
+            <text
+              x="50%"
+              y="105"
+              textAnchor="middle"
+              className="free-spin-svg-title free-spin-layer-stroke"
+              stroke="#0db836"
+              strokeWidth="12"
+              strokeLinejoin="round"
+              fill="#0db836"
+            >
+              <tspan className="free-spin-number-tspan" fontSize="118">
+                {count}
+              </tspan>
+              <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
+                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+              </tspan>
+            </text>
+
+            {/* Inner Amber Edge Layer */}
+            <text
+              x="50%"
+              y="105"
+              textAnchor="middle"
+              className="free-spin-svg-title free-spin-layer-inner"
+              stroke="#6e3905"
+              strokeWidth="4"
+              strokeLinejoin="round"
+              fill="#6e3905"
+            >
+              <tspan className="free-spin-number-tspan" fontSize="118">
+                {count}
+              </tspan>
+              <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
+                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+              </tspan>
+            </text>
+
+            {/* Metallic Gold Fill Layer */}
+            <text
+              x="50%"
+              y="105"
+              textAnchor="middle"
+              className="free-spin-svg-title free-spin-layer-fill"
+              fill="url(#shamrockGoldGrad)"
+            >
+              <tspan className="free-spin-number-tspan" fontSize="118">
+                {count}
+              </tspan>
+              <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
+                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+              </tspan>
+            </text>
+          </g>
+
+          {/* Bottom line: "PLAY TO START" */}
+          <g className="free-spin-subtitle-group" filter="url(#shamrock3DShadow)">
+            {/* 3D Downward Extrusion Shadow Layer */}
+            <text
+              x="50%"
+              y="186"
+              textAnchor="middle"
+              className="free-spin-svg-subtitle free-spin-layer-shadow"
+              dy="4"
+              stroke="#01240a"
+              strokeWidth="11"
+              strokeLinejoin="round"
+              fill="#01240a"
+            >
+              PLAY TO START
+            </text>
+
+            {/* Bright Emerald Green Stroke Layer */}
+            <text
+              x="50%"
+              y="186"
+              textAnchor="middle"
+              className="free-spin-svg-subtitle free-spin-layer-stroke"
+              stroke="#0db836"
+              strokeWidth="8"
+              strokeLinejoin="round"
+              fill="#0db836"
+            >
+              PLAY TO START
+            </text>
+
+            {/* Inner Amber Edge Layer */}
+            <text
+              x="50%"
+              y="186"
+              textAnchor="middle"
+              className="free-spin-svg-subtitle free-spin-layer-inner"
+              stroke="#6e3905"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              fill="#6e3905"
+            >
+              PLAY TO START
+            </text>
+
+            {/* Metallic Gold Fill Layer */}
+            <text
+              x="50%"
+              y="186"
+              textAnchor="middle"
+              className="free-spin-svg-subtitle free-spin-layer-fill"
+              fill="url(#shamrockGoldGrad)"
+            >
+              PLAY TO START
+            </text>
+          </g>
+        </svg>
       </div>
     </div>
   );

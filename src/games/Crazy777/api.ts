@@ -547,6 +547,11 @@ function resolveSpin(
   };
 }
 
+/** TESTING ONLY — true = every spin's reels 1-3 land a winning pattern on the payline (a random
+ * winning tier, weighted by its frequency: 3 of a kind, any 7s, any BARs or any mix). The special
+ * reel still rolls normally. MUST be false before going live. */
+export const FORCE_LINE_WIN = false;
+
 /** Runs one local, outcome-first spin: the line tier and the special tier are each decided first
  * (independently, from the two separate frequency tables), then reel symbols are built to match
  * exactly — same algorithm as the old backend's engine.ts. During a respin round (isRespin) the
@@ -557,7 +562,8 @@ function resolveSpin(
  * `await spinRequest(...)` unchanged. */
 export async function spinRequest(betAmount: number, respin = false, currentBalance = 0): Promise<SpinResponse> {
   const config = getCrazy777RtpConfig();
-  const lineTier = rollTier(config.tiers);
+  const winningLineTiers = config.tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
+  const lineTier = FORCE_LINE_WIN && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers);
   const specialTier = respin ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
   const result = resolveSpin(betAmount, lineTier, specialTier, config, respin);
 

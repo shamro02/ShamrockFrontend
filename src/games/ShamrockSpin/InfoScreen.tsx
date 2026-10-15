@@ -121,14 +121,12 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
       body: (
         <div className="flex flex-col items-center gap-5">
           <div className="flex flex-wrap items-center justify-center gap-3">
-            {(["SHAMROCK_WILD", "SHAMROCK_1", "SHAMROCK_2", "SHAMROCK_3", "SHAMROCK_4"] as SlotSymbol[]).map((s) => (
-              <InfoSymbol key={s} src={img(s)} alt="Shamrock Spin wild" size={92} tile />
-            ))}
+            <InfoSymbol src={img("SHAMROCK_WILD")} alt="Shamrock Spin wild" size={100} tile />
           </div>
           <InfoList
             items={[
               <>
-                Every <InfoAccent>Shamrock Spin</InfoAccent> symbol, plain or numbered, is <InfoAccent>wild</InfoAccent>.
+                The <InfoAccent>Shamrock Spin</InfoAccent> symbol is <InfoAccent>wild</InfoAccent>.
               </>,
               <>Wilds substitute for any Seven or BAR to complete a winning line.</>,
               <>
@@ -149,24 +147,35 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
       title: "FREE SPINS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 px-6 py-3" style={{ borderColor: THEME.accent }}>
-            <InfoSymbol src={img("SHAMROCK_3")} alt="" size={84} tile />
-            <InfoGradient className="text-[30px]">= {config.freeSpinsGranted} FREE SPINS</InfoGradient>
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 px-5 py-3" style={{ borderColor: THEME.accent }}>
+            <InfoSymbol src={img("SHAMROCK_1")} alt="Shamrock 1" size={50} tile />
+            <InfoSymbol src={img("SHAMROCK_2")} alt="Shamrock 2" size={50} tile />
+            <InfoSymbol src={img("SHAMROCK_3")} alt="Shamrock 3" size={50} tile />
+            <InfoSymbol src={img("SHAMROCK_4")} alt="Shamrock 4" size={50} tile />
+            <InfoGradient className="text-[24px]">FREE SPINS FEATURE</InfoGradient>
           </div>
           <InfoList
             items={[
               <>
-                Any paid spin can award <InfoAccent>{config.freeSpinsGranted} free spins</InfoAccent>; a celebration banner announces it.
+                <InfoAccent>Shamrock Spin</InfoAccent> images containing numbers <InfoAccent>1, 2, 3, or 4</InfoAccent> award Free Spins whenever they appear!
+              </>,
+              <>
+                Each numbered Shamrock Spin symbol awards free spins equal to its number (<InfoAccent>1, 2, 3, or 4</InfoAccent>).
+              </>,
+              <>
+                When multiple Shamrock Spin symbols land, their numbers are added together to award your total free spins.
+              </>,
+              <>
+                Shamrock Spin symbols also act as <InfoAccent>Wilds</InfoAccent> and substitute for Sevens and BARs to complete winning lines!
               </>,
               <>Free spins play automatically at your current bet and cost nothing.</>,
               <>
-                Wins during free spins use the <InfoAccent>Free spins</InfoAccent> column of the paytable, so the top prize pays even more.
+                Wins during free spins use the enhanced <InfoAccent>Free spins</InfoAccent> column of the paytable.
               </>,
-              <>Free spins can't be won again during free spins.</>,
               <>
-                You can hold at most <InfoAccent>{maxTotalFreeSpins} free spins</InfoAccent> in one round.
+                Free spins can be retriggered during the round, up to <InfoAccent>{maxTotalFreeSpins} total free spins</InfoAccent>.
               </>,
-              <>Auto play pauses during the round; your free spins total is shown when it ends.</>,
+              <>Auto play pauses during the round; your total bonus winnings are shown when it ends.</>,
             ]}
           />
         </div>

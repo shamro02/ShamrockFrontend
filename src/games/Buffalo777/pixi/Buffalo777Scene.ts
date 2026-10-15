@@ -45,7 +45,7 @@ export const CANVAS_HEIGHT = Math.round(CANVAS_WIDTH / BG_ASPECT);
 /** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen
  * pixel size (see Buffalo777Game's fitResolution use), and the backgrounds are sized to match.
  * 1 = pixel-exact; lower = less GPU memory, slightly softer art. */
-export const RENDER_QUALITY = 0.85;
+export const RENDER_QUALITY = 0.75;
 
 const WINDOW_WIDTH = (WINDOW_RIGHT_FRAC - WINDOW_LEFT_FRAC) * CANVAS_WIDTH;
 const WINDOW_HEIGHT = (WINDOW_BOTTOM_FRAC - WINDOW_TOP_FRAC) * CANVAS_HEIGHT;

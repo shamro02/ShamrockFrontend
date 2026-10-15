@@ -1,7 +1,8 @@
 import gsap from "gsap";
-import { AnimatedSprite, Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { FruitySymbol, PayoutRow } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture, loadFairyFrames, loadBellFrames, loadFreeGameBackgroundTexture } from "./symbols";
+import { loadSymbolTextures, loadFairyFrames, loadBellFrames } from "./symbols";
+import { Flipbook } from "./flipbook";
 import { Reel } from "./Reel";
 import { COIN_COLOR, COIN_SHINE_COLOR } from "./effects";
 
@@ -10,6 +11,15 @@ const VISIBLE_ROWS = 3;
 
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
+
+/** The Pixi canvas covers only this part of the 1920x1080 design (the background is an HTML image
+ * under it — see Fruity777Game): from just left of the sidebar panel and just above the reel window
+ * to the right/bottom edges, which the fairy and the falling sidebar coins reach. Everything left of
+ * / above it was transparent pixels the GPU still had to hold. */
+export const VIEW_LEFT = 260;
+export const VIEW_TOP = 90;
+export const VIEW_WIDTH = CANVAS_WIDTH - VIEW_LEFT;
+export const VIEW_HEIGHT = CANVAS_HEIGHT - VIEW_TOP;
 
 // Reel window bounds, measured directly from bg.png's own gold-bordered frame (the 3
 // diamond-pattern boxes under the "777 FRUITY" title) — not eyeballed.
@@ -87,7 +97,8 @@ const WIN_EFFECT_STAGGER_MS = 200;
  * top-left corner. Tweak these to line her up. */
 const FAIRY_X = 1575;
 const FAIRY_Y = 440;
-/** Scale of the fairy-opt frames (527x750 each) — 0.65 ≈ the painted fairy's size. */
+/** Fairy size, relative to her original 527x750 frame — 0.65 ≈ the painted fairy's size. (The
+ * frame files are already baked at 0.65, so 0.65 draws them 1:1; other values still work.) */
 const FAIRY_SCALE = 0.65;
 /** Flipbook speed (frames per second) of the 27-frame wing/fly loop. */
 const FAIRY_FPS = 24;
@@ -117,33 +128,26 @@ export class FruityScene {
   private root: Container;
   private sidebarRows: SidebarRow[] = [];
   private coinLayer: Container;
-  private fairy: AnimatedSprite;
-  private bellFrames: Texture[];
-  private background: Sprite;
-  private normalBgTexture: Texture;
-  private freeGameBgTexture: Texture;
+  private fairy: Flipbook;
+  private bellFrames: HTMLImageElement[];
 
   private constructor(
     app: Application,
-    background: Sprite,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
-    fairyFrames: Texture[],
-    bellFrames: Texture[],
-    freeGameBg: Texture
+    fairyFrames: HTMLImageElement[],
+    bellFrames: HTMLImageElement[]
   ) {
     this.bellFrames = bellFrames;
-    this.background = background;
-    this.normalBgTexture = background.texture;
-    this.freeGameBgTexture = freeGameBg;
     this.root = new Container();
+    // Layout below stays in full 1920x1080 design coordinates; shift it into the cropped canvas.
+    this.root.position.set(-VIEW_LEFT, -VIEW_TOP);
     app.stage.addChild(this.root);
-    this.root.addChild(background);
 
     this.fairy = this.buildFairy(fairyFrames);
-    this.root.addChild(this.fairy);
+    this.root.addChild(this.fairy.sprite);
 
-    const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
-    const windowTop = WINDOW_TOP_FRAC * app.screen.height;
+    const windowLeft = WINDOW_LEFT_FRAC * CANVAS_WIDTH;
+    const windowTop = WINDOW_TOP_FRAC * CANVAS_HEIGHT;
 
     for (let i = 0; i < REEL_COUNT; i++) {
       const reelWindow = new Container();
@@ -169,35 +173,35 @@ export class FruityScene {
     this.coinLayer = new Container();
     this.root.addChild(this.coinLayer);
 
-    this.buildSidebar(app, textures);
+    this.buildSidebar(textures);
   }
 
   /** Loops the fly animation forever and adds a slow hover (bob + tilt) on top, so she keeps
    * flying in place at her spot instead of standing still. Pivot is her center so the tilt
    * rocks around her body, not a corner. */
-  private buildFairy(frames: Texture[]): AnimatedSprite {
-    const fairy = new AnimatedSprite(frames);
+  private buildFairy(frames: HTMLImageElement[]): Flipbook {
+    // One small canvas texture re-drawn per frame instead of 27 GPU textures — see Flipbook.
+    const book = new Flipbook(frames, FAIRY_FPS);
+    const fairy = book.sprite;
     fairy.anchor.set(0.5);
-    fairy.scale.set(FAIRY_SCALE);
+    fairy.scale.set((FAIRY_SCALE * 527) / book.width);
     fairy.x = FAIRY_X + fairy.width / 2;
     fairy.y = FAIRY_Y + fairy.height / 2;
-    fairy.animationSpeed = FAIRY_FPS / 60;
-    fairy.loop = true;
-    fairy.play();
+    book.play();
 
     gsap.to(fairy, { y: fairy.y - FAIRY_HOVER_PX, duration: FAIRY_HOVER_SECONDS / 2, ease: "sine.inOut", yoyo: true, repeat: -1 });
     if (FAIRY_TILT_RADIANS) {
       fairy.rotation = -FAIRY_TILT_RADIANS;
       gsap.to(fairy, { rotation: FAIRY_TILT_RADIANS, duration: FAIRY_HOVER_SECONDS * 0.8, ease: "sine.inOut", yoyo: true, repeat: -1 });
     }
-    return fairy;
+    return book;
   }
 
-  private buildSidebar(app: Application, textures: Record<FruitySymbol, Texture>): void {
-    const panelLeft = PANEL_LEFT_FRAC * app.screen.width;
-    const panelRight = PANEL_RIGHT_FRAC * app.screen.width;
-    const panelTop = PANEL_TOP_FRAC * app.screen.height;
-    const panelBottom = PANEL_BOTTOM_FRAC * app.screen.height;
+  private buildSidebar(textures: Record<FruitySymbol, Texture>): void {
+    const panelLeft = PANEL_LEFT_FRAC * CANVAS_WIDTH;
+    const panelRight = PANEL_RIGHT_FRAC * CANVAS_WIDTH;
+    const panelTop = PANEL_TOP_FRAC * CANVAS_HEIGHT;
+    const panelBottom = PANEL_BOTTOM_FRAC * CANVAS_HEIGHT;
     const panelWidth = panelRight - panelLeft;
     const rowHeight = (panelBottom - panelTop) / SIDEBAR_ORDER.length;
 
@@ -250,17 +254,12 @@ export class FruityScene {
   }
 
   static async create(app: Application): Promise<FruityScene> {
-    const [background, textures, fairyFrames, bellFrames, freeGameBg] = await Promise.all([
-      loadBackgroundTexture(),
+    const [textures, fairyFrames, bellFrames] = await Promise.all([
       loadSymbolTextures(),
       loadFairyFrames(),
       loadBellFrames(),
-      loadFreeGameBackgroundTexture(),
     ]);
-    const bgSprite = new Sprite(background);
-    bgSprite.width = app.screen.width;
-    bgSprite.height = app.screen.height;
-    return new FruityScene(app, bgSprite, textures, fairyFrames, bellFrames, freeGameBg);
+    return new FruityScene(app, textures, fairyFrames, bellFrames);
   }
 
   /** Fills in each sidebar row with the actual amount that combo currently pays (payout ×
@@ -317,11 +316,6 @@ export class FruityScene {
     } else {
       this.reels.forEach((reel) => reel.stopWinEffect());
     }
-  }
-
-  /** Swaps the background between the normal bg.png and FreeGameBg.png (free games round). */
-  setFreeGameBackground(on: boolean): void {
-    this.background.texture = on ? this.freeGameBgTexture : this.normalBgTexture;
   }
 
   /** Free-spins trigger: the 3 payline BONUS symbols turn into swinging bells (left to right,
@@ -407,8 +401,8 @@ export class FruityScene {
   }
 
   destroy(): void {
-    gsap.killTweensOf(this.fairy);
-    this.fairy.stop();
+    gsap.killTweensOf(this.fairy.sprite);
+    this.fairy.destroy();
     this.winEffectStartTimeouts.forEach((id) => window.clearTimeout(id));
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });

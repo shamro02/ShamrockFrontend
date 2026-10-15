@@ -14,6 +14,20 @@ const REEL_AREA_RIGHT = 0.778;
 /** Exported so the Free Games status bar (SizzlingSevensGame.tsx) can sit just above the reels. */
 export const REEL_AREA_TOP = 0.335;
 const REEL_AREA_BOTTOM = 0.875;
+
+/** The Pixi canvas only covers the reel area plus this margin (px) — everything else on screen
+ * (background, HUD) is HTML, so a full 1920x1080 canvas was mostly transparent pixels the GPU
+ * still had to hold. The margin fits the backdrop's 12px outset and win animations' 40px bleed
+ * above/below their row (see Reel.ts's WIN_ANIMATION_EXTRA_HEIGHT). */
+const VIEW_MARGIN = 64;
+export const VIEW_LEFT = Math.floor(CANVAS_WIDTH * REEL_AREA_LEFT - VIEW_MARGIN);
+export const VIEW_TOP = Math.floor(CANVAS_HEIGHT * REEL_AREA_TOP - VIEW_MARGIN);
+export const VIEW_WIDTH = Math.ceil(CANVAS_WIDTH * REEL_AREA_RIGHT + VIEW_MARGIN) - VIEW_LEFT;
+export const VIEW_HEIGHT = Math.ceil(CANVAS_HEIGHT * REEL_AREA_BOTTOM + VIEW_MARGIN) - VIEW_TOP;
+
+/** GPU-memory knob: the canvas renders at this fraction of its on-screen pixel size (see
+ * SizzlingSevensGame's fitResolution use). 1 = pixel-exact; lower = less memory, softer art. */
+export const RENDER_QUALITY = 0.75;
 const REEL_GAP_FRAC = 0.032;
 /** Per-reel resting-position offset (fraction of a row) — all 0 (no offset). A prior version
  * shifted reel 2 by half a row for visual variety, but that broke paylines: a "MMM" line's 3
@@ -80,6 +94,8 @@ export class SizzlingSevensScene {
     this.gifTemplates = gifTemplates;
     this.paylines = paylines;
     this.root = new Container();
+    // Layout below stays in full 1920x1080 design coordinates; shift it into the cropped canvas.
+    this.root.position.set(-VIEW_LEFT, -VIEW_TOP);
     app.stage.addChild(this.root);
 
     const areaLeft = CANVAS_WIDTH * REEL_AREA_LEFT;

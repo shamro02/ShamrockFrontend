@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { SizzlingSevensScene, CANVAS_WIDTH, CANVAS_HEIGHT, REEL_AREA_TOP } from "./pixi/SizzlingSevensScene";
+import {
+  SizzlingSevensScene,
+  CANVAS_WIDTH,
+  CANVAS_HEIGHT,
+  REEL_AREA_TOP,
+  RENDER_QUALITY,
+  VIEW_LEFT,
+  VIEW_TOP,
+  VIEW_WIDTH,
+  VIEW_HEIGHT,
+} from "./pixi/SizzlingSevensScene";
 import { getSizzlingSevensConfig, spinRequest, logSpinResult, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { ANY_BAR_PAYOUT, FREE_GAMES_MIN_WIN_X } from "./config";
@@ -39,6 +49,8 @@ export function SizzlingSevensGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<SizzlingSevensConfigResponse | null>(null);
@@ -94,9 +106,10 @@ export function SizzlingSevensGame() {
 
     app
       .init({
-        width: CANVAS_WIDTH,
-        height: CANVAS_HEIGHT,
+        width: VIEW_WIDTH,
+        height: VIEW_HEIGHT,
         ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -106,6 +119,8 @@ export function SizzlingSevensGame() {
           return;
         }
         appRef.current = app;
+        // The canvas only covers the reel area (see VIEW_* in the scene) — pin it there.
+        Object.assign(app.canvas.style, { position: "absolute", left: `${VIEW_LEFT}px`, top: `${VIEW_TOP}px` });
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await SizzlingSevensScene.create(app, config.symbolWeights, config.paylines);
@@ -146,6 +161,21 @@ export function SizzlingSevensGame() {
       releaseTextures();
     };
   }, [config, initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: the game card is
+  // CSS-scaled by fitScale, so rendering at full design size is mostly pixels the browser throws
+  // away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale) * RENDER_QUALITY;
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(VIEW_WIDTH, VIEW_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -402,7 +432,7 @@ export function SizzlingSevensGame() {
           {showPaytable && config && <InfoScreen config={config} bet={totalBet} onClose={() => setShowPaytable(false)} />}
 
           <div className="relative mt-1 overflow-hidden rounded-lg">
-            <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+            <div ref={canvasHostRef} className="relative mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
             {!ready && (
               <div className="absolute inset-0 flex items-center justify-center text-amber-300/70">Loading reels...</div>
             )}

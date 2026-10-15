@@ -388,8 +388,8 @@ export class Reel {
       // Fit the card itself (not the padded frame) to the column and center it in the payline
       // row; anything outside the card (the horns) overflows the row unmasked.
       const tex = winAnim.texture;
-      winAnim.anchor.set((content.x + content.w / 2) / tex.width, (content.y + content.h / 2) / tex.height);
-      const scale = Math.min(this.cellWidth / content.w, this.middleRowHeight / content.h);
+      winAnim.anchor.set(content.x + content.w / 2, content.y + content.h / 2);
+      const scale = Math.min(this.cellWidth / (content.w * tex.width), this.middleRowHeight / (content.h * tex.height));
       winAnim.scale.set(scale);
       winAnim.x = this.cellWidth / 2;
       winAnim.y = this.middleRowHeight / 2;
@@ -437,6 +437,14 @@ export class Reel {
       // decode, unlike parsing a raw .gif) instead of re-loading the PNG sequence.
       const frameAnim = new AnimatedSprite(frames);
       frameAnim.animationSpeed = WIN_FRAME_SPEED[symbol] ?? 0.2;
+      // Stream the frames: free each one's GPU copy as soon as the next is shown, so only the
+      // current frame is uploaded instead of the whole 20-130 frame set (tens of MB). Re-uploading
+      // one small frame per tick is cheap; a reel still showing a freed frame re-uploads it.
+      let shownFrame = frames[0];
+      frameAnim.onFrameChange = (index) => {
+        if (frames[index] !== shownFrame) shownFrame.source.unload();
+        shownFrame = frames[index];
+      };
       const loopStart = WIN_FRAME_LOOP_START[symbol];
       if (loopStart !== undefined && loopStart < frames.length - 1) {
         // Play the full set once from frame 0 as an intro, then keep looping only

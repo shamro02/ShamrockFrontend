@@ -17,8 +17,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
  * keyframe animations it uses (scb-glow-y, scb-glow-r, scb-pop, scb-win-flash) are registered in
  * tailwind.config.js's theme.extend.keyframes/animation, alongside this app's other custom
  * animations — Tailwind utility classes can only ever reference a keyframe by name, never define
- * one inline. The Google Font is loaded via a <link> tag (see FontLink below) since Tailwind has
- * no utility for pulling in an external stylesheet.
+ * one inline. Its Chakra Petch font is self-hosted (src/fonts.css), loaded app-wide.
  *
  * Designed at 1280px wide and scales (via ResizeObserver + CSS transform) to fill whatever width
  * its parent gives it, so it renders the same proportions regardless of the host game's own
@@ -51,12 +50,6 @@ export interface SlotControlBarProps {
 
 const DESIGN_W = 1280;
 const DESIGN_H = 110;
-
-/** Loads the Chakra Petch font used by all the bar's labels — the one piece of this component
- * that genuinely can't be a Tailwind class (there's no utility for pulling in a stylesheet). */
-function FontLink() {
-  return <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap" />;
-}
 
 /* ------------------------------------------------------------------ */
 /*  3D key-cap building blocks                                         */
@@ -343,7 +336,6 @@ export default function SlotControlBar({
   }, [win]);
   return (
     <div ref={wrapRef} className="relative w-full select-none overflow-hidden [-webkit-tap-highlight-color:transparent]" style={{ height: DESIGN_H * scale }}>
-      <FontLink />
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: DESIGN_W, height: DESIGN_H, transform: `scale(${scale})` }}>
         <div className="absolute inset-0 flex items-center border-t-4 border-[#5C4204] pl-[60px] pr-[30px] box-border [transform:perspective(500px)_rotateX(5deg)]">
           {/* background panel: solid color fading to transparent at the top */}
