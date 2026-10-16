@@ -4,6 +4,8 @@ interface SimpleWinPopupProps {
   winAmount: number;
   targetRef: RefObject<HTMLElement | null>;
   onComplete: () => void;
+  /** Fires halfway through the popup's whole animation (enter + hold + drop). */
+  onHalfway?: () => void;
 }
 
 const COUNT_UP_MS = 700;
@@ -39,11 +41,19 @@ const ANIMATION_STYLES = `
  * zooms in at the center of the game frame, holds briefly, then drops/shrinks into the
  * WIN box in the control bar. `onComplete` fires exactly when it arrives there.
  */
-export function SimpleWinPopup({ winAmount, targetRef, onComplete }: SimpleWinPopupProps) {
+export function SimpleWinPopup({ winAmount, targetRef, onComplete, onHalfway }: SimpleWinPopupProps) {
   const [displayAmount, setDisplayAmount] = useState(0);
   const [phase, setPhase] = useState<Phase>("entering");
   const [dropStyle, setDropStyle] = useState<CSSProperties>({});
   const popupRef = useRef<HTMLDivElement | null>(null);
+
+  // Halfway through the whole popup animation — the WIN box starts its own animation then.
+  const onHalfwayRef = useRef(onHalfway);
+  onHalfwayRef.current = onHalfway;
+  useEffect(() => {
+    const timer = window.setTimeout(() => onHalfwayRef.current?.(), (ENTER_MS + HOLD_MS + DROP_MS) / 2);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     let raf: number;

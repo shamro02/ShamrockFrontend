@@ -5,7 +5,6 @@ import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/RubberDuckScene";
 import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -22,6 +21,11 @@ const RETRIGGER_TOAST_MS = 2600;
 
 export function RubberDuckGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
+  // a second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<RubberDuckScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -36,9 +40,6 @@ export function RubberDuckGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -141,8 +142,16 @@ export function RubberDuckGame() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current) return;
+      if (!sceneRef.current || spinLockRef.current) return;
       setSpinning(true);
+      // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
+      // added back once the reels land (result.balance = balanceBefore - bet + win).
+      spinLockRef.current = true;
+      const stakeBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : betAmount;
+      const balanceBefore = balanceRef.current;
+      /** Set once the spin result is in — after that a failure must not refund the bet. */
+      let spinResolved = false;
+      if (!isFreeSpin) setBalance(Math.round((balanceBefore - stakeBet) * 100) / 100);
       setWinAmount(0);
 
       if (winEffectActiveRef.current) {
@@ -151,14 +160,17 @@ export function RubberDuckGame() {
         sceneRef.current?.setWinPositions([]);
         winEffectActiveRef.current = false;
       }
-      if (!sceneRef.current) return;
-
-      const stakeBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : betAmount;
+      if (!sceneRef.current) {
+        spinLockRef.current = false;
+        if (!isFreeSpin) setBalance(balanceBefore);
+        return;
+      }
 
       try {
         sceneRef.current.setWinPositions([]);
         sound.startReelSpinLoop();
-        const result = await spinRequest(stakeBet, isFreeSpin, user?.balance ?? 0);
+        const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore);
+        spinResolved = true;
         await sceneRef.current.spin(result.reels, () => sound.playReelStop());
         sound.stopReelSpinLoop();
 
@@ -172,7 +184,6 @@ export function RubberDuckGame() {
           winAmount: result.winAmount,
           reelSymbols: result.reels.map((symbol) => [symbol]),
           balanceAfter: result.balance,
-          tier: result.tier,
         }).catch(() => {});
 
         if (result.evaluation.positionWins.length > 0) {
@@ -181,12 +192,7 @@ export function RubberDuckGame() {
           winEffectStartRef.current = Date.now();
         }
 
-        if (result.tier) {
-          sound.playCelebration(result.tier);
-          setCelebration({ tier: result.tier, winAmount: result.winAmount });
-        } else if (result.winAmount > 0) {
-          sound.playWinChime();
-        }
+        if (result.winAmount > 0) sound.playWinChime();
 
         if (isFreeSpin) {
           setFreeSpins((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
@@ -211,12 +217,15 @@ export function RubberDuckGame() {
           });
         }
       } catch (err) {
+        // The spin request itself failed — give the bet back.
+        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
         if (isFreeSpin) setFreeSpins(null);
         else setAutoplay(false);
       } finally {
+        spinLockRef.current = false;
         setSpinning(false);
       }
     },
@@ -237,7 +246,7 @@ export function RubberDuckGame() {
   }, [betAmount, freeSpins, runSpin, spinning, user]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || celebration || showInfo) return;
+    if (!autoplay || spinning || !ready || freeSpins || showInfo) return;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -248,14 +257,14 @@ export function RubberDuckGame() {
       runSpin(false);
     }, AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, celebration, showInfo, user, betAmount, runSpin]);
+  }, [autoplay, spinning, ready, freeSpins, showInfo, user, betAmount, runSpin]);
 
   useEffect(() => {
-    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null || showInfo) return;
+    if (!freeSpins || spinning || !ready || freeSpinAward !== null || showInfo) return;
     if (freeSpins.remaining <= 0) return; // waiting on runSpin's own freeSpinRoundResult handling
     const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeSpins, spinning, ready, celebration, freeSpinAward, showInfo, runSpin]);
+  }, [freeSpins, spinning, ready, freeSpinAward, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     if (freeSpins || autoplay) return;
@@ -402,9 +411,6 @@ export function RubberDuckGame() {
         </div>
       </div>
 
-      {celebration && (
-        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-      )}
 
       {freeSpinAward !== null && <FreeSpinCelebration count={freeSpinAward} onDismiss={() => setFreeSpinAward(null)} />}
 

@@ -36,8 +36,6 @@ export type CrystalCloverSymbol = "SEVEN_CLOVER" | "TRIPLE_BAR" | "DOUBLE_BAR" |
  * 2 symbols on the top+bottom rows, never all 3. */
 export type Grid = (CrystalCloverSymbol | null)[][];
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
-
 export interface LineWin {
   lineNumber: number;
   symbol: CrystalCloverSymbol;
@@ -65,7 +63,6 @@ export interface SpinResponse {
   grid: Grid;
   evaluation: SpinEvaluation;
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
   meta: { forced: boolean };
 }
@@ -115,19 +112,21 @@ const MULTIPLIER_SYMBOL: CrystalCloverSymbol = "MULTIPLIER_2X";
  * these three. */
 const BAR_FAMILY: CrystalCloverSymbol[] = ["BAR", "DOUBLE_BAR", "TRIPLE_BAR"];
 
-/** Every cosmetic win pattern the reels can render, independent of payout — `ruleTierMap`
- * (admin-editable) decides which of simpleWin/bigWin/megaWin/jackpot each one actually pays as;
- * the id itself only decides which symbols get drawn. */
-const WIN_RULE_IDS = ["SEVEN_CLOVER", "TRIPLE_BAR", "DOUBLE_BAR", "BAR", "ANY_BAR", "ONE_WILD", "TWO_WILD", "THREE_WILD"] as const;
+/** Every win pattern the reels can render — each one is its own outcome row with its own
+ * frequency and x value (no Big/Mega/Jackpot grouping). */
+export const WIN_RULE_IDS = ["SEVEN_CLOVER", "TRIPLE_BAR", "DOUBLE_BAR", "BAR", "ANY_BAR", "ONE_WILD", "TWO_WILD", "THREE_WILD"] as const;
 export type WinRuleId = (typeof WIN_RULE_IDS)[number];
 
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------
+//
+// Every winning pattern is its own row with its own frequency and x value — there is no
+// Big/Mega/Jackpot grouping and no celebration overlay; a win simply pays its pattern's x value.
 
-export type TierKey = "loss" | "simpleWin" | "bigWin" | "megaWin" | "jackpot";
+export type OutcomeKey = "loss" | WinRuleId;
 export type SpecialTierKey = "specialEmpty" | "multiplier2x" | "multiplier4x" | "multiplier8x";
 
-export interface TierRow {
-  key: TierKey;
+export interface OutcomeRow {
+  key: OutcomeKey;
   frequencyPercent: number;
   payoutMultiplier: number | null;
 }
@@ -140,9 +139,7 @@ export interface SpecialTierRow {
 
 export interface CrystalCloverRtpConfig {
   targetRtpPercent: number;
-  tiers: TierRow[];
-  ruleTierMap: Record<WinRuleId, TierKey>;
-  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
+  outcomes: OutcomeRow[];
   specialReelTiers: SpecialTierRow[];
   reelStateConfig: { centerRowChancePercent: number };
 }
@@ -150,37 +147,22 @@ export interface CrystalCloverRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crystalclover-rtp-config";
 export const DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT = 90.0;
 
-/** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["crystal-clover"] — the actual live
- * odds this game shipped with. Frequencies/payouts solved to land at ~90%. NOTE (same caveat the
- * backend's own comment carried): computeCrystalCloverRtpPercent is only a LOWER BOUND on the
- * true realized RTP — since the grid can incidentally satisfy lines beyond the designated one,
- * every spin's *actual* payout can run a bit above this closed-form estimate. Accepted
- * trade-off, not a bug. */
-const BASE_TIERS: TierRow[] = [
+/** Default per-pattern odds and x values — same frequencies and the same ~90% RTP the old
+ * tier-based defaults had (the five patterns that used to share one "simple win" payout now each
+ * get their own, weighted to the same total). NOTE: computeCrystalCloverRtpPercent is only a
+ * LOWER BOUND on the true realized RTP — since the grid can incidentally satisfy lines beyond the
+ * designated one, every spin's *actual* payout can run a bit above this closed-form estimate. */
+const BASE_OUTCOMES: OutcomeRow[] = [
   { key: "loss", frequencyPercent: 45, payoutMultiplier: null },
-  { key: "simpleWin", frequencyPercent: 48, payoutMultiplier: 0.5284 },
-  { key: "bigWin", frequencyPercent: 5, payoutMultiplier: 3.1704 },
-  { key: "megaWin", frequencyPercent: 1.5, payoutMultiplier: 10.5681 },
-  { key: "jackpot", frequencyPercent: 0.5, payoutMultiplier: 52.8405 },
+  { key: "THREE_WILD", frequencyPercent: 0.5, payoutMultiplier: 52.8405 },
+  { key: "TWO_WILD", frequencyPercent: 1.5, payoutMultiplier: 10.5681 },
+  { key: "SEVEN_CLOVER", frequencyPercent: 5, payoutMultiplier: 3.1704 },
+  { key: "TRIPLE_BAR", frequencyPercent: 9.6, payoutMultiplier: 0.8 },
+  { key: "DOUBLE_BAR", frequencyPercent: 9.6, payoutMultiplier: 0.6 },
+  { key: "BAR", frequencyPercent: 9.6, payoutMultiplier: 0.4 },
+  { key: "ANY_BAR", frequencyPercent: 9.6, payoutMultiplier: 0.342 },
+  { key: "ONE_WILD", frequencyPercent: 9.6, payoutMultiplier: 0.5 },
 ];
-
-const BASE_RULE_TIER_MAP: Record<WinRuleId, TierKey> = {
-  SEVEN_CLOVER: "bigWin",
-  TRIPLE_BAR: "simpleWin",
-  DOUBLE_BAR: "simpleWin",
-  BAR: "simpleWin",
-  ANY_BAR: "simpleWin",
-  ONE_WILD: "simpleWin",
-  TWO_WILD: "megaWin",
-  THREE_WILD: "jackpot",
-};
-
-const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
-  simpleWin: null,
-  bigWin: "BIG WIN",
-  megaWin: "MEGA WIN",
-  jackpot: "JACKPOT",
-};
 
 /** MULTIPLIER_2X's independent roll — sums to 100% on its own. payoutMultiplier is the ×N
  * actually credited; MULTIPLIER_COPY_COUNT below pairs each row 1:1 with how many MULTIPLIER_2X
@@ -199,9 +181,7 @@ const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 50 };
 export function getCrystalCloverDefaultConfig(): CrystalCloverRtpConfig {
   return {
     targetRtpPercent: DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT,
-    tiers: BASE_TIERS.map((t) => ({ ...t })),
-    ruleTierMap: { ...BASE_RULE_TIER_MAP },
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
+    outcomes: BASE_OUTCOMES.map((o) => ({ ...o })),
     specialReelTiers: BASE_SPECIAL_TIERS.map((t) => ({ ...t })),
     reelStateConfig: { ...BASE_REEL_STATE_CONFIG },
   };
@@ -212,12 +192,9 @@ function isValidConfig(value: unknown): value is CrystalCloverRtpConfig {
   const v = value as Record<string, unknown>;
   return (
     typeof v.targetRtpPercent === "number" &&
-    Array.isArray(v.tiers) &&
-    v.tiers.length > 0 &&
-    typeof v.ruleTierMap === "object" &&
-    v.ruleTierMap !== null &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null &&
+    // Old tier-based configs (tiers/ruleTierMap) have no `outcomes` and fall back to the default.
+    Array.isArray(v.outcomes) &&
+    ["loss", ...WIN_RULE_IDS].every((k) => (v.outcomes as OutcomeRow[]).some((o) => o?.key === k)) &&
     Array.isArray(v.specialReelTiers) &&
     v.specialReelTiers.length > 0 &&
     typeof v.reelStateConfig === "object" &&
@@ -252,7 +229,7 @@ export function setCrystalCloverRtpConfig(config: CrystalCloverRtpConfig): void 
 }
 
 /**
- * 7 Crystal Clover is outcome-first — one discrete tier rolled from `tiers`, then an independent
+ * 7 Crystal Clover is outcome-first — one outcome rolled from `outcomes`, then an independent
  * MULTIPLIER_2X roll from `specialReelTiers` applied as a flat multiplier on top. Both are plain
  * weighted rolls over admin-set frequencies/payouts, so this is exact closed-form arithmetic:
  * RTP = baseRTP × E[multiplier effect]. Ported verbatim from paytableConfig.ts's
@@ -260,24 +237,24 @@ export function setCrystalCloverRtpConfig(config: CrystalCloverRtpConfig): void 
  * an exact figure, on the true realized RTP.
  */
 export function computeCrystalCloverRtpPercent(config: CrystalCloverRtpConfig): number {
-  const baseRtp = config.tiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 0), 0);
+  const baseRtp = config.outcomes.reduce((sum, o) => sum + (o.frequencyPercent / 100) * (o.payoutMultiplier ?? 0), 0);
   const multiplierEV =
     config.specialReelTiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 1), 0) || 1;
   return baseRtp * multiplierEV * 100;
 }
 
-/** Rescales `tiers` to land on a new target — identical technique to the generic admin page's own
- * `rescaleLineTiers`: every tier with a real payoutMultiplier has its frequency scaled by `scale`
+/** Rescales `outcomes` to land on a new target: every row with a real payoutMultiplier has its
+ * frequency scaled by `scale`
  * (clamped at 0), then `loss` absorbs whatever's left so frequencies still sum to exactly 100%.
- * RTP here is linear in the line tiers' own frequencies (multiplierEV depends only on
+ * RTP here is linear in the outcome rows' own frequencies (multiplierEV depends only on
  * specialReelTiers, which this never touches), so a single pass lands exactly on target — no
  * iteration needed, unlike Crazy 777. */
-export function rescaleCrystalCloverTiers(tiers: TierRow[], scale: number): TierRow[] {
-  const scaled = tiers.map((t) =>
-    t.payoutMultiplier !== null ? { ...t, frequencyPercent: Math.max(0, t.frequencyPercent * scale) } : t
+export function rescaleCrystalCloverOutcomes(outcomes: OutcomeRow[], scale: number): OutcomeRow[] {
+  const scaled = outcomes.map((o) =>
+    o.payoutMultiplier !== null ? { ...o, frequencyPercent: Math.max(0, o.frequencyPercent * scale) } : o
   );
-  const nonLossSum = scaled.reduce((sum, t) => (t.key === "loss" ? sum : sum + t.frequencyPercent), 0);
-  return scaled.map((t) => (t.key === "loss" ? { ...t, frequencyPercent: Math.max(0, 100 - nonLossSum) } : t));
+  const nonLossSum = scaled.reduce((sum, o) => (o.key === "loss" ? sum : sum + o.frequencyPercent), 0);
+  return scaled.map((o) => (o.key === "loss" ? { ...o, frequencyPercent: Math.max(0, 100 - nonLossSum) } : o));
 }
 
 // --- Win-line logic — ported verbatim from backEnd/src/games/CrystalClover/{engine,winCalc}.ts
@@ -312,20 +289,6 @@ function classifyLine(
   return null;
 }
 
-function getCelebration(tierKey: TierKey, config: CrystalCloverRtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[tierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
-}
-
-/** Ranks a celebration tier so a spin with several incidental wins celebrates at least as big as
- * its best individual matched line. */
-function celebrationRank(tier: WinTierName | null): number {
-  if (tier === "JACKPOT") return 3;
-  if (tier === "MEGA WIN") return 2;
-  if (tier === "BIG WIN") return 1;
-  return 0;
-}
-
 /** Weighted-random pick of one tier row by frequencyPercent. */
 function weightedPick<T extends { frequencyPercent: number }>(rows: T[]): T | null {
   if (rows.length === 0) return null;
@@ -336,14 +299,6 @@ function weightedPick<T extends { frequencyPercent: number }>(rows: T[]): T | nu
     if (roll < 0) return row;
   }
   return rows[rows.length - 1];
-}
-
-/** Uniform pick among whichever WIN_RULE_IDs the admin's ruleTierMap has mapped to this tier
- * key. Purely cosmetic. */
-function pickRuleForTier(ruleTierMap: Record<WinRuleId, TierKey>, tierKey: TierKey): WinRuleId {
-  const candidates = (Object.entries(ruleTierMap) as [WinRuleId, TierKey][]).filter(([, v]) => v === tierKey).map(([k]) => k);
-  if (candidates.length === 0) return WIN_RULE_IDS[Math.floor(Math.random() * WIN_RULE_IDS.length)];
-  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 /** How many MULTIPLIER_2X copies to cosmetically place on the grid for each special-reel tier —
@@ -465,17 +420,14 @@ function buildGrid(
 }
 
 /** Checks all 9 PAYLINES against the built grid and pays every one that matches, summed — not
- * just the designated line. `bestTier` is the celebration for whichever matched line resolves to
- * the highest tier, so a spin with several incidental wins still celebrates appropriately. */
+ * just the designated line. Each matched line pays its own pattern's x value. */
 function evaluateAllLines(
   grid: Grid,
   config: CrystalCloverRtpConfig,
   betMultiplier: number
-): { lineWins: LineWin[]; totalLineWin: number; winningPositions: [number, number][]; bestTier: WinTierName | null } {
-  const ruleTierMap = config.ruleTierMap;
+): { lineWins: LineWin[]; totalLineWin: number; winningPositions: [number, number][] } {
   const lineWins: LineWin[] = [];
   let totalLineWin = 0;
-  let bestTier: WinTierName | null = null;
   const winningPositions: [number, number][] = [];
   const seenPositions = new Set<string>();
 
@@ -488,9 +440,7 @@ function evaluateAllLines(
     const ruleId = classifyLine(cells);
     if (!ruleId) return;
 
-    const tierKey = ruleTierMap[ruleId];
-    const tierRow = tierKey ? config.tiers.find((t) => t.key === tierKey) : undefined;
-    const basePayout = tierRow?.payoutMultiplier ?? 0;
+    const basePayout = payoutForRule(ruleId, config);
     if (basePayout <= 0) return;
 
     const symbols = cells as [CrystalCloverSymbol, CrystalCloverSymbol, CrystalCloverSymbol];
@@ -515,9 +465,6 @@ function evaluateAllLines(
     });
     totalLineWin += lineFinalWin;
 
-    const lineTier = tierKey ? getCelebration(tierKey, config) : null;
-    if (celebrationRank(lineTier) > celebrationRank(bestTier)) bestTier = lineTier;
-
     for (const pos of positions) {
       const key = `${pos[0]},${pos[1]}`;
       if (!seenPositions.has(key)) {
@@ -527,14 +474,14 @@ function evaluateAllLines(
     }
   });
 
-  return { lineWins, totalLineWin, winningPositions, bestTier };
+  return { lineWins, totalLineWin, winningPositions };
 }
 
 function resolve(
-  tierRow: TierRow,
+  outcome: OutcomeRow,
   totalBet: number,
   config: CrystalCloverRtpConfig
-): { grid: Grid; evaluation: SpinEvaluation; winAmount: number; tier: WinTierName | null } {
+): { grid: Grid; evaluation: SpinEvaluation; winAmount: number } {
   const multiplierRow = weightedPick(config.specialReelTiers);
   const multiplierFactor = multiplierRow?.payoutMultiplier ?? 1;
   const multiplierCopies = (multiplierRow && MULTIPLIER_COPY_COUNT[multiplierRow.key]) ?? 0;
@@ -542,15 +489,14 @@ function resolve(
   let lineIndex: number | null = null;
   let lineSymbols: [CrystalCloverSymbol, CrystalCloverSymbol, CrystalCloverSymbol] | null = null;
 
-  if (tierRow.key !== "loss") {
-    const ruleId = pickRuleForTier(config.ruleTierMap, tierRow.key);
+  if (outcome.key !== "loss") {
     lineIndex = Math.floor(Math.random() * PAYLINES.length);
-    lineSymbols = buildSymbolsForRule(ruleId);
+    lineSymbols = buildSymbolsForRule(outcome.key);
   }
 
   const grid = buildGrid(lineIndex, lineSymbols, multiplierCopies, config.reelStateConfig.centerRowChancePercent);
 
-  const { lineWins, totalLineWin, winningPositions, bestTier } = evaluateAllLines(grid, config, totalBet);
+  const { lineWins, totalLineWin, winningPositions } = evaluateAllLines(grid, config, totalBet);
   const finalWin = totalLineWin * multiplierFactor;
   const winAmount = Math.round(finalWin * 100) / 100;
 
@@ -563,30 +509,27 @@ function resolve(
     winningPositions,
   };
 
-  return { grid, evaluation, winAmount, tier: bestTier };
+  return { grid, evaluation, winAmount };
 }
 
-/** Runs one local, outcome-first spin: the tier is decided first (by frequency), then the grid
+/** Runs one local, outcome-first spin: the outcome is decided first (by frequency), then the grid
  * is synthesized to match — same algorithm as the old backend's engine.ts. `currentBalance` is
  * the player's balance right before this spin — the new balance (bet deducted, win credited) is
  * computed here and returned. Resolves on the same tick (no network involved), kept as an async
  * function purely so call sites can keep using `await spinRequest(...)` unchanged. */
 export async function spinRequest(betLevel: number, currentBalance = 0): Promise<SpinResponse> {
   const config = getCrystalCloverRtpConfig();
-  const tierRow = weightedPick(config.tiers) ?? { key: "loss" as const, frequencyPercent: 100, payoutMultiplier: null };
-  const { grid, evaluation, winAmount, tier } = resolve(tierRow, betLevel, config);
+  const outcome = weightedPick(config.outcomes) ?? { key: "loss" as const, frequencyPercent: 100, payoutMultiplier: null };
+  const { grid, evaluation, winAmount } = resolve(outcome, betLevel, config);
 
   const balance = Math.round((currentBalance - betLevel + winAmount) * 100) / 100;
 
-  return { grid, evaluation, winAmount, tier, balance, meta: { forced: false } };
+  return { grid, evaluation, winAmount, balance, meta: { forced: false } };
 }
 
-/** The payout a cosmetic WIN_RULE_ID actually credits — whatever tier the admin's ruleTierMap
- * currently assigns it to. Falls back to 0 if unmapped. */
+/** The x value a win pattern pays — its own outcome row's payoutMultiplier. */
 function payoutForRule(ruleId: WinRuleId, config: CrystalCloverRtpConfig): number {
-  const tierKey = config.ruleTierMap[ruleId];
-  const tierRow = tierKey ? config.tiers.find((t) => t.key === tierKey) : undefined;
-  return tierRow?.payoutMultiplier ?? 0;
+  return config.outcomes.find((o) => o.key === ruleId)?.payoutMultiplier ?? 0;
 }
 
 export async function getCrystalCloverConfig(): Promise<CrystalCloverConfigResponse> {
@@ -632,7 +575,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: Grid;
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/crystal-clover/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/crystal-clover/spin-log", { ...params, tier: null });
 }

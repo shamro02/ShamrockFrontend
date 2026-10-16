@@ -42,7 +42,6 @@ export type FruitySymbol =
   | "STAR"
   | "BONUS";
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface PayoutRow {
   symbol: FruitySymbol;
@@ -55,7 +54,6 @@ export interface SpinResponse {
   winTierKey: string | null;
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   freeSpinsAwarded: number;
   balance: number;
   meta: { forced: boolean };
@@ -143,7 +141,6 @@ export interface Fruity777RtpConfig {
    * MIN_FREE_SPINS/MAX_FREE_SPINS), not read from this field. */
   freeSpinsGranted: number;
   tiers: FruityTierRow[];
-  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-fruity777-rtp-config";
@@ -168,22 +165,6 @@ const BASE_TIERS: FruityTierRow[] = [
   { key: "star", frequencyPercent: 0.005, payoutMultiplier: 250, freeSpinPayoutMultiplier: 250 },
 ];
 
-const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
-  loss: null,
-  freeSpin: null,
-  apple: null,
-  lemon: null,
-  orange: null,
-  peach: null,
-  pineapple: null,
-  grape: null,
-  watermelon: "BIG WIN",
-  dragonFruit: "BIG WIN",
-  seven: "BIG WIN",
-  bar: "MEGA WIN",
-  star: "JACKPOT",
-};
-
 const DEFAULT_FREE_SPINS_GRANTED_PREVIEW = (MIN_FREE_SPINS + MAX_FREE_SPINS) / 2;
 
 export function getFruityDefaultConfig(): Fruity777RtpConfig {
@@ -191,7 +172,6 @@ export function getFruityDefaultConfig(): Fruity777RtpConfig {
     targetRtpPercent: DEFAULT_FRUITY_TARGET_RTP_PERCENT,
     freeSpinsGranted: DEFAULT_FREE_SPINS_GRANTED_PREVIEW,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
   };
 }
 
@@ -202,9 +182,7 @@ function isValidConfig(value: unknown): value is Fruity777RtpConfig {
     typeof v.targetRtpPercent === "number" &&
     typeof v.freeSpinsGranted === "number" &&
     Array.isArray(v.tiers) &&
-    v.tiers.length > 0 &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null
+    v.tiers.length > 0
   );
 }
 
@@ -341,11 +319,6 @@ function randomFreeSpinsAwarded(): number {
   return MIN_FREE_SPINS + Math.floor(Math.random() * (MAX_FREE_SPINS - MIN_FREE_SPINS + 1));
 }
 
-function getCelebration(tierKey: TierKey, config: Fruity777RtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[tierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
-}
-
 /** Runs one local, outcome-first spin: the tier is decided first (by frequency), then the line is
  * synthesized to match it exactly — same algorithm as the old backend's engine.ts. `betAmount` is
  * the total bet (0 during a free spin). `currentBalance` is the player's balance right before this
@@ -378,7 +351,6 @@ export async function spinRequest(betAmount: number, freeSpin = false, currentBa
     winTierKey: tier.key === "loss" ? null : tier.key,
     multiplier,
     winAmount,
-    tier: tier.key === "loss" || isFreeSpinTrigger ? null : getCelebration(tier.key, config),
     freeSpinsAwarded,
     balance,
     meta: { forced: false },
@@ -407,7 +379,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: FruitySymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/fruity-777/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/fruity-777/spin-log", { ...params, tier: null });
 }

@@ -88,8 +88,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             {EXAMPLES.map((ex, i) => (
               <div key={i} className="flex flex-wrap items-center justify-center gap-4">
                 <Reels symbols={ex.reels} size={46} />
-                <span className="text-[26px] font-black text-emerald-300">→</span>
-                <InfoGradient className="w-[90px] text-[30px]">{ex.number}</InfoGradient>
+                <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">→</span>
+                <InfoGradient className="w-[90px] text-[21px] sm:text-[30px]">{ex.number}</InfoGradient>
               </div>
             ))}
           </div>
@@ -109,9 +109,9 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             <table className="w-full text-[15px]">
               <thead>
                 <tr className="text-left text-[13px] uppercase tracking-wide text-emerald-300/80">
-                  <th className="px-4 py-2">Bet</th>
-                  <th className="px-4 py-2">Reels in play</th>
-                  <th className="px-4 py-2 text-right">You win</th>
+                  <th className="px-2 sm:px-4 py-2">Bet</th>
+                  <th className="px-2 sm:px-4 py-2">Reels in play</th>
+                  <th className="px-2 sm:px-4 py-2 text-right">You win</th>
                 </tr>
               </thead>
               <tbody>
@@ -122,14 +122,14 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                     const share = t.bet / t.fullBet;
                     return (
                       <tr key={t.bet} className={`border-t border-white/10 ${current ? "bg-emerald-400/15" : ""}`}>
-                        <td className="px-4 py-2 font-bold">
+                        <td className="px-2 sm:px-4 py-2 font-bold">
                           {fmtMoney(t.bet)}
                           {current && <span className="ml-2 rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-black text-black">YOUR BET</span>}
                         </td>
-                        <td className="px-4 py-2">
+                        <td className="px-2 sm:px-4 py-2">
                           {t.reels} reel{t.reels > 1 ? "s" : ""}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-2 sm:px-4 py-2 text-right">
                           {share === 1 ? "the full number" : `number × ${Number(share.toFixed(2))}`}
                         </td>
                       </tr>
@@ -152,7 +152,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
         <div className="flex flex-col items-center gap-5">
           <div className="flex flex-wrap items-center justify-center gap-4">
             <Reels symbols={["null", "0", "null"]} />
-            <span className="text-[30px] font-black text-emerald-300">→</span>
+            <span className="text-[21px] sm:text-[30px] font-black text-emerald-300">→</span>
             <Reels symbols={["2", "0", "5"]} />
           </div>
           <InfoList

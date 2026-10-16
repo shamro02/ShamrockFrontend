@@ -70,8 +70,8 @@ function inputClass(invalid = false): string {
 /**
  * Final Thing is a fully offline, client-side test game (no backend) — this tab is its own
  * separate RTP control (this game is a replica of Life of Luxury under a new name/id), splitting
- * reel-strip weight (`tiers`) and payout (`symbolPayouts`) into two tables, plus scatter rules and
- * celebration thresholds. The saved config *is* the live odds `spinRequest` reads (see
+ * reel-strip weight (`tiers`) and payout (`symbolPayouts`) into two tables, plus scatter rules (no
+ * Big/Mega/Jackpot celebration tiers). The saved config *is* the live odds `spinRequest` reads (see
  * games/TheFinerThing/api.ts), so a change takes effect on the very next spin.
  *
  * RTP is measured by a 2M-round simulation of the real game (base spin + the full free-spins
@@ -153,11 +153,6 @@ export function AdminTheFinerThingRtpPage() {
     setSavedOk(false);
     invalidate();
     setConfig((prev) => ({ ...prev, scatterRules: { ...prev.scatterRules, ...patch } }));
-  }
-
-  function updateThresholds(patch: Partial<TheFinerThingRtpConfig["amountThresholds"]>) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, ...patch } }));
   }
 
   function setTargetRtp(newTarget: number) {
@@ -399,32 +394,6 @@ export function AdminTheFinerThingRtpPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">Celebration thresholds</div>
-          <p className="mt-1 text-xs text-slate-500">
-            Cosmetic only — the real payout comes from the tables above. These are just the win-size cutoffs (as a
-            multiple of bet) that decide which celebration overlay (Big Win / Mega Win / Jackpot) a spin shows.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(
-              [
-                ["bigWinMin", "Big Win min (x bet)"],
-                ["megaWinMin", "Mega Win min (x bet)"],
-                ["jackpotMin", "Jackpot min (x bet)"],
-              ] as const
-            ).map(([field, label]) => (
-              <div key={field}>
-                <label className="block text-xs text-slate-500">{label}</label>
-                <input
-                  type="number"
-                  value={config.amountThresholds[field]}
-                  onChange={(e) => updateThresholds({ [field]: Number(e.target.value) })}
-                  className={`${inputClass()} mt-1 w-full`}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT, BIG_WIN_TIERS } from "./pixi/ZeusVsHadesScene";
+import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/ZeusVsHadesScene";
 import { SYMBOL_NAMES } from "./pixi/symbols";
 import { CELEBRATION_FX, COLUMN_STONE, REEL_FRAMES, UI, symbolUrl } from "./art";
-import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, playBuy, playSpin, spinCost, type PlayedRound } from "./api";
+import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, logSpinResult, playBuy, playSpin, spinCost, type PlayedRound } from "./api";
 import {
   RULES,
   MULTIPLIER_VALUES,
@@ -40,7 +41,6 @@ const PROFILE_INFO: Record<Profile, { name: string; volatility: string }> = {
   olympus: { name: "OLYMPUS", volatility: "HIGH" },
   hades: { name: "HADES", volatility: "VERY HIGH" },
 };
-const CELEBRATION_SOUND = ["BIG WIN", "BIG WIN", "MEGA WIN", "JACKPOT"] as const;
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
 const money = (x: number) => x.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -88,7 +88,6 @@ export function ZeusVsHadesGame() {
   const [modal, setModal] = useState<Modal>(null);
   const [confirmBuy, setConfirmBuy] = useState<BuyOption | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
-  const [bigWinActive, setBigWinActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const bet = BET_LEVELS[betIndex];
@@ -188,6 +187,7 @@ export function ZeusVsHadesGame() {
       const { result, coinValue } = played;
       const startBalance = balanceRef.current;
       setBalance(round2(startBalance - played.cost));
+      logSpinResult(played, round2(startBalance - played.cost + played.win)).catch(() => {});
       setMessage({ kind: "luck" });
 
       const spinOpts = {
@@ -235,11 +235,6 @@ export function ZeusVsHadesGame() {
           if (spinWin > 0) {
             sound.playWinChime();
             await scene.presentWins(spin, turboRef.current);
-            if (spinWin >= played.bet * BIG_WIN_TIERS[0].x) {
-              setBigWinActive(true);
-              await scene.showBigWin(spinWin, played.bet, money, (tier) => sound.playCelebration(CELEBRATION_SOUND[tier]));
-              setBigWinActive(false);
-            }
           } else {
             await new Promise((r) => window.setTimeout(r, turboRef.current ? 150 : 400));
           }
@@ -254,13 +249,7 @@ export function ZeusVsHadesGame() {
 
       setBalance(round2(startBalance - played.cost + played.win));
       setMessage(played.win > 0 ? { kind: "win", amount: played.win, winner: false } : { kind: "idle" });
-
-      // Big-win words for big base-game wins (a free-spins total has its own outro panel).
-      if (!fs && played.win >= played.bet * BIG_WIN_TIERS[0].x) {
-        setBigWinActive(true);
-        await scene.showBigWin(played.win, played.bet, money, (tier) => sound.playCelebration(CELEBRATION_SOUND[tier]));
-        setBigWinActive(false);
-      }
+      // No Big/Mega/Jackpot win words — every win just shows its amount.
     },
     [setBalance, showBanner]
   );
@@ -311,7 +300,7 @@ export function ZeusVsHadesGame() {
     return () => window.clearTimeout(id);
   }, [autoplay, busy, ready, profile, modal, runSpin]);
 
-  // Space / Enter spins; also dismisses panels and skips the big win.
+  // Space / Enter spins; also dismisses panels.
   const runSpinRef = useRef(runSpin);
   runSpinRef.current = runSpin;
   const modalRef = useRef(modal);
@@ -323,10 +312,7 @@ export function ZeusVsHadesGame() {
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       e.preventDefault();
       if (bannerResolveRef.current) bannerResolveRef.current();
-      else if (sceneRef.current) {
-        sceneRef.current.skipBigWinCelebration();
-        if (!modalRef.current) void runSpinRef.current();
-      }
+      else if (sceneRef.current && !modalRef.current) void runSpinRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -354,28 +340,20 @@ export function ZeusVsHadesGame() {
 
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
-          {bigWinActive && (
-            <button
-              aria-label="Skip"
-              className="absolute inset-0 z-20 cursor-pointer"
-              onClick={() => sceneRef.current?.skipBigWinCelebration()}
-            />
-          )}
-
-          {!bigWinActive && <LeftPanel
+          <LeftPanel
             profile={profile}
             inFreeSpins={inFreeSpins}
             locked={locked}
             onBuy={() => setModal("buy")}
             onProfile={(p) => setProfile(p)}
-          />}
+          />
 
-          {!bigWinActive && <SpecialBetsButton
+          <SpecialBetsButton
             special={special}
             disabled={locked || inFreeSpins}
             onOpen={() => setModal("special")}
             onToggle={() => setSpecial("none")}
-          />}
+          />
 
           {modal === "special" && (
             <SpecialBetsPanel
@@ -1302,14 +1280,14 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
             <br />
             When playing in HADES mode the chance to hit the FREE SPINS feature is lower but the average win of FREE SPINS rounds is higher.
           </p>
-          <div className="mt-4 grid grid-cols-5 gap-y-4 text-center">
+          <div className="mt-4 grid grid-cols-3 sm:grid-cols-5 gap-y-4 text-center">
             {[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => (
               <div key={s}>
                 <div className="flex justify-center">
-                  <img src={symbolUrl(s, profile)} alt={SYMBOL_NAMES[profile][s]} className="h-[58px] w-[70px] object-contain" />
+                  <img src={symbolUrl(s, profile)} alt={SYMBOL_NAMES[profile][s]} className="h-[32px] sm:h-[44px] w-[38px] sm:w-[52px] object-contain" />
                 </div>
                 {pays(s).map((t) => (
-                  <div key={t} className="text-[15px] leading-[18px]">
+                  <div key={t} className="text-[12px] sm:text-[11px] leading-[12px] sm:leading-[14px]">
                     {t}
                   </div>
                 ))}
@@ -1323,8 +1301,8 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
       title: "WILD AND EXPANDING WILD",
       body: (
         <div className="space-y-6">
-          <div className="flex items-center gap-6">
-            <img src={symbolUrl(2, profile)} alt="Wild" className="h-[80px] w-[96px] object-contain" />
+          <div className="flex items-center gap-3 sm:gap-6 flex-col sm:flex-row">
+            <img src={symbolUrl(2, profile)} alt="Wild" className="h-[44px] sm:h-[60px] w-[53px] sm:w-[72px] object-contain" />
             <div>
               {pays(2).map((t) => (
                 <div key={t}>{t}</div>
@@ -1332,10 +1310,10 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
               This is the WILD symbol and substitutes for all symbols except for SCATTER. It appears on all reels.
             </div>
           </div>
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3 sm:gap-6 flex-col sm:flex-row">
             <div className="flex gap-1">
-              <img src={symbolUrl(13, "olympus")} alt="" className="h-[80px] w-[80px] object-contain" />
-              <img src={symbolUrl(13, "hades")} alt="" className="h-[80px] w-[80px] object-contain" />
+              <img src={symbolUrl(13, "olympus")} alt="" className="h-[44px] sm:h-[60px] w-[44px] sm:w-[60px] object-contain" />
+              <img src={symbolUrl(13, "hades")} alt="" className="h-[44px] sm:h-[60px] w-[44px] sm:w-[60px] object-contain" />
             </div>
             <div>
               These are EXPANDING WILD symbols. They appear on all reels. Whenever any of them hits in the base game or FREE SPINS, if
@@ -1350,10 +1328,10 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
     {
       title: "FREE SPINS",
       body: (
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-3 sm:gap-6 flex-col sm:flex-row">
           <div className="flex gap-1">
-            <img src={symbolUrl(1, "olympus")} alt="" className="h-[80px] w-[96px] object-contain" />
-            <img src={symbolUrl(1, "hades")} alt="" className="h-[80px] w-[96px] object-contain" />
+            <img src={symbolUrl(1, "olympus")} alt="" className="h-[44px] sm:h-[60px] w-[53px] sm:w-[72px] object-contain" />
+            <img src={symbolUrl(1, "hades")} alt="" className="h-[44px] sm:h-[60px] w-[53px] sm:w-[72px] object-contain" />
           </div>
           <div>
             These are SCATTER symbols. They appear only on reels 1, 3 and 5 and only in the base game. Hit 3 SCATTER symbols to trigger
@@ -1371,7 +1349,7 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
           <p>The FREE SPINS round can be instantly triggered from the base game by buying it.</p>
           <p>When in OLYMPUS mode: cost of {buyCostX("olympus", "standard")}x total bet awards a standard FREE SPINS feature; cost of {buyCostX("olympus", "super")}x total bet awards a special FREE SPINS feature in which one expanding WILD is guaranteed to hit with a random multiplier and in a random position on the first free spin of the round.</p>
           <p>When in HADES mode: cost of {buyCostX("hades", "standard")}x total bet awards a standard FREE SPINS feature; cost of {buyCostX("hades", "super")}x total bet awards the special FREE SPINS feature.</p>
-          <p className="pt-4 text-[22px]" style={gold}>SPECIAL BETS</p>
+          <p className="pt-4 text-[14px] sm:text-[16px]" style={gold}>SPECIAL BETS</p>
           <p>
             SUPER SPIN 1 - Bet multiplier {SPECIAL_BET_COINS.super1}x - on every spin 1 WILD symbol with random multiplier is guaranteed to hit in a random
             position on the screen and expands if there will be at least a winning combination.
@@ -1381,7 +1359,7 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
             guaranteed to hit in a random position on the screen and expands if there will be at least a winning combination.
           </p>
           <p>Scatters do not appear while a special bet is active. Special bets are not applied to bought features.</p>
-          <p className="pt-4 text-[22px]" style={gold}>MAX WIN</p>
+          <p className="pt-4 text-[14px] sm:text-[16px]" style={gold}>MAX WIN</p>
           <p>
             The maximum win amount is limited to {RULES.maxWinX.toLocaleString()}x bet in both base game and free spins. If the total win of
             a FREE SPINS round reaches {RULES.maxWinX.toLocaleString()}x bet the round immediately ends, win is awarded and all remaining free
@@ -1394,11 +1372,11 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
       title: "PAYLINES",
       body: (
         <>
-          <div className="mx-auto grid w-[760px] grid-cols-5 gap-x-6 gap-y-4">
+          <div className="mx-auto grid w-full sm:w-[570px] grid-cols-3 sm:grid-cols-5 gap-x-3 sm:gap-x-6 gap-y-4">
             {PAYLINES.map((rows, i) => (
               <div key={i} className="flex items-center gap-2">
-                <span className="w-[22px] text-right text-[16px]">{i + 1}</span>
-                <div className="grid grid-cols-5 gap-[2px]">
+                <span className="w-[22px] text-right text-[12px] sm:text-[12px]">{i + 1}</span>
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-[2px]">
                   {Array.from({ length: 25 }, (_, k) => (
                     <div key={k} className={`h-[10px] w-[10px] ${rows[k % 5] === Math.floor(k / 5) ? "bg-white" : "bg-white/20"}`} />
                   ))}
@@ -1406,7 +1384,7 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
               </div>
             ))}
           </div>
-          <p className="mt-6 text-center">
+          <p className="mt-3 sm:mt-6 text-center">
             All symbols pay from left to right on selected paylines. Free spins win is added to the payline win. All wins are multiplied
             by bet per line. Only the highest win is paid per line. When winning on multiple paylines, all wins are added to the total
             win. Free spins round win is awarded to the player after the round completes. SPACE and ENTER buttons on the keyboard can be
@@ -1417,31 +1395,48 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
     },
   ];
   const current = pages[page];
-  return (
-    <div className="absolute inset-0 z-40">
-      <div className="absolute left-[125px] top-[15px] h-[600px] w-[1030px] overflow-y-auto rounded-[10px] bg-black/85 px-[40px] pt-[16px] text-[17px] leading-[22px] text-white" style={{ fontFamily: "Arial, sans-serif" }}>
-        <div className="mb-3 text-center text-[26px]" style={{ fontFamily: FONT }}>
+  // Covers the real viewport through a portal (the game card is CSS-scaled, so anything inside it
+  // would shrink with it on a phone); same dark panel / lime arrows look as the original.
+  return createPortal(
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-2 sm:p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Game rules"
+        onClick={(e) => e.stopPropagation()}
+        className="relative flex flex-col rounded-[10px] bg-black/90 px-3 pb-3 pt-3 text-[13px] leading-[19px] text-white sm:px-[40px] sm:pt-[16px] sm:text-[16px] sm:leading-[22px]"
+        style={{ width: "min(1030px, 96vw)", height: "min(640px, 94dvh)", fontFamily: "Arial, sans-serif" }}
+      >
+        <button
+          aria-label="Close"
+          onClick={onClose}
+          className="absolute right-2 top-1 text-[34px] leading-none text-white/80 hover:text-white sm:right-4 sm:top-2 sm:text-[44px]"
+        >
+          ×
+        </button>
+        <div className="mb-3 pr-8 text-center text-[19px] sm:text-[26px]" style={{ fontFamily: FONT }}>
           {current.title}
         </div>
-        {current.body}
-        <div className="absolute bottom-[14px] left-[46px] flex items-center gap-[14px]">
-          <button aria-label="Previous page" onClick={() => setPage((p) => (p + pages.length - 1) % pages.length)} className="h-0 w-0 border-y-[20px] border-r-[32px] border-y-transparent border-r-lime-500 hover:border-r-lime-400" />
-          <button aria-label="Close" onClick={onClose} className="relative h-[38px] w-[38px] hover:brightness-110">
-            <span className="absolute left-[16px] top-[-2px] h-[42px] w-[8px] rotate-45 rounded bg-lime-500" />
-            <span className="absolute left-[16px] top-[-2px] h-[42px] w-[8px] -rotate-45 rounded bg-lime-500" />
-          </button>
-          <button aria-label="Next page" onClick={() => setPage((p) => (p + 1) % pages.length)} className="h-0 w-0 border-y-[20px] border-l-[32px] border-y-transparent border-l-lime-500 hover:border-l-lime-400" />
-        </div>
-        <div className="absolute bottom-[22px] right-[46px] text-[15px]">
-          Page {page + 1}/{pages.length}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">{current.body}</div>
+        <div className="mt-3 flex items-center justify-between">
+          <div className="flex items-center gap-[14px]">
+            <button aria-label="Previous page" onClick={() => setPage((p) => (p + pages.length - 1) % pages.length)} className="h-0 w-0 border-y-[16px] border-r-[26px] border-y-transparent border-r-lime-500 hover:border-r-lime-400 sm:border-y-[20px] sm:border-r-[32px]" />
+            <button aria-label="Close" onClick={onClose} className="relative h-[32px] w-[32px] hover:brightness-110 sm:h-[38px] sm:w-[38px]">
+              <span className="absolute left-[13px] top-[-2px] h-[36px] w-[7px] rotate-45 rounded bg-lime-500 sm:left-[16px] sm:h-[42px] sm:w-[8px]" />
+              <span className="absolute left-[13px] top-[-2px] h-[36px] w-[7px] -rotate-45 rounded bg-lime-500 sm:left-[16px] sm:h-[42px] sm:w-[8px]" />
+            </button>
+            <button aria-label="Next page" onClick={() => setPage((p) => (p + 1) % pages.length)} className="h-0 w-0 border-y-[16px] border-l-[26px] border-y-transparent border-l-lime-500 hover:border-l-lime-400 sm:border-y-[20px] sm:border-l-[32px]" />
+          </div>
+          <div className="text-[13px] sm:text-[15px]">
+            Page {page + 1}/{pages.length}
+          </div>
         </div>
       </div>
-      <button aria-label="Close" onClick={onClose} className="absolute left-[1100px] top-[28px] text-[44px] leading-none text-white/80 hover:text-white">
-        ×
-      </button>
-    </div>
+    </div>,
+    document.body
   );
 }
+
 
 // ------------------------------------------------------------------------------------------
 // Icons

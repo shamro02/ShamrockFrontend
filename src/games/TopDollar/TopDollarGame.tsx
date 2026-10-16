@@ -77,6 +77,11 @@ interface BonusUiState {
 
 export function TopDollarGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
+  // a second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<TopDollarScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -236,7 +241,7 @@ export function TopDollarGame() {
   }, []);
 
   const runSpin = useCallback(async () => {
-    if (!sceneRef.current || spinning || bonus || !introDone) return;
+    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       return;
@@ -247,8 +252,17 @@ export function TopDollarGame() {
     setSpinning(true);
     setWinAmount(0);
 
+    // The bet leaves the balance the moment the spin starts; a win is added back once the reels
+    // land (result.balance = balanceBefore - bet + win, so a loss leaves it as already deducted).
+    spinLockRef.current = true;
+    const balanceBefore = balanceRef.current;
+    /** Set once the spin result is in — after that a failure must not refund the bet. */
+    let spinResolved = false;
+    setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
+
     try {
-      const result = await spinRequest(betAmount, user?.balance ?? 0);
+      const result = await spinRequest(betAmount, balanceBefore);
+      spinResolved = true;
       sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
       await sceneRef.current.spin(result.reels, emptyReelIndex);
@@ -298,9 +312,12 @@ export function TopDollarGame() {
         }
       }
     } catch (err) {
+      // The spin request itself failed — give the bet back.
+      if (!spinResolved) setBalance(balanceBefore);
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
     } finally {
+      spinLockRef.current = false;
       setSpinning(false);
     }
   }, [betAmount, spinning, bonus, introDone, user, setBalance]);

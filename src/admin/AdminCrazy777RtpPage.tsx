@@ -4,7 +4,6 @@ import {
   Crazy777RtpConfig,
   LineTierKey,
   SpecialTierKey,
-  WinTierName,
   DEFAULT_CRAZY777_TARGET_RTP_PERCENT,
   computeCrazy777RtpPercent,
   getCrazy777DefaultConfig,
@@ -13,13 +12,6 @@ import {
   setCrazy777RtpConfig,
 } from "../games/Crazy777/api";
 import { useState } from "react";
-
-const CELEBRATION_OPTIONS: { value: WinTierName | null; label: string }[] = [
-  { value: null, label: "Simple Win (no overlay)" },
-  { value: "BIG WIN", label: "Big Win" },
-  { value: "MEGA WIN", label: "Mega Win" },
-  { value: "JACKPOT", label: "Jackpot" },
-];
 
 const LINE_TIER_LABELS: Record<LineTierKey, string> = {
   loss: "Loss",
@@ -111,11 +103,6 @@ export function AdminCrazy777RtpPage() {
       ...prev,
       specialReelTiers: prev.specialReelTiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
     }));
-  }
-
-  function updateCelebration(key: SpecialTierKey, value: WinTierName | null) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, celebrationMap: { ...prev.celebrationMap, [key]: value } }));
   }
 
   function updateRespinRange(patch: Partial<Crazy777RtpConfig["respinRange"]>) {
@@ -249,7 +236,6 @@ export function AdminCrazy777RtpPage() {
                 <th className="px-3 py-2">Special reel (reel 4) outcome</th>
                 <th className="px-3 py-2">Frequency %</th>
                 <th className="px-3 py-2">Payout / bonus</th>
-                <th className="px-3 py-2">Celebration</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -277,19 +263,6 @@ export function AdminCrazy777RtpPage() {
                         className={inputClass()}
                       />
                     )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <select
-                      value={config.celebrationMap[tier.key] ?? ""}
-                      onChange={(e) => updateCelebration(tier.key, (e.target.value || null) as WinTierName | null)}
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                    >
-                      {CELEBRATION_OPTIONS.map((opt) => (
-                        <option key={opt.label} value={opt.value ?? ""}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
                   </td>
                 </tr>
               ))}

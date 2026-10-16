@@ -29,8 +29,6 @@ export type CrazySymbol = "SEVEN_LOW" | "SEVEN_MID" | "SEVEN_HIGH" | "SINGLE_BAR
 
 export type SpecialSymbol = "MULT_2X" | "MULT_5X" | "MULT_10X" | "DOLLAR_PLUS" | "DOUBLE_DOLLAR_PLUS" | "RESPIN";
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
-
 export interface PayoutRow {
   symbol: CrazySymbol | "ANY_SEVEN" | "ANY_BAR" | "ANY_GLOBAL";
   payout: number;
@@ -52,7 +50,9 @@ export interface SpinResponse {
   baseWin: number;
   winAmount: number;
   respinsAwarded: number;
-  tier: WinTierName | null;
+  /** True when reel 4 landed a bonus that gets the backdrop/border glow (5X, 10X, $$+) — a
+   * visual effect only, not a Big/Mega/Jackpot tier. */
+  specialGlowBackdrop: boolean;
   /** Which of reels 0-2 (if any) should land physically between two symbols instead of
    * squarely on one — how a loss is represented (no separate "EMPTY" symbol). */
   emptyReelIndex: number | null;
@@ -129,7 +129,6 @@ export interface Crazy777RtpConfig {
   tiers: LineTierRow[];
   specialReelTiers: SpecialTierRow[];
   respinRange: { min: number; max: number };
-  celebrationMap: Partial<Record<SpecialTierKey, WinTierName | null>>;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
@@ -165,17 +164,9 @@ const BASE_SPECIAL_TIERS: SpecialTierRow[] = [
 
 const BASE_RESPIN_RANGE = { min: 1, max: 5 };
 
-/** Keyed off the *special* tier, not the line tier — see resolveSpin. RESPIN deliberately stays
- * null — it gets its own dedicated "N RESPINS" banner client-side, not a WinCelebration overlay. */
-const BASE_CELEBRATION_MAP: Partial<Record<SpecialTierKey, WinTierName | null>> = {
-  multiplier2x: null,
-  multiplier5x: "BIG WIN",
-  multiplier10x: "JACKPOT",
-  dollarPlus: null,
-  doubleDollarPlus: "MEGA WIN",
-  respin: null,
-  specialEmpty: null,
-};
+/** Reel-4 bonuses that get the backdrop/border glow when they pay — the same three that used to
+ * carry a celebration (there are no Big/Mega/Jackpot tiers anymore; this is only the visual). */
+const GLOW_BACKDROP_SPECIAL_TIERS: ReadonlySet<SpecialTierKey> = new Set(["multiplier5x", "multiplier10x", "doubleDollarPlus"]);
 
 export function getCrazy777DefaultConfig(): Crazy777RtpConfig {
   return {
@@ -183,7 +174,6 @@ export function getCrazy777DefaultConfig(): Crazy777RtpConfig {
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     specialReelTiers: BASE_SPECIAL_TIERS.map((t) => ({ ...t })),
     respinRange: { ...BASE_RESPIN_RANGE },
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
   };
 }
 
@@ -197,9 +187,7 @@ function isValidConfig(value: unknown): value is Crazy777RtpConfig {
     Array.isArray(v.specialReelTiers) &&
     v.specialReelTiers.length > 0 &&
     typeof v.respinRange === "object" &&
-    v.respinRange !== null &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null
+    v.respinRange !== null
   );
 }
 
@@ -447,13 +435,6 @@ function randomInRange(min: number, max: number): number {
  * actually rolled, so its frequencyPercent/payoutMultiplier are irrelevant. */
 const FROZEN_RESPIN_TIER: SpecialTierRow = { key: "respin", frequencyPercent: 100, payoutMultiplier: null };
 
-/** Admin-configured celebration for this (special) tier, falling back to the shipped default map
- * for any tier the admin hasn't set. */
-function getCelebration(specialTierKey: SpecialTierKey, config: Crazy777RtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[specialTierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[specialTierKey] ?? null);
-}
-
 interface ResolvedSpin {
   reels: [CrazySymbol, CrazySymbol, CrazySymbol][];
   lineSymbols: [CrazySymbol, CrazySymbol, CrazySymbol];
@@ -462,7 +443,7 @@ interface ResolvedSpin {
   baseWin: number;
   finalWin: number;
   respinsAwarded: number;
-  tier: WinTierName | null;
+  specialGlowBackdrop: boolean;
   emptyReelIndex: number | null;
   specialIsHalfStop: boolean;
 }
@@ -504,12 +485,12 @@ function resolveSpin(
 
   let finalWin = baseWin;
   let respinsAwarded = 0;
-  let tier: WinTierName | null = null;
+  let specialGlowBackdrop = false;
 
   // During a respin round the special reel is frozen (held on RESPIN, not re-rolled) — no
   // multiplier/bonus/celebration/re-trigger this round, it just pays the plain line win.
   if (baseWin > 0 && !isRespin) {
-    tier = getCelebration(effectiveSpecialTier.key, config);
+    specialGlowBackdrop = GLOW_BACKDROP_SPECIAL_TIERS.has(effectiveSpecialTier.key);
     switch (effectiveSpecialTier.key) {
       case "multiplier2x":
       case "multiplier5x":
@@ -541,7 +522,7 @@ function resolveSpin(
     baseWin,
     finalWin,
     respinsAwarded,
-    tier,
+    specialGlowBackdrop,
     emptyReelIndex,
     specialIsHalfStop: isSpecialEmpty,
   };
@@ -578,7 +559,7 @@ export async function spinRequest(betAmount: number, respin = false, currentBala
     baseWin: result.baseWin,
     winAmount: result.finalWin,
     respinsAwarded: result.respinsAwarded,
-    tier: result.tier,
+    specialGlowBackdrop: result.specialGlowBackdrop,
     emptyReelIndex: result.emptyReelIndex,
     specialIsHalfStop: result.specialIsHalfStop,
     balance,
@@ -628,7 +609,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: (CrazySymbol | SpecialSymbol)[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/crazy-777/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/crazy-777/spin-log", { ...params, tier: null });
 }

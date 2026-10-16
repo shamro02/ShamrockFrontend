@@ -33,7 +33,6 @@ export type Mega10xSymbol =
   | "SINGLE_BAR"
   | "CHERRY";
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface PayoutRow {
   label: string;
@@ -47,7 +46,6 @@ export interface SpinResponse {
   winTierKey: string | null;
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
   meta: { forced: boolean };
 }
@@ -155,7 +153,6 @@ export interface Mega10xTierRow {
 export interface Mega10xPayRtpConfig {
   targetRtpPercent: number;
   tiers: Mega10xTierRow[];
-  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-mega10xpay-rtp-config";
@@ -182,27 +179,10 @@ const BASE_TIERS: Mega10xTierRow[] = [
   { key: "tenX", frequencyPercent: 0.0012, payoutMultiplier: 5000 },
 ];
 
-const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
-  tenX: "JACKPOT",
-  threeX: "JACKPOT",
-  cherry: "MEGA WIN",
-  seven: "BIG WIN",
-  sevenBar: "BIG WIN",
-  oneCherry: "BIG WIN",
-  tripleBar: "BIG WIN",
-  any3SevenSevenBar: "BIG WIN",
-  doubleBar: null,
-  any3BarFamilyMix: null,
-  singleBar: null,
-  any3SingleBarSevenBar: null,
-  twoCherry: null,
-};
-
 export function getMega10xDefaultConfig(): Mega10xPayRtpConfig {
   return {
     targetRtpPercent: DEFAULT_MEGA10X_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
   };
 }
 
@@ -212,9 +192,7 @@ function isValidConfig(value: unknown): value is Mega10xPayRtpConfig {
   return (
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
-    v.tiers.length > 0 &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null
+    v.tiers.length > 0
   );
 }
 
@@ -359,11 +337,6 @@ function rollTier(tiers: Mega10xTierRow[]): Mega10xTierRow {
   return tiers[tiers.length - 1];
 }
 
-function getCelebration(tierKey: TierKey, config: Mega10xPayRtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[tierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
-}
-
 /** Runs one local, outcome-first spin: the tier is decided first (by frequency), then the line is
  * synthesized to match it exactly — same algorithm as the old backend's engine.ts. `currentBalance`
  * is the player's balance right before this spin — the new balance (bet deducted, win credited) is
@@ -390,7 +363,6 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
     winTierKey: tier.key === "loss" ? null : tier.key,
     multiplier,
     winAmount,
-    tier: tier.key === "loss" ? null : getCelebration(tier.key, config),
     balance,
     meta: { forced: false },
   };
@@ -417,7 +389,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: Mega10xSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/mega-10x-pay/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/mega-10x-pay/spin-log", { ...params, tier: null });
 }

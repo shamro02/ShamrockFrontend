@@ -17,7 +17,6 @@ import {
   WinHighlightGroup,
 } from "./pixi/TheFinerThingScene";
 import { getTheFinerThingConfig, spinRequest, logSpinResult, Grid } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { InfoScreen } from "./InfoScreen";
@@ -159,6 +158,11 @@ function findWildPositions(grid: Grid): [number, number][] {
 
 export function TheFinerThingGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
+  // a second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinLockRef = useRef(false);
   const navigate = useNavigate();
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<TheFinerThingScene | null>(null);
@@ -185,7 +189,6 @@ export function TheFinerThingGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   const [autoplay, setAutoplay] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
@@ -404,7 +407,7 @@ export function TheFinerThingGame() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current || spinning) return;
+      if (!sceneRef.current || spinning || spinLockRef.current) return;
       if (!isFreeSpin && (!user || user.balance < bet)) {
         setError("Insufficient balance");
         setAutoplay(false);
@@ -413,14 +416,26 @@ export function TheFinerThingGame() {
 
       setError(null);
       setSpinning(true);
+      // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
+      // added back once the reels land (result.balance = balanceBefore - bet + win).
+      spinLockRef.current = true;
+      const spinBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : bet;
+      const balanceBefore = balanceRef.current;
+      /** Set once the spin result is in — after that a failure must not refund the bet. */
+      let spinResolved = false;
+      if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBet) * 100) / 100);
       setWinAmount(0);
       setFreeSpinsSummary(null);
       stopWinCycle();
-      if (!sceneRef.current) return;
+      if (!sceneRef.current) {
+        spinLockRef.current = false;
+        if (!isFreeSpin) setBalance(balanceBefore);
+        return;
+      }
 
       try {
-        const spinBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : bet;
-        const result = await spinRequest(spinBet, isFreeSpin, user?.balance ?? 0);
+        const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
+        spinResolved = true;
         await sceneRef.current.spin(result.grid);
 
         setWinAmount(result.winAmount);
@@ -435,16 +450,11 @@ export function TheFinerThingGame() {
           winAmount: result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0),
           reelSymbols: result.grid,
           balanceAfter: result.balance,
-          tier: result.tier,
         }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {
           const groups = sceneRef.current.buildWinGroups(result.evaluation.lineWins, result.evaluation.scatter.positions, LINE_COLORS);
           setWinGroups(groups);
-        }
-
-        if (result.tier) {
-          setCelebration({ tier: result.tier, winAmount: result.winAmount });
         }
 
         if (isFreeSpin) {
@@ -479,11 +489,14 @@ export function TheFinerThingGame() {
           });
         }
       } catch (err) {
+        // The spin request itself failed — give the bet back.
+        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
         if (isFreeSpin) setFreeSpins(null);
         else setAutoplay(false);
       } finally {
+        spinLockRef.current = false;
         setSpinning(false);
       }
     },
@@ -496,19 +509,19 @@ export function TheFinerThingGame() {
   }, [freeSpins, runSpin, spinning]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || celebration || showInfo) return;
+    if (!autoplay || spinning || !ready || freeSpins || showInfo) return;
     const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, celebration, showInfo, runSpin]);
+  }, [autoplay, spinning, ready, freeSpins, showInfo, runSpin]);
 
   // Round-ending is handled synchronously inside runSpin (the server's freeSpinRoundResult is
   // authoritative on when the round is over), so freeSpins here is only ever seen with spins
   // still remaining — this just paces the next one.
   useEffect(() => {
-    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null || showInfo) return;
+    if (!freeSpins || spinning || !ready || freeSpinAward !== null || showInfo) return;
     const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeSpins, spinning, ready, celebration, freeSpinAward, showInfo, runSpin]);
+  }, [freeSpins, spinning, ready, freeSpinAward, showInfo, runSpin]);
 
   const betLocked = spinning || autoplay || inFreeSpins;
   const changeBet = (direction: 1 | -1) => {
@@ -700,9 +713,6 @@ export function TheFinerThingGame() {
           viewport coordinates apply directly, with no containing-block transform to fight. */}
       <div ref={wildFlightLayerRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 9998 }} />
 
-      {celebration && (
-        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-      )}
 
       {freeSpinAward !== null && <FreeSpinIntro onDismiss={() => setFreeSpinAward(null)} />}
 

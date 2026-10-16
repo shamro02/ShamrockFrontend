@@ -38,8 +38,6 @@ export type TheFinerThingSymbol =
  * filled (plain classic 5x3 grid). */
 export type Grid = TheFinerThingSymbol[][];
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
-
 export interface LineWin {
   lineNumber: number;
   symbol: Exclude<TheFinerThingSymbol, "COIN" | "WILD">;
@@ -67,7 +65,6 @@ export interface SpinResponse {
   grid: Grid;
   evaluation: SpinEvaluation;
   winAmount: number;
-  tier: WinTierName | null;
   /** Present only for a base (non-free) spin's Coin trigger — a coin during an already-active
    * free-spins round still pays its scatter cash prize but never re-awards more free spins. */
   freeSpinsAwarded: number | null;
@@ -174,7 +171,6 @@ export interface TheFinerThingRtpConfig {
   tiers: { key: TheFinerThingSymbol; frequencyPercent: number }[];
   symbolPayouts: Record<RegularSymbol, { x3: number; x4: number; x5: number }>;
   scatterRules: { chancePercent: number; x3: number; x4: number; x5: number; freeSpinsAwarded: number };
-  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-thefinerthing-rtp-config";
@@ -214,11 +210,6 @@ const DEFAULT_SYMBOL_PAYOUTS: Record<RegularSymbol, { x3: number; x4: number; x5
 
 const DEFAULT_SCATTER_RULES = { chancePercent: 3, x3: 0.37, x4: 2.79, x5: 18.57, freeSpinsAwarded: 10 };
 
-/** Ported from backEnd/src/games/TheFinerThing/engine.ts's own DEFAULT_THRESHOLDS — picked so the
- * old forced-outcome grids each landed in their own bucket; kept here purely as the celebration
- * cutoffs, not Life of Luxury's (different) values. */
-const DEFAULT_THRESHOLDS = { bigWinMin: 20, megaWinMin: 35, jackpotMin: 300 };
-
 export function getTheFinerThingDefaultConfig(): TheFinerThingRtpConfig {
   return {
     targetRtpPercent: DEFAULT_TFT_TARGET_RTP_PERCENT,
@@ -227,7 +218,6 @@ export function getTheFinerThingDefaultConfig(): TheFinerThingRtpConfig {
       Object.entries(DEFAULT_SYMBOL_PAYOUTS).map(([k, v]) => [k, { ...v }])
     ) as Record<RegularSymbol, { x3: number; x4: number; x5: number }>,
     scatterRules: { ...DEFAULT_SCATTER_RULES },
-    amountThresholds: { ...DEFAULT_THRESHOLDS },
   };
 }
 
@@ -241,9 +231,7 @@ function isValidConfig(value: unknown): value is TheFinerThingRtpConfig {
     typeof v.symbolPayouts === "object" &&
     v.symbolPayouts !== null &&
     typeof v.scatterRules === "object" &&
-    v.scatterRules !== null &&
-    typeof v.amountThresholds === "object" &&
-    v.amountThresholds !== null
+    v.scatterRules !== null
   );
 }
 
@@ -503,15 +491,6 @@ function drawGrid(
   return grid;
 }
 
-/** Bet-multiple cutoffs, checked JACKPOT -> MEGA -> BIG (highest tier whose threshold is met). */
-function celebrationTier(finalWin: number, bet: number, thresholds: TheFinerThingRtpConfig["amountThresholds"]): WinTierName | null {
-  const multiple = bet > 0 ? finalWin / bet : 0;
-  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
-  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
-  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
-}
-
 // --- Free-spin round + spin resolution -------------------------------------------------------
 
 /** Mirrors the old backend's `FreeSpinRound` Mongo doc — module-level so it survives between
@@ -541,7 +520,6 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   // No retriggering: a coin scatter during an already-active free-spins round still pays its
   // cash prize (already folded into evaluation.finalWin) but never awards more free spins.
   const freeSpinsAwarded = evaluation.scatter.triggered && !actuallyFreeSpin ? config.scatterRules.freeSpinsAwarded : null;
-  const tier = celebrationTier(evaluation.finalWin, bet, config.amountThresholds);
 
   // End-of-round wild bonus: total free-spin win × (wilds seen across the round + 1). Only wilds
   // landing *during* the round count, never the triggering base spin's own grid. bonusWin is
@@ -582,7 +560,6 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
     grid,
     evaluation,
     winAmount: evaluation.finalWin,
-    tier,
     freeSpinsAwarded,
     freeSpinRoundResult,
     balance,
@@ -626,7 +603,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: TheFinerThingSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/the-finer-thing/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/the-finer-thing/spin-log", { ...params, tier: null });
 }

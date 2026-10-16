@@ -10,6 +10,7 @@
  * (admin/AdminZeusVsHadesRtpPage.tsx), which saves them to localStorage. Every round and every
  * price lookup re-reads that, so a saved change takes effect on the next spin.
  */
+import { apiClient } from "../../api/client";
 import {
   COINS_PER_BET,
   playBuyRound,
@@ -133,4 +134,19 @@ export function playBuy(bet: number, profile: Profile, option: BuyOption): Playe
   const result = playBuyRound(profile, option);
   const coinValue = coinValueFor(bet);
   return { result, bet, coinValue, cost: buyCost(bet, profile, option), win: round2(result.coins * coinValue) };
+}
+
+/** Fire-and-forget: reports a round that was already decided in the browser to the backend's
+ * spin-log, which records it and applies it (-cost +win) to the player's stored balance, so the
+ * balance survives a refresh. Sent when the round starts — its whole outcome (free spins
+ * included) is known then — so leaving mid-animation can't lose it. */
+export async function logSpinResult(played: PlayedRound, balanceAfter: number): Promise<void> {
+  const r = played.result;
+  await apiClient.post("/api/games/zeus-vs-hades/spin-log", {
+    betAmount: played.cost,
+    winAmount: played.win,
+    reelSymbols: [[r.profile, r.base ? "spin" : "buy", `${r.costCoins} coins`, r.freeSpins ? "free spins" : "no free spins"]],
+    balanceAfter: Math.max(0, balanceAfter),
+    tier: null,
+  });
 }

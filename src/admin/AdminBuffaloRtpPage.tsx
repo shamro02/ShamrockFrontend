@@ -9,15 +9,7 @@ import {
   getBuffaloRtpConfig,
   rescaleBuffaloTiers,
   setBuffaloRtpConfig,
-  WinTierName,
 } from "../games/Buffalo777/api";
-
-const CELEBRATION_OPTIONS: { value: WinTierName | null; label: string }[] = [
-  { value: null, label: "Simple Win (no overlay)" },
-  { value: "BIG WIN", label: "Big Win" },
-  { value: "MEGA WIN", label: "Mega Win" },
-  { value: "JACKPOT", label: "Jackpot" },
-];
 
 const TIER_LABELS: Record<Buffalo777TierKey, string> = {
   loss: "Loss",
@@ -81,14 +73,6 @@ export function AdminBuffaloRtpPage() {
     setConfig((prev) => ({
       ...prev,
       tiers: prev.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
-    }));
-  }
-
-  function updateCelebration(key: Buffalo777TierKey, value: WinTierName | null) {
-    setSavedOk(false);
-    setConfig((prev) => ({
-      ...prev,
-      tiers: prev.tiers.map((t) => (t.key === key ? { ...t, celebration: value } : t)),
     }));
   }
 
@@ -203,37 +187,6 @@ export function AdminBuffaloRtpPage() {
             </tbody>
           </table>
         </div>
-
-        <details className="rounded-xl border border-slate-200 bg-white p-5">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-800">
-            Which celebration each win shows (cosmetic only — payout comes from the table above)
-          </summary>
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {config.tiers
-              .filter((t) => t.payoutMultiplier !== null)
-              .map((tier) => (
-                <div key={tier.key} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="flex items-center gap-2 text-slate-600">
-                    {TIER_IMAGES[tier.key] && (
-                      <img src={TIER_IMAGES[tier.key]} alt="" className="h-6 w-6 rounded object-contain bg-slate-100" />
-                    )}
-                    {TIER_LABELS[tier.key]}
-                  </span>
-                  <select
-                    value={tier.celebration ?? ""}
-                    onChange={(e) => updateCelebration(tier.key, (e.target.value || null) as WinTierName | null)}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                  >
-                    {CELEBRATION_OPTIONS.map((opt) => (
-                      <option key={opt.label} value={opt.value ?? ""}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-          </div>
-        </details>
 
         <div className="flex flex-wrap items-center gap-3">
           <button

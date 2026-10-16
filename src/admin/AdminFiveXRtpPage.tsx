@@ -68,8 +68,7 @@ function inputClass(invalid = false): string {
  * 5x Rewind is a fully offline, client-side test game (no backend) — this tab is its own separate
  * RTP control, built the same way AdminCrazy777RtpPage.tsx works, plus the shape this game needs:
  * a coin-overlay table (rolled per reel, not per spin — no payout column of its own, its effect is
- * baked into calculateWin) and celebration *thresholds* (bucketed on the continuous final
- * multiplier) instead of a per-tier celebration map. Changing the target RTP re-scales the line
+ * baked into calculateWin). There are no Big/Mega/Jackpot celebration tiers. Changing the target RTP re-scales the line
  * tiers' frequencies in a single pass — unlike Crazy 777, RTP here is exactly linear in each line
  * tier's own frequency (the coin distribution is independent of which line tier rolled), so no
  * iteration is needed. The saved config *is* the live odds `spinRequest` reads from (see
@@ -101,11 +100,6 @@ export function AdminFiveXRtpPage() {
       ...prev,
       coinTiers: prev.coinTiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
     }));
-  }
-
-  function updateThreshold(field: keyof FiveXRtpConfig["amountThresholds"], value: number) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, [field]: value } }));
   }
 
   // Same mechanism as Buffalo's/Shamrock's page — a single rescale pass lands exactly on target,
@@ -256,32 +250,6 @@ export function AdminFiveXRtpPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">Celebration thresholds</div>
-          <p className="mt-1 text-xs text-slate-500">
-            Cosmetic only — the real payout comes from the frequency/payout table above. These are just the win-size
-            cutoffs (as a multiple of total bet) that decide which celebration overlay a spin shows.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["bigWinMin", "Big Win min (x bet)"],
-                ["megaWinMin", "Mega Win min (x bet)"],
-                ["jackpotMin", "Jackpot min (x bet)"],
-              ] as const
-            ).map(([field, label]) => (
-              <div key={field}>
-                <label className="block text-xs text-slate-500">{label}</label>
-                <input
-                  type="number"
-                  value={config.amountThresholds[field]}
-                  onChange={(e) => updateThreshold(field, Number(e.target.value))}
-                  className={`${inputClass()} mt-1 w-full`}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button

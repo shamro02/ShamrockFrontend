@@ -209,9 +209,9 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       title: "RESPIN BONUS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-2 sm:px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
             <InfoSymbol src={SPECIAL_IMAGES.RESPIN} alt="Respin" size={96} />
-            <InfoGradient className="text-[30px]">= {respinText} FREE RE-SPINS</InfoGradient>
+            <InfoGradient className="text-[21px] sm:text-[30px]">= {respinText} FREE RE-SPINS</InfoGradient>
           </div>
           <InfoList
             items={[

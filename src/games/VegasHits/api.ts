@@ -38,8 +38,6 @@ export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | 
  * symbols on the top+bottom rows, never all 3 (same 2-state reel shape as 7 Crystal Clover). */
 export type Grid = (VegasHitsSymbol | null)[][];
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
-
 export interface LineWin {
   lineNumber: number;
   symbol: VegasHitsSymbol;
@@ -74,7 +72,6 @@ export interface SpinResponse {
   grid: Grid;
   evaluation: SpinEvaluation;
   winAmount: number;
-  tier: WinTierName | null;
   freeGamesAward: FreeGamesAward | null;
   balance: number;
   meta: { forced: boolean };
@@ -191,7 +188,6 @@ export interface VegasHitsTierRow {
 export interface VegasHitsRtpConfig {
   targetRtpPercent: number;
   tiers: VegasHitsTierRow[];
-  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
   reelStateConfig: { centerRowChancePercent: number };
   wildRules: WildRules;
 }
@@ -212,14 +208,12 @@ const BASE_TIERS: VegasHitsTierRow[] = [
   { key: "BONUS", frequencyPercent: 6, payoutMultiplier: null },
 ];
 
-const BASE_AMOUNT_THRESHOLDS = { bigWinMin: 15, megaWinMin: 35, jackpotMin: 70 };
 const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 50 };
 
 export function getVegasHitsDefaultConfig(): VegasHitsRtpConfig {
   return {
     targetRtpPercent: DEFAULT_VEGASHITS_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
     reelStateConfig: { ...BASE_REEL_STATE_CONFIG },
     wildRules: { ...DEFAULT_WILD_RULES },
   };
@@ -232,8 +226,6 @@ function isValidConfig(value: unknown): value is VegasHitsRtpConfig {
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
     v.tiers.length > 0 &&
-    typeof v.amountThresholds === "object" &&
-    v.amountThresholds !== null &&
     typeof v.reelStateConfig === "object" &&
     v.reelStateConfig !== null &&
     typeof v.wildRules === "object" &&
@@ -612,14 +604,6 @@ function pickChiliMultiplier(): number {
   return CHILI_MULTIPLIER_POOL[Math.floor(Math.random() * CHILI_MULTIPLIER_POOL.length)];
 }
 
-function celebrationTier(finalWin: number, totalBet: number, thresholds: VegasHitsRtpConfig["amountThresholds"]): WinTierName | null {
-  const multiple = totalBet > 0 ? finalWin / totalBet : 0;
-  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
-  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
-  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
-}
-
 /** Runs one local, server-equivalent spin: the grid is drawn fresh, then scored — same algorithm
  * as the old backend's engine.ts. `betLevel` is the real total bet (0.10-30); the paytable's own
  * numbers are expressed relative to the fixed LINE_COST reference, so the scale factor actually
@@ -646,12 +630,11 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
   const paytable = paytableFrom(config.tiers);
   const evaluation = calculateSpinWin(grid, paytable, config.wildRules, betMultiplier, totalBet, chiliMultiplier);
   const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
-  const tier = celebrationTier(evaluation.finalWin, totalBet, config.amountThresholds);
 
   const stakedAmount = isFreeSpin ? 0 : totalBet;
   const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin) * 100) / 100;
 
-  return { grid, evaluation, winAmount: evaluation.finalWin, tier, freeGamesAward, balance, meta: { forced: false } };
+  return { grid, evaluation, winAmount: evaluation.finalWin, freeGamesAward, balance, meta: { forced: false } };
 }
 
 export async function getVegasHitsConfig(): Promise<VegasHitsConfigResponse> {
@@ -692,7 +675,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: Grid;
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/vegas-hits/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/vegas-hits/spin-log", { ...params, tier: null });
 }

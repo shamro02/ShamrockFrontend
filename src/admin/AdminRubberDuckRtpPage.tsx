@@ -94,11 +94,6 @@ export function AdminRubberDuckRtpPage() {
     }));
   }
 
-  function updateThreshold(field: keyof RubberDuckRtpConfig["amountThresholds"], value: number) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, [field]: value } }));
-  }
-
   function setTargetRtp(newTarget: number) {
     setSavedOk(false);
     const oldRtp = computeRubberDuckRtpPercent(config);
@@ -211,32 +206,6 @@ export function AdminRubberDuckRtpPage() {
           </table>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">Celebration thresholds</div>
-          <p className="mt-1 text-xs text-slate-500">
-            Cosmetic only — the real payout comes from the per-symbol table above. These are just the win-size
-            cutoffs (as a multiple of bet) that decide which celebration overlay a spin shows.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["bigWinMin", "Big Win min (x bet)"],
-                ["megaWinMin", "Mega Win min (x bet)"],
-                ["jackpotMin", "Jackpot min (x bet)"],
-              ] as const
-            ).map(([field, label]) => (
-              <div key={field}>
-                <label className="block text-xs text-slate-500">{label}</label>
-                <input
-                  type="number"
-                  value={config.amountThresholds[field]}
-                  onChange={(e) => updateThreshold(field, Number(e.target.value))}
-                  className={`${inputClass()} mt-1 w-full`}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button

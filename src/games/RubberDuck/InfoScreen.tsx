@@ -144,11 +144,11 @@ export function InfoScreen({ config, bet, onClose }: { config: RubberDuckConfigR
       title: "BONUS FREE SPINS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/60 bg-sky-400/15 px-6 py-3 shadow-[0_0_24px_rgba(56,189,248,.35)]">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/60 bg-sky-400/15 px-2 sm:px-6 py-3 shadow-[0_0_24px_rgba(56,189,248,.35)]">
             {[0, 1, 2].map((i) => (
               <InfoSymbol key={i} src={BONUS_IMAGE} alt={i === 0 ? "Bonus" : ""} size={80} />
             ))}
-            <InfoGradient className="ml-3 text-[30px]">= {fs.base} FREE SPINS</InfoGradient>
+            <InfoGradient className="ml-3 text-[21px] sm:text-[30px]">= {fs.base} FREE SPINS</InfoGradient>
           </div>
           <InfoList
             items={[

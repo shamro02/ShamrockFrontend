@@ -388,6 +388,33 @@ export class Reel {
     entry.cell = cell;
   }
 
+  /** A weighted-random symbol from this reel's strip weights (for re-drawing a landing). */
+  drawSymbol(): SizzlingSymbol {
+    return this.randomSymbol();
+  }
+
+  /** Replaces the symbols this reel is about to land on — `column` gives the 3 rows, using null
+   * exactly where the landing already has a blank (only real symbols are swapped, so the reel's
+   * 1-or-2-symbol shape never changes). Same timing rule as forceLandingSymbol: call right before
+   * peekStopSymbols()/stopAndSettle() with no animation frame between. */
+  setLandingSymbols(column: readonly (SizzlingSymbol | null)[]): void {
+    if (this.mode !== "spinning") return;
+    const k = this.computeSettleK();
+    this.symbolsAtK(k); // makes sure the landing cells exist
+    for (let row = 0; row < 3; row++) {
+      const symbol = column[row];
+      if (symbol === null || this.isBlankIndex(k - row - 1)) continue;
+      const entry = this.stripCells.find((s) => s.index === k - row - 1);
+      if (!entry) continue;
+      const cell = this.buildCell(symbol);
+      cell.y = entry.cell.y;
+      this.strip.addChildAt(cell, this.strip.getChildIndex(entry.cell));
+      this.strip.removeChild(entry.cell);
+      entry.cell.destroy({ children: true });
+      entry.cell = cell;
+    }
+  }
+
   /** Read-only preview of exactly what stopAndSettle() would report right now, without
    * animating or changing mode — lets a caller (Scene.ts) decide *how* to land (see
    * stopAndSettle's landClean param) before committing to the real stop. Must be followed by

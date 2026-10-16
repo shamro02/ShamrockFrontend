@@ -918,7 +918,7 @@ export default function GameController2({
           ) : (
             <>
               {/* flat bet: label on the top row, the amount (slightly larger) on the bottom row */}
-              <VText text="TOTAL BET:" st={VSTYLES.playLbl} x={23} y={19} />
+              <VText text="BET:" st={VSTYLES.playLbl} x={23} y={19} />
               <VText text={fmt(betAmount)} st={{ ...VSTYLES.playVal, cap: 30 }} x={193} y={59} align="right" />
             </>
           )}

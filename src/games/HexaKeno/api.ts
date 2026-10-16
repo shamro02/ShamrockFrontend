@@ -4,10 +4,9 @@
  * through AuthContext. Same function names as the old network calls, so HexaKenoGame.tsx
  * barely changed.
  */
-import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw, type WinTierName } from "../shared/keno";
+import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw } from "../shared/keno";
 import { hexaKenoMeta } from "./meta";
 
-export type { WinTierName };
 
 export interface HexaKenoConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
@@ -25,7 +24,6 @@ export interface HexaKenoSpinResponse {
   matched: number[];
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
 }
 
@@ -56,7 +54,6 @@ export async function spinHexaKeno(betAmount: number, picks: number[], balance: 
     matched: r.matched,
     multiplier: r.multiplier,
     winAmount: r.winAmount,
-    tier: r.tier,
     balance: r.balance,
   };
 }

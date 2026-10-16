@@ -56,7 +56,7 @@ function PayRow({ icons, name, tag, mult, bet }: { icons: TopDollarSymbol[]; nam
       >
         {tag}
       </span>
-      <div className="flex w-[160px] flex-none items-center gap-1">
+      <div className="flex w-[104px] sm:w-[160px] flex-none items-center gap-1">
         {icons.map((s, i) => (
           <InfoSymbol key={i} src={SYMBOL_IMAGES[s]} alt={i === 0 ? name : ""} size={46} tile />
         ))}
@@ -139,10 +139,10 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
       title: "TOP DOLLAR BONUS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-4 rounded-2xl border-2 border-amber-300/60 bg-amber-400/10 px-6 py-3">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-4 rounded-2xl border-2 border-amber-300/60 bg-amber-400/10 px-2 sm:px-6 py-3">
             <InfoSymbol src={SYMBOL_IMAGES.DOLLAR} alt="Dollar" size={80} tile />
-            <span className="text-[34px] font-black text-amber-300">→</span>
-            <span className="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2 text-[24px] font-black uppercase tracking-wide text-amber-950">
+            <span className="text-[22px] sm:text-[34px] font-black text-amber-300">→</span>
+            <span className="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-2 sm:px-5 py-2 text-[18px] sm:text-[24px] font-black uppercase tracking-wide text-amber-950">
               Bonus
             </span>
           </div>

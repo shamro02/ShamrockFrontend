@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { SlotMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SlotMachineScene";
-import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse } from "./api";
+import { getShamrockConfig, getFreeSpinRoundTopUp, needsGuaranteedWin, spinRequest, logSpinResult, ShamrockConfigResponse, SlotSymbol } from "./api";
 import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -45,10 +45,24 @@ export function ShamrockSpinGame() {
 
   const [freeSpinsRemaining, setFreeSpinsRemaining] = useState(0);
   const freeSpinsTotalAwardedRef = useRef(0);
-  const [freeSpinsWinnings, setFreeSpinsWinnings] = useState(0);
+  /** Total free spins awarded this round (incl. retriggers) — the "/ total" in the FREE SPINS badge. */
+  const [freeSpinsTotal, setFreeSpinsTotal] = useState(0);
+  /** Running total of the current free-spin round — shown in the WIN box during the round and
+   * only credited to the balance once the player closes the "Free Spins Complete" card. */
+  const roundWinRef = useRef(0);
+  /** Round total waiting to be credited (set when the round ends, cleared on credit). */
+  const pendingCreditRef = useRef<{ amount: number; topUp: number } | null>(null);
   const [freeSpinsDoneWon, setFreeSpinsDoneWon] = useState<number | null>(null);
   const lockedBetRef = useRef(0);
   const winGlowActiveRef = useRef(false);
+  // Latest balance / reels, read when a free-spin round ends to apply the minimum-win top-up.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const setBalanceRef = useRef(setBalance);
+  setBalanceRef.current = setBalance;
+  const lastReelsRef = useRef<SlotSymbol[][]>([]);
+  /** True while a spin is in flight — a second spin can never start on top of it. */
+  const spinLockRef = useRef(false);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpinsRemaining > 0;
@@ -139,9 +153,9 @@ export function ShamrockSpinGame() {
   }, []);
 
   const runSpin = useCallback(
-    async (freeSpin: boolean) => {
+    async (freeSpin: boolean, guaranteeWin = false) => {
       sound.resumeAudio();
-      if (!sceneRef.current || spinning || freeSpinsDoneWon !== null) return;
+      if (!sceneRef.current || spinning || spinLockRef.current || freeSpinsDoneWon !== null) return;
       const stake = freeSpin ? lockedBetRef.current : betAmount;
       if (!freeSpin && (!user || user.balance < stake)) {
         setError("Insufficient balance");
@@ -160,13 +174,35 @@ export function ShamrockSpinGame() {
       }
       if (!sceneRef.current) return;
 
+      // The bet leaves the balance the moment the spin starts (free spins cost nothing); a win is
+      // added back once the reels land (result.balance = balanceBefore - stake + win).
+      spinLockRef.current = true;
+      const balanceBefore = balanceRef.current;
+      /** Set once the spin result is in — after that a failure must not refund the bet. */
+      let spinResolved = false;
+      if (!freeSpin) setBalance(Math.round((balanceBefore - stake) * 100) / 100);
+
       try {
-        const result = await spinRequest(stake, freeSpin, user?.balance ?? 0);
+        const result = await spinRequest(stake, freeSpin, balanceBefore, guaranteeWin);
+        spinResolved = true;
+        lastReelsRef.current = result.reels;
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.reels, () => sound.playReelStop());
         sound.stopReelSpinLoop();
-        setWinAmount(result.winAmount);
-        setBalance(result.balance);
+        // A base spin that triggers free spins starts a fresh round total.
+        if (!freeSpin && result.freeSpinsAwarded > 0) roundWinRef.current = 0;
+
+        let balanceAfter = result.balance;
+        if (freeSpin) {
+          // Free-spin wins pile up in the WIN box; the balance is only credited when the round's
+          // completion card is closed (see creditRoundWin).
+          roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
+          setWinAmount(roundWinRef.current);
+          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
+        } else {
+          setWinAmount(result.winAmount);
+          setBalance(result.balance);
+        }
 
         // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
         // waits on or depends on this succeeding.
@@ -174,11 +210,8 @@ export function ShamrockSpinGame() {
           betAmount: freeSpin ? 0 : stake,
           winAmount: result.winAmount,
           reelSymbols: result.reels,
-          balanceAfter: result.balance,
-          tier: result.tier,
+          balanceAfter,
         }).catch(() => {});
-
-        if (freeSpin) setFreeSpinsWinnings((w) => w + result.winAmount);
 
         if (result.winAmount > 0) {
           sceneRef.current.setWinGlow(true);
@@ -191,21 +224,21 @@ export function ShamrockSpinGame() {
           const room = Math.max(maxTotalFreeSpins - freeSpinsTotalAwardedRef.current, 0);
           const addable = Math.min(result.freeSpinsAwarded, room);
           freeSpinsTotalAwardedRef.current += addable;
+          setFreeSpinsTotal(freeSpinsTotalAwardedRef.current);
           setFreeSpinsRemaining((r) => r + addable);
           setFreeSpinCelebration({ count: result.freeSpinsAwarded });
         }
 
-        if (result.tier) {
-          sound.playCelebration(result.tier);
-        } else if (result.winAmount > 0) {
-          sound.playWinChime();
-        }
+        if (result.winAmount > 0) sound.playWinChime();
       } catch (err) {
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
         setAutoplay(false);
+        // The spin request itself failed — give the bet back.
+        if (!spinResolved && !freeSpin) setBalance(balanceBefore);
       } finally {
+        spinLockRef.current = false;
         setSpinning(false);
         if (freeSpin) setFreeSpinsRemaining((r) => Math.max(r - 1, 0));
       }
@@ -218,9 +251,11 @@ export function ShamrockSpinGame() {
   // underneath it.
   useEffect(() => {
     if (!inFreeSpins || spinning || !ready || freeSpinCelebration || showInfo) return;
-    const id = window.setTimeout(() => runSpin(true), 900);
+    // Last spin of the round and it's still under the minimum → this spin lands "1 Wild + Any + Any".
+    const guaranteeWin = freeSpinsRemaining === 1 && needsGuaranteedWin(lockedBetRef.current, roundWinRef.current);
+    const id = window.setTimeout(() => runSpin(true, guaranteeWin), 900);
     return () => window.clearTimeout(id);
-  }, [inFreeSpins, spinning, ready, freeSpinCelebration, showInfo, runSpin]);
+  }, [inFreeSpins, spinning, ready, freeSpinCelebration, showInfo, runSpin, freeSpinsRemaining]);
 
   // Green reel-background overlay for the whole free-spin bonus round — on the instant free
   // spins are awarded (freeSpinsRemaining becomes > 0), off when the round ends.
@@ -235,11 +270,31 @@ export function ShamrockSpinGame() {
     const ended = prevInFreeSpins.current && !inFreeSpins;
     prevInFreeSpins.current = inFreeSpins;
     if (!ended) return;
-    setFreeSpinsDoneWon(freeSpinsWinnings);
+    // The whole round always pays at least the admin's minimum (default 0.5x the round's bet).
+    const topUp = getFreeSpinRoundTopUp(lockedBetRef.current, roundWinRef.current);
+    const total = Math.round((roundWinRef.current + topUp) * 100) / 100;
+    pendingCreditRef.current = { amount: total, topUp };
+    setWinAmount(total);
+    setFreeSpinsDoneWon(total);
     freeSpinsTotalAwardedRef.current = 0;
-    setFreeSpinsWinnings(0);
+    roundWinRef.current = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on round ending only
   }, [inFreeSpins]);
+
+  /** Adds the finished round's total to the balance — called when the completion card closes. */
+  const creditRoundWin = useCallback(() => {
+    const pending = pendingCreditRef.current;
+    if (!pending) return;
+    pendingCreditRef.current = null;
+    const balanceAfter = Math.round((balanceRef.current + pending.amount) * 100) / 100;
+    setBalanceRef.current(balanceAfter);
+    if (pending.topUp > 0) {
+      logSpinResult({ betAmount: 0, winAmount: pending.topUp, reelSymbols: lastReelsRef.current, balanceAfter }).catch(() => {});
+    }
+  }, []);
+
+  // Never lose a finished round's winnings if the player leaves before closing the card.
+  useEffect(() => creditRoundWin, [creditRoundWin]);
 
   useEffect(() => {
     if (!autoplay || spinning || !ready || inFreeSpins || showInfo || freeSpinsDoneWon !== null) return;
@@ -295,7 +350,7 @@ export function ShamrockSpinGame() {
               FREE SPINS:
             </span>
             <span className="text-3xl font-black text-amber-200 tabular-nums">
-              {freeSpinsRemaining}
+              {freeSpinsRemaining}/{freeSpinsTotal}
             </span>
           </div>
         )}
@@ -309,6 +364,7 @@ export function ShamrockSpinGame() {
           className="absolute inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm cursor-pointer select-none"
           onClick={() => {
             sound.playWinChime();
+            creditRoundWin();
             setFreeSpinsDoneWon(null);
           }}
           role="button"

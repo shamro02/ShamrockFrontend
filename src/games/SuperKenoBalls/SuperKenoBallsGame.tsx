@@ -4,13 +4,13 @@ import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { getSuperKenoBallsConfig, spinSuperKenoBalls, SuperKenoBallsConfigResponse, WinTierName } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
+import { getSuperKenoBallsConfig, spinSuperKenoBalls, SuperKenoBallsConfigResponse } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { KenoInfoPopup } from "../shared/KenoInfoPopup";
+import { logKenoDraw } from "../shared/keno";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import {
   SuperKenoBallsScene,
@@ -75,7 +75,6 @@ export function SuperKenoBallsGame() {
   const [lastWin, setLastWin] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
   /** What the CASH box shows while a draw plays out — the balance with only the bet taken off,
    * then counting up as a win is added. null = show the real balance. The real balance itself is
    * updated straight away, so leaving mid-draw never loses a win. */
@@ -288,6 +287,7 @@ export function SuperKenoBallsGame() {
 
     try {
       const result = await spinSuperKenoBalls(bet, picks, balance);
+      logKenoDraw("super-keno-balls", { betAmount: bet, winAmount: result.winAmount, picks, drawn: result.drawn, matched: result.matched }).catch(() => {});
       // CASH drops by the bet the moment PLAY is hit; any win is added after the draw.
       const afterBet = Math.round((balance - bet) * 100) / 100;
       setCreditShown(afterBet);
@@ -311,12 +311,7 @@ export function SuperKenoBallsGame() {
 
       setBonusHit(result.bonusHit);
       setLastWin(result.winAmount);
-      if (result.tier) {
-        sound.playCelebration(result.tier);
-        setCelebration({ tier: result.tier, winAmount: result.winAmount });
-      } else if (result.winAmount > 0) {
-        sound.playWinChime();
-      }
+      if (result.winAmount > 0) sound.playWinChime();
       if (result.winAmount > 0) {
         setCreditCounting(true);
         await countCredit(afterBet, result.balance);
@@ -451,9 +446,6 @@ export function SuperKenoBallsGame() {
         />
       )}
 
-      {celebration && (
-        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-      )}
 
       {showLoadingScreen && !initError && (
         <LoadingScreen title="Super Keno Balls" ready={ready} onDone={() => setShowLoadingScreen(false)} />

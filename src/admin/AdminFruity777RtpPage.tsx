@@ -4,7 +4,6 @@ import { SymbolLabel } from "./SymbolLabel";
 import {
   Fruity777RtpConfig,
   TierKey,
-  WinTierName,
   DEFAULT_FRUITY_TARGET_RTP_PERCENT,
   computeFruityRtpPercent,
   getFruityDefaultConfig,
@@ -12,13 +11,6 @@ import {
   rescaleFruityTiers,
   setFruityRtpConfig,
 } from "../games/Fruity777/api";
-
-const CELEBRATION_OPTIONS: { value: WinTierName | null; label: string }[] = [
-  { value: null, label: "Simple Win (no overlay)" },
-  { value: "BIG WIN", label: "Big Win" },
-  { value: "MEGA WIN", label: "Mega Win" },
-  { value: "JACKPOT", label: "Jackpot" },
-];
 
 const TIER_LABELS: Record<TierKey, string> = {
   loss: "Loss",
@@ -87,14 +79,9 @@ export function AdminFruity777RtpPage() {
     }));
   }
 
-  function updateCelebration(key: TierKey, value: WinTierName | null) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, celebrationMap: { ...prev.celebrationMap, [key]: value } }));
-  }
-
   // Same mechanism as every other dedicated page's setTargetRtp — rescales every winning tier's
   // frequency proportionally so the config is instantly valid again at the new target; payout
-  // multipliers and the celebration map are untouched.
+  // multipliers are untouched.
   function setTargetRtp(newTarget: number) {
     setSavedOk(false);
     const oldRtp = computeFruityRtpPercent(config);
@@ -164,7 +151,6 @@ export function AdminFruity777RtpPage() {
                 <th className="px-3 py-2">Frequency %</th>
                 <th className="px-3 py-2">Base payout (x bet)</th>
                 <th className="px-3 py-2">Free-spin payout (x bet)</th>
-                <th className="px-3 py-2">Celebration</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -204,23 +190,6 @@ export function AdminFruity777RtpPage() {
                         onChange={(e) => updateTier(tier.key, { freeSpinPayoutMultiplier: Number(e.target.value) })}
                         className={inputClass()}
                       />
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    {tier.key === "loss" || tier.key === "freeSpin" ? (
-                      <span className="text-slate-400">—</span>
-                    ) : (
-                      <select
-                        value={config.celebrationMap[tier.key] ?? ""}
-                        onChange={(e) => updateCelebration(tier.key, (e.target.value || null) as WinTierName | null)}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                      >
-                        {CELEBRATION_OPTIONS.map((opt) => (
-                          <option key={opt.label} value={opt.value ?? ""}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
                     )}
                   </td>
                 </tr>

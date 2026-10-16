@@ -229,11 +229,24 @@ export class SizzlingSevensScene {
    * real settle happen back-to-back with no animation frame between them, so the symbols
    * reported here are guaranteed identical to what was peeked; only the landing's visual
    * cleanliness differs. */
-  async freezeSpin(forceBonus = false): Promise<Grid> {
+  async freezeSpin(forceBonus = false, forceLoss?: { isLosing: (grid: Grid) => boolean }): Promise<Grid> {
     // Testing aid: one BONUS per reel = 3 scatters = guaranteed Free Games trigger.
     if (forceBonus) this.reels.forEach((reel) => reel.forceLandingSymbol(BONUS));
-    const peeked = this.reels.map((reel) => reel.peekStopSymbols());
-    const landClean = this.isWinningGrid(peeked);
+    let peeked = this.reels.map((reel) => reel.peekStopSymbols());
+    // Admin "Loss %" (see api.ts's getForcedLossChance): this spin must lose, so a would-be win
+    // has its landing symbols re-drawn (same blank layout, same reel weights) until the game's
+    // real scoring says it pays nothing — the player just sees an ordinary losing stop.
+    if (!forceBonus && forceLoss && !forceLoss.isLosing(peeked)) {
+      for (let attempt = 0; attempt < 500; attempt++) {
+        const candidate = peeked.map((column, i) => column.map((c) => (c === null ? null : this.reels[i].drawSymbol())));
+        if (forceLoss.isLosing(candidate)) {
+          this.reels.forEach((reel, i) => reel.setLandingSymbols(candidate[i]));
+          peeked = this.reels.map((reel) => reel.peekStopSymbols());
+          break;
+        }
+      }
+    }
+    const landClean = forceLoss ? !forceLoss.isLosing(peeked) : this.isWinningGrid(peeked);
     return Promise.all(this.reels.map((reel) => reel.stopAndSettle(landClean)));
   }
 

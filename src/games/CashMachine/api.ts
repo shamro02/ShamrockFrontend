@@ -30,14 +30,8 @@
  */
 
 import { apiClient } from "../../api/client";
-import { WinTierName } from "../shared/WinCelebration";
 
 export type CashSymbol = "null" | "0" | "1" | "2" | "5" | "10";
-
-export interface WinTier {
-  name: WinTierName;
-  minAmount: number;
-}
 
 export interface SpinResponse {
   /** Only the reels actually in play for this bet's tier — length equals activeReels. */
@@ -47,14 +41,12 @@ export interface SpinResponse {
   /** Indexes (within `symbols`) of reels that got a bonus respin (0 landed elsewhere + this reel was null). */
   respunIndexes: number[];
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
   meta: { forced: boolean };
 }
 
 export interface CashMachineConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
-  winTiers: WinTier[];
   betLevels: number[];
 }
 
@@ -131,16 +123,11 @@ function getBetTier(bet: number): BetTier | undefined {
   return BET_TIERS.find((t) => Math.abs(t.bet - bet) < 1e-9);
 }
 
-/** Static — matches the backend's own winTiers.ts constant, itself unused by the frontend (see
- * CashMachineGame.tsx's PaytableModal, which renders static copy, not this array) but kept for
- * interface fidelity with CashMachineConfigResponse. */
-const WIN_TIERS: WinTier[] = [
-  { name: "JACKPOT", minAmount: 10000 },
-  { name: "MEGA WIN", minAmount: 1000 },
-  { name: "BIG WIN", minAmount: 100 },
-];
-
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------
+//
+// This game pays whatever number the reels spell out, so its outcome rows are *value bands*, not
+// symbol combos. The keys below are internal ids only — the admin page shows them as plain value
+// ranges ("100 - 999", ...). There are no Big/Mega/Jackpot celebrations.
 
 export type TierKey = "loss" | "simpleWin" | "bigWin" | "megaWin" | "jackpot" | "zeroRespin";
 
@@ -156,7 +143,6 @@ export interface CashTierRow {
 export interface CashRtpConfig {
   targetRtpPercent: number;
   tiers: CashTierRow[];
-  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
   /** The real payout control — whatever number the reels land on within a tier's range is
    * exactly what gets paid (scaled by bet). */
   amountThresholds: {
@@ -184,14 +170,6 @@ const BASE_TIERS: CashTierRow[] = [
   { key: "zeroRespin", frequencyPercent: 3.0, payoutMultiplier: 10.5 },
 ];
 
-const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
-  simpleWin: null,
-  bigWin: "BIG WIN",
-  megaWin: "MEGA WIN",
-  jackpot: "JACKPOT",
-  zeroRespin: null,
-};
-
 const BASE_AMOUNT_THRESHOLDS = {
   simpleWinMax: 99,
   bigWinMin: 100,
@@ -205,7 +183,6 @@ export function getCashDefaultConfig(): CashRtpConfig {
   return {
     targetRtpPercent: DEFAULT_CASH_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
     amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
   };
 }
@@ -217,8 +194,6 @@ function isValidConfig(value: unknown): value is CashRtpConfig {
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
     v.tiers.length > 0 &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null &&
     typeof v.amountThresholds === "object" &&
     v.amountThresholds !== null
   );
@@ -389,13 +364,6 @@ function rollTier(tiers: CashTierRow[]): CashTierRow {
   return tiers[tiers.length - 1];
 }
 
-/** Admin-configured celebration for this tier, falling back to the shipped default map for any
- * tier the admin hasn't set. */
-function getCelebration(tierKey: TierKey, config: CashRtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[tierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
-}
-
 /** Builds the reels + respin indexes for a rolled tier. The credited amount (before bet-ratio
  * scaling) is always the actual concatenated value the reels end up showing — what's on screen
  * is what gets paid, for every tier including "loss" (which always nets 0 since it synthesizes
@@ -442,7 +410,6 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
     activeReels: betTier.activeReels,
     respunIndexes,
     winAmount,
-    tier: tier.key === "loss" ? null : getCelebration(tier.key, config),
     balance,
     meta: { forced: false },
   };
@@ -457,7 +424,6 @@ export async function getCashMachineConfig(): Promise<CashMachineConfigResponse>
       minBet: BET_LEVELS[0],
       maxBet: BET_LEVELS[BET_LEVELS.length - 1],
     },
-    winTiers: WIN_TIERS,
     betLevels: BET_LEVELS,
   };
 }
@@ -469,7 +435,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: CashSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/cash-machine/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/cash-machine/spin-log", { ...params, tier: null });
 }

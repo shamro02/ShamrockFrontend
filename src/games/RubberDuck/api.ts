@@ -48,8 +48,6 @@ export type FruitSymbol = "AVOCADO" | "BANANA" | "COCONUT" | "GRAPES" | "LEMON" 
 
 export type RubberDuckSymbol = PayingSymbol | "BONUS" | FruitSymbol;
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
-
 export interface PayoutRow {
   symbol: PayingSymbol;
   payout: number;
@@ -73,7 +71,6 @@ export interface SpinResponse {
   reels: RubberDuckSymbol[];
   evaluation: SpinEvaluation;
   winAmount: number;
-  tier: WinTierName | null;
   freeSpinsAwarded: number | null;
   retriggered: boolean;
   freeSpinRoundResult: { totalWin: number; totalSpins: number } | null;
@@ -193,7 +190,6 @@ export interface RubberDuckTierRow {
 export interface RubberDuckRtpConfig {
   targetRtpPercent: number;
   tiers: RubberDuckTierRow[];
-  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-rubberduck-rtp-config";
@@ -210,16 +206,10 @@ const BASE_TIERS: RubberDuckTierRow[] = ALL_SYMBOL_KEYS.map((key) => ({
   payoutMultiplier: (DEFAULT_PAYOUTS as Record<string, number | undefined>)[key] ?? null,
 }));
 
-/** Bet-multiple cutoffs — picked so a single occurrence of one flagship symbol lands cleanly in
- * its own bucket at the default paytable: SHAMPOO..BOAT (250x-1000x) = BIG WIN, SEVEN/DOUBLE_7
- * (3100x/6095x) = MEGA WIN, TRIPLE_7 (10810x) = JACKPOT. */
-const BASE_AMOUNT_THRESHOLDS = { bigWinMin: 250, megaWinMin: 3000, jackpotMin: 8000 };
-
 export function getRubberDuckDefaultConfig(): RubberDuckRtpConfig {
   return {
     targetRtpPercent: DEFAULT_RUBBERDUCK_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
   };
 }
 
@@ -229,9 +219,7 @@ function isValidConfig(value: unknown): value is RubberDuckRtpConfig {
   return (
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
-    v.tiers.length > 0 &&
-    typeof v.amountThresholds === "object" &&
-    v.amountThresholds !== null
+    v.tiers.length > 0
   );
 }
 
@@ -386,14 +374,6 @@ function evaluateSpin(
   };
 }
 
-function celebrationTier(finalWin: number, bet: number, thresholds: RubberDuckRtpConfig["amountThresholds"]): WinTierName | null {
-  const multiple = bet > 0 ? finalWin / bet : 0;
-  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
-  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
-  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
-}
-
 // --- Free-spin round + spin resolution -------------------------------------------------------
 
 /** Mirrors the old backend's `FreeSpinRound` Mongo doc — module-level so it survives between
@@ -422,7 +402,6 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
   const reels = drawReels(config.tiers);
   const paytable = paytableFrom(config);
   const evaluation = evaluateSpin(reels, paytable, bet, actuallyFreeSpin);
-  const tier = celebrationTier(evaluation.finalWin, bet, config.amountThresholds);
 
   let freeSpinsAwarded: number | null = null;
   let retriggered = false;
@@ -457,7 +436,6 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
     reels,
     evaluation,
     winAmount: evaluation.finalWin,
-    tier,
     freeSpinsAwarded,
     retriggered,
     freeSpinRoundResult,
@@ -507,7 +485,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: RubberDuckSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/rubber-duck/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/rubber-duck/spin-log", { ...params, tier: null });
 }

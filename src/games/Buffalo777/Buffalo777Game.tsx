@@ -29,8 +29,6 @@ const BONUS_COIN_ANIM_MS = 2500;
 /** Pause after each free spin so its result can be read — longer when it won. */
 const FREE_SPIN_PAUSE_MS = 600;
 const FREE_SPIN_WIN_PAUSE_MS = 1600;
-/** Bonus total below this many times the bet shows BIG WIN on the winning board, else MEGA WIN. */
-const BONUS_MEGA_WIN_BET_MULTIPLE = 4;
 /** The 10 free spins always pay at least this many times the bet in total — if the total is
  * still short going into the last free spin, that spin is guaranteed to cover the difference. */
 const BONUS_MIN_WIN_BET_MULTIPLE = 2;
@@ -77,6 +75,11 @@ const TIER_KEY_TO_LADDER_SYMBOL: Record<string, PayoutRow["symbol"]> = {
 
 export function Buffalo777Game() {
   const { user, setBalance } = useAuth();
+  // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
+  // a second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<Buffalo777Scene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -305,7 +308,6 @@ export function Buffalo777Game() {
         winAmount: r.winAmount,
         reelSymbols: r.reels,
         balanceAfter: balance,
-        tier: r.tier,
       }).catch(() => {});
 
       if (r.winAmount > 0) {
@@ -337,9 +339,9 @@ export function Buffalo777Game() {
       sound.playCelebration("MEGA WIN");
       await showBoard({ title: "TOTAL WIN", amount: total, from: paid.amount, highlight: true });
     } else {
-      const title = bonusTotal < betAmount * BONUS_MEGA_WIN_BET_MULTIPLE ? "BIG WIN" : "MEGA WIN";
-      sound.playCelebration(title);
-      await showBoard({ title, amount: bonusTotal, from: bonusTotal, highlight: title === "MEGA WIN" });
+      // Plain bonus total — no Big/Mega/Jackpot win tiers in this game.
+      sound.playWinChime();
+      await showBoard({ title: "BONUS WIN", amount: bonusTotal, from: bonusTotal, highlight: false });
     }
 
     await clearWinGlow();
@@ -351,7 +353,7 @@ export function Buffalo777Game() {
 
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
-    if (!sceneRef.current || spinning) return;
+    if (!sceneRef.current || spinning || spinLockRef.current) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -362,6 +364,14 @@ export function Buffalo777Game() {
     setSpinning(true);
     setWinAmount(0);
 
+    // The bet leaves the balance the moment SPIN is pressed; a win is added back once the reels
+    // land (a loss leaves it as already deducted).
+    spinLockRef.current = true;
+    const balanceBefore = balanceRef.current;
+    /** Set once the spin result is in — after that a failure must not refund the bet. */
+    let spinResolved = false;
+    setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
+
     // A previous spin's win glow must stay visible for at least WIN_GLOW_MIN_DISPLAY_MS
     // before this new spin can clear it, even if the player hits SPIN again immediately.
     if (winGlowActiveRef.current) {
@@ -370,20 +380,25 @@ export function Buffalo777Game() {
       sceneRef.current?.setWinGlow(false);
       winGlowActiveRef.current = false;
     }
-    if (!sceneRef.current) return;
+    if (!sceneRef.current) {
+      spinLockRef.current = false;
+      setBalance(balanceBefore);
+      return;
+    }
 
     // A jackpot hit that's ready for this player forces the free spins bonus on this spin.
     const jackpotHit = takeJackpotHit();
 
     try {
       const result = await spinRequest(betAmount, false, 0, jackpotHit !== null);
+      spinResolved = true;
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       // Buffalo777 is a fully offline test game — there's no server balance to read back, so
       // this mirrors the same deduct-bet-then-credit-win math the backend used to do.
-      const newBalance = Math.round(((user?.balance ?? 0) - betAmount + result.winAmount) * 100) / 100;
+      const newBalance = Math.round((balanceBefore - betAmount + result.winAmount) * 100) / 100;
       setBalance(newBalance);
 
       // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
@@ -393,7 +408,6 @@ export function Buffalo777Game() {
         winAmount: result.winAmount,
         reelSymbols: result.reels,
         balanceAfter: newBalance,
-        tier: result.tier,
       }).catch(() => {});
 
       // The glow is what plays the payline symbol's win animation — including the 3x Gold Coin
@@ -413,8 +427,7 @@ export function Buffalo777Game() {
         sound.playWinChime();
         await runFreeSpinsBonus(newBalance, jackpotHit);
       } else if (result.winAmount > 0) {
-        // Every win (BIG/MEGA/JACKPOT tiers included — there's no full-screen celebration in
-        // this game) gets the plain chime.
+        // Every win gets the plain chime — no Big/Mega/Jackpot celebration in this game.
         sound.playWinChime();
       }
     } catch (err) {
@@ -422,7 +435,10 @@ export function Buffalo777Game() {
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
       setAutoplay(false);
+      // The spin request itself failed — give the bet back.
+      if (!spinResolved) setBalance(balanceBefore);
     } finally {
+      spinLockRef.current = false;
       setSpinning(false);
     }
   }, [betAmount, spinning, user, setBalance, turbo, takeJackpotHit]);

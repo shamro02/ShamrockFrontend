@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, CSSProperties, ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * Stepped rules / info popup shared by the slot games — the same layout as Fruity 777's and
@@ -6,7 +7,10 @@ import { useCallback, useEffect, useState, CSSProperties, ReactNode } from "reac
  * with every colour supplied by the game's own `InfoTheme` so each one stays in its own look.
  *
  * Rendered `fixed` over the whole viewport (not inside the scaled game card) and sized in plain
- * CSS px / viewport units, so it reads the same regardless of each game's design-space scale.
+ * CSS px / viewport units, so it reads the same regardless of each game's design-space scale —
+ * and stays readable on a phone (tighter padding, smaller title/buttons and symbols below `sm`).
+ * Mounted on document.body through a portal: games render it from inside their CSS-scaled card,
+ * and `fixed` inside a transformed parent would otherwise shrink with the card.
  * Bodies can use the small helpers below; they pick up the theme through CSS variables
  * (`--info-accent`, `--info-title`) set on the panel, so no theme prop needs threading through.
  */
@@ -67,19 +71,19 @@ export function GameInfoPopup({
   const isLast = step === steps.length - 1;
   const titleStyle: CSSProperties = { ...GRADIENT_TEXT, fontFamily: theme.titleFont };
 
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm sm:p-3" onClick={onClose}>
       <style>{STYLES}</style>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={label}
         onClick={(e) => e.stopPropagation()}
-        className="game-info-panel relative flex flex-col rounded-[24px] border-[3px] px-5 pb-5 pt-5 text-white sm:px-9"
+        className="game-info-panel relative flex flex-col rounded-[18px] border-[3px] px-3 pb-3 pt-3 text-white sm:rounded-[24px] sm:px-9 sm:pb-5 sm:pt-5"
         style={
           {
             width: "min(1100px, 96vw)",
-            height: "min(760px, 94vh)",
+            height: "min(760px, 94dvh)",
             background: theme.background,
             borderColor: theme.accent,
             boxShadow: `0 0 0 5px rgba(0,0,0,.55), 0 0 50px ${withAlpha(theme.accent, 0.25)}, 0 24px 70px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.2)`,
@@ -92,25 +96,25 @@ export function GameInfoPopup({
         <button
           aria-label="Close"
           onClick={onClose}
-          className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border-2 bg-black/40 text-[28px] leading-none text-white/85 hover:bg-black/60 hover:text-white"
+          className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full border-2 bg-black/40 text-[24px] leading-none text-white/85 hover:bg-black/60 hover:text-white sm:right-4 sm:top-4 sm:h-11 sm:w-11 sm:text-[28px]"
           style={{ borderColor: withAlpha(theme.accent, 0.6) }}
         >
           ×
         </button>
 
         {/* Stepper */}
-        <div className="mx-auto flex max-w-[calc(100%-56px)] flex-wrap items-center justify-center gap-y-2">
+        <div className="mx-auto flex max-w-[calc(100%-84px)] flex-wrap items-center justify-center gap-y-2 sm:max-w-[calc(100%-56px)]">
           {steps.map((s, i) => (
             <div key={s.tab} className="flex items-center">
               {i > 0 && (
                 <div
-                  className="mx-1.5 h-[3px] w-[18px] rounded-full sm:mx-2 sm:w-[40px]"
+                  className="mx-1 h-[3px] w-[10px] rounded-full sm:mx-2 sm:w-[40px]"
                   style={{ background: i <= step ? theme.accent : "rgba(255,255,255,.15)" }}
                 />
               )}
               <button onClick={() => setStep(i)} className="flex items-center gap-2" aria-current={i === step ? "step" : undefined}>
                 <span
-                  className="flex h-[34px] w-[34px] items-center justify-center rounded-full text-[16px] font-black transition-colors"
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-[14px] font-black transition-colors sm:h-[34px] sm:w-[34px] sm:text-[16px]"
                   style={
                     i === step
                       ? { background: theme.titleGradient, color: "#111", boxShadow: `0 0 14px ${withAlpha(theme.accent, 0.7)}` }
@@ -132,32 +136,34 @@ export function GameInfoPopup({
           ))}
         </div>
 
-        <div className="mt-4 text-center text-[26px] font-black tracking-wide sm:text-[32px]" style={titleStyle}>
+        <div className="mt-3 text-center text-[20px] font-black leading-tight tracking-wide sm:mt-4 sm:text-[32px]" style={titleStyle}>
           {current.title}
         </div>
         <div
-          className="mx-auto mb-4 mt-1 h-[2px] w-[min(380px,70%)]"
+          className="mx-auto mb-3 mt-1 h-[2px] w-[min(380px,70%)] sm:mb-4"
           style={{ background: `linear-gradient(90deg, transparent, ${theme.accent}, transparent)` }}
         />
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1 text-[16px] leading-[24px] text-white/85">{current.body}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1 text-[14px] leading-[21px] text-white/85 sm:text-[16px] sm:leading-[24px]">
+          {current.body}
+        </div>
 
         {/* Footer nav */}
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-3 flex items-center justify-between gap-2 sm:mt-4">
           <button
             onClick={() => go(-1)}
             disabled={step === 0}
-            className="rounded-full border-2 bg-black/30 px-6 py-2 text-[17px] font-bold text-white/90 hover:bg-black/50 disabled:invisible"
+            className="rounded-full border-2 bg-black/30 px-4 py-1.5 text-[15px] font-bold text-white/90 hover:bg-black/50 disabled:invisible sm:px-6 sm:py-2 sm:text-[17px]"
             style={{ borderColor: withAlpha(theme.accent, 0.6) }}
           >
             ‹ Back
           </button>
-          <span className="text-[13px] tracking-widest text-white/50">
+          <span className="hidden text-[13px] tracking-widest text-white/50 min-[400px]:inline">
             STEP {step + 1} / {steps.length}
           </span>
           <button
             onClick={() => (isLast ? onClose() : go(1))}
-            className="rounded-full px-8 py-2 text-[17px] font-black active:translate-y-[3px]"
+            className="rounded-full px-5 py-1.5 text-[15px] font-black active:translate-y-[3px] sm:px-8 sm:py-2 sm:text-[17px]"
             style={{
               background: theme.buttonBackground,
               color: theme.buttonText ?? "#fff",
@@ -169,7 +175,8 @@ export function GameInfoPopup({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -205,14 +212,14 @@ export function InfoMoney({ children }: { children: ReactNode }) {
 
 /** Centered intro line at the top of a page. */
 export function InfoLead({ children }: { children: ReactNode }) {
-  return <p className="mb-4 text-center text-[16px] text-white/80 sm:text-[17px]">{children}</p>;
+  return <p className="mb-3 text-center text-[14px] text-white/80 sm:mb-4 sm:text-[17px]">{children}</p>;
 }
 
 /** Soft glassy card used for paytable rows / feature callouts. */
 export function InfoCard({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <div
-      className={`rounded-2xl border border-white/15 bg-gradient-to-b from-white/[0.09] to-white/[0.02] px-4 py-3 ${className}`}
+      className={`rounded-2xl border border-white/15 bg-gradient-to-b from-white/[0.09] to-white/[0.02] px-3 py-2.5 sm:px-4 sm:py-3 ${className}`}
       style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,.12), 0 6px 14px rgba(0,0,0,.35)" }}
     >
       {children}
@@ -221,7 +228,8 @@ export function InfoCard({ children, className = "" }: { children: ReactNode; cl
 }
 
 /** A symbol image. `tile` puts it on a white rounded card — for art with a baked-in white
- * background that would look like a hole on the dark panel. */
+ * background that would look like a hole on the dark panel. Shrinks with the screen on phones
+ * (never above `size`, about 60% of it on a ~390px-wide phone). */
 export function InfoSymbol({ src, alt = "", size = 56, tile = false }: { src: string; alt?: string; size?: number; tile?: boolean }) {
   return (
     <img
@@ -229,7 +237,7 @@ export function InfoSymbol({ src, alt = "", size = 56, tile = false }: { src: st
       alt={alt}
       draggable={false}
       className={`flex-none select-none object-contain ${tile ? "rounded-lg bg-white p-1 shadow" : "drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]"}`}
-      style={{ width: size, height: size }}
+      style={{ width: `min(${size}px, ${(size * 0.15).toFixed(2)}vw)`, height: `min(${size}px, ${(size * 0.15).toFixed(2)}vw)` }}
     />
   );
 }
@@ -237,7 +245,7 @@ export function InfoSymbol({ src, alt = "", size = 56, tile = false }: { src: st
 /** Bulleted rules list. */
 export function InfoList({ items }: { items: ReactNode[] }) {
   return (
-    <ul className="mx-auto max-w-[900px] list-disc space-y-2 pl-6">
+    <ul className="mx-auto max-w-[900px] list-disc space-y-2 pl-5 sm:pl-6">
       {items.map((item, i) => (
         <li key={i}>{item}</li>
       ))}
@@ -250,9 +258,9 @@ export function InfoControls({ rows }: { rows: [ReactNode, ReactNode][] }) {
   return (
     <ul className="mx-auto max-w-[820px] space-y-2.5">
       {rows.map(([key, text], i) => (
-        <li key={i} className="flex items-start gap-3">
+        <li key={i} className="flex items-start gap-2 sm:gap-3">
           <span
-            className="flex min-w-[120px] flex-none items-center justify-center rounded-lg border bg-black/35 px-2 py-1 text-center text-[14px] font-bold uppercase tracking-wide text-white"
+            className="flex min-w-[84px] flex-none items-center justify-center rounded-lg border bg-black/35 px-2 py-1 text-center text-[12px] font-bold uppercase tracking-wide text-white sm:min-w-[120px] sm:text-[14px]"
             style={{ borderColor: "var(--info-accent)" }}
           >
             {key}
