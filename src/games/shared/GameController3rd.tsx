@@ -27,6 +27,10 @@ export interface GameController3rdProps {
   turbo?: boolean;
   /** omit to show TURBO dimmed */
   onToggleTurbo?: () => void;
+  /** games without turbo: the TURBO slot becomes MAX BET (jump to the highest bet) */
+  onMaxBet?: () => void;
+  /** already at the highest bet — MAX BET dims */
+  maxBetDisabled?: boolean;
   win: number;
   spinning: boolean;
   /** a spin can't start right now (loading, …) */
@@ -37,6 +41,9 @@ export interface GameController3rdProps {
   auto: boolean;
   /** the AUTO key toggles it; holding SPIN also starts it and a tap on SPIN while on auto stops it */
   onToggleAuto: () => void;
+  /** game has no autoplay: AUTO is hidden (MAX BET / TURBO centres in the shared slot), SPIN has no
+   *  hold-for-auto and no "HOLD FOR AUTO" line, and reads STOP while the reels spin */
+  noAuto?: boolean;
   autoDisabled?: boolean;
   /** hold time that turns SPIN into AUTO (reference: 1000ms) */
   holdMs?: number;
@@ -169,49 +176,15 @@ function FitText({
   );
 }
 
-/* Press: the key snaps down the instant it is touched — written straight to the element on
- * pointerdown (no React render, no ease-in), so a light tap's very first frame already shows it —
- * then springs back with a slight bounce. Phone keys are only ~47px wide and under a finger, so a
- * touch sinks deeper and is held a little longer than a mouse click. */
+/* Press: a quick, shallow tap — the key snaps down the instant it is touched (written straight to
+ * the element on pointerdown, no transition) and comes straight back. Each press lasts at least
+ * minMs so even the fastest tap is drawn. */
 const PRESS = {
-  mouse: { scale: 0.95, minMs: 100 },
-  touch: { scale: 0.94, minMs: 150 },
+  mouse: { scale: 0.97, minMs: 60 },
+  touch: { scale: 0.97, minMs: 80 },
 } as const;
 type PressKind = keyof typeof PRESS;
-const PRESS_OUT = "transform 260ms cubic-bezier(.34,1.56,.64,1)";
-
-/* Touch depth from the finger's contact size (PointerEvent width/height, CSS px): a light fingertip
- * tap has a small contact and sinks a little, a firm flat press a larger one and sinks more. Devices
- * that don't report contact size (e.g. iOS reports 1×1) keep PRESS.touch.scale. */
-const TOUCH_DEPTH = { lightPx: 18, firmPx: 40, light: 0.96, firm: 0.92 };
-/** max tilt toward the pressed point — the key sinks on the side you press, like a physical key */
-const TILT_DEG = 7;
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** press depth for this pointer (contact size on touch, fixed for mouse / unsupported devices) */
-function pressScale(kind: PressKind, e?: React.PointerEvent): number {
-  if (kind !== "touch" || !e) return PRESS[kind].scale;
-  const contact = Math.max(e.width || 0, e.height || 0);
-  if (contact <= 2) return PRESS.touch.scale;
-  const t = clamp((contact - TOUCH_DEPTH.lightPx) / (TOUCH_DEPTH.firmPx - TOUCH_DEPTH.lightPx), 0, 1);
-  return TOUCH_DEPTH.light + (TOUCH_DEPTH.firm - TOUCH_DEPTH.light) * t;
-}
-
-/** pressed transform: tilt toward the press point + sink. offsetX/Y are in the key's own
- * coordinates (correct even when the game page is rotated into landscape). */
-function pressTransform(el: HTMLElement, scale: number, e?: React.PointerEvent): string {
-  let rx = 0;
-  let ry = 0;
-  if (e && e.target === el && el.offsetWidth && el.offsetHeight) {
-    const nx = clamp((e.nativeEvent.offsetX / el.offsetWidth) * 2 - 1, -1, 1);
-    const ny = clamp((e.nativeEvent.offsetY / el.offsetHeight) * 2 - 1, -1, 1);
-    ry = nx * TILT_DEG; // right side pressed → right side goes away
-    rx = -ny * TILT_DEG; // bottom pressed → bottom goes away
-  }
-  const persp = Math.max(el.offsetWidth, el.offsetHeight) * 3;
-  return `perspective(${persp}px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
-}
+const PRESS_OUT = "transform 100ms ease-out";
 
 /* ------------------------------------------------------------------ */
 /*  Keys — natural press shrink; 50% brightness when disabled          */
@@ -227,7 +200,6 @@ function Key({
   green = false,
   dim = false,
   locked = false,
-  dynamicPress = false,
   holdMs,
   onDown,
   onUp,
@@ -247,9 +219,6 @@ function Key({
   dim?: boolean;
   /** ignores presses without the dimmed look (e.g. while the reels spin) */
   locked?: boolean;
-  /** press depth follows the finger's contact area and the key tilts toward the press point
-   *  (− / +); other keys use the plain fixed press */
-  dynamicPress?: boolean;
   holdMs: number;
   /** fires on touch */
   onDown?: () => void;
@@ -282,25 +251,18 @@ function Key({
   const actedOnDown = useRef(false);
 
   /** snap down now: no transition, no React render — shows on the very next frame */
-  const press = (kind: PressKind, e?: React.PointerEvent) => {
+  const press = (kind: PressKind) => {
     window.clearTimeout(releaseTimer.current);
     pressKind.current = kind;
     pressedAt.current = performance.now();
     const el = ref.current;
     if (el) {
       el.style.transition = "none";
-      el.style.transform = dynamicPress ? pressTransform(el, pressScale(kind, e), e) : `scale(${PRESS[kind].scale})`;
+      el.style.transform = `scale(${PRESS[kind].scale})`;
     }
     onDown?.();
   };
-  /** while held: follow the finger — deeper as the contact grows, tilt toward where it now is */
-  const follow = (e: React.PointerEvent) => {
-    const el = ref.current;
-    if (!dynamicPress || !down.current || !el) return;
-    el.style.transition = "transform 60ms linear";
-    el.style.transform = pressTransform(el, pressScale(pressKind.current, e), e);
-  };
-  /** spring back — not before the minimum press time, so a light tap is still seen */
+  /** come back up — not before the minimum press time, so a fast tap is still seen */
   const unpress = () => {
     window.clearTimeout(releaseTimer.current);
     const lift = () => {
@@ -344,7 +306,7 @@ function Key({
         held.current = false;
         ref.current?.setPointerCapture?.(e.pointerId);
         const touch = e.pointerType !== "mouse";
-        press(touch ? "touch" : "mouse", e);
+        press(touch ? "touch" : "mouse");
         // phone / tablet: act the instant the finger lands (mouse keeps acting on release)
         actedOnDown.current = touch && !!onUp;
         if (actedOnDown.current) onUp?.();
@@ -358,7 +320,6 @@ function Key({
         const b = ref.current?.getBoundingClientRect();
         end(!!b && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom);
       }}
-      onPointerMove={follow}
       onPointerCancel={() => end(false)}
       onLostPointerCapture={() => end(false)}
       onKeyDown={(e) => {
@@ -428,6 +389,8 @@ export default function GameController3rd({
   betIncreaseDisabled,
   turbo = false,
   onToggleTurbo,
+  onMaxBet,
+  maxBetDisabled,
   win,
   spinning,
   spinDisabled,
@@ -435,6 +398,7 @@ export default function GameController3rd({
   onQuickStop,
   auto,
   onToggleAuto,
+  noAuto = false,
   autoDisabled,
   holdMs = 1000,
   onInfo,
@@ -585,10 +549,9 @@ export default function GameController3rd({
         {/* − / + change the bet on touch (as the reference) */}
         <Key
           label="Decrease bet"
-          dynamicPress
-          x={104}
+          x={118}
           y={20}
-          w={88}
+          w={75}
           h={112}
           r={23}
           url={url}
@@ -597,14 +560,13 @@ export default function GameController3rd({
           locked={busy}
           onDown={onBetDecrease}
         >
-          <rect x={24} y={51.25} width={40} height={9.5} rx={4.75} fill={G} />
+          <rect x={17} y={51.25} width={40} height={9.5} rx={4.75} fill={G} />
         </Key>
         <Key
           label="Increase bet"
-          dynamicPress
           x={442}
           y={20}
-          w={88}
+          w={75}
           h={112}
           r={23}
           url={url}
@@ -613,28 +575,50 @@ export default function GameController3rd({
           locked={busy}
           onDown={onBetIncrease}
         >
-          <rect x={24} y={51.25} width={40} height={9.5} rx={4.75} fill={G} />
-          <rect x={39.25} y={36} width={9.5} height={40} rx={4.75} fill={G} />
+          <rect x={17} y={51.25} width={40} height={9.5} rx={4.75} fill={G} />
+          <rect x={32.25} y={36} width={9.5} height={40} rx={4.75} fill={G} />
         </Key>
 
         {/* TURBO + AUTO — share the reference's MAX BET slot, same key UI; on = the green SPIN skin */}
-        <Key
-          label="Turbo"
-          x={1330}
-          y={25}
-          w={90}
-          h={106}
-          r={23}
-          green={turbo}
-          url={url}
-          holdMs={holdMs}
-          dim={!onToggleTurbo}
-          onUp={onToggleTurbo}
-        >
-          <FitText box={[14, 41, 68, 24]} anchor="c" weight={700} fill={turbo ? url("spinText") : G} {...(turbo ? { strokeWidth: 2.6, ...spinStroke } : {})}>
-            TURBO
-          </FitText>
-        </Key>
+        {/* this slot is dynamic per game: TURBO if the game has a turbo mode, otherwise MAX BET if it
+            offers one (same key, same place), otherwise a dimmed TURBO */}
+        {!onToggleTurbo && onMaxBet ? (
+          <Key
+            label="Max bet"
+            x={noAuto ? 1385 : 1330}
+            y={25}
+            w={90}
+            h={106}
+            r={23}
+            url={url}
+            holdMs={holdMs}
+            dim={!!maxBetDisabled}
+            locked={busy}
+            onUp={onMaxBet}
+          >
+            <FitText box={[14, 30, 62, 22]} anchor="c" weight={700} fill={G}>MAX</FitText>
+            <FitText box={[21, 58, 48, 22]} anchor="c" weight={700} fill={G}>BET</FitText>
+          </Key>
+        ) : (
+          <Key
+            label="Turbo"
+            x={noAuto ? 1385 : 1330}
+            y={25}
+            w={90}
+            h={106}
+            r={23}
+            green={turbo}
+            url={url}
+            holdMs={holdMs}
+            dim={!onToggleTurbo}
+            onUp={onToggleTurbo}
+          >
+            <FitText box={[14, 41, 68, 24]} anchor="c" weight={700} fill={turbo ? url("spinText") : G} {...(turbo ? { strokeWidth: 2.6, ...spinStroke } : {})}>
+              TURBO
+            </FitText>
+          </Key>
+        )}
+        {!noAuto && (
         <Key
           label={auto ? "Stop autoplay" : "Autoplay"}
           x={1440}
@@ -652,10 +636,11 @@ export default function GameController3rd({
             AUTO
           </FitText>
         </Key>
+        )}
 
         {/* SPIN — tap spins, hold starts autoplay; on auto it reads STOP / AUTO PLAY and a tap stops it */}
         <Key
-          label={auto ? "Stop autoplay" : "Spin, hold for auto"}
+          label={auto ? "Stop autoplay" : noAuto ? (spinning ? "Stop" : "Spin") : "Spin, hold for auto"}
           x={1546}
           y={18}
           w={305}
@@ -667,14 +652,25 @@ export default function GameController3rd({
           dim={spinDim}
           locked={spinLocked}
           onUp={spinTap}
-          onHold={auto || spinning ? undefined : onToggleAuto}
+          onHold={noAuto || auto || spinning ? undefined : onToggleAuto}
         >
-          <FitText box={[88, 22, 127, 41]} anchor="c" weight={700} fill={url("spinText")} sample="SPIN" strokeWidth={3.4} {...spinStroke}>
-            {auto ? "STOP" : "SPIN"}
+          {/* no autoplay: one centred line, SPIN → STOP while the reels spin (same lettering) */}
+          <FitText
+            box={noAuto ? [88, 40, 127, 41] : [88, 22, 127, 41]}
+            anchor="c"
+            weight={700}
+            fill={url("spinText")}
+            sample="SPIN"
+            strokeWidth={3.4}
+            {...spinStroke}
+          >
+            {auto || (noAuto && spinning) ? "STOP" : "SPIN"}
           </FitText>
-          <FitText box={[29, 75, 243, 20]} anchor="c" weight={600} fill={url("spinText")} sample="HOLD FOR AUTO" strokeWidth={2.6} {...spinStroke}>
-            {auto ? "AUTO PLAY" : "HOLD FOR AUTO"}
-          </FitText>
+          {!noAuto && (
+            <FitText box={[29, 75, 243, 20]} anchor="c" weight={600} fill={url("spinText")} sample="HOLD FOR AUTO" strokeWidth={2.6} {...spinStroke}>
+              {auto ? "AUTO PLAY" : "HOLD FOR AUTO"}
+            </FitText>
+          )}
         </Key>
       </div>
     </div>

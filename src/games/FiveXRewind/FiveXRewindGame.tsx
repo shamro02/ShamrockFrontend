@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -11,7 +10,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController3rd below
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -20,8 +19,15 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+// Canvas resolution / antialiasing come from the shared gameRendererOptions() (capped, no MSAA) —
+// the 1920×1080 canvas at 2x with MSAA kept phones busy and delayed every touch by 1–2s.
+/** Pixi redraw cap while the reels are idle; lifted to the display's full rate while a spin runs. */
+const IDLE_MAX_FPS = 30;
 const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
-const BG_GIF_URL = "/symbols/5xRewind/bg.gif";
+// Background loop as hardware-decoded video (bg.gif was 24.5 MB and decoded every frame on the
+// CPU — on phones that delayed touch handling). Same frames; bg.gif kept on disk.
+const BG_VIDEO_URL = "/symbols/5xRewind/bg.mp4";
+const BG_POSTER_URL = "/symbols/5xRewind/bg-poster.jpg";
 // const CELEBRATION_GIF_URL = "/symbols/5xRewind/celebration.gif";
 
 export function FiveXRewindGame() {
@@ -87,6 +93,7 @@ export function FiveXRewindGame() {
           return;
         }
         appRef.current = app;
+        app.ticker.maxFPS = IDLE_MAX_FPS; // full speed only while spinning — see the effect below
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await FiveXRewindScene.create(app);
@@ -128,6 +135,12 @@ export function FiveXRewindGame() {
       releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Full frame rate while a spin is in flight; back to the idle cap once it settles. 0 = uncapped.
+  useEffect(() => {
+    const app = appRef.current;
+    if (app) app.ticker.maxFPS = spinning ? 0 : IDLE_MAX_FPS;
+  }, [spinning, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -237,10 +250,17 @@ export function FiveXRewindGame() {
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="5x-rewind" />
 
-      <img
-        src={BG_GIF_URL}
-        alt=""
-        className="absolute inset-0 h-full w-full object-cover"
+      <video
+        src={BG_VIDEO_URL}
+        poster={BG_POSTER_URL}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        disablePictureInPicture
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
         style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
       />
 
@@ -251,13 +271,7 @@ export function FiveXRewindGame() {
       /> */}
 
       <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
-        <Link
-          to={GAME_EXIT_PATH}
-          className="flex bg-white h-10 w-10 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-          aria-label="Home"
-        >
-          <HomeIcon size={26} />
-        </Link>
+        <GameHomeButton size={81} />
       </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
@@ -303,7 +317,7 @@ export function FiveXRewindGame() {
         />
         */}
         {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
-        <Suspense fallback={<div className="aspect-[1878/180] w-full bg-[#410117]" />}>
+        <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
           <GameController3rd
             betAmount={betAmount}
             credit={user?.balance ?? 0}
@@ -404,11 +418,3 @@ function PaytableModal({ config, onClose }: { config: FiveXRewindConfigResponse;
   );
 }
 
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}

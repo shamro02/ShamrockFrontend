@@ -2,9 +2,10 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { Navbar } from "./components/Navbar";
+import { FullscreenHelper } from "./components/FullscreenHelper";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequireAdmin } from "./components/RequireAdmin";
-import { HomePage } from "./pages/HomePage";
+// import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
 import { LoginPage } from "./pages/LoginPage";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
@@ -111,8 +112,10 @@ function AppShell() {
   return (
     <>
       {!hideNavbar && <Navbar />}
+      {/* full screen on phones / tablets (tap anywhere on Android/iPad, Home Screen guide on iPhone) */}
+      <FullscreenHelper />
       <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<Home2Page />} />
           <Route path="/login" element={<LoginPage />} />
           <Route
             path="/home1"

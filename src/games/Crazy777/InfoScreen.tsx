@@ -29,7 +29,7 @@ const SYMBOL_IMAGES: Record<CrazySymbol, string> = {
   SEVEN_LOW: `${ASSET_BASE}/7.webp`,
   SEVEN_MID: `${ASSET_BASE}/77.webp`,
   SEVEN_HIGH: `${ASSET_BASE}/777.webp`,
-  SINGLE_BAR: `${ASSET_BASE}/singleBar.webp`,
+  SINGLE_BAR: `${ASSET_BASE}/BAR1.webp`,
   DOUBLE_BAR: `${ASSET_BASE}/doubleBar.webp`,
 };
 

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -22,7 +21,7 @@ import {
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -464,13 +463,7 @@ export function ZeusVsHadesGame() {
             </div>
           )}
 
-          <Link
-            to={GAME_EXIT_PATH}
-            aria-label="Home"
-            className="absolute bottom-[6px] left-[10px] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/70 bg-black/40 text-white hover:bg-white/10"
-          >
-            <HomeIcon />
-          </Link>
+          <GameHomeButton size={54} anchor="bottom-left" className="absolute bottom-[6px] left-[10px] z-10" />
 
           {!showLoadingScreen && !profile && <ProfileChooser onChoose={(p) => setProfile(p)} />}
         </div>
@@ -1453,15 +1446,6 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
 // ------------------------------------------------------------------------------------------
 // Icons
 // ------------------------------------------------------------------------------------------
-
-function HomeIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 function MenuIcon() {
   return (

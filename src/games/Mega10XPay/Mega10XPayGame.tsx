@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -10,7 +9,7 @@ import { WinCelebration } from "../shared/WinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
@@ -230,13 +229,7 @@ export function Mega10XPayGame() {
           {/* Top bar — back pill + coin balance readout, distinct pill/LCD styling from every
               other game's control bar (per user request for a different controller UI). */}
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
-            <Link
-              to={GAME_EXIT_PATH}
-              className="flex h-12 w-20 items-center justify-center rounded-full bg-slate-800/90 text-white shadow-[inset_0_1px_2px_rgba(255,255,255,0.15),0_2px_4px_rgba(0,0,0,0.6)] hover:bg-slate-700/90"
-              aria-label="Home"
-            >
-              <BackIcon />
-            </Link>
+            <GameHomeButton size={56} />
             <div className="flex items-center gap-2">
               <Bevel3DButton onClick={() => { sound.resumeAudio(); setMuted(sound.toggleMuted()); }} active={muted} ariaLabel={muted ? "Unmute" : "Mute"} size={36}>
                 <SoundIcon muted={muted} />
@@ -392,21 +385,6 @@ function Bevel3DButton({
       />
       {children}
     </button>
-  );
-}
-
-function BackIcon() {
-  return (
-    <svg version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" x="0px" y="0px"
-    width="30px" height="30px" viewBox="0 0 45.58 45.58" fill= "#fff"
-    >
-    <g>
-      <path d="M45.506,33.532c-1.741-7.42-7.161-17.758-23.554-19.942V7.047c0-1.364-0.826-2.593-2.087-3.113
-        c-1.261-0.521-2.712-0.229-3.675,0.737L1.305,19.63c-1.739,1.748-1.74,4.572-0.001,6.32L16.19,40.909
-        c0.961,0.966,2.415,1.258,3.676,0.737c1.261-0.521,2.087-1.75,2.087-3.113v-6.331c5.593,0.007,13.656,0.743,19.392,4.313
-        c0.953,0.594,2.168,0.555,3.08-0.101C45.335,35.762,45.763,34.624,45.506,33.532z"/>
-    </g>
-  </svg>
   );
 }
 

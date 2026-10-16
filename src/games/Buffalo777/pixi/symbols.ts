@@ -46,14 +46,17 @@ type FrameSetSpec = {
   frameCount: number;
   /** File name for 0-based frame index `i` — defaults to `${i + 1}.webp`. */
   fileName?: (i: number) => string;
+  /** Play the frames backwards (last file first), looping last → first → last again. */
+  reverse?: boolean;
 };
 
 const WIN_FRAME_SETS: Partial<Record<BuffaloSymbol, FrameSetSpec>> = {
-  TEN: { dir: "10 symbole sprite", frameCount: 22 },
+  // Plays backwards: 22.webp → 21.webp → … → 1.webp, then again from 22.webp.
+  TEN: { dir: "10 symbole sprite", frameCount: 22, reverse: true },
   JACK: { dir: "J symbole sprite", frameCount: 20 },
   KING: { dir: "K symbole sprite", frameCount: 23 },
   BULL: { dir: "bull", frameCount: 70, fileName: (i) => `bull_${String(i).padStart(5, "0")}.webp` },
-  QUEEN: { dir: "Q symbol sprite", frameCount: 130, fileName: (i) => `Q_${String(i).padStart(3, "0")}.webp` },
+  QUEEN: { dir: "Q symbol sprite", frameCount: 45, fileName: (i) => `Q_${String(i).padStart(3, "0")}.webp` },
   SINGLE_BAR: { dir: "SingleBar", frameCount: 79, fileName: (i) => `SingleBar_${String(i).padStart(3, "0")}.webp` },
   DOUBLE_BAR: { dir: "DoubleBar", frameCount: 41, fileName: (i) => `DoubleBar_${String(i).padStart(3, "0")}.webp` },
   TRIPLE_BAR: { dir: "TripleBar", frameCount: 35, fileName: (i) => `TripleBar_${String(i).padStart(3, "0")}.webp` },
@@ -191,13 +194,41 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<BuffaloSymb
   return Object.fromEntries(entries.filter(([, template]) => template)) as Partial<Record<BuffaloSymbol, AnimatedGIF>>;
 }
 
-async function loadFrameSet({ dir, frameCount, fileName }: FrameSetSpec, maxSize: number): Promise<Texture[]> {
-  return Promise.all(
-    Array.from({ length: frameCount }, async (_, i) => {
-      const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.webp`}`);
-      return makeFittedTexture(img, maxSize);
-    })
+/* Win-animation frames are decoded a few at a time, not all ~420 at once. Each frame decodes at
+ * full size (500–512px, ~1MB) before it's shrunk to its texture size, so firing every frame in
+ * parallel briefly held 400+MB of decoded images — fine on desktop, but on phones the browser
+ * ran out of memory and dropped the WebGL context, leaving the canvas blank (only the DOM
+ * controls showed). With a small cap, peak memory stays at a few MB. */
+const FRAME_DECODE_CONCURRENCY = 6;
+let frameDecodeActive = 0;
+const frameDecodeQueue: (() => void)[] = [];
+async function withFrameDecodeSlot<T>(job: () => Promise<T>): Promise<T> {
+  if (frameDecodeActive >= FRAME_DECODE_CONCURRENCY) {
+    await new Promise<void>((resolve) => frameDecodeQueue.push(resolve));
+  }
+  frameDecodeActive++;
+  try {
+    return await job();
+  } finally {
+    frameDecodeActive--;
+    frameDecodeQueue.shift()?.();
+  }
+}
+
+async function loadFrameSet({ dir, frameCount, fileName, reverse }: FrameSetSpec, maxSize: number): Promise<Texture[]> {
+  const frames = await Promise.all(
+    Array.from({ length: frameCount }, (_, i) =>
+      withFrameDecodeSlot(async () => {
+        const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.webp`}`);
+        const texture = makeFittedTexture(img, maxSize);
+        // Shrunk into its own canvas → the full-size decoded image is no longer needed; drop it
+        // now instead of waiting for GC (it's still the texture's source when it wasn't shrunk).
+        if (texture.source.resource !== img) img.src = "";
+        return texture;
+      })
+    )
   );
+  return reverse ? frames.reverse() : frames;
 }
 
 /** Decoded frame `Texture[]` per symbol in WIN_FRAME_SETS — same one-time-cost reasoning as

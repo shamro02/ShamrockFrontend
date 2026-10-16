@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -11,7 +10,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -254,13 +253,7 @@ export function CrystalCloverGame() {
 
           {/* Row 1: home button */}
           <div className="z-10 w-full flex items-center justify-start px-4 py-3">
-            <Link
-              to={GAME_EXIT_PATH}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/40 bg-black/50 text-amber-200 backdrop-blur-sm shadow-[0_0_12px_rgba(0,0,0,0.4)] transition-colors hover:border-amber-300/70 hover:bg-black/70"
-              aria-label="Home"
-            >
-              <HomeIcon size={22} />
-            </Link>
+            <GameHomeButton size={85} />
           </div>
 
           {/* Row 2: canvas (reels) */}
@@ -388,15 +381,6 @@ export function CrystalCloverGame() {
         />
       )}
     </>
-  );
-}
-
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 

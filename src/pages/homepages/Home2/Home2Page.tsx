@@ -13,7 +13,6 @@ import {
   LuShoppingCart,
 } from "react-icons/lu";
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
-import { initialsOf } from "../shared/initials";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../Home1/SplashScreen";
 import { HOME_IMAGES } from "../shared/images";
@@ -125,7 +124,7 @@ function GameCard({ game }: { game: HomeGame }) {
           </div>
         </div>
         {panel(
-          <span className="mx-auto mt-1 flex w-[85%] items-center justify-center rounded-full bg-slate-600 py-1 font-title text-[9px] font-extrabold uppercase text-slate-200 lg:py-1.5 lg:text-xs xl:mt-2 xl:py-2 xl:text-sm">
+          <span className="mx-auto mt-1 flex w-[85%] items-center justify-center rounded-full  bg-slate-600 py-1 font-title text-[9px] font-extrabold uppercase text-slate-200 lg:py-1.5 lg:text-xs xl:mt-2 xl:py-2 xl:text-sm">
             Coming soon
           </span>
         )}
@@ -284,8 +283,38 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
 /*  Page                                                               */
 /* ------------------------------------------------------------------ */
 
+/** Header avatar for signed-out visitors — a small slot machine (cabinet, three reels, lever). */
+function SlotMachineIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3" y="4" width="15" height="17" rx="2.5" />
+      <rect x="5.5" y="8" width="10" height="6" rx="1" />
+      <path d="M8.83 8v6M12.17 8v6" />
+      <path d="M7 17.5h7" />
+      <path d="M18 9.5h1.5a1 1 0 0 1 1 1V13" />
+      <circle cx="20.5" cy="6.5" r="1.5" />
+      <path d="M20.5 8v2" />
+    </svg>
+  );
+}
+
+/** Signed-in avatar: the profile picture if there is one (and it loads), else the name's first
+ * letter in capitals. */
+function UserAvatar({ name, src }: { name: string; src?: string | null }) {
+  const [broken, setBroken] = useState(false);
+  if (src && !broken) {
+    return <img src={src} alt="" className="h-full w-full rounded-[inherit] object-cover" onError={() => setBroken(true)} />;
+  }
+  return <>{name.trim().charAt(0).toUpperCase() || "?"}</>;
+}
+
 export function Home2Page() {
   const { user, requireAuth, goToDashboard } = useHomeAuthActions();
+  /** balance stays masked (*****) until a signed-in player taps it; signed out, a tap goes to login */
+  const [showBalance, setShowBalance] = useState(false);
+  useEffect(() => {
+    if (!user) setShowBalance(false);
+  }, [user]);
   const [category, setCategory] = useState<"all" | GameCategory>("all");
   const lobbyGames = useVisibleLobbyGames();
   const allGames = useMemo(() => toHomeGames(lobbyGames), [lobbyGames]);
@@ -330,17 +359,30 @@ export function Home2Page() {
               <button
                 type="button"
                 onClick={requireAuth(goToDashboard)}
-                aria-label="Profile"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-sky-400/80 bg-gradient-to-b from-[#16244f] to-[#0a1230] font-title text-sm font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.55)] lg:h-11 lg:w-11 lg:text-base xl:h-14 xl:w-14 xl:rounded-xl xl:text-xl"
+                aria-label={user ? "Open dashboard" : "Log in"}
+                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-sky-400/80 bg-gradient-to-b from-[#16244f] to-[#0a1230] font-title text-sm font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.55)] lg:h-11 lg:w-11 lg:text-base xl:h-14 xl:w-14 xl:rounded-xl xl:text-xl"
               >
-                {user ? initialsOf(user.username) : "U"}
+                {/* signed out: slot machine icon → login; signed in: picture or first letter → dashboard */}
+                {user ? (
+                  <UserAvatar name={user.username} src={user.avatarUrl} />
+                ) : (
+                  <SlotMachineIcon className="h-5 w-5 lg:h-7 lg:w-7 xl:h-9 xl:w-9" />
+                )}
               </button>
 
               <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-[#0a1230]/80 px-1.5 py-1 lg:gap-2 lg:px-2.5 lg:py-1.5 xl:gap-3 xl:rounded-xl xl:px-3 xl:py-2">
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-yellow-300 to-amber-500 text-[10px] font-bold text-amber-900 lg:h-6 lg:w-6 lg:text-xs xl:h-8 xl:w-8 xl:text-sm">
                   $
                 </span>
-                <span className="font-stats text-xs font-bold text-white lg:text-base xl:text-xl">{user ? user.balance.toFixed(2) : "45,230"}</span>
+                {/* masked until tapped: signed out → login, signed in → show / hide the live balance */}
+                <button
+                  type="button"
+                  onClick={requireAuth(() => setShowBalance((v) => !v))}
+                  aria-label={user ? (showBalance ? "Hide balance" : "Show balance") : "Log in to see your balance"}
+                  className={`font-stats text-xs font-bold text-white lg:text-base xl:text-xl ${user && showBalance ? "" : "tracking-[0.25em]"}`}
+                >
+                  {user && showBalance ? user.balance.toFixed(2) : "*****"}
+                </button>
                 <button
                   type="button"
                   onClick={requireAuth()}

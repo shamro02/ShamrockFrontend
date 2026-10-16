@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Application } from "pixi.js";
 import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -11,11 +10,15 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
-import GameController from "../shared/GameController";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+// import GameController from "../shared/GameController"; // footer swapped for GameController3rd below
+import { GameHomeButton } from "../shared/GameHomeButton";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+
+// Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
+const GameController3rd = lazy(() => import("../shared/GameController3rd"));
+
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/mondamusic-retro-arcade-game-music-512837.mp3";
@@ -224,7 +227,7 @@ export function CashMachineGame() {
   };
 
   // MAX BET: jump straight to the highest bet level (GameController shows it in the TURBO slot,
-  // since CashMachine has no turbo mode).
+  // since CashMachine has no turbo mode; GameController3rd likewise turns its TURBO slot into MAX BET).
   const setMaxBet = () => setBetIndex(betLevels.length - 1);
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
@@ -246,13 +249,7 @@ export function CashMachineGame() {
       <GameJackpotBar gameId="cash-machine" />
 
       <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-        <Link
-          to={GAME_EXIT_PATH}
-          className="flex bg-white h-12 w-12 items-center justify-center rounded-full border-2 border-black text-black font-bold hover:bg-white"
-          aria-label="Home"
-        >
-          <HomeIcon size={30} />
-        </Link>
+        <GameHomeButton size={61} />
       </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
@@ -299,6 +296,8 @@ export function CashMachineGame() {
           onInfo={() => setShowInfo(true)}
         />
         */}
+        {/* GameController — commented out; GameController3rd below is the active footer for
+            CashMachine. To switch back: restore this block and its import.
         <GameController
           betAmount={betAmount}
           credit={user?.balance ?? 0}
@@ -325,6 +324,35 @@ export function CashMachineGame() {
           }}
           onInfo={() => setShowInfo(true)}
         />
+        */}
+        {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
+        <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
+          <GameController3rd
+            betAmount={betAmount}
+            credit={user?.balance ?? 0}
+            onBetDecrease={() => changeBet(-1)}
+            onBetIncrease={() => changeBet(1)}
+            betDecreaseDisabled={betIndex === 0}
+            betIncreaseDisabled={betIndex === betLevels.length - 1}
+            onMaxBet={setMaxBet}
+            maxBetDisabled={betIndex === betLevels.length - 1}
+            win={winAmount}
+            spinning={spinning}
+            spinDisabled={!ready || spinning}
+            onSpin={() => runSpin()}
+            auto={autoplay}
+            onToggleAuto={() => {
+              sound.resumeAudio();
+              setAutoplay((v) => !v);
+            }}
+            muted={muted}
+            onToggleMute={() => {
+              sound.resumeAudio();
+              setMuted(sound.toggleMuted());
+            }}
+            onInfo={() => setShowInfo(true)}
+          />
+        </Suspense>
       </div>
     </div>
     </div>
@@ -355,11 +383,3 @@ export function CashMachineGame() {
   );
 }
 
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
