@@ -58,6 +58,9 @@ export interface GameControllerProps {
   /** Win >= betAmount * this triggers the sparkle "big win" rain. Matches the reference's own
    * default. */
   bigWinMultiplier?: number;
+  /** Called once the WIN display's animation for a new win (> 0) has fully finished — the
+   * count-up, plus the sparkle rain on a big win — so a game can hold SPIN until then. */
+  onWinAnimationEnd?: () => void;
   onInfo?: () => void;
   /** Max-bet action. A game without a turbo mode can pass this instead of onToggleFast — the TURBO
    * slot then shows a MAX BET key (same round design, "MAX BET" text). TURBO wins if both are given. */
@@ -692,6 +695,7 @@ export default function GameController({
   fast = false,
   onToggleFast,
   bigWinMultiplier = 10,
+  onWinAnimationEnd,
   onInfo,
   onMaxBet,
   maxBetDisabled,
@@ -731,13 +735,26 @@ export default function GameController({
   const countDuration = fast ? 450 : 1100;
   const shownWin = useCountUp(win, countDuration, winKey);
 
+  // Report when a new win's animation (count-up, plus the 4s sparkle rain on a big win) is done.
+  const onWinAnimationEndRef = useRef(onWinAnimationEnd);
+  onWinAnimationEndRef.current = onWinAnimationEnd;
+  useEffect(() => {
+    if (winKey === 0 || win <= 0) return;
+    const isBig = win >= betAmount * bigWinMultiplier;
+    const t = window.setTimeout(() => onWinAnimationEndRef.current?.(), Math.max(countDuration, isBig ? 4000 : 0));
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [winKey]);
+
   // − / + / TURBO rings go dark while a spin runs or autoplay is on; AUTO's goes dark only for a
   // manual spin (on autoplay it stays gold — it's the button that stops it).
   const darkRing = spinning || auto;
   const autoDarkRing = spinning && !auto;
 
   // Autoplay uses SPIN's normal look; stop it with the AUTO button (or by tapping SPIN mid-spin).
-  const visual: SpinVisual = spinning ? "busy" : "ready";
+  // A disabled SPIN (e.g. a win animation still playing) keeps the dimmed "busy" look too, so it
+  // only lights up once a spin is actually allowed.
+  const visual: SpinVisual = spinning || spinDisabled ? "busy" : "ready";
 
   return (
     <div ref={wrapRef} className={`relative w-full select-none ${className}`} style={{ height: DESIGN_H * scale }}>
@@ -782,7 +799,7 @@ export default function GameController({
             onStop={() => {
               if (auto) {
                 onToggleAuto();
-              } else if (allowQuickStop) {
+              } else if (spinning && allowQuickStop) {
                 onQuickStop?.();
               }
             }}

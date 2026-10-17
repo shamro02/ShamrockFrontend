@@ -42,6 +42,9 @@ export interface GameController2Props {
   lines?: number;
   onCycleLines?: () => void;
   win: number;
+  /** True while WIN is a held total that isn't in the balance yet (a free-spin round) — BALANCE
+   * then stays put instead of counting up alongside WIN. */
+  holdBalance?: boolean;
   spinning: boolean;
   /** Blocks *starting* a spin (not loaded yet, mid bonus round, …). STOP still works. */
   spinDisabled?: boolean;
@@ -707,6 +710,7 @@ export default function GameController2({
   lines,
   onCycleLines,
   win,
+  holdBalance = false,
   spinning,
   spinDisabled,
   onSpin,
@@ -753,7 +757,7 @@ export default function GameController2({
   /* ---------- WIN count-up (+ BALANCE counting up alongside it, as in the reference) ---------- */
   const countMs = turbo ? 400 : Math.min(1800, 500 + win * 60);
   const [shownWin, counting] = useCountUp(win, countMs);
-  const shownBalance = counting ? credit - (win - shownWin) : credit;
+  const shownBalance = counting && !holdBalance ? credit - (win - shownWin) : credit;
 
   /* ---------- SPIN gestures: tap / hold-for-autospin / tap-to-stop ---------- */
   const holdTimer = useRef<number>();
@@ -918,7 +922,7 @@ export default function GameController2({
           ) : (
             <>
               {/* flat bet: label on the top row, the amount (slightly larger) on the bottom row */}
-              <VText text="TOTAL BET:" st={VSTYLES.playLbl} x={23} y={19} />
+              <VText text="BET:" st={VSTYLES.playLbl} x={23} y={19} />
               <VText text={fmt(betAmount)} st={{ ...VSTYLES.playVal, cap: 30 }} x={193} y={59} align="right" />
             </>
           )}

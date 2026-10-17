@@ -4,8 +4,7 @@ import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/RubberDuckScene";
-import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse } from "./api";
-import { WinCelebration } from "../shared/WinCelebration";
+import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse, syncRubberDuckRtpConfigFromServer } from "./api";
 import { FreeSpinCelebration } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -22,6 +21,11 @@ const RETRIGGER_TOAST_MS = 2600;
 
 export function RubberDuckGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
+  // a second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<RubberDuckScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -36,9 +40,6 @@ export function RubberDuckGame() {
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [celebration, setCelebration] = useState<{ tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"; winAmount: number } | null>(
-    null
-  );
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -56,13 +57,35 @@ export function RubberDuckGame() {
     lockedBetIndex: number;
   } | null>(null);
   const [freeSpinAward, setFreeSpinAward] = useState<number | null>(null);
+  /** Player pressed SPIN while the free-spins banner was up — plays the banner's exit, then the round starts. */
+  const [freeSpinStartRequested, setFreeSpinStartRequested] = useState(false);
+  /** Running total of the current free-spins round — shown in the WIN box during the round and
+   * only credited to the balance once the player taps the "Free Spins Complete" card away. */
+  const roundWinRef = useRef(0);
+  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
+  const triggerWinRef = useRef(0);
   const [freeSpinsSummary, setFreeSpinsSummary] = useState<{ totalWin: number; totalSpins: number } | null>(null);
   const [retriggerToast, setRetriggerToast] = useState(false);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpins !== null;
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncRubberDuckRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getRubberDuckConfig()
       .then((c) => {
         setConfig(c);
@@ -71,7 +94,7 @@ export function RubberDuckGame() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,9 +164,17 @@ export function RubberDuckGame() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current) return;
+      if (!sceneRef.current || spinLockRef.current) return;
       setSpinning(true);
-      setWinAmount(0);
+      // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
+      // added back once the reels land (result.balance = balanceBefore - bet + win).
+      spinLockRef.current = true;
+      const stakeBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : betAmount;
+      const balanceBefore = balanceRef.current;
+      /** Set once the spin result is in — after that a failure must not refund the bet. */
+      let spinResolved = false;
+      if (!isFreeSpin) setBalance(Math.round((balanceBefore - stakeBet) * 100) / 100);
+      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
 
       if (winEffectActiveRef.current) {
         const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winEffectStartRef.current);
@@ -151,19 +182,33 @@ export function RubberDuckGame() {
         sceneRef.current?.setWinPositions([]);
         winEffectActiveRef.current = false;
       }
-      if (!sceneRef.current) return;
-
-      const stakeBet = isFreeSpin ? betLevels[freeSpins?.lockedBetIndex ?? betIndex] : betAmount;
+      if (!sceneRef.current) {
+        spinLockRef.current = false;
+        if (!isFreeSpin) setBalance(balanceBefore);
+        return;
+      }
 
       try {
         sceneRef.current.setWinPositions([]);
         sound.startReelSpinLoop();
-        const result = await spinRequest(stakeBet, isFreeSpin, user?.balance ?? 0);
+        const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore);
+        spinResolved = true;
         await sceneRef.current.spin(result.reels, () => sound.playReelStop());
         sound.stopReelSpinLoop();
 
-        setWinAmount(result.winAmount);
-        setBalance(result.balance);
+        let balanceAfter = result.balance;
+        if (isFreeSpin) {
+          // Free-spin wins pile up in the WIN box; the balance is only credited when the round's
+          // completion card is closed (see collectRoundWin).
+          roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
+          setWinAmount(roundWinRef.current);
+          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
+        } else {
+          setWinAmount(result.winAmount);
+          // A spin that starts a free-spin round holds its own win too — it's credited with the
+          // round's total when the round's result is tapped away.
+          if (!(result.freeSpinsAwarded)) setBalance(result.balance);
+        }
 
         // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
         // waits on or depends on this succeeding.
@@ -171,8 +216,7 @@ export function RubberDuckGame() {
           betAmount: isFreeSpin ? 0 : stakeBet,
           winAmount: result.winAmount,
           reelSymbols: result.reels.map((symbol) => [symbol]),
-          balanceAfter: result.balance,
-          tier: result.tier,
+          balanceAfter,
         }).catch(() => {});
 
         if (result.evaluation.positionWins.length > 0) {
@@ -181,12 +225,7 @@ export function RubberDuckGame() {
           winEffectStartRef.current = Date.now();
         }
 
-        if (result.tier) {
-          sound.playCelebration(result.tier);
-          setCelebration({ tier: result.tier, winAmount: result.winAmount });
-        } else if (result.winAmount > 0) {
-          sound.playWinChime();
-        }
+        if (result.winAmount > 0) sound.playWinChime();
 
         if (isFreeSpin) {
           setFreeSpins((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
@@ -197,11 +236,16 @@ export function RubberDuckGame() {
             window.setTimeout(() => setRetriggerToast(false), RETRIGGER_TOAST_MS);
           }
           if (result.freeSpinRoundResult) {
-            setFreeSpinsSummary(result.freeSpinRoundResult);
+            setFreeSpinsSummary({ totalWin: roundWinRef.current, totalSpins: result.freeSpinRoundResult.totalSpins });
             setFreeSpins(null);
+            // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
+            setAutoplay(false);
           }
         } else if (result.freeSpinsAwarded) {
           sound.playFreeSpinsJingle();
+          // The round's total starts from the triggering spin's own (held) win.
+          roundWinRef.current = result.winAmount;
+          triggerWinRef.current = result.winAmount;
           setFreeSpinAward(result.freeSpinsAwarded);
           setFreeSpins({
             remaining: result.freeSpinsAwarded,
@@ -211,33 +255,55 @@ export function RubberDuckGame() {
           });
         }
       } catch (err) {
+        // The spin request itself failed — give the bet back.
+        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
-        if (isFreeSpin) setFreeSpins(null);
-        else setAutoplay(false);
+        if (isFreeSpin) {
+          // The round can't continue — still show (and credit) what it had won so far.
+          setFreeSpins(null);
+          setFreeSpinsSummary((prev) => prev ?? { totalWin: roundWinRef.current, totalSpins: 0 });
+        }
+        setAutoplay(false);
       } finally {
+        spinLockRef.current = false;
         setSpinning(false);
       }
     },
     [betAmount, betIndex, betLevels, freeSpins, setBalance]
   );
 
+  /** Closes the "Free Spins Complete" card and only now adds the round's total to the balance. */
+  const collectRoundWin = useCallback(() => {
+    const total = roundWinRef.current;
+    roundWinRef.current = 0;
+    setFreeSpinsSummary(null);
+    if (total > 0) {
+      sound.playWinChime();
+      setBalance(Math.round((balanceRef.current + total) * 100) / 100);
+    }
+  }, [setBalance]);
+
   const startManualSpin = useCallback(() => {
     sound.resumeAudio();
-    if (!sceneRef.current || spinning || freeSpins) return;
+    // The free-spins banner is up — SPIN starts the round, same as tapping the banner.
+    if (freeSpinAward !== null) {
+      setFreeSpinStartRequested(true);
+      return;
+    }
+    if (!sceneRef.current || spinning || freeSpins || freeSpinsSummary) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       setAutoplay(false);
       return;
     }
     setError(null);
-    setFreeSpinsSummary(null);
     runSpin(false);
-  }, [betAmount, freeSpins, runSpin, spinning, user]);
+  }, [betAmount, freeSpins, freeSpinAward, freeSpinsSummary, runSpin, spinning, user]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || celebration || showInfo) return;
+    if (!autoplay || spinning || !ready || freeSpins || freeSpinsSummary || showInfo) return;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -248,14 +314,14 @@ export function RubberDuckGame() {
       runSpin(false);
     }, AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, celebration, showInfo, user, betAmount, runSpin]);
+  }, [autoplay, spinning, ready, freeSpins, freeSpinsSummary, showInfo, user, betAmount, runSpin]);
 
   useEffect(() => {
-    if (!freeSpins || spinning || !ready || celebration || freeSpinAward !== null || showInfo) return;
+    if (!freeSpins || spinning || !ready || freeSpinAward !== null || showInfo) return;
     if (freeSpins.remaining <= 0) return; // waiting on runSpin's own freeSpinRoundResult handling
     const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeSpins, spinning, ready, celebration, freeSpinAward, showInfo, runSpin]);
+  }, [freeSpins, spinning, ready, freeSpinAward, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     if (freeSpins || autoplay) return;
@@ -264,7 +330,9 @@ export function RubberDuckGame() {
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
-  const spinDisabled = !ready || spinning || inFreeSpins;
+  // While the free-spins banner is up SPIN is live again — pressing it starts the round.
+  const spinDisabled =
+    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null);
 
   return (
     <>
@@ -310,21 +378,39 @@ export function RubberDuckGame() {
             </div>
           )}
 
+          {/* Free-spins completion card — tap anywhere to continue; only then is the total credited. */}
           {freeSpinsSummary && (
-            <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-4 border-sky-400 bg-black/90 px-12 py-8 text-center">
-              <div className="text-3xl font-black text-sky-300 uppercase tracking-wide">Free Spins Complete</div>
-              <div className="mt-2 text-xl text-white/80">{freeSpinsSummary.totalSpins} spins played</div>
-              <div className="mt-4 text-5xl font-black text-lime-300">{freeSpinsSummary.totalWin.toFixed(2)}</div>
-              <button
-                className="mt-6 rounded-full bg-sky-500 px-8 py-2 font-bold text-black"
-                onClick={() => setFreeSpinsSummary(null)}
-              >
-                Continue
-              </button>
+            <div
+              className="absolute inset-0 z-40 cursor-pointer select-none bg-black/50"
+              onClick={collectRoundWin}
+              role="button"
+              tabIndex={0}
+              aria-label="Free Spins Complete - tap to continue"
+            >
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-4 border-sky-400 bg-black/90 px-12 py-8 text-center">
+                <div className="text-3xl font-black text-sky-300 uppercase tracking-wide">Free Spins Complete</div>
+                {freeSpinsSummary.totalSpins > 0 && (
+                  <div className="mt-2 text-xl text-white/80">{freeSpinsSummary.totalSpins} spins played</div>
+                )}
+                <div className="mt-4 text-5xl font-black text-lime-300">{freeSpinsSummary.totalWin.toFixed(2)}</div>
+                <div className="mt-6 rounded-full bg-sky-500 px-8 py-2 font-bold text-black">TAP TO CONTINUE</div>
+              </div>
             </div>
           )}
 
-          <div className="absolute bottom-0 z-10 flex w-full items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-b from-neutral-800 via-neutral-900 to-black px-4 py-2.5">
+          {freeSpinAward !== null && (
+            <FreeSpinCelebration
+              count={freeSpinAward}
+              startRequested={freeSpinStartRequested}
+              onDismiss={() => {
+                setFreeSpinAward(null);
+                setFreeSpinStartRequested(false);
+              }}
+            />
+          )}
+
+          {/* Raised above the free-spins banner while it's up so SPIN can start the round. */}
+          <div className={`absolute bottom-0 ${freeSpinAward !== null ? "z-40" : "z-10"} flex w-full items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-b from-neutral-800 via-neutral-900 to-black px-4 py-2.5`}>
             <div className="flex items-center gap-3">
               <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-[60px] w-[60px]">
                 <InfoIcon />
@@ -402,18 +488,13 @@ export function RubberDuckGame() {
         </div>
       </div>
 
-      {celebration && (
-        <WinCelebration tier={celebration.tier} winAmount={celebration.winAmount} onDismiss={() => setCelebration(null)} />
-      )}
-
-      {freeSpinAward !== null && <FreeSpinCelebration count={freeSpinAward} onDismiss={() => setFreeSpinAward(null)} />}
 
       {showInfo && config && <InfoScreen config={config} bet={betAmount} onClose={() => setShowInfo(false)} />}
 
       {showLoadingScreen && (
         <LoadingScreen
           title="Rubber Duck"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {

@@ -1,18 +1,23 @@
-import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
+import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties, lazy, Suspense, memo } from "react";
+import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { VegasHitsScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/VegasHitsScene";
-import { getVegasHitsConfig, spinRequest, logSpinResult, VegasHitsConfigResponse } from "./api";
+import { VegasHitsScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT } from "./pixi/VegasHitsScene";
+import { getVegasHitsConfig, spinRequest, logSpinResult, VegasHitsConfigResponse, syncVegasHitsRtpConfigFromServer } from "./api";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GAME_EXIT_PATH } from "../shared/gameExit";
 
+// Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
+const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-const BG_URL = "/symbols/vegasHit/bg.gif";
+const IDLE_MAX_FPS = 30;
+const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
+const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 const REEL_SPIN_SOUND_URL = "/Sound/mixkit-arcade-slot-machine-wheel-1933.wav";
 const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
@@ -35,11 +40,16 @@ type Banner = { kind: "bigWin"; winAmount: number } | { kind: "freeSpins"; freeS
 
 export function VegasHitsGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance — runSpin reads it at spin start instead of a possibly stale closure.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<VegasHitsScene | null>(null);
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<VegasHitsConfigResponse | null>(null);
@@ -65,6 +75,11 @@ export function VegasHitsGame() {
   const winHighlightActiveRef = useRef(false);
   const winHighlightStartRef = useRef(0);
 
+  const handleLoadingDone = useCallback(() => {
+    setShowLoadingScreen(false);
+    sound.startStreamingMusic(BG_MUSIC_URL);
+  }, []);
+
   const [freeGames, setFreeGames] = useState<{
     remaining: number;
     total: number;
@@ -77,7 +92,22 @@ export function VegasHitsGame() {
   const totalBet = betLevel;
   const inFreeGames = freeGames !== null;
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncVegasHitsRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getVegasHitsConfig()
       .then((c) => {
         setConfig(c);
@@ -86,7 +116,7 @@ export function VegasHitsGame() {
       .catch(() => {
         /* fall back to defaults already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   // Waits for config (the reel needs its symbolWeights before it can build its cosmetic filler
   // — see pixi/Reel.ts) before creating the Pixi app/scene.
@@ -98,9 +128,11 @@ export function VegasHitsGame() {
 
     app
       .init({
-        width: CANVAS_WIDTH,
-        height: CANVAS_HEIGHT,
+        // Only the reel area (see VIEW_* in VegasHitsScene) — the rest of the screen is DOM.
+        width: VIEW_WIDTH,
+        height: VIEW_HEIGHT,
         ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -110,6 +142,9 @@ export function VegasHitsGame() {
           return;
         }
         appRef.current = app;
+        app.ticker.maxFPS = IDLE_MAX_FPS;
+        // Pin the cropped canvas over the reel area of the full-size host.
+        Object.assign(app.canvas.style, { position: "absolute", left: `${VIEW_LEFT}px`, top: `${VIEW_TOP}px` });
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await VegasHitsScene.create(app, config.symbolWeights);
@@ -158,6 +193,22 @@ export function VegasHitsGame() {
     setInitRetryKey((k) => k + 1);
   }, []);
 
+  // Keep the canvas's backing resolution matched to its on-screen size: it's 1920x1080 in design
+  // space but CSS-scaled by fitScale, so on most screens a full-size backing buffer is mostly
+  // pixels the browser throws away. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale);
+      if (Math.abs(app.renderer.resolution - resolution) > 0.05) {
+        app.renderer.resize(VIEW_WIDTH, VIEW_HEIGHT, resolution);
+      }
+    }, 150);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
+
   /** Classic auto-stop spin: the server decides the whole grid + result in one call, the reels
    * play a fixed-duration landing animation on it (see pixi/VegasHitsScene.spin), same shape as
    * 7 Crystal Clover's runSpin. `isFreeSpin` plays one spin of an already-active Free Games
@@ -174,7 +225,14 @@ export function VegasHitsGame() {
 
       setError(null);
       setSpinning(true);
-      setWinAmount(0);
+
+      // The bet leaves the balance the moment the spin starts (free spins cost nothing); the win
+      // is added back once the reels land (result.balance = balanceBefore - bet + win).
+      const spinBetLevel = isFreeSpin ? betLevels[freeGames?.lockedBetIndex ?? betIndex] : betLevel;
+      const balanceBefore = balanceRef.current;
+      /** Set once the spin result is in — after that a failure must not refund the bet. */
+      let spinResolved = false;
+      if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBetLevel) * 100) / 100);
 
       // A previous spin's win highlight must stay visible for at least
       // WIN_HIGHLIGHT_MIN_DISPLAY_MS before this new spin clears it, even if the player hits
@@ -184,11 +242,18 @@ export function VegasHitsGame() {
         if (remaining > 0) await new Promise((r) => window.setTimeout(r, remaining));
         winHighlightActiveRef.current = false;
       }
-      if (!sceneRef.current) return;
+      if (!sceneRef.current) {
+        if (!isFreeSpin) setBalance(balanceBefore);
+        setSpinning(false);
+        return;
+      }
+      // The last win stays in the WIN box until the new spin's reels actually start.
+      setWinAmount(0);
+      if (appRef.current) appRef.current.ticker.maxFPS = 60;
 
       try {
-        const spinBetLevel = isFreeSpin ? betLevels[freeGames?.lockedBetIndex ?? betIndex] : betLevel;
-        const result = await spinRequest(spinBetLevel, isFreeSpin, user?.balance ?? 0, FORCE_FREE_GAMES && !isFreeSpin);
+        const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore, FORCE_FREE_GAMES && !isFreeSpin);
+        spinResolved = true;
         sound.startReelSpinLoop(REEL_SPIN_SOUND_URL);
         await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
         sound.stopReelSpinLoop();
@@ -204,7 +269,7 @@ export function VegasHitsGame() {
           reelSymbols: result.grid,
           balanceAfter: result.balance,
           tier: result.tier,
-        }).catch(() => {});
+        }).catch(() => { });
 
         if (result.evaluation.winningPositions.length > 0) {
           sceneRef.current.showWinHighlights(result.evaluation.winningPositions);
@@ -256,9 +321,12 @@ export function VegasHitsGame() {
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
         setAutoplay(false);
+        // The spin request itself failed — give the bet back.
+        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
         if (isFreeSpin) setFreeGames(null);
       } finally {
         setSpinning(false);
+        if (appRef.current) appRef.current.ticker.maxFPS = IDLE_MAX_FPS;
       }
     },
     [betIndex, betLevel, betLevels, freeGames, spinning, totalBet, turbo, user, setBalance]
@@ -268,7 +336,12 @@ export function VegasHitsGame() {
   // Never fires while a Free Games round is active (that round drives its own spins below).
   useEffect(() => {
     if (!autoplay || spinning || !ready || inFreeGames || banners.length > 0) return;
-    const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
+    // Let a win stay on screen (highlight + WIN box) for its full minimum time before the next
+    // autoplay spin clears it.
+    const highlightLeft = winHighlightActiveRef.current
+      ? WIN_HIGHLIGHT_MIN_DISPLAY_MS - (Date.now() - winHighlightStartRef.current)
+      : 0;
+    const id = window.setTimeout(() => runSpin(false), Math.max(AUTOPLAY_GAP_MS, highlightLeft));
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, inFreeGames, banners.length, runSpin]);
 
@@ -308,10 +381,17 @@ export function VegasHitsGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="vegas-hits" />
 
-          <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+          {/* Animated cabinet background — isolated in CabinetBackground so frame ticks don't re-render the game */}
+          <CabinetBackground />
 
-          <div className="absolute top-0 z-10 w-full flex items-center justify-between px-14 py-8">
-            <GameHomeButton size={88} />
+          <div className="absolute top-0 z-10 w-full flex items-center justify-between px-14 py-1">
+            <Link
+              to={GAME_EXIT_PATH}
+              className="flex bg-white h-[88px] w-[100px] items-center justify-center rounded-xl border-4 border-black text-black font-bold hover:bg-white"
+              aria-label="Home"
+            >
+              <HomeIcon size={46} />
+            </Link>
             {inFreeGames && (
               <div className="flex items-center gap-4 rounded-full bg-black/80 border-2 border-red-500 px-6 py-2 text-red-300 font-black text-2xl tracking-wide">
                 <span>FREE GAMES</span>
@@ -325,7 +405,7 @@ export function VegasHitsGame() {
           {showPaytable && config && <InfoScreen config={config} onClose={() => setShowPaytable(false)} />}
 
           <div className="relative mt-1 overflow-hidden rounded-lg">
-            <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+            <div ref={canvasHostRef} className="relative mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
             {!ready && (
               <div className="absolute inset-0 flex items-center justify-center text-red-300/70">Loading reels...</div>
             )}
@@ -337,86 +417,37 @@ export function VegasHitsGame() {
             </div>
           )}
 
-          <div className="absolute bottom-0 z-10 flex w-full items-center justify-between gap-3 border-t border-white/10 bg-gradient-to-b from-neutral-800 via-neutral-900 to-black px-4 py-5">
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col gap-3">
-                <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-[60px] w-[60px]">
-                  <InfoIcon />
-                </CtrlButton>
-                <CtrlButton
-                  onClick={() => {
-                    sound.resumeAudio();
-                    setMuted(sound.toggleMuted());
-                  }}
-                  active={muted}
-                  ariaLabel={muted ? "Unmute" : "Mute"}
-                  className="h-[60px] w-[60px]"
-                >
-                  <SoundIcon muted={muted} />
-                </CtrlButton>
-              </div>
-              <div className="flex flex-col leading-tight">
-                <span className="text-md font-bold uppercase tracking-wide text-white/80">Credit</span>
-                <span className="text-3xl font-bold text-white">{(user?.balance ?? 0).toFixed(2)}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <CtrlButton onClick={() => changeBet(-1)} disabled={betIndex === 0 || inFreeGames} ariaLabel="Decrease bet" className="h-[60px] w-[65px]">
-                <TriangleIcon direction="left" />
-              </CtrlButton>
-              <div className="flex flex-col items-center leading-tight">
-                <span className="text-md font-bold uppercase tracking-wide text-red-400">Bet</span>
-                <span className="text-3xl font-bold text-white">{totalBet.toFixed(2)}</span>
-              </div>
-              <CtrlButton
-                onClick={() => changeBet(1)}
-                disabled={betIndex === betLevels.length - 1 || inFreeGames}
-                ariaLabel="Increase bet"
-                className="h-[60px] w-[65px]"
-              >
-                <TriangleIcon direction="right" />
-              </CtrlButton>
-            </div>
-
-            <div className="flex min-w-[220px] flex-1 max-w-sm items-center justify-center gap-2 rounded-lg border border-black bg-black/70 py-2 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]">
-              <span className="text-lg font-bold uppercase tracking-wide text-white">Win</span>
-              <span className="text-5xl font-black text-red-400">{winAmount.toFixed(2)}</span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <CtrlButton onClick={() => setTurbo((v) => !v)} active={turbo} ariaLabel="Turbo spin" className="h-[80px] w-[85px]">
-                <TurboIcon size={46} />
-              </CtrlButton>
-
-              <button
-                onClick={() => {
+          <div className="absolute bottom-0 z-10 w-full">
+            {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
+            <Suspense fallback={<div className="aspect-[1878/180] w-full bg-[#410117]" />}>
+              <GameController3rd
+                betAmount={totalBet}
+                credit={user?.balance ?? 0}
+                onBetDecrease={() => changeBet(-1)}
+                onBetIncrease={() => changeBet(1)}
+                betDecreaseDisabled={betIndex === 0 || inFreeGames}
+                betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeGames}
+                turbo={turbo}
+                onToggleTurbo={() => setTurbo((v) => !v)}
+                win={winAmount}
+                spinning={spinning}
+                spinDisabled={!ready || spinning || inFreeGames}
+                onSpin={() => runSpin(false)}
+                auto={autoplay}
+                autoDisabled={inFreeGames}
+                onToggleAuto={() => {
+                  if (inFreeGames) return;
                   sound.resumeAudio();
                   setAutoplay((v) => !v);
                 }}
-                disabled={inFreeGames}
-                aria-label="Autoplay"
-                className={`relative flex h-[120px] w-[140px] items-center justify-center rounded-2xl text-xl border font-black tracking-wide transition-all duration-150 ease-out active:translate-y-[2px] disabled:opacity-40 disabled:active:translate-y-0 ${
-                  autoplay
-                    ? "border-red-400 bg-red-500/25 text-red-200 shadow-[0_0_16px_rgba(239,68,68,0.55)]"
-                    : "border-white/20 bg-white/[0.06] text-white/80 hover:border-red-300/50 hover:bg-white/[0.1]"
-                }`}
-              >
-                AUTO
-              </button>
-
-              <button
-                onClick={() => runSpin(false)}
-                disabled={!ready || spinning || inFreeGames}
-                className="relative flex h-[145px] w-[200px] items-center justify-center rounded-3xl border-2 border-red-950 bg-gradient-to-b from-orange-400 via-red-500 to-red-700 text-6xl font-black italic tracking-wide text-white transition-transform duration-100 ease-out active:translate-y-[3px] disabled:opacity-50 disabled:active:translate-y-0"
-                style={{
-                  boxShadow: "0 5px 0 #7f1d1d, 0 9px 14px rgba(0,0,0,0.55), inset 0 2px 2px rgba(255,255,255,0.6), inset 0 -5px 8px rgba(0,0,0,0.3)",
+                onInfo={() => setShowPaytable((v) => !v)}
+                muted={muted}
+                onToggleMute={() => {
+                  sound.resumeAudio();
+                  setMuted(sound.toggleMuted());
                 }}
-              >
-                <span className="pointer-events-none absolute inset-x-[0] top-0 h-[50%] rounded-full bg-white/40" style={{ filter: "blur(3px)" }} />
-                {spinning ? "..." : "SPIN"}
-              </button>
-            </div>
+              />
+            </Suspense>
           </div>
         </div>
       </div>
@@ -428,27 +459,62 @@ export function VegasHitsGame() {
       {showLoadingScreen && (
         <LoadingScreen
           title="Vegas Hits"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
-          onDone={() => {
-            setShowLoadingScreen(false);
-            sound.startBackgroundMusic(BG_MUSIC_URL);
-          }}
+          onDone={handleLoadingDone}
         />
       )}
     </>
   );
 }
 
+/** The cabinet's 2-frame flicker: ONE <img> whose src swaps between the frames, instead of two
+ * stacked full-size layers (the hidden one still held its decoded pixels on the GPU). Both frames
+ * are decoded up front so a swap never flashes. */
+const CabinetBackground = memo(function CabinetBackground() {
+  const [frame, setFrame] = useState(0);
+
+  useEffect(() => {
+    const preload = [BG_FRAME_0_URL, BG_FRAME_1_URL].map((src) => {
+      const img = new Image();
+      img.src = src;
+      return img.decode().catch(() => {});
+    });
+    // `cancelled` matters: the preload finishes after an unmount (React Strict Mode mounts twice in
+    // dev), and a timer started then would never be cleared — two timers flipping the frame
+    // every 500ms cancel each other out and the background looks frozen.
+    let cancelled = false;
+    let timer = 0;
+    void Promise.all(preload).then(() => {
+      if (cancelled) return;
+      timer = window.setInterval(() => setFrame((f) => (f === 0 ? 1 : 0)), 500);
+    });
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  return (
+    <img
+      src={frame === 0 ? BG_FRAME_0_URL : BG_FRAME_1_URL}
+      alt=""
+      draggable={false}
+      className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+      style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
+    />
+  );
+});
+
 const SYMBOL_IMAGES: Record<string, string> = {
-  GREEN_7: "/symbols/vegasHit/Green7.png",
-  DOUBLE_GREEN_7: "/symbols/vegasHit/DoubleGreen7.png",
-  TRIPLE_GREEN_7: "/symbols/vegasHit/TripleGreen7.png",
-  RED_7: "/symbols/vegasHit/Red7.png",
-  BLUE_7: "/symbols/vegasHit/Blue7.png",
-  WILD: "/symbols/vegasHit/redHot.png",
-  BONUS: "/symbols/vegasHit/Bonus.png",
+  GREEN_7: "/symbols/vegasHit/Green7.webp",
+  DOUBLE_GREEN_7: "/symbols/vegasHit/DoubleGreen7.webp",
+  TRIPLE_GREEN_7: "/symbols/vegasHit/TripleGreen7.webp",
+  RED_7: "/symbols/vegasHit/Red7.webp",
+  BLUE_7: "/symbols/vegasHit/Blue7.webp",
+  WILD: "/symbols/vegasHit/redHot.webp",
+  BONUS: "/symbols/vegasHit/Bonus.webp",
 };
 
 // ------------------------------------------------------------------------------------------
@@ -715,13 +781,12 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
               {i > 0 && <div className={`mx-3 h-[3px] w-[70px] rounded-full ${i <= step ? "bg-amber-300" : "bg-white/15"}`} />}
               <button onClick={() => setStep(i)} className="flex items-center gap-3" aria-current={i === step ? "step" : undefined}>
                 <span
-                  className={`flex h-[44px] w-[44px] items-center justify-center rounded-full text-[20px] font-black transition-colors ${
-                    i === step
+                  className={`flex h-[44px] w-[44px] items-center justify-center rounded-full text-[20px] font-black transition-colors ${i === step
                       ? "bg-gradient-to-b from-yellow-200 to-amber-500 text-black shadow-[0_0_16px_rgba(251,191,36,.7)]"
                       : i < step
                         ? "bg-amber-500/40 text-amber-100"
                         : "bg-white/10 text-white/60"
-                  }`}
+                    }`}
                 >
                   {i + 1}
                 </span>
@@ -763,81 +828,12 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
   );
 }
 
-function CtrlButton({
-  onClick,
-  active = false,
-  disabled = false,
-  ariaLabel,
-  className = "",
-  children,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const ledge = active ? "#92400e" : "#0a0a0a";
+function HomeIcon({ size = 18 }: { size?: number }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-full border-2 bg-gradient-to-b transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${
-        active
-          ? "border-amber-800 from-amber-200 via-amber-400 to-amber-600"
-          : "border-black/70 from-white via-neutral-100 to-neutral-300"
-      } ${className}`}
-      style={{
-        boxShadow: `0 4px 0 ${ledge}, 0 7px 10px rgba(255, 255, 255, 0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`,
-      }}
-    >
-      <span className="pointer-events-none absolute inset-x-[16%] top-[9%] h-[36%] rounded-full bg-white/55" style={{ filter: "blur(2px)" }} />
-      {children}
-    </button>
-  );
-}
-
-function TriangleIcon({ direction }: { direction: "left" | "right" }) {
-  const points = direction === "left" ? "15,4 6,12 15,20" : "9,4 18,12 9,20";
-  return (
-    <svg width="36" height="36" viewBox="0 0 24 24">
-      <polygon points={points} fill="black" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-function InfoIcon() {
-  return (
-    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
-    </svg>
-  );
-}
-
-function TurboIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="black" stroke="none">
-      <polygon points="13,2 3,14 11,14 9,22 21,9 13,9" />
-    </svg>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
-  );
-}

@@ -4,8 +4,7 @@ import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CashMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CashMachineScene";
-import { getCashMachineConfig, spinRequest, logSpinResult, CashMachineConfigResponse } from "./api";
-import { WinCelebration, WinTierName } from "../shared/WinCelebration";
+import { getCashMachineConfig, spinRequest, logSpinResult, CashMachineConfigResponse, syncCashRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -33,6 +32,11 @@ function getActiveReelsForBet(bet: number): number {
 
 export function CashMachineGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
+  // a second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<CashMachineScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -48,7 +52,6 @@ export function CashMachineGame() {
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
-  const [celebration, setCelebration] = useState<{ tier: WinTierName; winAmount: number } | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -60,7 +63,22 @@ export function CashMachineGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncCashRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getCashMachineConfig()
       .then((c) => {
         setConfig(c);
@@ -69,7 +87,7 @@ export function CashMachineGame() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,7 +157,7 @@ export function CashMachineGame() {
 
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
-    if (!sceneRef.current || spinning) return;
+    if (!sceneRef.current || spinning || spinLockRef.current) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -158,8 +176,17 @@ export function CashMachineGame() {
     }
     if (!sceneRef.current) return;
 
+    // The bet leaves the balance the moment the spin starts; a win is added back once the reels
+    // land (result.balance = balanceBefore - bet + win, so a loss leaves it as already deducted).
+    spinLockRef.current = true;
+    const balanceBefore = balanceRef.current;
+    /** Set once the spin result is in — after that a failure must not refund the bet. */
+    let spinResolved = false;
+    setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
+
     try {
-      const result = await spinRequest(betAmount, user?.balance ?? 0);
+      const result = await spinRequest(betAmount, balanceBefore);
+      spinResolved = true;
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.symbols, result.activeReels, result.respunIndexes, () => sound.playReelStop());
       sound.stopReelSpinLoop();
@@ -173,7 +200,6 @@ export function CashMachineGame() {
         winAmount: result.winAmount,
         reelSymbols: [result.symbols],
         balanceAfter: result.balance,
-        tier: result.tier,
       }).catch(() => {});
 
       if (result.winAmount > 0) {
@@ -182,18 +208,16 @@ export function CashMachineGame() {
         winGlowStartRef.current = Date.now();
       }
 
-      if (result.tier) {
-        sound.playCelebration(result.tier);
-        setCelebration({ tier: result.tier, winAmount: result.winAmount });
-      } else if (result.winAmount > 0) {
-        sound.playWinChime();
-      }
+      if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
+      // The spin request itself failed — give the bet back.
+      if (!spinResolved) setBalance(balanceBefore);
       sound.stopReelSpinLoop();
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
       setAutoplay(false);
     } finally {
+      spinLockRef.current = false;
       setSpinning(false);
     }
   }, [betAmount, spinning, user, setBalance]);
@@ -359,18 +383,11 @@ export function CashMachineGame() {
 
     {showInfo && config && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
 
-    {celebration && (
-      <WinCelebration
-        tier={celebration.tier}
-        winAmount={celebration.winAmount}
-        onDismiss={() => setCelebration(null)}
-      />
-    )}
 
     {showLoadingScreen && (
       <LoadingScreen
         title="Cash Machine"
-        ready={ready}
+        ready={ready && rtpReady}
         error={initError}
         onRetry={retryInit}
         onDone={() => {

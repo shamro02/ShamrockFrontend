@@ -4,10 +4,9 @@
  * balance is updated through AuthContext. Same function names as the old network calls, so
  * SuperKenoBallsGame.tsx barely changed.
  */
-import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw, type WinTierName } from "../shared/keno";
+import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw } from "../shared/keno";
 import { superKenoBallsMeta } from "./meta";
 
-export type { WinTierName };
 
 export interface SuperKenoBallsConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
@@ -28,7 +27,6 @@ export interface SuperKenoBallsSpinResponse {
   bonusHit: boolean;
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
 }
 
@@ -66,7 +64,6 @@ export async function spinSuperKenoBalls(
     bonusHit: r.bonusHit,
     multiplier: r.multiplier,
     winAmount: r.winAmount,
-    tier: r.tier,
     balance: r.balance,
   };
 }

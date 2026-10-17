@@ -1,24 +1,19 @@
-import { useState } from "react";
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
 import {
   Mega10xPayRtpConfig,
   TierKey,
-  WinTierName,
   DEFAULT_MEGA10X_TARGET_RTP_PERCENT,
   computeMega10xRtpPercent,
   getMega10xDefaultConfig,
   getMega10xRtpConfig,
   rescaleMega10xTiers,
   setMega10xRtpConfig,
+  saveMega10xRtpConfigToServer,
+  syncMega10xRtpConfigFromServer,
 } from "../games/Mega10XPay/api";
-
-const CELEBRATION_OPTIONS: { value: WinTierName | null; label: string }[] = [
-  { value: null, label: "Simple Win (no overlay)" },
-  { value: "BIG WIN", label: "Big Win" },
-  { value: "MEGA WIN", label: "Mega Win" },
-  { value: "JACKPOT", label: "Jackpot" },
-];
 
 const TIER_LABELS: Record<TierKey, string> = {
   loss: "Loss",
@@ -73,6 +68,25 @@ function inputClass(invalid = false): string {
  */
 export function AdminMega10XPayRtpPage() {
   const [config, setConfig] = useState<Mega10xPayRtpConfig>(() => getMega10xRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncMega10xRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getMega10xRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [savedOk, setSavedOk] = useState(false);
 
   const computedRtp = computeMega10xRtpPercent(config);
@@ -89,14 +103,9 @@ export function AdminMega10XPayRtpPage() {
     }));
   }
 
-  function updateCelebration(key: TierKey, value: WinTierName | null) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, celebrationMap: { ...prev.celebrationMap, [key]: value } }));
-  }
-
   // Same mechanism as every other dedicated page's setTargetRtp — rescales every winning tier's
   // frequency proportionally so the config is instantly valid again at the new target; payout
-  // multipliers and the celebration map are untouched.
+  // multipliers are untouched.
   function setTargetRtp(newTarget: number) {
     setSavedOk(false);
     const oldRtp = computeMega10xRtpPercent(config);
@@ -108,8 +117,20 @@ export function AdminMega10XPayRtpPage() {
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!isValid) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveMega10xRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setMega10xRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -125,7 +146,7 @@ export function AdminMega10XPayRtpPage() {
       <AdminPageHeader
         title="Mega 10X Pay RTP"
         gameSlugs={["mega-10x-pay"]}
-        description="Mega 10X Pay is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player\'s Mega 10X Pay loads this config each time the game opens. Spins still resolve in the player\'s browser."
       />
 
       <div className="max-w-4xl space-y-5">
@@ -135,8 +156,9 @@ export function AdminMega10XPayRtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
@@ -165,7 +187,6 @@ export function AdminMega10XPayRtpPage() {
                 <th className="px-3 py-2">Outcome</th>
                 <th className="px-3 py-2">Frequency %</th>
                 <th className="px-3 py-2">Payout (x bet)</th>
-                <th className="px-3 py-2">Celebration</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -187,28 +208,12 @@ export function AdminMega10XPayRtpPage() {
                     ) : (
                       <input
                         type="number"
-                        step="0.01"
+                        step="1"
+                min="0"
                         value={tier.payoutMultiplier}
-                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                         className={inputClass()}
                       />
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    {tier.key === "loss" ? (
-                      <span className="text-slate-400">—</span>
-                    ) : (
-                      <select
-                        value={config.celebrationMap[tier.key] ?? ""}
-                        onChange={(e) => updateCelebration(tier.key, (e.target.value || null) as WinTierName | null)}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                      >
-                        {CELEBRATION_OPTIONS.map((opt) => (
-                          <option key={opt.label} value={opt.value ?? ""}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
                     )}
                   </td>
                 </tr>
@@ -219,11 +224,11 @@ export function AdminMega10XPayRtpPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -231,7 +236,10 @@ export function AdminMega10XPayRtpPage() {
           >
             Reset to default ({DEFAULT_MEGA10X_TARGET_RTP_PERCENT}%)
           </button>
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

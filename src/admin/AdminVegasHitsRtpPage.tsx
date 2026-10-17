@@ -1,3 +1,4 @@
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
@@ -11,7 +12,9 @@ import {
   getVegasHitsDefaultConfig,
   getVegasHitsRtpConfig,
   setVegasHitsRtpConfig,
-  solveVegasHitsPays,
+  solveVegasHitsWeights,
+  saveVegasHitsRtpConfigToServer,
+  syncVegasHitsRtpConfigFromServer,
 } from "../games/VegasHits/api";
 
 const TIER_LABELS: Record<TierKey, string> = {
@@ -25,13 +28,13 @@ const TIER_LABELS: Record<TierKey, string> = {
 };
 
 const TIER_IMAGES: Record<TierKey, string[]> = {
-  GREEN_7: ["/symbols/vegasHit/Green7.png"],
-  DOUBLE_GREEN_7: ["/symbols/vegasHit/DoubleGreen7.png"],
-  TRIPLE_GREEN_7: ["/symbols/vegasHit/TripleGreen7.png"],
-  RED_7: ["/symbols/vegasHit/Red7.png"],
-  BLUE_7: ["/symbols/vegasHit/Blue7.png"],
-  WILD: ["/symbols/vegasHit/redHot.png"],
-  BONUS: ["/symbols/vegasHit/Bonus.png"],
+  GREEN_7: ["/symbols/vegasHit/Green7.webp"],
+  DOUBLE_GREEN_7: ["/symbols/vegasHit/DoubleGreen7.webp"],
+  TRIPLE_GREEN_7: ["/symbols/vegasHit/TripleGreen7.webp"],
+  RED_7: ["/symbols/vegasHit/Red7.webp"],
+  BLUE_7: ["/symbols/vegasHit/Blue7.webp"],
+  WILD: ["/symbols/vegasHit/redHot.webp"],
+  BONUS: ["/symbols/vegasHit/Bonus.webp"],
 };
 
 /** Every pay is stored relative to the game's internal LINE_COST (see games/VegasHits/api.ts),
@@ -76,6 +79,26 @@ type Run = { kind: "solve" | "measure"; fraction: number };
  */
 export function AdminVegasHitsRtpPage() {
   const [config, setConfig] = useState<VegasHitsRtpConfig>(() => getVegasHitsRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncVegasHitsRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getVegasHitsRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      if (changed) void measure(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [stats, setStats] = useState<VegasHitsStats | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [savedOk, setSavedOk] = useState(false);
@@ -102,7 +125,7 @@ export function AdminVegasHitsRtpPage() {
     const id = ++runId.current;
     setSavedOk(false);
     setRun({ kind: "solve", fraction: 0 });
-    const result = await solveVegasHitsPays(config, config.targetRtpPercent, (fraction) => {
+    const result = await solveVegasHitsWeights(config, config.targetRtpPercent, (fraction) => {
       if (runId.current === id) setRun({ kind: "solve", fraction });
     });
     if (runId.current !== id) return;
@@ -133,13 +156,20 @@ export function AdminVegasHitsRtpPage() {
     edit((prev) => ({ ...prev, tiers: prev.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)) }));
   }
 
-  function updateThreshold(field: keyof VegasHitsRtpConfig["amountThresholds"], value: number) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, [field]: value } }));
-  }
-
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!isValid) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveVegasHitsRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setVegasHitsRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -154,7 +184,7 @@ export function AdminVegasHitsRtpPage() {
       <AdminPageHeader
         title="Vegas Hits RTP"
         gameSlugs={["vegas-hits"]}
-        description="Vegas Hits is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player\'s Vegas Hits loads this config each time the game opens. Spins still resolve in the player\'s browser."
       />
 
       <div className="max-w-4xl space-y-5">
@@ -164,10 +194,11 @@ export function AdminVegasHitsRtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
               onChange={(e) => {
                 setSavedOk(false);
-                setConfig((prev) => ({ ...prev, targetRtpPercent: Number(e.target.value) }));
+                setConfig((prev) => ({ ...prev, targetRtpPercent: Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)) }));
               }}
               disabled={run !== null}
               className={inputClass(stats !== null && !rtpValid)}
@@ -257,9 +288,10 @@ export function AdminVegasHitsRtpPage() {
                     ) : (
                       <input
                         type="number"
-                        step="0.01"
+                        step="1"
+                min="0"
                         value={toX(tier.payoutMultiplier)}
-                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: fromX(Number(e.target.value)) })}
+                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: fromX(parseWholeX(e.target.value)) })}
                         className={inputClass()}
                       />
                     )}
@@ -284,9 +316,10 @@ export function AdminVegasHitsRtpPage() {
                 <label className="block text-xs text-slate-500">{label} (x bet)</label>
                 <input
                   type="number"
-                  step="0.01"
+                  step="1"
+                min="0"
                   value={toX(config.wildRules[key])}
-                  onChange={(e) => edit((prev) => ({ ...prev, wildRules: { ...prev.wildRules, [key]: fromX(Number(e.target.value)) } }))}
+                  onChange={(e) => edit((prev) => ({ ...prev, wildRules: { ...prev.wildRules, [key]: fromX(parseWholeX(e.target.value)) } }))}
                   className={`${inputClass()} mt-1 w-32`}
                 />
               </div>
@@ -296,9 +329,10 @@ export function AdminVegasHitsRtpPage() {
                 <label className="block text-xs text-slate-500">{label}</label>
                 <input
                   type="number"
-                  step="0.1"
+                  step="1"
+                min="0"
                   value={config.wildRules[key]}
-                  onChange={(e) => edit((prev) => ({ ...prev, wildRules: { ...prev.wildRules, [key]: Number(e.target.value) } }))}
+                  onChange={(e) => edit((prev) => ({ ...prev, wildRules: { ...prev.wildRules, [key]: Math.max(1, Math.round(Number(e.target.value))) } }))}
                   className={`${inputClass()} mt-1 w-32`}
                 />
               </div>
@@ -326,39 +360,14 @@ export function AdminVegasHitsRtpPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">Celebration thresholds</div>
-          <p className="mt-1 text-xs text-slate-500">
-            Cosmetic only — these are the win sizes (x total bet) that decide which celebration overlay a spin shows.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["bigWinMin", "Big Win min (x bet)"],
-                ["megaWinMin", "Mega Win min (x bet)"],
-                ["jackpotMin", "Jackpot min (x bet)"],
-              ] as const
-            ).map(([field, label]) => (
-              <div key={field}>
-                <label className="block text-xs text-slate-500">{label}</label>
-                <input
-                  type="number"
-                  value={config.amountThresholds[field]}
-                  onChange={(e) => updateThreshold(field, Number(e.target.value))}
-                  className={`${inputClass()} mt-1 w-full`}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -370,7 +379,10 @@ export function AdminVegasHitsRtpPage() {
           {!isValid && run === null && (
             <span className="text-xs text-slate-500">Save unlocks when the measured RTP is on target.</span>
           )}
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

@@ -70,12 +70,12 @@ export function KenoInfoPopup({
             ].map(([n, title, text]) => (
               <InfoCard key={n} className="flex flex-col items-center text-center">
                 <span
-                  className="mb-2 flex h-[44px] w-[44px] items-center justify-center rounded-full text-[22px] font-black text-black"
+                  className="mb-2 flex h-[44px] w-[44px] items-center justify-center rounded-full text-[17px] sm:text-[22px] font-black text-black"
                   style={{ background: theme.titleGradient }}
                 >
                   {n}
                 </span>
-                <InfoGradient className="text-[22px]">{title}</InfoGradient>
+                <InfoGradient className="text-[17px] sm:text-[22px]">{title}</InfoGradient>
                 <span className="mt-1">{text}</span>
               </InfoCard>
             ))}
@@ -129,23 +129,23 @@ export function KenoInfoPopup({
             <table className="w-full text-[16px]">
               <thead>
                 <tr className="text-left text-[13px] uppercase tracking-wide" style={{ color: theme.accent }}>
-                  <th className="px-4 py-2">Hits</th>
-                  <th className="px-4 py-2 text-right">Pays</th>
-                  {bonusMultiplier !== undefined && <th className="px-4 py-2 text-right">With Bonus Ball</th>}
+                  <th className="px-2 sm:px-4 py-2">Hits</th>
+                  <th className="px-2 sm:px-4 py-2 text-right">Pays</th>
+                  {bonusMultiplier !== undefined && <th className="px-2 sm:px-4 py-2 text-right">With Bonus Ball</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.hits} className="border-t border-white/10">
-                    <td className="px-4 py-2 font-bold">
+                    <td className="px-2 sm:px-4 py-2 font-bold">
                       {r.hits} of {spots}
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-2 sm:px-4 py-2 text-right">
                       <InfoMoney>{fmtMoney(r.mult * bet)}</InfoMoney>
                       <span className="ml-2 text-[12px] text-white/50">{r.mult}x</span>
                     </td>
                     {bonusMultiplier !== undefined && (
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-2 sm:px-4 py-2 text-right">
                         <b className="tabular-nums text-amber-300">{fmtMoney(r.mult * bonusMultiplier * bet)}</b>
                       </td>
                     )}
@@ -166,14 +166,14 @@ export function KenoInfoPopup({
       title: "THE BONUS BALL",
       body: (
         <div className="flex flex-col items-center gap-5">
-          <div className="flex flex-wrap items-center justify-center gap-4 rounded-2xl border-2 px-6 py-3" style={{ borderColor: theme.accent }}>
+          <div className="flex flex-wrap items-center justify-center gap-4 rounded-2xl border-2 px-2 sm:px-6 py-3" style={{ borderColor: theme.accent }}>
             <span
-              className="flex h-[84px] w-[84px] items-center justify-center rounded-full text-[30px] font-black text-black shadow-[0_0_24px_rgba(56,189,248,.6)]"
+              className="flex h-[84px] w-[84px] items-center justify-center rounded-full text-[21px] sm:text-[30px] font-black text-black shadow-[0_0_24px_rgba(56,189,248,.6)]"
               style={{ background: "radial-gradient(circle at 35% 30%, #fff 0%, #fde047 35%, #f59e0b 100%)" }}
             >
               {drawnCount}
             </span>
-            <InfoGradient className="text-[30px]">= {bonusMultiplier}× YOUR WIN</InfoGradient>
+            <InfoGradient className="text-[21px] sm:text-[30px]">= {bonusMultiplier}× YOUR WIN</InfoGradient>
           </div>
           <InfoList
             items={[

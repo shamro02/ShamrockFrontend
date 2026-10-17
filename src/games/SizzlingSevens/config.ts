@@ -91,6 +91,11 @@ export const BAR_FAMILY: SizzlingSymbol[] = ["BAR", "DOUBLE_BAR", "TRIPLE_BAR"];
  * all-identical BAR line still pays its own higher rate (evaluatePayline takes the max). */
 export const ANY_BAR_PAYOUT = 5;
 
+/** The 2 Seven symbols — a payline showing any mix of these (Wild substitutes in) pays the
+ * Any 3 Sevens rate, the Sevens' counterpart to ANY_BAR_PAYOUT. Default only; admin-editable. */
+export const SEVEN_FAMILY: SizzlingSymbol[] = ["RED_7", "BLUE_7"];
+export const ANY_SEVEN_PAYOUT = 0;
+
 /** wildMultiplier = WILD_MULTIPLIER_BASE ^ numberOfWilds (0 wilds = x1, 1 = x2, 2 = x4, 3 = x8),
  * applied when a Wild substitutes into an otherwise-normal winning line. */
 export const WILD_MULTIPLIER_BASE = 2;
@@ -100,7 +105,9 @@ export const WILD_MULTIPLIER_BASE = 2;
  * leading-Wild count; a run longer than the highest defined key (3) still uses that key's
  * payout. Only the 3-Wild figure is admin-editable (see the RTP admin tab); 1/2-Wild stay
  * fixed consolation amounts, not worth their own admin rows. */
-export const PURE_WILD_PAYOUT: Record<1 | 2 | 3, number> = { 1: 0.1163, 2: 0.4653, 3: 0.5678 };
+// Whole-number x of the bet (house rule, see shared/rtpRules.ts): 1 and 2 leading Wilds pay 1x
+// (30 line units); the 3-Wild default is the admin-editable WILD_2X row.
+export const PURE_WILD_PAYOUT: Record<1 | 2 | 3, number> = { 1: 30, 2: 30, 3: 120 };
 
 export const BONUS_TRIGGER_COUNT = 3;
 

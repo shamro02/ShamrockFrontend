@@ -12,7 +12,7 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { SlotSymbol, TierKey, WinRuleId, getShamrockRtpConfig } from "./api";
+import { SlotSymbol, WinRuleId, getFreeSpinMinWin, getRulePayout, getShamrockRtpConfig } from "./api";
 
 const ASSET_BASE = "/symbols/shamrockSpin";
 
@@ -47,8 +47,9 @@ const RULES: { id: WinRuleId; name: string; icons: SlotSymbol[] }[] = [
   { id: "ORANGE_SEVEN", name: "3 Orange 7s", icons: ["ORANGE_SEVEN", "ORANGE_SEVEN", "ORANGE_SEVEN"] },
   { id: "YELLOW_SEVEN", name: "3 Yellow 7s", icons: ["YELLOW_SEVEN", "YELLOW_SEVEN", "YELLOW_SEVEN"] },
   { id: "TRIPLE_BAR", name: "3 Triple Bars", icons: ["TRIPLE_BAR", "TRIPLE_BAR", "TRIPLE_BAR"] },
-  { id: "ANY_SEVENS", name: "Any 3 Sevens", icons: ["GREEN_SEVEN", "ORANGE_SEVEN", "YELLOW_SEVEN"] },
+  { id: "DOUBLE_BAR", name: "3 Double Bars", icons: ["DOUBLE_BAR", "DOUBLE_BAR", "DOUBLE_BAR"] },
   { id: "SINGLE_BAR", name: "3 Single Bars", icons: ["SINGLE_BAR", "SINGLE_BAR", "SINGLE_BAR"] },
+  { id: "ANY_SEVENS", name: "Any 3 Sevens", icons: ["GREEN_SEVEN", "ORANGE_SEVEN", "YELLOW_SEVEN"] },
   { id: "ANY_BARS", name: "Any 3 Bars", icons: ["SINGLE_BAR", "DOUBLE_BAR", "TRIPLE_BAR"] },
   { id: "TWO_WILDS", name: "2 Wilds + any", icons: ["SHAMROCK_WILD", "SHAMROCK_WILD"] },
   { id: "ONE_WILD", name: "1 Wild + any + any", icons: ["SHAMROCK_WILD"] },
@@ -57,15 +58,8 @@ const RULES: { id: WinRuleId; name: string; icons: SlotSymbol[] }[] = [
 export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; maxTotalFreeSpins: number; onClose: () => void }) {
   // Read fresh on open so the popup always reflects the admin's live RTP config.
   const [config] = useState(() => getShamrockRtpConfig());
-  const tierFor = (id: WinRuleId) => {
-    const key: TierKey | undefined = config.ruleTierMap[id];
-    return config.tiers.find((t) => t.key === key);
-  };
-  const basePay = (id: WinRuleId) => tierFor(id)?.payoutMultiplier ?? 0;
-  const freePay = (id: WinRuleId) => {
-    const t = tierFor(id);
-    return t?.freeSpinPayoutMultiplier ?? t?.payoutMultiplier ?? 0;
-  };
+  const basePay = (id: WinRuleId) => getRulePayout(config, id, false);
+  const freePay = (id: WinRuleId) => getRulePayout(config, id, true);
 
   const steps = [
     {
@@ -81,17 +75,17 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
             <table className="w-full text-[15px]">
               <thead>
                 <tr className="text-left text-[13px] uppercase tracking-wide" style={{ color: THEME.accent }}>
-                  <th className="px-4 py-2">Combination</th>
-                  <th className="px-4 py-2 text-right">Pays</th>
-                  <th className="px-4 py-2 text-right">Free spins</th>
+                  <th className="px-2 sm:px-4 py-2">Combination</th>
+                  <th className="px-2 sm:px-4 py-2 text-right">Pays</th>
+                  <th className="px-2 sm:px-4 py-2 text-right">Free spins</th>
                 </tr>
               </thead>
               <tbody>
                 {RULES.map((r) => (
                   <tr key={r.id} className="border-t border-white/10">
-                    <td className="px-4 py-2">
+                    <td className="px-2 sm:px-4 py-2">
                       <div className="flex flex-wrap items-center gap-3">
-                        <div className="flex w-[150px] flex-none items-center gap-1">
+                        <div className="flex w-[96px] sm:w-[150px] flex-none items-center gap-1">
                           {r.icons.map((s, i) => (
                             <InfoSymbol key={i} src={img(s)} alt={i === 0 ? r.name : ""} size={44} tile />
                           ))}
@@ -99,11 +93,11 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
                         <InfoGradient className="text-[16px]">{r.name}</InfoGradient>
                       </div>
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-2 sm:px-4 py-2 text-right">
                       <InfoMoney>{fmtMoney(basePay(r.id) * bet)}</InfoMoney>
                       <div className="text-[12px] text-white/50">{basePay(r.id)}x</div>
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-2 sm:px-4 py-2 text-right">
                       <b className="tabular-nums text-amber-300">{fmtMoney(freePay(r.id) * bet)}</b>
                       <div className="text-[12px] text-white/50">{freePay(r.id)}x</div>
                     </td>
@@ -128,7 +122,8 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
               <>
                 The <InfoAccent>Shamrock Spin</InfoAccent> symbol is <InfoAccent>wild</InfoAccent>.
               </>,
-              <>Wilds substitute for any Seven or BAR to complete a winning line.</>,
+              <>A single Wild substitutes for any Seven or BAR to complete a winning line.</>,
+              <>The plain Shamrock Spin wild never awards free spins — only the numbered Shamrocks (1-4) do.</>,
               <>
                 Wilds also pay on their own: 1 Wild on the line pays <InfoMoney>{basePay("ONE_WILD")}x</InfoMoney>, 2 Wilds pay{" "}
                 <InfoMoney>{basePay("TWO_WILDS")}x</InfoMoney>.
@@ -147,35 +142,43 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
       title: "FREE SPINS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 px-5 py-3" style={{ borderColor: THEME.accent }}>
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 px-2 sm:px-5 py-3" style={{ borderColor: THEME.accent }}>
             <InfoSymbol src={img("SHAMROCK_1")} alt="Shamrock 1" size={50} tile />
             <InfoSymbol src={img("SHAMROCK_2")} alt="Shamrock 2" size={50} tile />
             <InfoSymbol src={img("SHAMROCK_3")} alt="Shamrock 3" size={50} tile />
             <InfoSymbol src={img("SHAMROCK_4")} alt="Shamrock 4" size={50} tile />
-            <InfoGradient className="text-[24px]">FREE SPINS FEATURE</InfoGradient>
+            <InfoGradient className="text-[18px] sm:text-[24px]">FREE SPINS FEATURE</InfoGradient>
           </div>
           <InfoList
             items={[
               <>
-                <InfoAccent>Shamrock Spin</InfoAccent> images containing numbers <InfoAccent>1, 2, 3, or 4</InfoAccent> award Free Spins whenever they appear!
+                <InfoAccent>Shamrock Spin</InfoAccent> images containing numbers <InfoAccent>1, 2, 3, or 4</InfoAccent> award Free Spins when they land on the <InfoAccent>payline</InfoAccent>!
               </>,
               <>
                 Each numbered Shamrock Spin symbol awards free spins equal to its number (<InfoAccent>1, 2, 3, or 4</InfoAccent>).
               </>,
               <>
-                When multiple Shamrock Spin symbols land, their numbers are added together to award your total free spins.
+                When multiple Shamrock Spin symbols land on the payline, their numbers are added together to award your total free spins. Shamrocks above or below the payline don't count.
               </>,
               <>
                 Shamrock Spin symbols also act as <InfoAccent>Wilds</InfoAccent> and substitute for Sevens and BARs to complete winning lines!
               </>,
-              <>Free spins play automatically at your current bet and cost nothing.</>,
+              <>Tap the screen or SPIN to start the free spins — they then play automatically at your current bet and cost nothing.</>,
               <>
                 Wins during free spins use the enhanced <InfoAccent>Free spins</InfoAccent> column of the paytable.
               </>,
+              ...(getFreeSpinMinWin(config) > 0
+                ? [
+                    <>
+                      Every free spins round wins at least once — at least <InfoMoney>{getFreeSpinMinWin(config)}x</InfoMoney> your bet in total (
+                      <InfoMoney>{fmtMoney(getFreeSpinMinWin(config) * bet)}</InfoMoney>).
+                    </>,
+                  ]
+                : []),
               <>
                 Free spins can be retriggered during the round, up to <InfoAccent>{maxTotalFreeSpins} total free spins</InfoAccent>.
               </>,
-              <>Auto play pauses during the round; your total bonus winnings are shown when it ends.</>,
+              <>Your round total builds up in the WIN box; when the round ends it is shown on screen and added to your balance when you tap to continue. Auto play stops when the round ends.</>,
             ]}
           />
         </div>

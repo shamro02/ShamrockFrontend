@@ -56,3 +56,8 @@ export function loadSpecialSymbolTextures(scaleFor: TextureScaleFor<SpecialSymbo
 export function loadBackgroundImage(): Promise<HTMLImageElement> {
   return loadImage(`${ASSET_BASE}/bg.webp`);
 }
+
+/** The respin-round background — same size/layout as bg.webp, recoloured. */
+export function loadFreeSpinBackgroundImage(): Promise<HTMLImageElement> {
+  return loadImage(`${ASSET_BASE}/freespinBg.webp`);
+}

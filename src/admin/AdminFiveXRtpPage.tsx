@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
 import {
@@ -11,6 +12,8 @@ import {
   getFiveXRtpConfig,
   rescaleFiveXTiers,
   setFiveXRtpConfig,
+  saveFiveXRtpConfigToServer,
+  syncFiveXRtpConfigFromServer,
 } from "../games/FiveXRewind/api";
 
 const LINE_TIER_LABELS: Record<LineTierKey, string> = {
@@ -68,8 +71,7 @@ function inputClass(invalid = false): string {
  * 5x Rewind is a fully offline, client-side test game (no backend) — this tab is its own separate
  * RTP control, built the same way AdminCrazy777RtpPage.tsx works, plus the shape this game needs:
  * a coin-overlay table (rolled per reel, not per spin — no payout column of its own, its effect is
- * baked into calculateWin) and celebration *thresholds* (bucketed on the continuous final
- * multiplier) instead of a per-tier celebration map. Changing the target RTP re-scales the line
+ * baked into calculateWin). There are no Big/Mega/Jackpot celebration tiers. Changing the target RTP re-scales the line
  * tiers' frequencies in a single pass — unlike Crazy 777, RTP here is exactly linear in each line
  * tier's own frequency (the coin distribution is independent of which line tier rolled), so no
  * iteration is needed. The saved config *is* the live odds `spinRequest` reads from (see
@@ -77,6 +79,25 @@ function inputClass(invalid = false): string {
  */
 export function AdminFiveXRtpPage() {
   const [config, setConfig] = useState<FiveXRtpConfig>(() => getFiveXRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncFiveXRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getFiveXRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [savedOk, setSavedOk] = useState(false);
 
   const computedRtp = computeFiveXRtpPercent(config);
@@ -103,11 +124,6 @@ export function AdminFiveXRtpPage() {
     }));
   }
 
-  function updateThreshold(field: keyof FiveXRtpConfig["amountThresholds"], value: number) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, amountThresholds: { ...prev.amountThresholds, [field]: value } }));
-  }
-
   // Same mechanism as Buffalo's/Shamrock's page — a single rescale pass lands exactly on target,
   // since RTP here is linear in the line tiers' own frequencies.
   function setTargetRtp(newTarget: number) {
@@ -121,8 +137,20 @@ export function AdminFiveXRtpPage() {
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!isValid) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveFiveXRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setFiveXRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -138,7 +166,7 @@ export function AdminFiveXRtpPage() {
       <AdminPageHeader
         title="5x Rewind RTP"
         gameSlugs={["5x-rewind"]}
-        description="5x Rewind is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player\'s 5x Rewind loads this config each time the game opens. Spins still resolve in the player\'s browser."
       />
 
       <div className="max-w-4xl space-y-5">
@@ -148,8 +176,9 @@ export function AdminFiveXRtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
@@ -204,9 +233,10 @@ export function AdminFiveXRtpPage() {
                     ) : (
                       <input
                         type="number"
-                        step="0.01"
+                        step="1"
+                min="0"
                         value={tier.payoutMultiplier}
-                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                         className={inputClass()}
                       />
                     )}
@@ -256,40 +286,14 @@ export function AdminFiveXRtpPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="text-sm font-semibold text-slate-800">Celebration thresholds</div>
-          <p className="mt-1 text-xs text-slate-500">
-            Cosmetic only — the real payout comes from the frequency/payout table above. These are just the win-size
-            cutoffs (as a multiple of total bet) that decide which celebration overlay a spin shows.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["bigWinMin", "Big Win min (x bet)"],
-                ["megaWinMin", "Mega Win min (x bet)"],
-                ["jackpotMin", "Jackpot min (x bet)"],
-              ] as const
-            ).map(([field, label]) => (
-              <div key={field}>
-                <label className="block text-xs text-slate-500">{label}</label>
-                <input
-                  type="number"
-                  value={config.amountThresholds[field]}
-                  onChange={(e) => updateThreshold(field, Number(e.target.value))}
-                  className={`${inputClass()} mt-1 w-full`}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -297,7 +301,10 @@ export function AdminFiveXRtpPage() {
           >
             Reset to default ({DEFAULT_FIVEX_TARGET_RTP_PERCENT}%)
           </button>
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

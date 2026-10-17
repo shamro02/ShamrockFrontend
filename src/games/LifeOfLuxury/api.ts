@@ -18,6 +18,9 @@
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { MAX_TARGET_RTP_PERCENT, wholeX } from "../shared/rtpRules";
+import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 
 export type LifeOfLuxurySymbol =
@@ -36,8 +39,6 @@ export type LifeOfLuxurySymbol =
 /** grid[reelIndex][rowIndex] — row 0 = TOP, 1 = MIDDLE, 2 = BOTTOM. Every cell is always
  * filled (plain classic 5x3 grid). */
 export type Grid = LifeOfLuxurySymbol[][];
-
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface LineWin {
   lineNumber: number;
@@ -66,7 +67,6 @@ export interface SpinResponse {
   grid: Grid;
   evaluation: SpinEvaluation;
   winAmount: number;
-  tier: WinTierName | null;
   /** Present only for a base (non-free) spin's Coin trigger — a coin during an already-active
    * free-spins round still pays its scatter cash prize but never re-awards more free spins. */
   freeSpinsAwarded: number | null;
@@ -172,7 +172,7 @@ const PAYLINES: [number, number, number, number, number][] = [
 // well-defined lever to scale (weights? payouts? both?), so Target RTP is a validated number the
 // admin tunes toward manually while watching the live "Effective RTP" readout, same as they'd
 // have to for any Save-blocked mismatch. Persisted to localStorage instead of the server; the
-// saved config *is* the live odds `drawGrid`/`calculateSpinWin`/`celebrationTier` read below —
+// saved config *is* the live odds `drawGrid`/`calculateSpinWin` read below —
 // there's no separate "base table" once something's been saved.
 
 export interface LifeOfLuxuryRtpConfig {
@@ -183,42 +183,40 @@ export interface LifeOfLuxuryRtpConfig {
   tiers: { key: LifeOfLuxurySymbol; frequencyPercent: number }[];
   symbolPayouts: Record<RegularSymbol, { x3: number; x4: number; x5: number }>;
   scatterRules: { chancePercent: number; x3: number; x4: number; x5: number; freeSpinsAwarded: number };
-  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-lifeofluxury-rtp-config";
-export const DEFAULT_LOL_TARGET_RTP_PERCENT = 90.33;
+export const DEFAULT_LOL_TARGET_RTP_PERCENT = 90;
 
-/** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["life-of-luxury"] — the actual live
- * weights this game shipped with, summing to exactly 100. */
+/** Default reel-strip weights (9 symbols + WILD), summing to 100. */
 const BASE_TIERS: { key: LifeOfLuxurySymbol; frequencyPercent: number }[] = [
-  { key: "AEROPLANE", frequencyPercent: 0.4 },
-  { key: "BOAT", frequencyPercent: 1.98 },
-  { key: "CAR", frequencyPercent: 3.97 },
-  { key: "RING", frequencyPercent: 9.92 },
-  { key: "MONEY", frequencyPercent: 9.92 },
-  { key: "WATCH", frequencyPercent: 13.22 },
-  { key: "GOLD_BAR", frequencyPercent: 13.22 },
-  { key: "SILVER_BAR", frequencyPercent: 16.53 },
-  { key: "BRONZE_BAR", frequencyPercent: 19.84 },
-  { key: "WILD", frequencyPercent: 11 },
+  // Solved (solveLifeOfLuxuryWeights) so the whole-number default pays return the 90% default target.
+  { key: "AEROPLANE", frequencyPercent: 2.2844 },
+  { key: "BOAT", frequencyPercent: 4.0842 },
+  { key: "CAR", frequencyPercent: 6.0795 },
+  { key: "RING", frequencyPercent: 9.9619 },
+  { key: "MONEY", frequencyPercent: 11.0087 },
+  { key: "WATCH", frequencyPercent: 13.1048 },
+  { key: "GOLD_BAR", frequencyPercent: 13.6283 },
+  { key: "SILVER_BAR", frequencyPercent: 16.2526 },
+  { key: "BRONZE_BAR", frequencyPercent: 18.0917 },
+  { key: "WILD", frequencyPercent: 5.5039 },
 ];
 
 const DEFAULT_SYMBOL_PAYOUTS: Record<RegularSymbol, { x3: number; x4: number; x5: number }> = {
-  AEROPLANE: { x3: 2.7, x4: 26.97, x5: 269.69 },
-  BOAT: { x3: 1.62, x4: 10.79, x5: 53.94 },
-  CAR: { x3: 1.08, x4: 5.39, x5: 26.97 },
-  RING: { x3: 0.81, x4: 4.05, x5: 10.79 },
-  MONEY: { x3: 0.54, x4: 2.7, x5: 10.79 },
-  WATCH: { x3: 0.54, x4: 1.62, x5: 8.09 },
-  GOLD_BAR: { x3: 0.27, x4: 1.62, x5: 8.09 },
-  SILVER_BAR: { x3: 0.27, x4: 1.08, x5: 6.47 },
-  BRONZE_BAR: { x3: 0.27, x4: 1.08, x5: 5.39 },
+  // Whole-number x of the bet per line (house rule, see shared/rtpRules.ts).
+  AEROPLANE: { x3: 3, x4: 27, x5: 270 },
+  BOAT: { x3: 2, x4: 11, x5: 54 },
+  CAR: { x3: 1, x4: 5, x5: 27 },
+  RING: { x3: 1, x4: 4, x5: 11 },
+  MONEY: { x3: 1, x4: 3, x5: 11 },
+  WATCH: { x3: 1, x4: 2, x5: 8 },
+  GOLD_BAR: { x3: 1, x4: 2, x5: 8 },
+  SILVER_BAR: { x3: 1, x4: 1, x5: 6 },
+  BRONZE_BAR: { x3: 1, x4: 1, x5: 5 },
 };
 
-const DEFAULT_SCATTER_RULES = { chancePercent: 3, x3: 0.37, x4: 2.79, x5: 18.57, freeSpinsAwarded: 10 };
-
-const DEFAULT_THRESHOLDS = { bigWinMin: 100, megaWinMin: 200, jackpotMin: 1000 };
+const DEFAULT_SCATTER_RULES = { chancePercent: 2.48, x3: 1, x4: 3, x5: 19, freeSpinsAwarded: 10 };
 
 export function getLifeOfLuxuryDefaultConfig(): LifeOfLuxuryRtpConfig {
   return {
@@ -228,7 +226,6 @@ export function getLifeOfLuxuryDefaultConfig(): LifeOfLuxuryRtpConfig {
       Object.entries(DEFAULT_SYMBOL_PAYOUTS).map(([k, v]) => [k, { ...v }])
     ) as Record<RegularSymbol, { x3: number; x4: number; x5: number }>,
     scatterRules: { ...DEFAULT_SCATTER_RULES },
-    amountThresholds: { ...DEFAULT_THRESHOLDS },
   };
 }
 
@@ -242,9 +239,7 @@ function isValidConfig(value: unknown): value is LifeOfLuxuryRtpConfig {
     typeof v.symbolPayouts === "object" &&
     v.symbolPayouts !== null &&
     typeof v.scatterRules === "object" &&
-    v.scatterRules !== null &&
-    typeof v.amountThresholds === "object" &&
-    v.amountThresholds !== null
+    v.scatterRules !== null
   );
 }
 
@@ -257,10 +252,22 @@ export function getLifeOfLuxuryRtpConfig(): LifeOfLuxuryRtpConfig {
     if (raw === null) return getLifeOfLuxuryDefaultConfig();
     const parsed = JSON.parse(raw) as unknown;
     if (!isValidConfig(parsed)) return getLifeOfLuxuryDefaultConfig();
-    return parsed;
+    return applyHouseRules(parsed);
   } catch {
     return getLifeOfLuxuryDefaultConfig();
   }
+}
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target of at
+ * most 90%. RTP here can only be measured by simulation (too slow to re-fit on every load), so a
+ * saved config that breaks these rules is replaced by the default — which already follows them —
+ * until the admin re-tunes it (Solve on the RTP page) and saves again. */
+function applyHouseRules(config: LifeOfLuxuryRtpConfig): LifeOfLuxuryRtpConfig {
+  const whole = (x: number) => wholeX(x) === x;
+  const pays = Object.values(config.symbolPayouts).flatMap((p) => [p.x3, p.x4, p.x5]);
+  const { x3, x4, x5 } = config.scatterRules;
+  const compliant = config.targetRtpPercent <= MAX_TARGET_RTP_PERCENT && [...pays, x3, x4, x5].every(whole);
+  return compliant ? config : getLifeOfLuxuryDefaultConfig();
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
@@ -272,6 +279,17 @@ export function setLifeOfLuxuryRtpConfig(config: LifeOfLuxuryRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncLifeOfLuxuryRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("life-of-luxury", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveLifeOfLuxuryRtpConfigToServer(config: LifeOfLuxuryRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("life-of-luxury", config);
 }
 
 // --- RTP measurement + solve ----------------------------------------------------------------
@@ -328,8 +346,9 @@ export async function computeLifeOfLuxuryStats(
     let roundWin = 0;
     let wilds = 0;
     for (let k = 0; k < scatterRules.freeSpinsAwarded; k++) {
-      const grid = drawGrid(tiers, scatterRules.chancePercent, rng);
-      for (let reel = 0; reel < REEL_COUNT; reel++) for (const sym of grid[reel]) if (sym === WILD_SYMBOL) wilds++;
+      let grid = drawGrid(tiers, scatterRules.chancePercent, rng);
+      if (k === scatterRules.freeSpinsAwarded - 1) grid = applyRoundMinimum(grid, config, 1, roundWin, wilds);
+      wilds += countWilds(grid);
       roundWin += calculateSpinWin(grid, symbolPayouts, 1, scatterRules).finalWin;
     }
     total += roundWin + roundWin * wilds;
@@ -338,44 +357,67 @@ export async function computeLifeOfLuxuryStats(
   return { rtpPercent: (total / sims) * 100, lossPercent: (losses / sims) * 100 };
 }
 
-const round3 = (x: number) => Math.round(x * 1000) / 1000;
+/** Weight shapes the solver slides toward (pays never change — house rule, see
+ * shared/rtpRules.ts): `lean` puts the weight on the cheap symbols with few Wilds and fewer Coins;
+ * `rich` leans on the big symbols and Wilds. */
+const LEAN_WEIGHTS: Record<LifeOfLuxurySymbol, number> = {
+  AEROPLANE: 4, BOAT: 6, CAR: 8, RING: 10, MONEY: 12, WATCH: 13, GOLD_BAR: 14, SILVER_BAR: 16, BRONZE_BAR: 16.5, WILD: 0.5,
+  COIN: 0,
+};
+const LEAN_COIN_PERCENT = 2;
+const RICH_WEIGHTS: Record<LifeOfLuxurySymbol, number> = {
+  AEROPLANE: 3, BOAT: 6, CAR: 8, RING: 12, MONEY: 12, WATCH: 12, GOLD_BAR: 12, SILVER_BAR: 12, BRONZE_BAR: 12, WILD: 11,
+  COIN: 0,
+};
+const RICH_COIN_PERCENT = 4;
 
-/** Every pay scaled by `factor`: the 9 symbols' 3/4/5-of-a-kind pays and the Coin's 3/4/5 pays.
- * Weights, Coin chance and free spins awarded stay as they are. */
-export function scaleLifeOfLuxuryPays(config: LifeOfLuxuryRtpConfig, factor: number): LifeOfLuxuryRtpConfig {
-  const scale = (p: { x3: number; x4: number; x5: number }) => ({
-    x3: round3(p.x3 * factor),
-    x4: round3(p.x4 * factor),
-    x5: round3(p.x5 * factor),
-  });
+function withShape(config: LifeOfLuxuryRtpConfig, weights: Record<LifeOfLuxurySymbol, number>, coinPercent: number): LifeOfLuxuryRtpConfig {
   return {
     ...config,
-    symbolPayouts: Object.fromEntries(
-      REGULAR_SYMBOLS.map((sym) => [sym, scale(config.symbolPayouts[sym])])
-    ) as LifeOfLuxuryRtpConfig["symbolPayouts"],
-    scatterRules: { ...config.scatterRules, ...scale(config.scatterRules) },
+    tiers: config.tiers.map((t) => ({ ...t, frequencyPercent: weights[t.key] ?? t.frequencyPercent })),
+    scatterRules: { ...config.scatterRules, chancePercent: coinPercent },
   };
 }
 
+function blendShapes(a: LifeOfLuxuryRtpConfig, b: LifeOfLuxuryRtpConfig, t: number): LifeOfLuxuryRtpConfig {
+  const coin = a.scatterRules.chancePercent * (1 - t) + b.scatterRules.chancePercent * t;
+  return {
+    ...a,
+    tiers: blendFrequencies(a.tiers, b.tiers, t),
+    scatterRules: { ...a.scatterRules, chancePercent: Math.round(coin * 100) / 100 },
+  };
+}
+
+/** Rounds per solver step — each bisection step only needs to tell "above / below target". */
+const SOLVE_STEP_SIMS = 400_000;
+
 /**
- * Scales every pay so the game returns `targetRtpPercent`. Every win — base, free spins and the
- * round-end wild bonus (round total × wilds seen, and the wild count doesn't depend on pays) — is
- * proportional to the pays, so RTP(f) = f × RTP(1) exactly on a fixed seed: one measurement gives
- * the factor. The result is then re-measured on a fresh seed for an honest estimate.
+ * Finds reel weights (and the Coin chance) that make the game return `targetRtpPercent` — every
+ * pay stays exactly as set. Slides the weights from the current config toward the lean or rich
+ * shape above and bisects on a fixed seed; the result is then re-measured on a fresh seed for an
+ * honest estimate. `reachable` is false when even the lean/rich end can't get there.
  */
-export async function solveLifeOfLuxuryPays(
+export async function solveLifeOfLuxuryWeights(
   config: LifeOfLuxuryRtpConfig,
   targetRtpPercent: number,
   onProgress?: (fraction: number) => void
-): Promise<{ config: LifeOfLuxuryRtpConfig; stats: LifeOfLuxuryStats }> {
-  const current = await computeLifeOfLuxuryStats(config, { onProgress: (f) => onProgress?.(f / 2) });
-  const factor = current.rtpPercent > 0 ? targetRtpPercent / current.rtpPercent : 1;
-  const solved = { ...scaleLifeOfLuxuryPays(config, factor), targetRtpPercent };
-  const stats = await computeLifeOfLuxuryStats(solved, {
-    seed: Math.floor(Math.random() * 2 ** 31),
-    onProgress: (f) => onProgress?.(0.5 + f / 2),
+): Promise<{ config: LifeOfLuxuryRtpConfig; stats: LifeOfLuxuryStats; reachable: boolean }> {
+  const solved = await solveByBlend({
+    current: config,
+    lean: withShape(config, LEAN_WEIGHTS, LEAN_COIN_PERCENT),
+    rich: withShape(config, RICH_WEIGHTS, RICH_COIN_PERCENT),
+    blend: blendShapes,
+    measure: async (c, progress) => (await computeLifeOfLuxuryStats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
+    target: targetRtpPercent,
+    tolerance: 0.3,
+    onProgress: (f) => onProgress?.(f * 0.75),
   });
-  return { config: solved, stats };
+  const result = { ...solved.config, targetRtpPercent };
+  const stats = await computeLifeOfLuxuryStats(result, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.75 + f * 0.25),
+  });
+  return { config: result, stats, reachable: solved.reachable };
 }
 
 // --- Win-calc — ported verbatim from backEnd/src/games/LifeOfLuxury/winCalc.ts --------------
@@ -499,14 +541,47 @@ function drawGrid(
   return grid;
 }
 
-/** Bet-multiple cutoffs, checked JACKPOT -> MEGA -> BIG (highest tier whose threshold is met) —
- * mirrors backEnd/src/gameTiers.ts's getWinTier. */
-function celebrationTier(finalWin: number, bet: number, thresholds: LifeOfLuxuryRtpConfig["amountThresholds"]): WinTierName | null {
-  const multiple = bet > 0 ? finalWin / bet : 0;
-  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
-  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
-  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
+// --- Free-spin round minimum ---------------------------------------------------------------
+
+/** Every free-spins round pays at least this x of its bet in total (after the wild bonus). */
+export const FREE_SPIN_ROUND_MIN_WIN_X = 1;
+
+function countWilds(grid: Grid): number {
+  return grid.reduce((sum, reel) => sum + reel.filter((s) => s === WILD_SYMBOL).length, 0);
+}
+
+/** For a round's last free spin: if `grid` would leave the round (spin wins so far `roundWin`,
+ * wilds so far `roundWilds`, paid × (wilds + 1) at the end) under FREE_SPIN_ROUND_MIN_WIN_X × bet,
+ * returns a grid with a real winning line on the middle payline instead — the lowest-paying
+ * 3/4/5-of-a-kind that brings the round up to the minimum (or the best one if none does).
+ * Otherwise returns `grid` unchanged. Shared by spinRequest and the RTP simulator so the admin's
+ * measured RTP includes this. */
+function applyRoundMinimum(grid: Grid, config: LifeOfLuxuryRtpConfig, bet: number, roundWin: number, roundWilds: number): Grid {
+  const target = FREE_SPIN_ROUND_MIN_WIN_X * bet;
+  const roundFinal = (g: Grid) =>
+    (roundWin + calculateSpinWin(g, config.symbolPayouts, bet, config.scatterRules).finalWin) * (roundWilds + countWilds(g) + 1);
+  if (roundFinal(grid) >= target - 1e-9) return grid;
+
+  const candidates = REGULAR_SYMBOLS.flatMap((symbol) =>
+    ([3, 4, 5] as const).map((count) => ({ symbol, count, pay: config.symbolPayouts[symbol][`x${count}`] }))
+  )
+    .filter((c) => c.pay > 0)
+    .sort((a, b) => a.pay - b.pay);
+  let best: Grid = grid;
+  let bestFinal = -1;
+  for (const { symbol, count } of candidates) {
+    const next = grid.map((reel) => [...reel]);
+    for (let reel = 0; reel < count; reel++) next[reel][1] = symbol;
+    // Break the run right after it so it pays exactly `count` of a kind.
+    if (count < REEL_COUNT) next[count][1] = REGULAR_SYMBOLS.find((s) => s !== symbol) ?? symbol;
+    const final = roundFinal(next);
+    if (final >= target - 1e-9) return next;
+    if (final > bestFinal) {
+      best = next;
+      bestFinal = final;
+    }
+  }
+  return best;
 }
 
 // --- Free-spin round + spin resolution -------------------------------------------------------
@@ -533,12 +608,16 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   }
 
   const config = getLifeOfLuxuryRtpConfig();
-  const grid = drawGrid(config.tiers, config.scatterRules.chancePercent);
+  let grid = drawGrid(config.tiers, config.scatterRules.chancePercent);
+  // The round's last free spin: if the round (with its wild bonus) would still end under the
+  // FREE_SPIN_ROUND_MIN_WIN_X minimum, this spin lands a real winning line that covers it.
+  if (actuallyFreeSpin && activeRound && activeRound.remaining === 1) {
+    grid = applyRoundMinimum(grid, config, bet, activeRound.totalWin, activeRound.wildCount);
+  }
   const evaluation = calculateSpinWin(grid, config.symbolPayouts, bet, config.scatterRules);
   // No retriggering: a coin scatter during an already-active free-spins round still pays its
   // cash prize (already folded into evaluation.finalWin) but never awards more free spins.
   const freeSpinsAwarded = evaluation.scatter.triggered && !actuallyFreeSpin ? config.scatterRules.freeSpinsAwarded : null;
-  const tier = celebrationTier(evaluation.finalWin, bet, config.amountThresholds);
 
   // End-of-round wild bonus: total free-spin win × (wilds seen across the round + 1). Only wilds
   // landing *during* the round count, never the triggering base spin's own grid. bonusWin is
@@ -548,8 +627,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   let freeSpinRoundResult: SpinResponse["freeSpinRoundResult"] = null;
 
   if (actuallyFreeSpin && activeRound) {
-    const wildCount = grid.reduce((sum, reel) => sum + reel.filter((s) => s === WILD_SYMBOL).length, 0);
-    activeRound.wildCount += wildCount;
+    activeRound.wildCount += countWilds(grid);
     activeRound.totalWin += evaluation.finalWin;
     activeRound.remaining -= 1;
 
@@ -579,7 +657,6 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
     grid,
     evaluation,
     winAmount: evaluation.finalWin,
-    tier,
     freeSpinsAwarded,
     freeSpinRoundResult,
     balance,
@@ -623,7 +700,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: LifeOfLuxurySymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/life-of-luxury/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/life-of-luxury/spin-log", { ...params, tier: null });
 }

@@ -26,6 +26,8 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type PayingSymbol =
@@ -47,8 +49,6 @@ export type PayingSymbol =
 export type FruitSymbol = "AVOCADO" | "BANANA" | "COCONUT" | "GRAPES" | "LEMON" | "STRAWBERRY";
 
 export type RubberDuckSymbol = PayingSymbol | "BONUS" | FruitSymbol;
-
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface PayoutRow {
   symbol: PayingSymbol;
@@ -73,7 +73,6 @@ export interface SpinResponse {
   reels: RubberDuckSymbol[];
   evaluation: SpinEvaluation;
   winAmount: number;
-  tier: WinTierName | null;
   freeSpinsAwarded: number | null;
   retriggered: boolean;
   freeSpinRoundResult: { totalWin: number; totalSpins: number } | null;
@@ -129,6 +128,9 @@ const FREE_SPINS_BASE = 15;
 const FREE_SPINS_RETRIGGER = 10;
 /** Every win pays 3x while a free-spins round is active. */
 const FREE_SPIN_WIN_MULTIPLIER = 3;
+/** Every free-spins round pays at least this x of its bet in total — a round still short going
+ * into its last spin has that spin land a real paying symbol (see `forceRoundMinimum`). */
+const FREE_SPIN_ROUND_MIN_WIN_X = 1;
 
 /** The exact per-hit values — one flat number per symbol (no 3/4/5-of-a-kind tiers; a single
  * landed cell already pays this in full). */
@@ -193,7 +195,6 @@ export interface RubberDuckTierRow {
 export interface RubberDuckRtpConfig {
   targetRtpPercent: number;
   tiers: RubberDuckTierRow[];
-  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-rubberduck-rtp-config";
@@ -210,17 +211,25 @@ const BASE_TIERS: RubberDuckTierRow[] = ALL_SYMBOL_KEYS.map((key) => ({
   payoutMultiplier: (DEFAULT_PAYOUTS as Record<string, number | undefined>)[key] ?? null,
 }));
 
-/** Bet-multiple cutoffs — picked so a single occurrence of one flagship symbol lands cleanly in
- * its own bucket at the default paytable: SHAMPOO..BOAT (250x-1000x) = BIG WIN, SEVEN/DOUBLE_7
- * (3100x/6095x) = MEGA WIN, TRIPLE_7 (10810x) = JACKPOT. */
-const BASE_AMOUNT_THRESHOLDS = { bigWinMin: 250, megaWinMin: 3000, jackpotMin: 8000 };
-
 export function getRubberDuckDefaultConfig(): RubberDuckRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_RUBBERDUCK_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
+  });
+}
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(input: RubberDuckRtpConfig): RubberDuckRtpConfig {
+  const config: RubberDuckRtpConfig = {
+    ...input,
+    targetRtpPercent: capTargetRtp(input.targetRtpPercent),
+    tiers: input.tiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
   };
+  const rtp = computeRubberDuckRtpPercent(config);
+  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
+  return { ...config, tiers: fitRubberDuckTiersToTarget(config.tiers, config.targetRtpPercent) };
 }
 
 function isValidConfig(value: unknown): value is RubberDuckRtpConfig {
@@ -229,9 +238,7 @@ function isValidConfig(value: unknown): value is RubberDuckRtpConfig {
   return (
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
-    v.tiers.length > 0 &&
-    typeof v.amountThresholds === "object" &&
-    v.amountThresholds !== null
+    v.tiers.length > 0
   );
 }
 
@@ -239,26 +246,51 @@ function isValidConfig(value: unknown): value is RubberDuckRtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getRubberDuckRtpConfig(): RubberDuckRtpConfig {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
-    if (raw === null) return getRubberDuckDefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getRubberDuckDefaultConfig();
-    return parsed;
+    raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
   } catch {
-    return getRubberDuckDefaultConfig();
+    /* storage unavailable — use the default */
   }
+  if (fittedCache && fittedCache.raw === raw) return fittedCache.config;
+  let config = getRubberDuckDefaultConfig();
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (isValidConfig(parsed)) config = parsed;
+    } catch {
+      /* corrupt — use the default */
+    }
+  }
+  config = applyHouseRules(config);
+  fittedCache = { raw, config };
+  return config;
 }
+
+/** Last config read, keyed by the raw stored string — spinRequest reads the config every spin. */
+let fittedCache: { raw: string | null; config: RubberDuckRtpConfig } | null = null;
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
  * every call, see below), no reload or cross-tab wiring needed. Silently no-ops if localStorage
  * isn't available. */
 export function setRubberDuckRtpConfig(config: RubberDuckRtpConfig): void {
+  fittedCache = null;
   try {
     localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify(config));
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncRubberDuckRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("rubber-duck", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveRubberDuckRtpConfigToServer(config: RubberDuckRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("rubber-duck", config);
 }
 
 function nChooseK(n: number, k: number): number {
@@ -299,7 +331,39 @@ export function computeRubberDuckRtpPercent(config: RubberDuckRtpConfig): number
   const avgFreeSpins = FREE_SPINS_BASE * (1 + pTrig * FREE_SPINS_RETRIGGER);
   const freeSpinRtp = pTrig * avgFreeSpins * (FREE_SPIN_WIN_MULTIPLIER * baseRtp);
 
-  return (baseRtp + freeSpinRtp) * 100;
+  // Round minimum: a round whose spins all paid nothing has its last spin land the cheapest paying
+  // symbol that covers FREE_SPIN_ROUND_MIN_WIN_X (every paying symbol already covers it, so only an
+  // all-blank round is affected). A free spin pays nothing when all 5 reels are fruit/BONUS.
+  const payingWeight = PAYING_SYMBOLS.reduce((sum, symbol) => sum + (payoutOf(symbol) > 0 ? weightOf(symbol) : 0), 0) / 100;
+  const pBlankSpin = Math.pow(1 - payingWeight, REEL_COUNT);
+  const guaranteedPay = guaranteedSymbolPay(payoutOf, FREE_SPIN_ROUND_MIN_WIN_X);
+  const minimumRtp = pTrig * Math.pow(pBlankSpin, FREE_SPINS_BASE) * guaranteedPay;
+
+  return (baseRtp + freeSpinRtp + minimumRtp) * 100;
+}
+
+/** Free-spin x value of the cheapest paying symbol whose pay covers `shortfallX` (or the best one). */
+function guaranteedSymbolPay(payoutOf: (symbol: string) => number, shortfallX: number): number {
+  const symbol = cheapestCoveringSymbol(payoutOf, shortfallX);
+  return symbol ? payoutOf(symbol) * FREE_SPIN_WIN_MULTIPLIER : 0;
+}
+
+function cheapestCoveringSymbol(payoutOf: (symbol: string) => number, shortfallX: number): PayingSymbol | null {
+  const byPay = PAYING_SYMBOLS.filter((s) => payoutOf(s) > 0).sort((a, b) => payoutOf(a) - payoutOf(b));
+  if (byPay.length === 0) return null;
+  return byPay.find((s) => payoutOf(s) * FREE_SPIN_WIN_MULTIPLIER >= shortfallX - 1e-9) ?? byPay[byPay.length - 1];
+}
+
+/** Repeatedly rescales the paying rows until the RTP lands on `target` — the round-minimum term
+ * isn't linear in the scale, so one proportional pass can miss slightly. */
+export function fitRubberDuckTiersToTarget(tiers: RubberDuckTierRow[], target: number): RubberDuckTierRow[] {
+  let current = tiers;
+  for (let i = 0; i < 30; i++) {
+    const rtp = computeRubberDuckRtpPercent({ targetRtpPercent: target, tiers: current });
+    if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - target) < 0.005) break;
+    current = rescaleRubberDuckTiers(current, target / rtp);
+  }
+  return current;
 }
 
 /** Rescales the 14 paying symbols' frequencies to land on a new target. Unlike most other games'
@@ -386,15 +450,24 @@ function evaluateSpin(
   };
 }
 
-function celebrationTier(finalWin: number, bet: number, thresholds: RubberDuckRtpConfig["amountThresholds"]): WinTierName | null {
-  const multiple = bet > 0 ? finalWin / bet : 0;
-  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
-  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
-  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
-}
-
 // --- Free-spin round + spin resolution -------------------------------------------------------
+
+/** Puts the cheapest paying symbol that covers `shortfallX` on one non-paying reel (a fruit if
+ * there is one — never adding a BONUS, so it can't retrigger). */
+function forceRoundMinimum(
+  reels: RubberDuckSymbol[],
+  paytable: Partial<Record<PayingSymbol, number>>,
+  shortfallX: number
+): RubberDuckSymbol[] {
+  const symbol = cheapestCoveringSymbol((s) => paytable[s as PayingSymbol] ?? 0, shortfallX);
+  if (!symbol) return reels;
+  const next = [...reels];
+  let slot = next.findIndex((s) => FRUIT_SYMBOLS.includes(s as FruitSymbol));
+  if (slot < 0) slot = next.findIndex((s) => s === BONUS_SYMBOL);
+  if (slot < 0) slot = 0;
+  next[slot] = symbol;
+  return next;
+}
 
 /** Mirrors the old backend's `FreeSpinRound` Mongo doc — module-level so it survives between
  * spinRequest calls within a round without threading extra state through RubberDuckGame.tsx's own
@@ -419,10 +492,18 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
   }
 
   const config = getRubberDuckRtpConfig();
-  const reels = drawReels(config.tiers);
+  let reels = drawReels(config.tiers);
   const paytable = paytableFrom(config);
-  const evaluation = evaluateSpin(reels, paytable, bet, actuallyFreeSpin);
-  const tier = celebrationTier(evaluation.finalWin, bet, config.amountThresholds);
+  let evaluation = evaluateSpin(reels, paytable, bet, actuallyFreeSpin);
+
+  // The round's last spin, still short of the round minimum → land a real paying symbol on one reel.
+  if (actuallyFreeSpin && activeRound && activeRound.remaining === 1 && !evaluation.triggered && bet > 0) {
+    const shortfallX = FREE_SPIN_ROUND_MIN_WIN_X - (activeRound.totalWin + evaluation.finalWin) / bet;
+    if (shortfallX > 1e-9) {
+      reels = forceRoundMinimum(reels, paytable, shortfallX);
+      evaluation = evaluateSpin(reels, paytable, bet, true);
+    }
+  }
 
   let freeSpinsAwarded: number | null = null;
   let retriggered = false;
@@ -457,7 +538,6 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
     reels,
     evaluation,
     winAmount: evaluation.finalWin,
-    tier,
     freeSpinsAwarded,
     retriggered,
     freeSpinRoundResult,
@@ -507,7 +587,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: RubberDuckSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/rubber-duck/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/rubber-duck/spin-log", { ...params, tier: null });
 }

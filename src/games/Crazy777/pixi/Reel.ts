@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { drawSoftRect } from "../../shared/pixi/softGlow";
 
-const FILLER_COUNT = 18;
+export const FILLER_COUNT = 18;
 export const SYMBOL_PADDING = 1;
 const GLOW_PULSE_PERIOD_MS = 520;
 /** Skew applied to the above/below rows (radians) so they read as curving away around a
@@ -35,6 +35,9 @@ export class Reel<S extends string> {
   private scaleOverrides: Partial<Record<S, number>>;
   private baseScale: number;
   private pendingTimeouts: number[] = [];
+  /** False = the win glow never draws its per-symbol backdrop square / gold border (reel 4, whose
+   * whole box has its own background glow instead) — the symbol's own pulse still plays. */
+  public cellGlowFrame = true;
   private pendingFrames: Array<() => void> = [];
   /** [above, middle, below] cells currently on screen — middle is the scored payline symbol. */
   private visibleCells: Container[] = [];
@@ -130,11 +133,13 @@ export class Reel<S extends string> {
    * showing a half-step-shifted view of the strip; `target` still supplies the 3 symbols
    * nearest the payline, but none of them lands cleanly on any row.
    */
-  spinTo(target: [S, S, S], duration: number, delay: number, halfStop = false): Promise<void> {
+  /** `extraFiller` adds that many more symbols to scroll past — pair it with a proportionally
+   * longer `duration` so the reel genuinely spins longer instead of just slowing down. */
+  spinTo(target: [S, S, S], duration: number, delay: number, halfStop = false, extraFiller = 0): Promise<void> {
     this.stopWinGlow();
 
     const startY = this.container.y;
-    const filler: S[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const filler: S[] = Array.from({ length: FILLER_COUNT + extraFiller }, () => this.randomSymbol());
     const combined = [...filler, ...target];
     const total = combined.length;
 
@@ -305,7 +310,7 @@ export class Reel<S extends string> {
     // only the sprite's own scale/tint pulse below.
     let backdrop: Graphics | null = null;
     let border: Graphics | null = null;
-    if (withBackdrop) {
+    if (withBackdrop && this.cellGlowFrame) {
       backdrop = drawSoftRect(new Graphics(), -6, -6, this.cellWidth + 12, this.cellHeight + 12, 0xffb300, 18);
       glow.addChild(backdrop);
 

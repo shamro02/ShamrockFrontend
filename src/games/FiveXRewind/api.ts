@@ -22,6 +22,8 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type FiveXSymbol =
@@ -36,8 +38,6 @@ export type FiveXSymbol =
   | "COIN_3X"
   | "COIN_4X"
   | "COIN_5X";
-
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export type WinType = "SPECIAL_JACKPOT" | "SYMBOL_MATCH" | "SYMBOL_WITH_MULTIPLIERS" | "ANY3_MATCH" | "MULTIPLIER_ONLY" | "NO_WIN";
 
@@ -56,7 +56,6 @@ export interface SpinResponse {
   reels: [FiveXSymbol, FiveXSymbol, FiveXSymbol];
   winResult: WinResult;
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
   meta: { forced: boolean };
 }
@@ -351,7 +350,6 @@ export interface FiveXRtpConfig {
   /** Cosmetic only — the real payout is the continuous finalMultiplier from calculateWin. These
    * are just the win-size cutoffs (as a multiple of bet) that decide which celebration overlay
    * (Big Win / Mega Win / Jackpot) a spin shows. */
-  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-5xrewind-rtp-config";
@@ -383,15 +381,12 @@ const BASE_COIN_TIERS: CoinTierRow[] = [
   { key: "coin5x", frequencyPercent: 0.0439 },
 ];
 
-const BASE_AMOUNT_THRESHOLDS = { bigWinMin: 15, megaWinMin: 50, jackpotMin: 400 };
-
 export function getFiveXDefaultConfig(): FiveXRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_FIVEX_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     coinTiers: BASE_COIN_TIERS.map((t) => ({ ...t })),
-    amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
-  };
+  });
 }
 
 function isValidConfig(value: unknown): value is FiveXRtpConfig {
@@ -402,9 +397,7 @@ function isValidConfig(value: unknown): value is FiveXRtpConfig {
     Array.isArray(v.tiers) &&
     v.tiers.length > 0 &&
     Array.isArray(v.coinTiers) &&
-    v.coinTiers.length > 0 &&
-    typeof v.amountThresholds === "object" &&
-    v.amountThresholds !== null
+    v.coinTiers.length > 0
   );
 }
 
@@ -412,15 +405,37 @@ function isValidConfig(value: unknown): value is FiveXRtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getFiveXRtpConfig(): FiveXRtpConfig {
-  try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
+  return loadConfig();
+}
+
+/** Saved config (or the default) with the house rules applied — cached per stored string. */
+const loadConfig = makeConfigLoader<FiveXRtpConfig>(
+  RTP_CONFIG_STORAGE_KEY,
+  (raw) => {
     if (raw === null) return getFiveXDefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getFiveXDefaultConfig();
-    return parsed;
-  } catch {
-    return getFiveXDefaultConfig();
-  }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return isValidConfig(parsed) ? parsed : getFiveXDefaultConfig();
+    } catch {
+      return getFiveXDefaultConfig();
+    }
+  },
+  applyHouseRules
+);
+
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(config: FiveXRtpConfig): FiveXRtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  const whole: FiveXRtpConfig = {
+    ...config,
+    targetRtpPercent,
+    tiers: config.tiers.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
+  };
+  if (Math.abs(computeFiveXRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
+  return { ...whole, tiers: fitFrequencies(whole.tiers, (r) => computeFiveXRtpPercent({ ...whole, tiers: r }), rescaleFiveXTiers, targetRtpPercent) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
@@ -432,6 +447,17 @@ export function setFiveXRtpConfig(config: FiveXRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncFiveXRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("5x-rewind", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveFiveXRtpConfigToServer(config: FiveXRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("5x-rewind", config);
 }
 
 const EXACT_TIER_TO_SYMBOL: Partial<Record<LineTierKey, FiveXSymbol>> = {
@@ -617,15 +643,6 @@ function rollCoinForReel(coinTiers: CoinTierRow[]): FiveXSymbol | null {
   return COIN_TIER_TO_SYMBOL[tier.key];
 }
 
-/** Celebration tier is picked by bucketing the *final bet multiplier* (not a raw dollar amount —
- * 5x Rewind's payout is a continuous multiplier, not a discrete named outcome). */
-function celebrationTier(finalMultiplier: number, thresholds: FiveXRtpConfig["amountThresholds"]): WinTierName | null {
-  if (finalMultiplier >= thresholds.jackpotMin) return "JACKPOT";
-  if (finalMultiplier >= thresholds.megaWinMin) return "MEGA WIN";
-  if (finalMultiplier >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
-}
-
 /** Runs one local spin: the line tier is decided first (by frequency), giving 3 base symbols,
  * then the coin-overlay table is independently rolled for each of the 3 reels — a coin can
  * replace any reel's line symbol regardless of what the line tier rolled, which is what makes
@@ -657,7 +674,6 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   };
 
   const winResult = calculateWin(reels, betAmount, baseTiers, comboMultipliers);
-  const tier = celebrationTier(winResult.finalMultiplier, config.amountThresholds);
 
   const balance = Math.round((currentBalance - betAmount + winResult.payout) * 100) / 100;
 
@@ -665,7 +681,6 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
     reels,
     winResult,
     winAmount: winResult.payout,
-    tier,
     balance,
     meta: { forced: false },
   };
@@ -692,7 +707,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: FiveXSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/5x-rewind/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/5x-rewind/spin-log", { ...params, tier: null });
 }

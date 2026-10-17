@@ -4,7 +4,13 @@ import "./FreeSpinCelebration.css";
 interface FreeSpinCelebrationProps {
   count: number;
   onDismiss: () => void;
+  /** Set true when the player presses the control bar's SPIN button — plays the same exit as a tap on the banner. */
+  startRequested?: boolean;
+  /** What's being awarded, singular / plural (default "FREE SPIN" / "FREE SPINS"). */
+  unit?: { one: string; many: string };
 }
+
+const DEFAULT_UNIT = { one: "FREE SPIN", many: "FREE SPINS" };
 
 /**
  * Free spin trigger banner matching the authentic Shamrock Spin cabinet art:
@@ -14,8 +20,13 @@ interface FreeSpinCelebrationProps {
  * - Punchy slot-machine slam-in animation + gentle breathing pulse + blink effect
  * - Stays visible until the player clicks to start
  */
-export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationProps) {
+export function FreeSpinCelebration({ count, onDismiss, startRequested = false, unit = DEFAULT_UNIT }: FreeSpinCelebrationProps) {
+  const words = ` ${count === 1 ? unit.one : unit.many}`;
   const [dismissing, setDismissing] = useState(false);
+
+  useEffect(() => {
+    if (startRequested) setDismissing(true);
+  }, [startRequested]);
 
   useEffect(() => {
     if (!dismissing) return;
@@ -77,7 +88,7 @@ export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationPro
                 {count}
               </tspan>
               <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
-                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+                {words}
               </tspan>
             </text>
 
@@ -96,7 +107,7 @@ export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationPro
                 {count}
               </tspan>
               <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
-                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+                {words}
               </tspan>
             </text>
 
@@ -115,7 +126,7 @@ export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationPro
                 {count}
               </tspan>
               <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
-                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+                {words}
               </tspan>
             </text>
 
@@ -131,7 +142,7 @@ export function FreeSpinCelebration({ count, onDismiss }: FreeSpinCelebrationPro
                 {count}
               </tspan>
               <tspan className="free-spin-words-tspan" fontSize="80" dx="16">
-                {count === 1 ? " FREE SPIN" : " FREE SPINS"}
+                {words}
               </tspan>
             </text>
           </g>

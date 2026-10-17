@@ -6,6 +6,8 @@ import {
   getZeusDefaultConfig,
   getZeusRtpConfig,
   setZeusRtpConfig,
+  saveZeusRtpConfigToServer,
+  syncZeusRtpConfigFromServer,
 } from "../games/ZeusVsHades/api";
 import { COINS_PER_BET, type BuyOption, type Profile } from "../games/ZeusVsHades/engine";
 import { SYMBOL_NAMES, symbolUrl } from "../games/ZeusVsHades/art";
@@ -128,6 +130,25 @@ function NumberField({
  */
 export function AdminZeusVsHadesRtpPage() {
   const [config, setConfig] = useState<ZeusRtpConfig>(() => getZeusRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncZeusRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getZeusRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [savedOk, setSavedOk] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -225,8 +246,20 @@ export function AdminZeusVsHadesRtpPage() {
     setRun(null);
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!inputsValid || config.measured === null) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveZeusRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setZeusRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -243,7 +276,7 @@ export function AdminZeusVsHadesRtpPage() {
       <AdminPageHeader
         title="Zeus vs Hades RTP"
         gameSlugs={["zeus-vs-hades"]}
-        description="Set one target RTP and every price and pay — Solve tunes every paid feature (normal spin, special bets, bought free spins) to pay back that RTP. Lives in the browser like the other games' controls and takes effect on the next spin."
+        description="Set one target RTP and every price and pay — Solve tunes every paid feature (normal spin, special bets, bought free spins) to pay back that RTP. Saved to the server — every player's game loads it each time it opens."
       />
 
       <div className="max-w-5xl space-y-5">
@@ -504,11 +537,11 @@ export function AdminZeusVsHadesRtpPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!inputsValid || running || config.measured === null}
+            onClick={() => void save()}
+            disabled={!inputsValid || running || config.measured === null || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -520,7 +553,10 @@ export function AdminZeusVsHadesRtpPage() {
           {config.measured === null && !running && (
             <span className="text-xs text-slate-500">Save unlocks after Solve (or Measure).</span>
           )}
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

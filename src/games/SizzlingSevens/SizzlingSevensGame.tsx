@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties, lazy, Suspense } from "react";
+import { GameInfoPopup, InfoTheme } from "../shared/GameInfoPopup";
 import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -14,9 +15,23 @@ import {
   VIEW_WIDTH,
   VIEW_HEIGHT,
 } from "./pixi/SizzlingSevensScene";
-import { getSizzlingSevensConfig, spinRequest, logSpinResult, SizzlingSevensConfigResponse, FreeGamesAward } from "./api";
+import {
+  getSizzlingSevensConfig,
+  getForcedLossChance,
+  getSizzlingRtpConfig,
+  isLosingSizzlingGrid,
+  spinRequest,
+  logSpinResult,
+  SizzlingSevensConfigResponse,
+  FreeGamesAward,
+  drawFreeGamesFloor,
+  makeFreeSpinWinOf,
+  pickCoveringGrid,
+  syncSizzlingRtpConfigFromServer,
+} from "./api";
+import { pickFreeSpinMultiplier, type Grid } from "./winCalc";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
-import { ANY_BAR_PAYOUT, FREE_GAMES_MIN_WIN_X } from "./config";
+import { FREE_GAMES_MIN_WIN_X } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -32,20 +47,25 @@ const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3
  * — a normal spin instead lands whenever the player clicks Stop. */
 const FREE_SPIN_AUTO_STOP_MS = 1400;
 const FREE_SPIN_GAP_MS = 900;
-/** Testing aid — true shows the Big Win banner on EVERY winning spin (any amount > 0), so the
- * banner can be checked without waiting for a real big win. false = only real big wins. */
-const SHOW_EVERY_WIN_AS_BIG_WIN = false;
 /** Testing aid — true lands a BONUS on every reel of every paid spin (3 scatters), so Free Games
  * trigger every time. Never applied to the free spins themselves, so a round still ends.
  * false = normal play. */
 const FORCE_FREE_GAMES = false;
 
 
-/** Full-screen banners, shown one at a time in order (see `banners` state). */
+/** Full-screen banners, shown one at a time in order (see `banners` state). "bigWin" is only the
+ * Free Games round-total summary — there's no Big/Mega/Jackpot celebration on regular wins. */
 type Banner = { kind: "bigWin"; winAmount: number } | { kind: "freeSpins"; freeSpins: number; multiplierPool: number[] };
 
 export function SizzlingSevensGame() {
   const { user, setBalance } = useAuth();
+  // Latest balance (spins read it instead of a possibly stale closure), the balance a manual spin
+  // started from (its bet is taken on SPIN, its win added after STOP) and an in-flight lock so a
+  // second spin can never start on top of one already running.
+  const balanceRef = useRef(0);
+  balanceRef.current = user?.balance ?? 0;
+  const spinBalanceBeforeRef = useRef(0);
+  const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<SizzlingSevensScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -76,10 +96,20 @@ export function SizzlingSevensGame() {
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
   /** Queue of full-screen banners — the first one is showing; dismissing it shows the next. A
-   * spin can queue both (Big Win first, then the Free Spins award). Free spins wait while any
-   * banner is up. */
+   * spin can queue both (round total first, then a retriggered Free Spins award). Free spins wait
+   * while any banner is up. */
   const [banners, setBanners] = useState<Banner[]>([]);
-  const dismissBanner = useCallback(() => setBanners((q) => q.slice(1)), []);
+  /** Player pressed SPIN while a Free Spins banner was up — it leaves, then the round (re)starts. */
+  const [bannerStartRequested, setBannerStartRequested] = useState(false);
+  const dismissBanner = useCallback(() => {
+    setBanners((q) => q.slice(1));
+    setBannerStartRequested(false);
+  }, []);
+  /** Running total of the current Free Games round — shown in the WIN box during the round and
+   * only credited to the balance once the player taps the round's Big Win banner away. */
+  const roundWinRef = useRef(0);
+  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
+  const triggerWinRef = useRef(0);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -99,7 +129,22 @@ export function SizzlingSevensGame() {
   const betLevel = betLevels[betIndex] ?? betLevels[0];
   const totalBet = betLevel;
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncSizzlingRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getSizzlingSevensConfig()
       .then((c) => {
         setConfig(c);
@@ -108,7 +153,7 @@ export function SizzlingSevensGame() {
       .catch(() => {
         /* fall back to defaults already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   // Waits for config (the reel needs its symbolWeights before it can start scrolling with the
   // right distribution — see pixi/Reel.ts) before creating the Pixi app/scene.
@@ -203,28 +248,29 @@ export function SizzlingSevensGame() {
     (
       result: {
         winAmount: number;
-        tier: "BIG WIN" | "MEGA WIN" | "JACKPOT" | null;
         winningPositions: [number, number][];
         freeGamesAward: FreeGamesAward | null;
         balance: number;
       },
       isFreeSpin: boolean
     ) => {
-      setWinAmount(result.winAmount);
-      setBalance(result.balance);
+      if (isFreeSpin) {
+        // Free-game wins pile up in the WIN box; the balance is only credited when the round's
+        // Big Win banner is tapped away (see collectRoundWin).
+        roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
+        setWinAmount(roundWinRef.current);
+      } else {
+        setWinAmount(result.winAmount);
+        // A spin that starts a free-spin round holds its own win too — it's credited with the
+        // round's total when the round's result is tapped away.
+        if (!(result.freeGamesAward)) setBalance(result.balance);
+      }
 
       if (result.winningPositions.length > 0) {
         sceneRef.current?.showWinHighlights(result.winningPositions);
       }
 
       if (result.winAmount > 0) sound.playWinChime();
-      const celebrationTier = result.tier ?? (SHOW_EVERY_WIN_AS_BIG_WIN && result.winAmount > 0 ? "BIG WIN" : null);
-      // During Free Games the banner waits for the round to end and shows its total instead
-      // (see the auto-continue effect below).
-      if (celebrationTier && !isFreeSpin) {
-        sound.playCelebration(celebrationTier);
-        setBanners((q) => [...q, { kind: "bigWin", winAmount: result.winAmount }]);
-      }
 
       const award = result.freeGamesAward;
       if (award) {
@@ -247,6 +293,9 @@ export function SizzlingSevensGame() {
           return { ...prev, remaining: prev.remaining - 1, totalWin };
         });
       } else if (result.freeGamesAward) {
+        // The round's total starts from the triggering spin's own (held) win.
+        roundWinRef.current = result.winAmount;
+        triggerWinRef.current = result.winAmount;
         setFreeGames({
           remaining: result.freeGamesAward.freeSpins,
           total: result.freeGamesAward.freeSpins,
@@ -265,33 +314,42 @@ export function SizzlingSevensGame() {
    * freezes a grid to send off for scoring. */
   const startManualSpin = useCallback(() => {
     sound.resumeAudio();
-    if (!sceneRef.current || spinning) return;
+    if (!sceneRef.current || spinning || spinLockRef.current) return;
     if (!user || user.balance < totalBet) {
       setError("Insufficient balance");
       return;
     }
 
     setError(null);
+    // The bet leaves the balance the moment SPIN is pressed; the win (if any) is added after STOP.
+    spinLockRef.current = true;
+    spinBalanceBeforeRef.current = balanceRef.current;
+    setBalance(Math.round((balanceRef.current - totalBet) * 100) / 100);
     setSpinning(true);
     setWinAmount(0);
     sceneRef.current.startSpin();
     setAwaitingStop(true);
-  }, [spinning, totalBet, user]);
+  }, [spinning, totalBet, user, setBalance]);
 
   /** Stop button — freezes every reel exactly where it is (no substitution — see
    * Reel.freezeInPlace) and sends that grid to the server to be scored and paid out. */
   const handleStopClick = useCallback(async () => {
     if (!sceneRef.current || !awaitingStop) return;
     setAwaitingStop(false);
-    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES);
+    // Admin Loss %: on this share of paid spins a would-be win lands as a loss instead.
+    const forceLoss = Math.random() < getForcedLossChance(getSizzlingRtpConfig()) ? { isLosing: isLosingSizzlingGrid } : undefined;
+    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES, forceLoss);
     sound.playDrumBeat();
 
+    const balanceBefore = spinBalanceBeforeRef.current;
+    let spinResolved = false;
     try {
-      const result = await spinRequest(betLevel, grid, false, null, user?.balance ?? 0);
+      // result.balance = balanceBefore - bet + win (the bet already left the balance on SPIN).
+      const result = await spinRequest(betLevel, grid, false, null, balanceBefore);
+      spinResolved = true;
       applyResult(
         {
           winAmount: result.winAmount,
-          tier: result.tier,
           winningPositions: result.evaluation.winningPositions,
           freeGamesAward: result.freeGamesAward,
           balance: result.balance,
@@ -306,48 +364,55 @@ export function SizzlingSevensGame() {
         winAmount: result.winAmount,
         reelSymbols: result.grid,
         balanceAfter: result.balance,
-        tier: result.tier,
       }).catch(() => {});
     } catch (err) {
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
+      // The spin request itself failed — give the bet back.
+      if (!spinResolved) setBalance(balanceBefore);
     } finally {
+      spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [applyResult, awaitingStop, betLevel, user]);
+  }, [applyResult, awaitingStop, betLevel, setBalance]);
 
   /** One auto-played free spin — starts scrolling, freezes itself after
    * FREE_SPIN_AUTO_STOP_MS (no player Stop click during Free Games), then sends the frozen
    * grid off for scoring, same as a manual Stop. */
   const runFreeSpin = useCallback(async () => {
-    if (!sceneRef.current || !freeGames) return;
+    if (!sceneRef.current || !freeGames || spinLockRef.current) return;
+    spinLockRef.current = true;
     setSpinning(true);
-    setWinAmount(0);
+    setWinAmount(roundWinRef.current);
     sceneRef.current.startSpin();
 
     try {
       await new Promise((r) => window.setTimeout(r, FREE_SPIN_AUTO_STOP_MS));
-      const grid = await sceneRef.current.freezeSpin();
+      const freeBetLevel = betLevels[freeGames.lockedBetIndex];
+      // Last spin of the round: if the round is still under its FREE_GAMES_MIN_WIN_X floor, the
+      // reels land a real winning board that covers it (multiplier drawn first, so the pick can
+      // account for it).
+      const lastSpin = freeGames.remaining === 1;
+      const multiplier = lastSpin ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
+      const floor = lastSpin ? drawFreeGamesFloor(freeBetLevel) : 0;
+      const need = floor - (roundWinRef.current - triggerWinRef.current);
+      const forceWin =
+        multiplier !== undefined && need > 0
+          ? { pick: (natural: Grid, draw: () => Grid) => pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need) }
+          : undefined;
+      const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin);
       sound.playDrumBeat();
 
-      const freeBetLevel = betLevels[freeGames.lockedBetIndex];
-      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, user?.balance ?? 0);
+      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
 
-      // Last spin of the round (and it didn't retrigger): top the round's total up to the
-      // FREE_GAMES_MIN_WIN_X floor if the spins so far fell short.
-      if (freeGames.remaining === 1 && !result.freeGamesAward) {
-        const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
-        const floor = (minX + Math.random() * (maxX - minX)) * freeBetLevel;
-        const shortfall = Math.round((floor - (freeGames.totalWin + result.winAmount)) * 100) / 100;
-        if (shortfall > 0) {
-          result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
-          result.balance = Math.round((result.balance + shortfall) * 100) / 100;
-        }
+      // Last resort only — no fresh landing covered the floor: top up the small remainder.
+      if (lastSpin && !result.freeGamesAward) {
+        const shortfall = Math.round((floor - (roundWinRef.current - triggerWinRef.current + result.winAmount)) * 100) / 100;
+        if (shortfall > 0) result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
       }
       applyResult(
         {
           winAmount: result.winAmount,
-          tier: result.tier,
           winningPositions: result.evaluation.winningPositions,
           freeGamesAward: result.freeGamesAward,
           balance: result.balance,
@@ -357,38 +422,48 @@ export function SizzlingSevensGame() {
 
       // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
       // waits on or depends on this succeeding. Bet is logged as 0 since free spins never
-      // stake anything (matches the balance math above).
+      // stake anything; balanceAfter counts the round's (not yet shown) winnings so far.
       logSpinResult({
         betAmount: 0,
         winAmount: result.winAmount,
         reelSymbols: result.grid,
-        balanceAfter: result.balance,
-        tier: result.tier,
+        balanceAfter: Math.round((balanceRef.current + roundWinRef.current) * 100) / 100,
       }).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Free spin failed");
+      // The round can't continue — still show (and credit) what it had won so far.
       setFreeGames(null);
+      setBanners((q) => [...q, { kind: "bigWin", winAmount: roundWinRef.current }]);
     } finally {
+      spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [applyResult, betLevels, freeGames, user]);
+  }, [applyResult, betLevels, freeGames]);
 
   // Auto-continue the Free Games round until it runs out, same "auto-continue while a bonus
   // round is active" pattern Crazy777 uses for respins.
   useEffect(() => {
     if (!freeGames || spinning || !ready || banners.length > 0 || showPaytable) return;
     if (freeGames.remaining <= 0) {
-      // Round over — show its total in the Big Win banner.
-      if (freeGames.totalWin > 0) {
-        sound.playCelebration("BIG WIN");
-        setBanners((q) => [...q, { kind: "bigWin", winAmount: freeGames.totalWin }]);
-      }
+      // Round over — show its total in the Big Win banner; tapping it away credits the balance.
+      sound.playCelebration("BIG WIN");
+      setBanners((q) => [...q, { kind: "bigWin", winAmount: roundWinRef.current }]);
       setFreeGames(null);
       return;
     }
     const id = window.setTimeout(() => runFreeSpin(), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
   }, [freeGames, spinning, ready, banners.length, showPaytable, runFreeSpin]);
+
+  /** The round's Big Win banner was tapped away — only now is its total added to the balance. */
+  const collectRoundWin = useCallback(() => {
+    const total = roundWinRef.current;
+    roundWinRef.current = 0;
+    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
+    dismissBanner();
+  }, [dismissBanner, setBalance]);
+
+  const freeSpinsBannerUp = banners[0]?.kind === "freeSpins";
 
   const changeBet = (direction: 1 | -1) => {
     if (freeGames) return;
@@ -434,7 +509,6 @@ export function SizzlingSevensGame() {
                 {freeGames!.remaining} left (of {freeGames!.total})
               </span>
               {freeGames!.lastMultiplier !== null && <span className="text-lime-300">x{freeGames!.lastMultiplier}</span>}
-              <span>Win: {freeGames!.totalWin.toFixed(2)}</span>
             </div>
           )}
 
@@ -519,7 +593,24 @@ export function SizzlingSevensGame() {
           </div>
           */}
           {/* below the game area (in the card's flow), so it no longer covers the bottom of the reels */}
-          <div className="relative z-10 w-full">
+          {/* Free Games banners — inside the card so the control bar can sit above a Free Spins
+              award (SPIN starts the round, same as tapping the banner). `key` gives each queued
+              banner a fresh mount, so its zoom-in and count-up replay. */}
+          {banners[0]?.kind === "bigWin" && (
+            <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={collectRoundWin} contained />
+          )}
+          {banners[0]?.kind === "freeSpins" && (
+            <FreeSpinsBanner
+              key={banners.length}
+              freeSpins={banners[0].freeSpins}
+              multiplierPool={banners[0].multiplierPool}
+              onDismiss={dismissBanner}
+              startRequested={bannerStartRequested}
+              contained
+            />
+          )}
+
+          <div className={`relative ${freeSpinsBannerUp ? "z-40" : "z-10"} w-full`}>
             {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
             <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
               <GameController3rd
@@ -536,8 +627,9 @@ export function SizzlingSevensGame() {
                 maxBetDisabled={betIndex === betLevels.length - 1 || inFreeGames}
                 win={winAmount}
                 spinning={spinning}
-                spinDisabled={!ready || inFreeGames}
-                onSpin={startManualSpin}
+                // While a Free Spins banner is up SPIN is live again — pressing it starts the round.
+                spinDisabled={!ready || bannerStartRequested || (freeSpinsBannerUp ? false : inFreeGames || banners.length > 0)}
+                onSpin={freeSpinsBannerUp ? () => setBannerStartRequested(true) : startManualSpin}
                 // tapping SPIN while the reels can be stopped stops them (the old STOP button)
                 onQuickStop={awaitingStop ? handleStopClick : undefined}
                 // Sizzling 7s has no autoplay — AUTO hidden, SPIN reads STOP while the reels spin
@@ -557,24 +649,10 @@ export function SizzlingSevensGame() {
       </div>
 
 
-      {/* Every celebration tier (BIG / MEGA / JACKPOT) shows the same Big Win banner for now. `key`
-          gives each queued banner a fresh mount, so its zoom-in and count-up replay. */}
-      {banners[0]?.kind === "bigWin" && (
-        <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={dismissBanner} />
-      )}
-      {banners[0]?.kind === "freeSpins" && (
-        <FreeSpinsBanner
-          key={banners.length}
-          freeSpins={banners[0].freeSpins}
-          multiplierPool={banners[0].multiplierPool}
-          onDismiss={dismissBanner}
-        />
-      )}
-
       {showLoadingScreen && (
         <LoadingScreen
           title="Sizzling 7s"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {
@@ -658,8 +736,16 @@ function PaylineDiagram({ line, number }: { line: [number, number, number]; numb
   );
 }
 
+/** Colours for the shared rules popup (see shared/GameInfoPopup). */
+const INFO_THEME: InfoTheme = {
+  background: "radial-gradient(ellipse at 50% 0%, #8a1c1c 0%, #4a0b0b 55%, #1f0505 100%)",
+  accent: "#fcd34d",
+  titleGradient: "linear-gradient(180deg, #fff7c2 0%, #fcd34d 45%, #d97706 100%)",
+  buttonBackground: "linear-gradient(180deg, #fde047 0%, #f59e0b 50%, #ea580c 100%)",
+  buttonEdge: "#7c2d12",
+};
+
 function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResponse; bet: number; onClose: () => void }) {
-  const [step, setStep] = useState(0);
   /** Paytable figures are calibrated relative to LINE_COST, not the player's bet:
    * finalWin = payout x (bet / lineCost). This turns one into "times your total bet". */
   const asX = (payout: number) => payout / config.lineCost;
@@ -674,16 +760,16 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
     >
       <div className="flex items-center">
         {images.map((img, i) => (
-          <img key={i} src={SYMBOL_IMAGES[img]} alt={i === 0 ? label : ""} className="-mx-1 h-[96px] w-[96px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+          <img key={i} src={SYMBOL_IMAGES[img]} alt={i === 0 ? label : ""} className="-mx-1 h-[53px] sm:h-[72px] w-[53px] sm:w-[72px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
         ))}
       </div>
-      <div className="mt-2 text-[24px] font-bold text-white">{label}</div>
+      <div className="mt-2 text-[15px] sm:text-[18px] font-bold text-white">{label}</div>
       <div className="mt-1 flex items-baseline gap-3">
-        <span className="text-[30px] font-black" style={GOLD_TEXT}>
+        <span className="text-[19px] sm:text-[22px] font-black" style={GOLD_TEXT}>
           {fmtX(x)}x
         </span>
-        <span className="text-[20px] text-white/60">=</span>
-        <span className="text-[26px] font-bold tabular-nums text-lime-300">{(x * bet).toFixed(2)}</span>
+        <span className="text-[12px] sm:text-[15px] text-white/60">=</span>
+        <span className="text-[16px] sm:text-[20px] font-bold tabular-nums text-lime-300">{(x * bet).toFixed(2)}</span>
       </div>
     </div>
   );
@@ -694,14 +780,15 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
       title: "SYMBOL PAYOUTS",
       body: (
         <>
-          <p className="mb-6 text-center text-[22px] text-white/80">
+          <p className="mb-3 sm:mb-6 text-center text-[14px] sm:text-[16px] text-white/80">
             Land <b className="text-amber-300">3 matching symbols</b> on a payline to win. Each pays the multiplier shown
             <b className="text-amber-300"> × your bet</b>, per winning line. Amounts below are for your current bet of{" "}
             <b className="text-lime-300">{bet.toFixed(2)}</b>.
           </p>
-          <div className="grid grid-cols-3 gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-5">
             {LINE_SYMBOLS.map((symbol) => symbolCard(symbol, asX(payoutOf(symbol))))}
-            {symbolCard("BAR", asX(ANY_BAR_PAYOUT), "Any BAR mix", ["BAR", "DOUBLE_BAR", "TRIPLE_BAR"])}
+            {config.anyBarPayout > 0 && symbolCard("BAR", asX(config.anyBarPayout), "Any BAR mix", ["BAR", "DOUBLE_BAR", "TRIPLE_BAR"])}
+            {config.anySevenPayout > 0 && symbolCard("RED_7", asX(config.anySevenPayout), "Any 7 mix", ["RED_7", "BLUE_7", "RED_7"])}
           </div>
         </>
       ),
@@ -710,11 +797,11 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
       tab: "Wild & Bonus",
       title: "WILD & BONUS SYMBOLS",
       body: (
-        <div className="flex flex-col gap-6">
-          <div className="flex items-center gap-8 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-red-500/10 px-8 py-6">
-            <img src={SYMBOL_IMAGES.WILD_2X} alt="2X Wild" className="h-[150px] w-[150px] flex-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
-            <div className="text-[22px] leading-[32px] text-white/85">
-              <div className="mb-1 text-[32px] font-black" style={GOLD_TEXT}>
+        <div className="flex flex-col gap-3 sm:gap-6">
+          <div className="flex items-center gap-3 sm:gap-8 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-red-500/10 px-3 sm:px-8 py-3 sm:py-6 flex-col sm:flex-row">
+            <img src={SYMBOL_IMAGES.WILD_2X} alt="2X Wild" className="h-[82px] sm:h-[112px] w-[82px] sm:w-[112px] flex-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+            <div className="text-[14px] sm:text-[16px] leading-[20px] sm:leading-[24px] text-white/85">
+              <div className="mb-1 text-[20px] sm:text-[24px] font-black" style={GOLD_TEXT}>
                 2X WILD
               </div>
               Substitutes for every symbol except BONUS, and <b className="text-amber-300">doubles</b> the win for each Wild used:{" "}
@@ -725,10 +812,10 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
               <b className="text-lime-300">{fmtX(asX(config.wild.purePayout[3]))}x</b> (not multiplied again).
             </div>
           </div>
-          <div className="flex items-center gap-8 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-red-500/10 px-8 py-6">
-            <img src={SYMBOL_IMAGES.BONUS} alt="Bonus" className="h-[150px] w-[150px] flex-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
-            <div className="text-[22px] leading-[32px] text-white/85">
-              <div className="mb-1 text-[32px] font-black" style={GOLD_TEXT}>
+          <div className="flex items-center gap-3 sm:gap-8 rounded-2xl border border-amber-300/40 bg-gradient-to-r from-amber-500/15 to-red-500/10 px-3 sm:px-8 py-3 sm:py-6 flex-col sm:flex-row">
+            <img src={SYMBOL_IMAGES.BONUS} alt="Bonus" className="h-[82px] sm:h-[112px] w-[82px] sm:w-[112px] flex-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+            <div className="text-[14px] sm:text-[16px] leading-[20px] sm:leading-[24px] text-white/85">
+              <div className="mb-1 text-[20px] sm:text-[24px] font-black" style={GOLD_TEXT}>
                 BONUS
               </div>
               A scatter — it pays <b className="text-amber-300">anywhere</b> on the reels, no payline needed. Wild never replaces it.
@@ -747,13 +834,13 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
       tab: "Paylines",
       title: `${config.paylineCount} PAYLINES`,
       body: (
-        <div className="flex items-start gap-10">
-          <div className="grid flex-none grid-cols-7 gap-x-3 gap-y-2">
+        <div className="flex items-start gap-3 sm:gap-10 flex-col sm:flex-row">
+          <div className="grid flex-none grid-cols-3 sm:grid-cols-7 gap-x-3 gap-y-2">
             {config.paylines.map((line, i) => (
               <PaylineDiagram key={i} line={line} number={i + 1} />
             ))}
           </div>
-          <ul className="list-disc space-y-3 pl-6 text-[22px] leading-[30px] text-white/85">
+          <ul className="list-disc space-y-3 pl-6 text-[14px] sm:text-[16px] leading-[19px] sm:leading-[22px] text-white/85">
             <li>
               All <b className="text-amber-300">{config.paylineCount} paylines</b> are always active.
             </li>
@@ -772,37 +859,37 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
       title: "BONUS FREE GAMES",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-6 flex items-center gap-2 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
+          <div className="mb-3 sm:mb-6 flex items-center gap-2 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-3 sm:px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
             {[0, 1, 2].map((i) => (
-              <img key={i} src={SYMBOL_IMAGES.BONUS} alt={i === 0 ? "Bonus" : ""} className="h-[100px] w-[100px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
+              <img key={i} src={SYMBOL_IMAGES.BONUS} alt={i === 0 ? "Bonus" : ""} className="h-[55px] sm:h-[75px] w-[55px] sm:w-[75px] object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,.6)]" />
             ))}
-            <span className="ml-4 text-[40px] font-black" style={GOLD_TEXT}>
+            <span className="ml-4 text-[25px] sm:text-[30px] font-black" style={GOLD_TEXT}>
               = FREE GAMES
             </span>
           </div>
-          <div className="mb-6 grid w-full max-w-[1100px] grid-cols-5 gap-4">
+          <div className="mb-3 sm:mb-6 grid w-full max-w-[1100px] grid-cols-3 sm:grid-cols-5 gap-4">
             {config.freeGames.awards.map((a) => (
               <div key={a.freeSpins} className="rounded-2xl border border-amber-300/25 bg-white/[0.06] px-3 py-4 text-center">
-                <div className="text-[34px] font-black" style={GOLD_TEXT}>
+                <div className="text-[21px] sm:text-[26px] font-black" style={GOLD_TEXT}>
                   {a.freeSpins}
                 </div>
-                <div className="text-[16px] font-bold tracking-widest text-white/70">FREE GAMES</div>
-                <div className="mt-2 text-[20px] font-bold text-lime-300">{a.multiplierPool.map((m) => `x${m}`).join(" / ")}</div>
+                <div className="text-[12px] sm:text-[12px] font-bold tracking-widest text-white/70">FREE GAMES</div>
+                <div className="mt-2 text-[12px] sm:text-[15px] font-bold text-lime-300">{a.multiplierPool.map((m) => `x${m}`).join(" / ")}</div>
               </div>
             ))}
             <div className="rounded-2xl border border-fuchsia-300/40 bg-fuchsia-500/10 px-3 py-4 text-center">
-              <div className="text-[30px] font-black text-fuchsia-200">MYSTERY</div>
-              <div className="text-[16px] font-bold tracking-widest text-white/70">{config.freeGames.mystery.spinCounts.join(" / ")} GAMES</div>
-              <div className="mt-2 text-[17px] font-bold text-lime-300">{config.freeGames.mystery.multiplierPool.map((m) => `x${m}`).join(" ")}</div>
+              <div className="text-[19px] sm:text-[22px] font-black text-fuchsia-200">MYSTERY</div>
+              <div className="text-[12px] sm:text-[12px] font-bold tracking-widest text-white/70">{config.freeGames.mystery.spinCounts.join(" / ")} GAMES</div>
+              <div className="mt-2 text-[12px] sm:text-[13px] font-bold text-lime-300">{config.freeGames.mystery.multiplierPool.map((m) => `x${m}`).join(" ")}</div>
             </div>
           </div>
-          <ul className="max-w-[1100px] list-disc space-y-3 pl-6 text-[22px] leading-[30px] text-white/85">
+          <ul className="max-w-[1100px] list-disc space-y-3 pl-6 text-[14px] sm:text-[16px] leading-[19px] sm:leading-[22px] text-white/85">
             <li>
               {config.bonus.triggerCount}+ BONUS anywhere award one of the prizes above, picked at random. Mystery picks a random number of
               games with the widest range of multipliers.
             </li>
             <li>
-              Free games play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing.
+              Tap the screen or SPIN to start — free games then play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing. The total is added to your balance when you tap it away.
             </li>
             <li>
               Every free game draws a <b className="text-amber-300">fresh multiplier</b> from the round's list and multiplies that game's whole
@@ -822,101 +909,9 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
     },
   ];
 
-  const go = useCallback((delta: number) => setStep((p) => Math.min(Math.max(p + delta, 0), steps.length - 1)), [steps.length]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowRight") go(1);
-      else if (e.key === "ArrowLeft") go(-1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [go, onClose]);
-
-  const current = steps[step];
-  const isLast = step === steps.length - 1;
-
-  return (
-    <div className="absolute inset-0 z-40 bg-black/60" onClick={onClose}>
-      <style>{`
-        @keyframes s7-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
-        .s7-info-panel { animation: s7-pop .18s ease-out both; }
-      `}</style>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Game rules"
-        onClick={(e) => e.stopPropagation()}
-        className="s7-info-panel absolute left-1/2 top-1/2 flex h-[900px] w-[1400px] flex-col rounded-[28px] border-[3px] border-amber-300/70 px-12 pb-8 pt-7 text-white"
-        style={{
-          background: "radial-gradient(ellipse at 50% 0%, #8a1c1c 0%, #4a0b0b 55%, #1f0505 100%)",
-          boxShadow: "0 0 0 6px rgba(35,8,8,.9), 0 0 60px rgba(251,191,36,.25), 0 30px 80px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.2)",
-          fontFamily: "Arial, sans-serif",
-        }}
-      >
-        <button
-          aria-label="Close"
-          onClick={onClose}
-          className="absolute right-6 top-6 flex h-[56px] w-[56px] items-center justify-center rounded-full border-2 border-amber-300/60 bg-black/40 text-[36px] leading-none text-amber-200 hover:bg-black/60 hover:text-white"
-        >
-          ×
-        </button>
-
-        {/* Stepper */}
-        <div className="mx-auto flex items-center">
-          {steps.map((s, i) => (
-            <div key={s.tab} className="flex items-center">
-              {i > 0 && <div className={`mx-3 h-[3px] w-[70px] rounded-full ${i <= step ? "bg-amber-300" : "bg-white/15"}`} />}
-              <button onClick={() => setStep(i)} className="flex items-center gap-3" aria-current={i === step ? "step" : undefined}>
-                <span
-                  className={`flex h-[44px] w-[44px] items-center justify-center rounded-full text-[20px] font-black transition-colors ${
-                    i === step
-                      ? "bg-gradient-to-b from-yellow-200 to-amber-500 text-black shadow-[0_0_16px_rgba(251,191,36,.7)]"
-                      : i < step
-                        ? "bg-amber-500/40 text-amber-100"
-                        : "bg-white/10 text-white/60"
-                  }`}
-                >
-                  {i + 1}
-                </span>
-                <span className={`text-[20px] font-bold uppercase tracking-wider ${i === step ? "text-amber-200" : "text-white/50"}`}>{s.tab}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-6 text-center text-[40px] font-black tracking-wide" style={GOLD_TEXT}>
-          {current.title}
-        </div>
-        <div className="mx-auto mb-5 mt-2 h-[2px] w-[420px] bg-gradient-to-r from-transparent via-amber-300/70 to-transparent" />
-
-        <div className="min-h-0 flex-1 overflow-y-auto pr-2">{current.body}</div>
-
-        {/* Footer nav */}
-        <div className="mt-5 flex items-center justify-between">
-          <button
-            onClick={() => go(-1)}
-            disabled={step === 0}
-            className="rounded-full border-2 border-amber-300/60 bg-black/30 px-8 py-3 text-[22px] font-bold text-amber-100 hover:bg-black/50 disabled:invisible"
-          >
-            ‹ Back
-          </button>
-          <span className="text-[18px] tracking-widest text-white/50">
-            STEP {step + 1} / {steps.length}
-          </span>
-          <button
-            onClick={() => (isLast ? onClose() : go(1))}
-            className="rounded-full bg-gradient-to-b from-yellow-300 via-amber-500 to-orange-600 px-10 py-3 text-[22px] font-black text-white shadow-[0_4px_0_#7c2d12,0_8px_14px_rgba(0,0,0,.5)] active:translate-y-[3px] active:shadow-[0_1px_0_#7c2d12]"
-            style={{ textShadow: "0 2px 0 #9a3412" }}
-          >
-            {isLast ? "Got it!" : "Next ›"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <GameInfoPopup label="Sizzling 7s rules" theme={INFO_THEME} steps={steps} onClose={onClose} />;
 }
+
 
 // Old footer helpers (CtrlButton, TriangleIcon, InfoIcon, SoundIcon) — only the commented-out
 // built-in footer used them; GameController3rd is the active footer now.

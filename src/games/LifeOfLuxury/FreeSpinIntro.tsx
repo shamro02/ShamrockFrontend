@@ -1,24 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import { useFitScale } from "../shared/useFitScale";
 
-const HOLD_MS = 2200;
 const ZOOM_IN_S = 0.45;
 const ZOOM_OUT_S = 0.35;
 
 interface FreeSpinIntroProps {
   onDismiss: () => void;
+  /** Set true when the player presses SPIN — same exit as tapping the banner. */
+  startRequested?: boolean;
 }
 
-/** Full-screen "you've won free spins" banner — just the game's own freespin.png art (it
- * already bakes in the spin count text). The art itself zooms in on arrival and zooms back out
- * on the way out (the backdrop still just fades, as before); tap-to-skip + auto-dismiss like
- * every other celebration overlay in this app. */
-export function FreeSpinIntro({ onDismiss }: FreeSpinIntroProps) {
+/** "You've won free spins" banner over the game card — just the game's own freespin.png art (it
+ * already bakes in the spin count text). The art zooms in on arrival and zooms back out on the
+ * way out (the backdrop just fades). Stays up until the player taps it or presses SPIN — the
+ * round never starts on its own. The footer is raised above it so SPIN stays pressable. */
+export function FreeSpinIntro({ onDismiss, startRequested = false }: FreeSpinIntroProps) {
   const [dismissing, setDismissing] = useState(false);
-  const contentRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const fitScale = useFitScale([contentRef]);
 
   // Zoom in on arrival.
   useEffect(() => {
@@ -27,9 +25,8 @@ export function FreeSpinIntro({ onDismiss }: FreeSpinIntroProps) {
   }, []);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setDismissing(true), HOLD_MS);
-    return () => window.clearTimeout(t);
-  }, []);
+    if (startRequested) setDismissing(true);
+  }, [startRequested]);
 
   // Zoom back out, then actually dismiss once that animation (not a fixed timer) finishes.
   useEffect(() => {
@@ -43,21 +40,20 @@ export function FreeSpinIntro({ onDismiss }: FreeSpinIntroProps) {
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex cursor-pointer items-center justify-center bg-black/75 transition-opacity duration-300 ${
+      className={`absolute inset-0 z-30 flex cursor-pointer items-center justify-center bg-black/75 transition-opacity duration-300 ${
         dismissing ? "opacity-0" : "opacity-100"
       }`}
       onClick={() => setDismissing(true)}
       role="button"
       tabIndex={0}
+      aria-label="Start Free Spins"
     >
-      <div ref={contentRef} style={fitScale < 1 ? { transform: `scale(${fitScale})` } : undefined}>
-        <img
-          ref={imgRef}
-          src="/symbols/lifeOfLuxury/freespin.png"
-          alt="Free Spins"
-          className="max-h-[90vh] max-w-[92vw] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
-        />
-      </div>
+      <img
+        ref={imgRef}
+        src="/symbols/lifeOfLuxury/freespin.png"
+        alt="Free Spins"
+        className="max-h-[80%] max-w-[90%] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
+      />
     </div>
   );
 }

@@ -29,15 +29,11 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
-import { WinTierName } from "../shared/WinCelebration";
 
 export type CashSymbol = "null" | "0" | "1" | "2" | "5" | "10";
-
-export interface WinTier {
-  name: WinTierName;
-  minAmount: number;
-}
 
 export interface SpinResponse {
   /** Only the reels actually in play for this bet's tier — length equals activeReels. */
@@ -47,14 +43,12 @@ export interface SpinResponse {
   /** Indexes (within `symbols`) of reels that got a bonus respin (0 landed elsewhere + this reel was null). */
   respunIndexes: number[];
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
   meta: { forced: boolean };
 }
 
 export interface CashMachineConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
-  winTiers: WinTier[];
   betLevels: number[];
 }
 
@@ -131,16 +125,11 @@ function getBetTier(bet: number): BetTier | undefined {
   return BET_TIERS.find((t) => Math.abs(t.bet - bet) < 1e-9);
 }
 
-/** Static — matches the backend's own winTiers.ts constant, itself unused by the frontend (see
- * CashMachineGame.tsx's PaytableModal, which renders static copy, not this array) but kept for
- * interface fidelity with CashMachineConfigResponse. */
-const WIN_TIERS: WinTier[] = [
-  { name: "JACKPOT", minAmount: 10000 },
-  { name: "MEGA WIN", minAmount: 1000 },
-  { name: "BIG WIN", minAmount: 100 },
-];
-
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------
+//
+// This game pays whatever number the reels spell out, so its outcome rows are *value bands*, not
+// symbol combos. The keys below are internal ids only — the admin page shows them as plain value
+// ranges ("100 - 999", ...). There are no Big/Mega/Jackpot celebrations.
 
 export type TierKey = "loss" | "simpleWin" | "bigWin" | "megaWin" | "jackpot" | "zeroRespin";
 
@@ -156,7 +145,6 @@ export interface CashTierRow {
 export interface CashRtpConfig {
   targetRtpPercent: number;
   tiers: CashTierRow[];
-  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
   /** The real payout control — whatever number the reels land on within a tier's range is
    * exactly what gets paid (scaled by bet). */
   amountThresholds: {
@@ -170,7 +158,7 @@ export interface CashRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-cashmachine-rtp-config";
-export const DEFAULT_CASH_TARGET_RTP_PERCENT = 171.02;
+export const DEFAULT_CASH_TARGET_RTP_PERCENT = 90;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["cash-machine"] — the actual live
  * odds this game shipped with, derived via Monte Carlo simulation of the previous weighted-digit
@@ -184,14 +172,6 @@ const BASE_TIERS: CashTierRow[] = [
   { key: "zeroRespin", frequencyPercent: 3.0, payoutMultiplier: 10.5 },
 ];
 
-const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
-  simpleWin: null,
-  bigWin: "BIG WIN",
-  megaWin: "MEGA WIN",
-  jackpot: "JACKPOT",
-  zeroRespin: null,
-};
-
 const BASE_AMOUNT_THRESHOLDS = {
   simpleWinMax: 99,
   bigWinMin: 100,
@@ -202,12 +182,21 @@ const BASE_AMOUNT_THRESHOLDS = {
 };
 
 export function getCashDefaultConfig(): CashRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_CASH_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
     amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
-  };
+  });
+}
+
+/** House rules (see shared/rtpRules.ts): target capped at 90%, matched by re-fitting the bands'
+ * frequencies. Unlike every other game, Cash Machine has no x-bet pays to make whole — it pays
+ * the number the reels spell out, and each band's payoutMultiplier is only an RTP estimate. */
+function applyHouseRules(config: CashRtpConfig): CashRtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  if (Math.abs(computeCashRtpPercent(config) - targetRtpPercent) < 0.05) return { ...config, targetRtpPercent };
+  const tiers = fitFrequencies(config.tiers, (t) => computeCashRtpPercent({ ...config, tiers: t }), rescaleCashTiers, targetRtpPercent);
+  return { ...config, targetRtpPercent, tiers };
 }
 
 function isValidConfig(value: unknown): value is CashRtpConfig {
@@ -217,8 +206,6 @@ function isValidConfig(value: unknown): value is CashRtpConfig {
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
     v.tiers.length > 0 &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null &&
     typeof v.amountThresholds === "object" &&
     v.amountThresholds !== null
   );
@@ -233,7 +220,7 @@ export function getCashRtpConfig(): CashRtpConfig {
     if (raw === null) return getCashDefaultConfig();
     const parsed = JSON.parse(raw) as unknown;
     if (!isValidConfig(parsed)) return getCashDefaultConfig();
-    return parsed;
+    return applyHouseRules(parsed);
   } catch {
     return getCashDefaultConfig();
   }
@@ -248,6 +235,17 @@ export function setCashRtpConfig(config: CashRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncCashRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("cash-machine", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveCashRtpConfigToServer(config: CashRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("cash-machine", config);
 }
 
 /** Mirrors the backend's generic computeRtpPercent fallback (services/paytableConfig.ts) exactly
@@ -389,13 +387,6 @@ function rollTier(tiers: CashTierRow[]): CashTierRow {
   return tiers[tiers.length - 1];
 }
 
-/** Admin-configured celebration for this tier, falling back to the shipped default map for any
- * tier the admin hasn't set. */
-function getCelebration(tierKey: TierKey, config: CashRtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[tierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
-}
-
 /** Builds the reels + respin indexes for a rolled tier. The credited amount (before bet-ratio
  * scaling) is always the actual concatenated value the reels end up showing — what's on screen
  * is what gets paid, for every tier including "loss" (which always nets 0 since it synthesizes
@@ -442,7 +433,6 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
     activeReels: betTier.activeReels,
     respunIndexes,
     winAmount,
-    tier: tier.key === "loss" ? null : getCelebration(tier.key, config),
     balance,
     meta: { forced: false },
   };
@@ -457,7 +447,6 @@ export async function getCashMachineConfig(): Promise<CashMachineConfigResponse>
       minBet: BET_LEVELS[0],
       maxBet: BET_LEVELS[BET_LEVELS.length - 1],
     },
-    winTiers: WIN_TIERS,
     betLevels: BET_LEVELS,
   };
 }
@@ -469,7 +458,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: CashSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/cash-machine/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/cash-machine/spin-log", { ...params, tier: null });
 }

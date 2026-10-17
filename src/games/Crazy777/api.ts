@@ -23,13 +23,13 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type CrazySymbol = "SEVEN_LOW" | "SEVEN_MID" | "SEVEN_HIGH" | "SINGLE_BAR" | "DOUBLE_BAR";
 
 export type SpecialSymbol = "MULT_2X" | "MULT_5X" | "MULT_10X" | "DOLLAR_PLUS" | "DOUBLE_DOLLAR_PLUS" | "RESPIN";
-
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface PayoutRow {
   symbol: CrazySymbol | "ANY_SEVEN" | "ANY_BAR" | "ANY_GLOBAL";
@@ -52,7 +52,9 @@ export interface SpinResponse {
   baseWin: number;
   winAmount: number;
   respinsAwarded: number;
-  tier: WinTierName | null;
+  /** True when reel 4 landed a bonus that gets the backdrop/border glow (5X, 10X, $$+) — a
+   * visual effect only, not a Big/Mega/Jackpot tier. */
+  specialGlowBackdrop: boolean;
   /** Which of reels 0-2 (if any) should land physically between two symbols instead of
    * squarely on one — how a loss is represented (no separate "EMPTY" symbol). */
   emptyReelIndex: number | null;
@@ -129,11 +131,10 @@ export interface Crazy777RtpConfig {
   tiers: LineTierRow[];
   specialReelTiers: SpecialTierRow[];
   respinRange: { min: number; max: number };
-  celebrationMap: Partial<Record<SpecialTierKey, WinTierName | null>>;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
-export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 342.68;
+export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 90;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["crazy-777"] — the actual live odds
  * this game shipped with. Reels 1-3 win on an exact 3-of-a-kind OR a mixed-family combo
@@ -165,26 +166,39 @@ const BASE_SPECIAL_TIERS: SpecialTierRow[] = [
 
 const BASE_RESPIN_RANGE = { min: 1, max: 5 };
 
-/** Keyed off the *special* tier, not the line tier — see resolveSpin. RESPIN deliberately stays
- * null — it gets its own dedicated "N RESPINS" banner client-side, not a WinCelebration overlay. */
-const BASE_CELEBRATION_MAP: Partial<Record<SpecialTierKey, WinTierName | null>> = {
-  multiplier2x: null,
-  multiplier5x: "BIG WIN",
-  multiplier10x: "JACKPOT",
-  dollarPlus: null,
-  doubleDollarPlus: "MEGA WIN",
-  respin: null,
-  specialEmpty: null,
-};
+/** Reel-4 bonuses that get the backdrop/border glow when they pay — the same three that used to
+ * carry a celebration (there are no Big/Mega/Jackpot tiers anymore; this is only the visual). */
+const GLOW_BACKDROP_SPECIAL_TIERS: ReadonlySet<SpecialTierKey> = new Set(["multiplier5x", "multiplier10x", "doubleDollarPlus"]);
 
 export function getCrazy777DefaultConfig(): Crazy777RtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_CRAZY777_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     specialReelTiers: BASE_SPECIAL_TIERS.map((t) => ({ ...t })),
     respinRange: { ...BASE_RESPIN_RANGE },
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
+  });
+}
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(input: Crazy777RtpConfig): Crazy777RtpConfig {
+  const config: Crazy777RtpConfig = {
+    ...input,
+    targetRtpPercent: capTargetRtp(input.targetRtpPercent),
+    tiers: input.tiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
+    specialReelTiers: input.specialReelTiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
   };
+  const rtp = computeCrazy777RtpPercent(config);
+  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
+  // RESPIN's retrigger term moves with the line rows too, so iterate (same loop as the admin page).
+  let tiers = config.tiers;
+  for (let i = 0; i < 40; i++) {
+    const current = computeCrazy777RtpPercent({ ...config, tiers });
+    if (!Number.isFinite(current) || current <= 0 || Math.abs(current - config.targetRtpPercent) < 0.005) break;
+    tiers = rescaleCrazy777Tiers(tiers, config.targetRtpPercent / current);
+  }
+  return { ...config, tiers };
 }
 
 function isValidConfig(value: unknown): value is Crazy777RtpConfig {
@@ -197,9 +211,7 @@ function isValidConfig(value: unknown): value is Crazy777RtpConfig {
     Array.isArray(v.specialReelTiers) &&
     v.specialReelTiers.length > 0 &&
     typeof v.respinRange === "object" &&
-    v.respinRange !== null &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null
+    v.respinRange !== null
   );
 }
 
@@ -207,26 +219,51 @@ function isValidConfig(value: unknown): value is Crazy777RtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getCrazy777RtpConfig(): Crazy777RtpConfig {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
-    if (raw === null) return getCrazy777DefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getCrazy777DefaultConfig();
-    return parsed;
+    raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
   } catch {
-    return getCrazy777DefaultConfig();
+    /* storage unavailable — use the default */
   }
+  if (fittedCache && fittedCache.raw === raw) return fittedCache.config;
+  let config = getCrazy777DefaultConfig();
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (isValidConfig(parsed)) config = parsed;
+    } catch {
+      /* corrupt — use the default */
+    }
+  }
+  config = applyHouseRules(config);
+  fittedCache = { raw, config };
+  return config;
 }
+
+/** Last config read, keyed by the raw stored string — spinRequest reads the config every spin. */
+let fittedCache: { raw: string | null; config: Crazy777RtpConfig } | null = null;
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
  * every call, see below), no reload or cross-tab wiring needed. Silently no-ops if localStorage
  * isn't available. */
 export function setCrazy777RtpConfig(config: Crazy777RtpConfig): void {
+  fittedCache = null;
   try {
     localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify(config));
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncCrazy777RtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("crazy-777", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveCrazy777RtpConfigToServer(config: Crazy777RtpConfig): Promise<void> {
+  return saveRtpConfigToServer("crazy-777", config);
 }
 
 /** Crazy 777 only — final win per unit bet for one (line tier, special tier) combination.
@@ -298,7 +335,35 @@ export function computeCrazy777RtpPercent(config: Crazy777RtpConfig): number {
   const avgRespins = (config.respinRange.min + config.respinRange.max) / 2;
   const extraRtp = pLineWin * pRespin * avgRespins * jointEV;
 
-  return (jointEV + extraRtp) * 100;
+  // Respin round minimum: a round whose respins all lost has its last respin land the cheapest
+  // line that covers RESPIN_ROUND_MIN_WIN_X (see guaranteedLineTierFor). Rounds award a uniform
+  // min..max respins, each losing with the line table's own Loss odds.
+  const pLoss = (config.tiers.find((t) => t.key === "loss")?.frequencyPercent ?? 0) / 100;
+  const { min, max } = config.respinRange;
+  let pAllLose = 0;
+  for (let k = min; k <= max; k++) pAllLose += Math.pow(pLoss, k) / (max - min + 1);
+  const guaranteed = guaranteedLineTierFor(config.tiers, RESPIN_ROUND_MIN_WIN_X);
+  const minimumRtp = pLineWin * pRespin * pAllLose * (guaranteed?.payoutMultiplier ?? 0);
+
+  return (jointEV + extraRtp + minimumRtp) * 100;
+}
+
+/** The respins of a respin round pay at least this x of the round's bet in total — a round still
+ * short going into its last respin has that respin land a real winning line. */
+export const RESPIN_ROUND_MIN_WIN_X = 1;
+
+/** The lowest-paying winning line tier whose pay covers `shortfallX` — or the best one if none does. */
+function guaranteedLineTierFor(tiers: LineTierRow[], shortfallX: number): LineTierRow | null {
+  const byPay = tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0).sort((a, b) => (a.payoutMultiplier ?? 0) - (b.payoutMultiplier ?? 0));
+  if (byPay.length === 0) return null;
+  return byPay.find((t) => (t.payoutMultiplier ?? 0) >= shortfallX - 1e-9) ?? byPay[byPay.length - 1];
+}
+
+/** How many x of the bet a respin round is still short of its minimum (0 = already met). */
+export function getRespinShortfallX(betAmount: number, respinWinnings: number): number {
+  if (betAmount <= 0) return 0;
+  const shortfall = RESPIN_ROUND_MIN_WIN_X - respinWinnings / betAmount;
+  return shortfall > 1e-9 ? shortfall : 0;
 }
 
 /** Rescales the line tiers to land on a new target — identical technique to the generic admin
@@ -447,13 +512,6 @@ function randomInRange(min: number, max: number): number {
  * actually rolled, so its frequencyPercent/payoutMultiplier are irrelevant. */
 const FROZEN_RESPIN_TIER: SpecialTierRow = { key: "respin", frequencyPercent: 100, payoutMultiplier: null };
 
-/** Admin-configured celebration for this (special) tier, falling back to the shipped default map
- * for any tier the admin hasn't set. */
-function getCelebration(specialTierKey: SpecialTierKey, config: Crazy777RtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[specialTierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[specialTierKey] ?? null);
-}
-
 interface ResolvedSpin {
   reels: [CrazySymbol, CrazySymbol, CrazySymbol][];
   lineSymbols: [CrazySymbol, CrazySymbol, CrazySymbol];
@@ -462,7 +520,7 @@ interface ResolvedSpin {
   baseWin: number;
   finalWin: number;
   respinsAwarded: number;
-  tier: WinTierName | null;
+  specialGlowBackdrop: boolean;
   emptyReelIndex: number | null;
   specialIsHalfStop: boolean;
 }
@@ -504,12 +562,12 @@ function resolveSpin(
 
   let finalWin = baseWin;
   let respinsAwarded = 0;
-  let tier: WinTierName | null = null;
+  let specialGlowBackdrop = false;
 
   // During a respin round the special reel is frozen (held on RESPIN, not re-rolled) — no
   // multiplier/bonus/celebration/re-trigger this round, it just pays the plain line win.
   if (baseWin > 0 && !isRespin) {
-    tier = getCelebration(effectiveSpecialTier.key, config);
+    specialGlowBackdrop = GLOW_BACKDROP_SPECIAL_TIERS.has(effectiveSpecialTier.key);
     switch (effectiveSpecialTier.key) {
       case "multiplier2x":
       case "multiplier5x":
@@ -541,7 +599,7 @@ function resolveSpin(
     baseWin,
     finalWin,
     respinsAwarded,
-    tier,
+    specialGlowBackdrop,
     emptyReelIndex,
     specialIsHalfStop: isSpecialEmpty,
   };
@@ -552,6 +610,11 @@ function resolveSpin(
  * reel still rolls normally. MUST be false before going live. */
 export const FORCE_LINE_WIN = false;
 
+/** TESTING ONLY — true = reel 4 (the special reel) always lands RESPIN on a paid spin. RESPIN only
+ * awards respins when reels 1-3 also win, so pair it with FORCE_LINE_WIN to get a respin round on
+ * every spin. MUST be false before going live. */
+export const FORCE_RESPIN = false;
+
 /** Runs one local, outcome-first spin: the line tier and the special tier are each decided first
  * (independently, from the two separate frequency tables), then reel symbols are built to match
  * exactly — same algorithm as the old backend's engine.ts. During a respin round (isRespin) the
@@ -560,11 +623,21 @@ export const FORCE_LINE_WIN = false;
  * the new balance (bet deducted, win credited) is computed here and returned. Resolves on the
  * same tick (no network involved), kept as an async function purely so call sites can keep using
  * `await spinRequest(...)` unchanged. */
-export async function spinRequest(betAmount: number, respin = false, currentBalance = 0): Promise<SpinResponse> {
+export async function spinRequest(
+  betAmount: number,
+  respin = false,
+  currentBalance = 0,
+  /** A respin round's last respin only: how many x of the bet its respins are still short. */
+  guaranteeShortfallX = 0
+): Promise<SpinResponse> {
   const config = getCrazy777RtpConfig();
   const winningLineTiers = config.tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
-  const lineTier = FORCE_LINE_WIN && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers);
-  const specialTier = respin ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
+  let lineTier = FORCE_LINE_WIN && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers);
+  // Still short of the round minimum on the round's last respin → a real line that covers it.
+  if (respin && guaranteeShortfallX > 0 && (lineTier.payoutMultiplier ?? 0) < guaranteeShortfallX - 1e-9) {
+    lineTier = guaranteedLineTierFor(config.tiers, guaranteeShortfallX) ?? lineTier;
+  }
+  const specialTier = respin || FORCE_RESPIN ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
   const result = resolveSpin(betAmount, lineTier, specialTier, config, respin);
 
   const stakedAmount = respin ? 0 : betAmount;
@@ -578,7 +651,7 @@ export async function spinRequest(betAmount: number, respin = false, currentBala
     baseWin: result.baseWin,
     winAmount: result.finalWin,
     respinsAwarded: result.respinsAwarded,
-    tier: result.tier,
+    specialGlowBackdrop: result.specialGlowBackdrop,
     emptyReelIndex: result.emptyReelIndex,
     specialIsHalfStop: result.specialIsHalfStop,
     balance,
@@ -628,7 +701,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: (CrazySymbol | SpecialSymbol)[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/crazy-777/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/crazy-777/spin-log", { ...params, tier: null });
 }

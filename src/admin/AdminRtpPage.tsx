@@ -229,9 +229,9 @@ const TIER_IMAGES: Partial<Record<TierKey, string>> = {
   SEVEN_CLOVER: "/symbols/crystalClover/7clover.png",
   WILD: "/symbols/crystalClover/wild.png",
   MULTIPLIER_2X: "/symbols/crystalClover/2X.png",
-  GREEN_7: "/symbols/vegasHit/Green7.png",
-  DOUBLE_GREEN_7: "/symbols/vegasHit/DoubleGreen7.png",
-  TRIPLE_GREEN_7: "/symbols/vegasHit/TripleGreen7.png",
+  GREEN_7: "/symbols/vegasHit/Green7.webp",
+  DOUBLE_GREEN_7: "/symbols/vegasHit/DoubleGreen7.webp",
+  TRIPLE_GREEN_7: "/symbols/vegasHit/TripleGreen7.webp",
   AEROPLANE: "/symbols/lifeOfLuxury/aeroplane.png",
   BOAT: "/symbols/lifeOfLuxury/boat.png",
   CAR: "/symbols/lifeOfLuxury/car.png",
@@ -283,10 +283,10 @@ const GAME_TIER_IMAGE_OVERRIDES: Partial<Record<string, Partial<Record<TierKey, 
   // Vegas Hits reuses Sizzling 7s' "RED_7"/"BLUE_7"/"BONUS" and Crystal Clover's "WILD" tier
   // keys, but has its own distinct artwork for all 4.
   "vegas-hits": {
-    RED_7: "/symbols/vegasHit/Red7.png",
-    BLUE_7: "/symbols/vegasHit/Blue7.png",
-    WILD: "/symbols/vegasHit/redHot.png",
-    BONUS: "/symbols/vegasHit/Bonus.png",
+    RED_7: "/symbols/vegasHit/Red7.webp",
+    BLUE_7: "/symbols/vegasHit/Blue7.webp",
+    WILD: "/symbols/vegasHit/redHot.webp",
+    BONUS: "/symbols/vegasHit/Bonus.webp",
   },
   // Life of Luxury's own wild (daimond.png), distinct from Crystal Clover/Vegas Hits' artwork.
   "life-of-luxury": {

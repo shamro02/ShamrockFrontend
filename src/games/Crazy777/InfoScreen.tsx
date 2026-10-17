@@ -209,16 +209,16 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       title: "RESPIN BONUS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-2 sm:px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
             <InfoSymbol src={SPECIAL_IMAGES.RESPIN} alt="Respin" size={96} />
-            <InfoGradient className="text-[30px]">= {respinText} FREE RE-SPINS</InfoGradient>
+            <InfoGradient className="text-[21px] sm:text-[30px]">= {respinText} FREE RE-SPINS</InfoGradient>
           </div>
           <InfoList
             items={[
               <>
                 Win on reels 1-2-3 with <InfoAccent>RESPIN</InfoAccent> on reel 4 to get <InfoAccent>{respinText} free re-spins</InfoAccent>.
               </>,
-              <>Re-spins play automatically at the same bet — they cost nothing, and the bet can't be changed until they finish.</>,
+              <>Tap the screen or SPIN to start the re-spins — they then play automatically at the same bet, cost nothing, and always pay at least 1x your bet in total. The round's total is added to your balance when you tap its result away; auto play stops when the round ends.</>,
               <>Reel 4 stays held on RESPIN, so re-spins pay the plain payline win with no extra bonus.</>,
               <>Every re-spin win is added straight to your balance.</>,
               <>The banner on screen shows how many re-spins are left.</>,

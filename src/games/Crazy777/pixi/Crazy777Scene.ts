@@ -1,9 +1,9 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { CrazySymbol, SpecialSymbol, PayoutRow, SpecialPayoutRow } from "../api";
-import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage } from "./symbols";
+import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage, loadFreeSpinBackgroundImage } from "./symbols";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
 import { drawSoftRect } from "../../shared/pixi/softGlow";
-import { Reel, SYMBOL_PADDING } from "./Reel";
+import { Reel, SYMBOL_PADDING, FILLER_COUNT } from "./Reel";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -112,6 +112,8 @@ function formatLcd(value: number): string {
 }
 
 const PAYLINE_COLOR_IDLE = 0xf5ff2e;
+/** How much longer reel 4 spins (with its box glowing) when reels 1-3 have won. */
+const SUSPENSE_EXTRA_MS = 5800;
 const PAYLINE_COLOR_WIN = 0x2ea3ff;
 const PAYLINE_TRIANGLE_SIZE = 50;
 
@@ -127,17 +129,23 @@ export class Crazy777Scene {
 
   private background: Sprite;
   private backgroundImage: HTMLImageElement;
+  private freeSpinBackgroundImage: HTMLImageElement;
+  /** True while the respin round's freespinBg.webp is the background (see setRespinMode). */
+  private respinBackground = false;
   private backgroundResolution = 0;
+  private lastRendererResolution = 1;
 
   private constructor(
     app: Application,
     backgroundImage: HTMLImageElement,
+    freeSpinBackgroundImage: HTMLImageElement,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
     specialTextures: Awaited<ReturnType<typeof loadSpecialSymbolTextures>>
   ) {
     this.root = new Container();
     app.stage.addChild(this.root);
     this.backgroundImage = backgroundImage;
+    this.freeSpinBackgroundImage = freeSpinBackgroundImage;
     this.background = new Sprite();
     this.root.addChild(this.background);
     this.setBackgroundResolution(app.renderer.resolution);
@@ -191,6 +199,9 @@ export class Crazy777Scene {
       SPECIAL_SCALE_OVERRIDES,
       SPECIAL_SYMBOL_SCALE
     );
+    // Reel 4's glow is the whole-box background wash (specialAreaGlow) — no square/border
+    // drawn around the symbol itself.
+    this.specialReel.cellGlowFrame = false;
     specialWindow.addChild(this.specialReel.container);
     this.specialReel.showStatic(["MULT_2X", "RESPIN", "MULT_5X"]);
 
@@ -295,20 +306,23 @@ export class Crazy777Scene {
    * resolution below the art's own size, a full-size texture is mostly wasted GPU memory.
    * Call after changing the renderer's resolution. */
   setBackgroundResolution(resolution: number): void {
+    this.lastRendererResolution = resolution;
+    const image = this.respinBackground ? this.freeSpinBackgroundImage : this.backgroundImage;
     // Relative to the file's own size, which may be smaller than the 1672-wide design space.
-    const scale = Math.min(1, (resolution * CANVAS_WIDTH) / this.backgroundImage.naturalWidth);
+    const scale = Math.min(1, (resolution * CANVAS_WIDTH) / image.naturalWidth);
     if (Math.abs(scale - this.backgroundResolution) < 0.01) return;
     this.backgroundResolution = scale;
     const old = this.background.texture;
-    this.background.texture = makeScaledTexture(this.backgroundImage, scale);
+    this.background.texture = makeScaledTexture(image, scale);
     this.background.width = CANVAS_WIDTH;
     this.background.height = CANVAS_HEIGHT;
     if (old && old !== Texture.EMPTY) old.destroy(true);
   }
 
   static async create(app: Application): Promise<Crazy777Scene> {
-    const [backgroundImage, textures, specialTextures] = await Promise.all([
+    const [backgroundImage, freeSpinBackgroundImage, textures, specialTextures] = await Promise.all([
       loadBackgroundImage(),
+      loadFreeSpinBackgroundImage(),
       loadSymbolTextures((_, img) => symbolTextureScale(img, CELL_WIDTH, CELL_HEIGHT, LINE_SYMBOL_SCALE)),
       loadSpecialSymbolTextures((symbol, img) =>
         symbolTextureScale(img, SPECIAL_WIDTH, SPECIAL_CELL_HEIGHT, SPECIAL_SCALE_OVERRIDES[symbol] ?? SPECIAL_SYMBOL_SCALE)
@@ -317,7 +331,7 @@ export class Crazy777Scene {
       // created — otherwise the first paint can briefly fall back to the default font.
       document.fonts.load("40px Digital-7"),
     ]);
-    return new Crazy777Scene(app, backgroundImage, textures, specialTextures);
+    return new Crazy777Scene(app, backgroundImage, freeSpinBackgroundImage, textures, specialTextures);
   }
 
   /** Spins all 4 reels together (same start instant); the special reel runs a touch longer so
@@ -334,7 +348,10 @@ export class Crazy777Scene {
     specialIsHalfStop: boolean,
     onReelLand?: (index: number) => void,
     turbo = false,
-    isRespin = false
+    isRespin = false,
+    /** Reels 1-3 won — reel 4 spins on for SUSPENSE_EXTRA_MS more, its box glowing from the
+     * moment the last line reel lands until it settles. */
+    suspense = false
   ): Promise<void> {
     const speed = turbo ? 0.4 : 1;
     const spins = this.reels.map((reel, i) =>
@@ -344,9 +361,15 @@ export class Crazy777Scene {
       await Promise.all(spins);
       return;
     }
+    const baseMs = 900 + REEL_COUNT * 350;
+    const extraMs = suspense ? SUSPENSE_EXTRA_MS : 0;
+    // Same scroll speed for the extra time: proportionally more symbols to scroll past.
+    const extraFiller = suspense ? Math.round((FILLER_COUNT * SUSPENSE_EXTRA_MS) / baseMs) : 0;
     const specialSpin = this.specialReel
-      .spinTo(specialResult, (900 + REEL_COUNT * 350) * speed, 0, specialIsHalfStop)
+      .spinTo(specialResult, (baseMs + extraMs) * speed, 0, specialIsHalfStop, extraFiller)
       .then(() => onReelLand?.(REEL_COUNT));
+    // The same background glow a reel-4 hit gets, while it keeps everyone waiting.
+    if (suspense) void spins[REEL_COUNT - 1].then(() => this.startSpecialAreaGlow());
     await Promise.all([...spins, specialSpin]);
   }
 
@@ -364,14 +387,22 @@ export class Crazy777Scene {
     if (active) this.specialReel.startWinGlow(withBackdrop);
     else this.specialReel.stopWinGlow();
 
+    if (active) this.startSpecialAreaGlow();
+    else this.stopSpecialAreaGlow();
+  }
+
+  private stopSpecialAreaGlow(): void {
     if (this.specialAreaGlowRafId !== null) {
       cancelAnimationFrame(this.specialAreaGlowRafId);
       this.specialAreaGlowRafId = null;
     }
-    if (!active || !this.specialAreaGlow) {
-      if (this.specialAreaGlow) this.specialAreaGlow.alpha = 0;
-      return;
-    }
+    if (this.specialAreaGlow) this.specialAreaGlow.alpha = 0;
+  }
+
+  /** Pulsing background wash across the whole special-reel box (restarts if already running). */
+  private startSpecialAreaGlow(): void {
+    this.stopSpecialAreaGlow();
+    if (!this.specialAreaGlow) return;
     const glow = this.specialAreaGlow;
     const start = performance.now();
     const animate = () => {
@@ -381,6 +412,18 @@ export class Crazy777Scene {
       this.specialAreaGlowRafId = requestAnimationFrame(animate);
     };
     this.specialAreaGlowRafId = requestAnimationFrame(animate);
+  }
+
+  /** A respin round's look, held for the whole round: the freespinBg.webp background, and reel
+   * 4's frozen RESPIN symbol pulsing with its animated background wash. Call with false when the
+   * round is over. */
+  setRespinMode(active: boolean): void {
+    if (this.respinBackground !== active) {
+      this.respinBackground = active;
+      this.backgroundResolution = 0; // force setBackgroundResolution to rebuild from the new image
+      this.setBackgroundResolution(this.lastRendererResolution);
+    }
+    this.setSpecialGlow(active, true);
   }
 
   /** Call only when reels 1-3 have already won AND the special reel itself landed as a

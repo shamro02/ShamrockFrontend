@@ -144,11 +144,11 @@ export function InfoScreen({ config, bet, onClose }: { config: RubberDuckConfigR
       title: "BONUS FREE SPINS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/60 bg-sky-400/15 px-6 py-3 shadow-[0_0_24px_rgba(56,189,248,.35)]">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-sky-300/60 bg-sky-400/15 px-2 sm:px-6 py-3 shadow-[0_0_24px_rgba(56,189,248,.35)]">
             {[0, 1, 2].map((i) => (
               <InfoSymbol key={i} src={BONUS_IMAGE} alt={i === 0 ? "Bonus" : ""} size={80} />
             ))}
-            <InfoGradient className="ml-3 text-[30px]">= {fs.base} FREE SPINS</InfoGradient>
+            <InfoGradient className="ml-3 text-[21px] sm:text-[30px]">= {fs.base} FREE SPINS</InfoGradient>
           </div>
           <InfoList
             items={[
@@ -161,7 +161,7 @@ export function InfoScreen({ config, bet, onClose }: { config: RubberDuckConfigR
               <>
                 Land {fs.triggerCount}+ BONUS again during free spins to add <InfoAccent>{fs.retrigger} more spins</InfoAccent> on top of what's left.
               </>,
-              <>Free spins play automatically at the bet that triggered them and cost nothing.</>,
+              <>Tap the screen or SPIN to start — free spins then play automatically at the bet that triggered them, cost nothing, and always pay at least 1x that bet in total. The total is added to your balance when you tap it away; auto play stops when the round ends.</>,
               <>Bet changes and AUTO are locked until the round ends; a summary of your free spins win is shown at the end.</>,
             ]}
           />

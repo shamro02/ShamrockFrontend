@@ -16,6 +16,8 @@
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
 
@@ -32,7 +34,6 @@ export type BuffaloSymbol =
   | "MONEY_BAG"
   | "COIN";
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface PayoutRow {
   symbol: BuffaloSymbol | "ANY_BAR";
@@ -45,7 +46,6 @@ export interface SpinResponse {
   winTierKey: string | null;
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   /** True when 3 Gold Coins landed on a normal (non-free) spin — starts the 10 free spins bonus. */
   bonusTriggered: boolean;
 }
@@ -78,7 +78,6 @@ export interface Buffalo777TierRow {
   key: Buffalo777TierKey;
   frequencyPercent: number;
   payoutMultiplier: number | null;
-  celebration: WinTierName | null;
 }
 
 export interface Buffalo777RtpConfig {
@@ -114,19 +113,19 @@ type TierRow = Buffalo777TierRow;
  * first time the admin page loads; after that, the admin's own saved tiers are the live odds,
  * edited directly rather than always re-derived from this table. */
 const BASE_TIERS: TierRow[] = [
-  { key: "loss", frequencyPercent: 72.6187, payoutMultiplier: null, celebration: null },
-  { key: "ten", frequencyPercent: 10.0904, payoutMultiplier: 1, celebration: null },
-  { key: "jack", frequencyPercent: 6.7269, payoutMultiplier: 2, celebration: null },
-  { key: "queen", frequencyPercent: 4.4846, payoutMultiplier: 3, celebration: null },
-  { key: "king", frequencyPercent: 2.8029, payoutMultiplier: 4, celebration: null },
-  { key: "ace", frequencyPercent: 1.5696, payoutMultiplier: 5, celebration: null },
-  { key: "bull", frequencyPercent: 0.7848, payoutMultiplier: 10, celebration: null },
-  { key: "anyBar", frequencyPercent: 0.6166, payoutMultiplier: 15, celebration: null },
-  { key: "singleBar", frequencyPercent: 0.2018, payoutMultiplier: 50, celebration: "BIG WIN" },
-  { key: "doubleBar", frequencyPercent: 0.0729, payoutMultiplier: 75, celebration: "BIG WIN" },
-  { key: "tripleBar", frequencyPercent: 0.0247, payoutMultiplier: 100, celebration: "MEGA WIN" },
-  { key: "moneyBag", frequencyPercent: 0.005, payoutMultiplier: 250, celebration: "MEGA WIN" },
-  { key: "coin", frequencyPercent: 0.0011, payoutMultiplier: 500, celebration: "JACKPOT" },
+  { key: "loss", frequencyPercent: 72.6187, payoutMultiplier: null },
+  { key: "ten", frequencyPercent: 10.0904, payoutMultiplier: 1 },
+  { key: "jack", frequencyPercent: 6.7269, payoutMultiplier: 2 },
+  { key: "queen", frequencyPercent: 4.4846, payoutMultiplier: 3 },
+  { key: "king", frequencyPercent: 2.8029, payoutMultiplier: 4 },
+  { key: "ace", frequencyPercent: 1.5696, payoutMultiplier: 5 },
+  { key: "bull", frequencyPercent: 0.7848, payoutMultiplier: 10 },
+  { key: "anyBar", frequencyPercent: 0.6166, payoutMultiplier: 15 },
+  { key: "singleBar", frequencyPercent: 0.2018, payoutMultiplier: 50 },
+  { key: "doubleBar", frequencyPercent: 0.0729, payoutMultiplier: 75 },
+  { key: "tripleBar", frequencyPercent: 0.0247, payoutMultiplier: 100 },
+  { key: "moneyBag", frequencyPercent: 0.005, payoutMultiplier: 250 },
+  { key: "coin", frequencyPercent: 0.0011, payoutMultiplier: 500 },
 ];
 
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ---
@@ -178,8 +177,7 @@ function isValidTierRow(row: unknown): row is TierRow {
   return (
     typeof r.key === "string" &&
     typeof r.frequencyPercent === "number" &&
-    (r.payoutMultiplier === null || typeof r.payoutMultiplier === "number") &&
-    (r.celebration === null || typeof r.celebration === "string")
+    (r.payoutMultiplier === null || typeof r.payoutMultiplier === "number")
   );
 }
 
@@ -199,10 +197,22 @@ export function getBuffaloRtpConfig(): Buffalo777RtpConfig {
     ) {
       return getBuffaloDefaultConfig();
     }
-    return { targetRtpPercent: parsed.targetRtpPercent, tiers: parsed.tiers };
+    return applyHouseRules({ targetRtpPercent: parsed.targetRtpPercent, tiers: parsed.tiers });
   } catch {
     return getBuffaloDefaultConfig();
   }
+}
+
+/** House rules (see shared/rtpRules.ts): whole-number pays, target capped at 90%, and the RTP
+ * matched by re-fitting frequencies — so a config saved before these rules still plays by them. */
+function applyHouseRules(config: Buffalo777RtpConfig): Buffalo777RtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  const whole = config.tiers.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: wholeX(t.payoutMultiplier) }));
+  const tiers =
+    Math.abs(computeBuffaloRtpPercent(whole) - targetRtpPercent) < 0.05
+      ? whole
+      : fitFrequencies(whole, computeBuffaloRtpPercent, rescaleBuffaloTiers, targetRtpPercent);
+  return { targetRtpPercent, tiers };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (rollTier() re-reads this
@@ -214,6 +224,17 @@ export function setBuffaloRtpConfig(config: Buffalo777RtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncBuffaloRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("buffalo-777", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveBuffaloRtpConfigToServer(config: Buffalo777RtpConfig): Promise<void> {
+  return saveRtpConfigToServer("buffalo-777", config);
 }
 
 /** Every win tier maps 1:1 to a single symbol/combo — anyBar has no fixed symbol (it's a
@@ -380,7 +401,6 @@ export async function spinRequest(
     winTierKey: tier.key === "loss" ? null : tier.key,
     multiplier,
     winAmount,
-    tier: tier.key === "loss" ? null : tier.celebration,
     bonusTriggered: !freeSpin && tier.key === "coin",
   };
 }
@@ -406,7 +426,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: BuffaloSymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/buffalo-777/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/buffalo-777/spin-log", { ...params, tier: null });
 }

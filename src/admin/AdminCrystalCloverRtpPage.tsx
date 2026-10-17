@@ -1,36 +1,21 @@
-import { useState } from "react";
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
 import {
   CrystalCloverRtpConfig,
-  TierKey,
+  OutcomeKey,
   SpecialTierKey,
   WinRuleId,
-  WinTierName,
   DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT,
   computeCrystalCloverRtpPercent,
   getCrystalCloverDefaultConfig,
   getCrystalCloverRtpConfig,
-  rescaleCrystalCloverTiers,
+  rescaleCrystalCloverOutcomes,
   setCrystalCloverRtpConfig,
+  saveCrystalCloverRtpConfigToServer,
+  syncCrystalCloverRtpConfigFromServer,
 } from "../games/CrystalClover/api";
-
-const CELEBRATION_OPTIONS: { value: WinTierName | null; label: string }[] = [
-  { value: null, label: "Simple Win (no overlay)" },
-  { value: "BIG WIN", label: "Big Win" },
-  { value: "MEGA WIN", label: "Mega Win" },
-  { value: "JACKPOT", label: "Jackpot" },
-];
-
-const TIER_LABELS: Record<TierKey, string> = {
-  loss: "Loss",
-  simpleWin: "Simple Win",
-  bigWin: "Big Win",
-  megaWin: "Mega Win",
-  jackpot: "Jackpot",
-};
-
-const WIN_TIER_KEYS: TierKey[] = ["simpleWin", "bigWin", "megaWin", "jackpot"];
 
 const SPECIAL_TIER_LABELS: Record<SpecialTierKey, string> = {
   specialEmpty: "Nothing (×1)",
@@ -39,10 +24,10 @@ const SPECIAL_TIER_LABELS: Record<SpecialTierKey, string> = {
   multiplier8x: "8X Multiplier",
 };
 
-/** Which symbol combo cosmetically renders for each win rule id — purely decorative, payout
- * comes from whichever tier the rule is mapped to below. Same art/labels AdminRtpPage.tsx's own
- * (now unreachable for this game) CRYSTAL_CLOVER_RULE_IMAGES/LABELS used. */
-const RULE_LABELS: Record<WinRuleId, string> = {
+/** Label and art for every outcome row — each win pattern is its own row with its own x value
+ * (no Big/Mega/Jackpot tiers). */
+const OUTCOME_LABELS: Record<OutcomeKey, string> = {
+  loss: "Loss",
   SEVEN_CLOVER: "3× 7 Crystal Clover",
   TRIPLE_BAR: "3× TRIPLE BAR",
   DOUBLE_BAR: "3× DOUBLE BAR",
@@ -64,10 +49,8 @@ const RULE_IMAGES: Record<WinRuleId, string> = {
   THREE_WILD: "/symbols/crystalClover/wild.png",
 };
 
-/** Images of the win rules currently mapped to `tier` (the symbols that make up that tier). */
-function tierImages(ruleTierMap: Record<string, string>, tier: string): string[] {
-  const rules = Object.entries(ruleTierMap).filter(([, t]) => t === tier).map(([r]) => r as WinRuleId);
-  return [...new Set(rules.map((r) => RULE_IMAGES[r]))];
+function outcomeImages(key: OutcomeKey): string[] {
+  return key === "loss" ? [] : [RULE_IMAGES[key as WinRuleId]];
 }
 
 function inputClass(invalid = false): string {
@@ -80,29 +63,49 @@ function inputClass(invalid = false): string {
  * 7 Crystal Clover is a fully offline, client-side test game (no backend) — this tab is its own
  * separate RTP control, built the same way AdminShamrockRtpPage.tsx works, plus the extra
  * structure this game's shape needs: a MULTIPLIER_2X roll table (mirrors Crazy 777's reel 4) and
- * a reel-state-chance control. Changing the target RTP re-scales the win-tier frequencies in a
- * single pass — RTP here is linear in the line tiers' own frequencies (the multiplier EV depends
+ * a reel-state-chance control. Every win pattern is its own row with its own frequency and x value
+ * (no Big/Mega/Jackpot tiers). Changing the target RTP re-scales the pattern frequencies in a
+ * single pass — RTP here is linear in the outcome rows' own frequencies (the multiplier EV depends
  * only on the special table, untouched by this), same as 5x Rewind, unlike Crazy 777. The saved
  * config *is* the live odds `spinRequest` reads from (see games/CrystalClover/api.ts) — a change
  * here takes effect on the very next spin.
  */
 export function AdminCrystalCloverRtpPage() {
   const [config, setConfig] = useState<CrystalCloverRtpConfig>(() => getCrystalCloverRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncCrystalCloverRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getCrystalCloverRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [savedOk, setSavedOk] = useState(false);
 
   const computedRtp = computeCrystalCloverRtpPercent(config);
-  const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
+  const frequencySum = config.outcomes.reduce((sum, o) => sum + o.frequencyPercent, 0);
   const specialFrequencySum = config.specialReelTiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
   const specialFrequencyValid = Math.abs(specialFrequencySum - 100) <= 0.01;
   const rtpValid = Math.abs(computedRtp - config.targetRtpPercent) <= 0.5;
   const isValid = frequencyValid && specialFrequencyValid && rtpValid;
 
-  function updateTier(key: TierKey, patch: Partial<CrystalCloverRtpConfig["tiers"][number]>) {
+  function updateOutcome(key: OutcomeKey, patch: Partial<CrystalCloverRtpConfig["outcomes"][number]>) {
     setSavedOk(false);
     setConfig((prev) => ({
       ...prev,
-      tiers: prev.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
+      outcomes: prev.outcomes.map((o) => (o.key === key ? { ...o, ...patch } : o)),
     }));
   }
 
@@ -114,23 +117,13 @@ export function AdminCrystalCloverRtpPage() {
     }));
   }
 
-  function updateCelebration(key: TierKey, value: WinTierName | null) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, celebrationMap: { ...prev.celebrationMap, [key]: value } }));
-  }
-
-  function updateRule(ruleId: WinRuleId, tierKey: TierKey) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, ruleTierMap: { ...prev.ruleTierMap, [ruleId]: tierKey } }));
-  }
-
   function updateReelState(centerRowChancePercent: number) {
     setSavedOk(false);
     setConfig((prev) => ({ ...prev, reelStateConfig: { centerRowChancePercent } }));
   }
 
   // Same mechanism as Buffalo's/Shamrock's page — a single rescale pass lands exactly on target,
-  // since RTP here is linear in the line tiers' own frequencies.
+  // since RTP here is linear in the outcome rows' own frequencies.
   function setTargetRtp(newTarget: number) {
     setSavedOk(false);
     const oldRtp = computeCrystalCloverRtpPercent(config);
@@ -138,12 +131,24 @@ export function AdminCrystalCloverRtpPage() {
       setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget }));
       return;
     }
-    const tiers = rescaleCrystalCloverTiers(config.tiers, newTarget / oldRtp);
-    setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
+    const outcomes = rescaleCrystalCloverOutcomes(config.outcomes, newTarget / oldRtp);
+    setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, outcomes }));
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!isValid) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveCrystalCloverRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setCrystalCloverRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -159,7 +164,7 @@ export function AdminCrystalCloverRtpPage() {
       <AdminPageHeader
         title="7 Crystal Clover RTP"
         gameSlugs={["crystal-clover"]}
-        description="7 Crystal Clover is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player\'s 7 Crystal Clover loads this config each time the game opens. Spins still resolve in the player\'s browser."
       />
 
       <div className="max-w-4xl space-y-5">
@@ -169,8 +174,9 @@ export function AdminCrystalCloverRtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
@@ -186,7 +192,7 @@ export function AdminCrystalCloverRtpPage() {
 
           {!frequencyValid && (
             <p className="mt-3 text-sm text-rose-600">
-              Line tier frequencies must sum to 100% — currently {frequencySum.toFixed(2)}%.
+              Outcome frequencies must sum to 100% — currently {frequencySum.toFixed(2)}%.
             </p>
           )}
           {!specialFrequencyValid && (
@@ -212,27 +218,28 @@ export function AdminCrystalCloverRtpPage() {
               </tr>
             </thead>
             <tbody className="bg-white">
-              {config.tiers.map((tier) => (
-                <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={tierImages(config.ruleTierMap, tier.key)}>{TIER_LABELS[tier.key]}</SymbolLabel></td>
+              {config.outcomes.map((row) => (
+                <tr key={row.key} className="border-t border-slate-200 even:bg-slate-50">
+                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={outcomeImages(row.key)}>{OUTCOME_LABELS[row.key]}</SymbolLabel></td>
                   <td className="px-3 py-2">
                     <input
                       type="number"
                       step="0.0001"
-                      value={tier.frequencyPercent}
-                      onChange={(e) => updateTier(tier.key, { frequencyPercent: Number(e.target.value) })}
+                      value={row.frequencyPercent}
+                      onChange={(e) => updateOutcome(row.key, { frequencyPercent: Number(e.target.value) })}
                       className={inputClass(!frequencyValid)}
                     />
                   </td>
                   <td className="px-3 py-2">
-                    {tier.payoutMultiplier === null ? (
+                    {row.payoutMultiplier === null ? (
                       <span className="text-slate-400">—</span>
                     ) : (
                       <input
                         type="number"
-                        step="0.0001"
-                        value={tier.payoutMultiplier}
-                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                        step="1"
+                min="0"
+                        value={row.payoutMultiplier}
+                        onChange={(e) => updateOutcome(row.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                         className={inputClass()}
                       />
                     )}
@@ -277,9 +284,10 @@ export function AdminCrystalCloverRtpPage() {
                       ) : (
                         <input
                           type="number"
-                          step="0.01"
+                          step="1"
+                min="0"
                           value={tier.payoutMultiplier}
-                          onChange={(e) => updateSpecialTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                          onChange={(e) => updateSpecialTier(tier.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                           className={inputClass()}
                         />
                       )}
@@ -312,65 +320,13 @@ export function AdminCrystalCloverRtpPage() {
           </div>
         </div>
 
-        <details className="rounded-xl border border-slate-200 bg-white p-5">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-800">
-            Which celebration each win shows (cosmetic only — payout comes from the table above)
-          </summary>
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {WIN_TIER_KEYS.map((key) => (
-              <div key={key} className="flex items-center justify-between gap-2 text-sm">
-                <span className="text-slate-600">{TIER_LABELS[key]}</span>
-                <select
-                  value={config.celebrationMap[key] ?? ""}
-                  onChange={(e) => updateCelebration(key, (e.target.value || null) as WinTierName | null)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                >
-                  {CELEBRATION_OPTIONS.map((opt) => (
-                    <option key={opt.label} value={opt.value ?? ""}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-        </details>
-
-        <details className="rounded-xl border border-slate-200 bg-white p-5">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-800">
-            Which tier each winning line combo pays as (cosmetic id, real payout comes from whichever tier it's
-            mapped to)
-          </summary>
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {(Object.entries(config.ruleTierMap) as [WinRuleId, TierKey][]).map(([ruleId, tierKey]) => (
-              <div key={ruleId} className="flex items-center justify-between gap-2 text-sm">
-                <span className="flex items-center gap-2 text-slate-600">
-                  <img src={RULE_IMAGES[ruleId]} alt="" className="h-6 w-6 rounded object-contain bg-slate-100" />
-                  {RULE_LABELS[ruleId]}
-                </span>
-                <select
-                  value={tierKey}
-                  onChange={(e) => updateRule(ruleId, e.target.value as TierKey)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                >
-                  {WIN_TIER_KEYS.map((k) => (
-                    <option key={k} value={k}>
-                      {TIER_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-        </details>
-
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -378,7 +334,10 @@ export function AdminCrystalCloverRtpPage() {
           >
             Reset to default ({DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT}%)
           </button>
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

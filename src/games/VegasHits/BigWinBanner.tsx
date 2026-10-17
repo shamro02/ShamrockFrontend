@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import "./BigWinBanner.css";
 
-const BIG_WIN_SRC = "/symbols/vegasHit/bigWinCelebration.png";
-const FREE_SPINS_SRC = "/symbols/vegasHit/FreeSpins.png";
+const BIG_WIN_SRC = "/symbols/vegasHit/bigWinCelebration.webp";
+const FREE_SPINS_SRC = "/symbols/vegasHit/FreeSpins.webp";
 /** Must match the .vh-big-win--entering animation duration in BigWinBanner.css. */
 const ZOOM_IN_MS = 1000;
 /** Must match the .vh-big-win--leaving animation duration in BigWinBanner.css. */

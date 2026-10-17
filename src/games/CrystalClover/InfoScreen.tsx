@@ -94,7 +94,7 @@ export function InfoScreen({ config, bet, onClose }: { config: CrystalCloverConf
           <InfoCard className="flex flex-col items-center gap-5 md:flex-row">
             <InfoSymbol src={SYMBOL_IMAGES.WILD} alt="Wild" size={110} />
             <div className="flex-1">
-              <InfoGradient className="text-[26px]">WILD</InfoGradient>
+              <InfoGradient className="text-[19px] sm:text-[26px]">WILD</InfoGradient>
               <p className="mb-3">
                 Wilds pay on their own. Any payline with <InfoAccent>1, 2 or 3 Wilds</InfoAccent> on it pays a Wild prize:
               </p>
@@ -114,7 +114,7 @@ export function InfoScreen({ config, bet, onClose }: { config: CrystalCloverConf
           <InfoCard className="flex flex-col items-center gap-5 md:flex-row">
             <InfoSymbol src={SYMBOL_IMAGES.MULTIPLIER_2X} alt="2X" size={110} />
             <div className="flex-1">
-              <InfoGradient className="text-[26px]">2X MULTIPLIER</InfoGradient>
+              <InfoGradient className="text-[19px] sm:text-[26px]">2X MULTIPLIER</InfoGradient>
               <p className="mb-3">
                 Doesn't need a payline. Every 2X <InfoAccent>anywhere on the reels</InfoAccent> doubles the whole spin's win, and copies stack:
               </p>
@@ -126,7 +126,7 @@ export function InfoScreen({ config, bet, onClose }: { config: CrystalCloverConf
                 ].map(([label, mult]) => (
                   <div key={label} className="rounded-xl border border-amber-300/30 bg-black/30 px-2 py-2 text-center">
                     <div className="text-[14px] font-bold text-amber-200">{label}</div>
-                    <div className="text-[22px] font-black text-lime-300">{mult}</div>
+                    <div className="text-[17px] sm:text-[22px] font-black text-lime-300">{mult}</div>
                   </div>
                 ))}
               </div>

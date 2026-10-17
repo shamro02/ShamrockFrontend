@@ -12,7 +12,7 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { Mega10xSymbol, TierKey, WinTierName, getMega10xRtpConfig } from "./api";
+import { Mega10xSymbol, TierKey, getMega10xRtpConfig } from "./api";
 
 const ASSET_BASE = "/symbols/mega10x";
 
@@ -52,12 +52,6 @@ const ROWS: { key: TierKey; name: string; icons: Mega10xSymbol[] }[] = [
   { key: "twoCherry", name: "2 Cherries on the line", icons: ["CHERRY", "CHERRY"] },
 ];
 
-const TIER_BADGE: Record<WinTierName, string> = {
-  "BIG WIN": "bg-amber-500/90 text-black",
-  "MEGA WIN": "bg-fuchsia-500/90 text-white",
-  JACKPOT: "bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-500 text-black",
-};
-
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
   // Read fresh on open so the popup always reflects the admin's live RTP config.
   const [config] = useState(() => getMega10xRtpConfig());
@@ -76,11 +70,10 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
           </InfoLead>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {rows.map((r) => {
-              const celebration = config.celebrationMap[r.key] ?? null;
               const mult = payout(r.key);
               return (
                 <InfoCard key={r.key} className="flex items-center gap-3 !px-3 !py-2">
-                  <div className="flex w-[156px] flex-none items-center">
+                  <div className="flex w-[100px] sm:w-[156px] flex-none items-center">
                     {r.icons.map((s, i) => (
                       <InfoSymbol key={i} src={SYMBOL_IMAGES[s]} alt={i === 0 ? r.name : ""} size={50} />
                     ))}
@@ -88,9 +81,6 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <InfoGradient className="text-[16px]">{r.name}</InfoGradient>
-                      {celebration && (
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${TIER_BADGE[celebration]}`}>{celebration}</span>
-                      )}
                     </div>
                     <div className="flex items-baseline gap-2 text-[15px]">
                       <span className="text-white/60">{mult}x</span>

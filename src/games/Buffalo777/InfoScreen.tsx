@@ -141,11 +141,11 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       title: "GOLD COIN BONUS",
       body: (
         <div className="flex flex-col items-center">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border-2 border-amber-300/60 bg-amber-400/15 px-2 sm:px-6 py-3 shadow-[0_0_24px_rgba(251,191,36,.35)]">
             {[0, 1, 2].map((i) => (
               <InfoSymbol key={i} src={SYMBOL_IMAGES.COIN} alt={i === 0 ? "Gold Coin" : ""} size={84} />
             ))}
-            <InfoGradient className="ml-3 text-[30px]">= {BONUS_FREE_SPINS} FREE SPINS</InfoGradient>
+            <InfoGradient className="ml-3 text-[21px] sm:text-[30px]">= {BONUS_FREE_SPINS} FREE SPINS</InfoGradient>
           </div>
           <InfoList
             items={[
@@ -153,7 +153,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                 Land <InfoAccent>3 Gold Coins</InfoAccent> on the payline to win <InfoMoney>{payout("coin")}x</InfoMoney> your bet (
                 <InfoMoney>{fmtMoney(payout("coin") * bet)}</InfoMoney>) <InfoAccent>and</InfoAccent> start the bonus.
               </>,
-              <>The buffalo herd stampedes across the screen, then {BONUS_FREE_SPINS} free spins play automatically at the same bet — they cost nothing.</>,
+              <>The buffalo herd stampedes across the screen, then tap the board or SPIN to start — {BONUS_FREE_SPINS} free spins play automatically at the same bet and cost nothing. The bonus total is added to your balance when you tap its board away; auto play stops when the bonus ends.</>,
               <>Every free spin win is added straight to your balance.</>,
               <>
                 The {BONUS_FREE_SPINS} free spins always pay at least <InfoAccent>{BONUS_MIN_WIN_BET_MULTIPLE}× your bet</InfoAccent> in total.

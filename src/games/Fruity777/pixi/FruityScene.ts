@@ -3,7 +3,7 @@ import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } fr
 import { FruitySymbol, PayoutRow } from "../api";
 import { loadSymbolTextures, loadFairyFrames, loadBellFrames } from "./symbols";
 import { Flipbook } from "./flipbook";
-import { Reel } from "./Reel";
+import { Reel, FILLER_COUNT } from "./Reel";
 import { COIN_COLOR, COIN_SHINE_COLOR } from "./effects";
 
 const REEL_COUNT = 3;
@@ -91,6 +91,46 @@ const PULSE_CYCLES = 10;
 /** Gap between each reel's win effect starting — reel 1, then 2, then 3, left to right (per
  * user request: 0.5s apart), instead of all 3 glowing in perfect unison. */
 const WIN_EFFECT_STAGGER_MS = 200;
+/** How much longer reel 3 spins when reels 1 and 2 match on the payline (normal / FAST). */
+const SUSPENSE_EXTRA_MS = 2800;
+const SUSPENSE_EXTRA_FAST_MS = 1200;
+/** When reel 3's suspense speed-up (with the frame + drum roll) starts, as a fraction of reel 2's
+ * spin time — reel 2's ease-out has it looking stopped from about 80% on. */
+const SUSPENSE_START_FRAC = 0.8;
+/** How long reel 3 takes to reach its suspense speed, and how many times faster that is than
+ * its steady speed before it. */
+const SUSPENSE_RAMP_MS = 300;
+const SUSPENSE_SPEED_UP = 1.8;
+
+/** TESTING ONLY — true = the reel-3 suspense frame stays on screen all the time (still pulsing),
+ * so its look and placement can be tuned in SUSPENSE_FRAME below while you watch. false = normal:
+ * it only appears while reel 3 is building suspense. MUST be false before going live. */
+export const SUSPENSE_FRAME_PREVIEW = false;
+
+/** Reel-3 suspense frame — every number is in the game's 1920x1080 design pixels. */
+const SUSPENSE_FRAME = {
+  /** Moves the whole frame: + right / - left, + down / - up. */
+  offsetX: -3,
+  offsetY: 0,
+  /** Grows (+) or shrinks (-) the frame around reel 3, split evenly between both sides. */
+  widthAdjust: 5,
+  heightAdjust: 0,
+  /** Corner roundness. */
+  radius: 0,
+  /** The main border line — its width pulses between borderWidth and borderWidth + borderPulse. */
+  borderColor: 0xffd700,
+  borderWidth: 5,
+  borderPulse: 8,
+  /** Soft glow just outside the border (0 strength = none). */
+  outerGlowColor: 0xffb300,
+  outerGlowStrength: 1,
+  /** Shadow just inside the border, fading toward the middle — keeps the border from looking
+   * pasted on top of the reel. `innerShadowSize` is how far in it reaches; `innerShadowAlpha`
+   * how dark it is at the border (0 = off). */
+  innerShadowColor: 0xffb300,
+  innerShadowSize: 70,
+  innerShadowAlpha: 0.45,
+};
 
 /** The animated fairy hovering to the right of the reels, over the spot where bg.png has her
  * painted. Position/size are in canvas px (1920x1080) — FAIRY_X/FAIRY_Y is the frame's
@@ -122,6 +162,8 @@ interface SidebarRow {
 
 export class FruityScene {
   private reels: Reel[] = [];
+  private suspenseFrame: Graphics;
+  private suspenseRafId: number | null = null;
   /** Pending per-reel win-effect start delays, so a spin that lands before the stagger
    * finishes (see setWinEffect) can cancel the ones that haven't fired yet. */
   private winEffectStartTimeouts: number[] = [];
@@ -169,6 +211,14 @@ export class FruityScene {
       this.root.addChild(reelWindow);
       this.reels.push(reel);
     }
+
+    // Suspense frame around the last reel (see spin) — above the reel windows, hidden until used.
+    this.suspenseFrame = new Graphics();
+    this.suspenseFrame.x = windowLeft + (REEL_COUNT - 1) * (CELL_WIDTH + COLUMN_GAP);
+    this.suspenseFrame.y = windowTop;
+    this.suspenseFrame.visible = false;
+    this.root.addChild(this.suspenseFrame);
+    if (SUSPENSE_FRAME_PREVIEW) this.startSuspenseFrame();
 
     this.coinLayer = new Container();
     this.root.addChild(this.coinLayer);
@@ -288,12 +338,100 @@ export class FruityScene {
   async spin(
     reelsResult: [FruitySymbol, FruitySymbol, FruitySymbol][],
     onReelLand?: (index: number) => void,
-    fast = false
+    fast = false,
+    /** Starts the suspense sound for the given ms; returns a stop function (see below). */
+    startSuspenseSound?: (durationMs: number) => () => void
   ): Promise<void> {
-    const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], fast ? 380 + i * 140 : 900 + i * 350, 0).then(() => onReelLand?.(i))
-    );
+    const durationOf = (i: number) => (fast ? 380 + i * 140 : 900 + i * 350);
+    const last = REEL_COUNT - 1;
+    // Reels 1 and 2 show the same payline symbol → suspense on the last reel: it spins at a
+    // steady speed until reel 2 has visibly stopped, then speeds up — and on that same frame the
+    // pulsing frame and the drum roll start — then eases out and lands extraMs later than usual.
+    const suspense = reelsResult[0][1] === reelsResult[1][1];
+    const extraMs = suspense ? (fast ? SUSPENSE_EXTRA_FAST_MS : SUSPENSE_EXTRA_MS) : 0;
+    const lastMs = durationOf(last) + extraMs;
+    // Reel 2's ease-out has it looking stopped well before its spin officially ends.
+    const boostAt = Math.round(durationOf(last - 1) * SUSPENSE_START_FRAC);
+    const boost = { atMs: boostAt, rampMs: SUSPENSE_RAMP_MS, factor: SUSPENSE_SPEED_UP };
+    // Symbols to scroll so the steady phase runs at a normal reel's mid-spin speed.
+    const steadySpeed = (FILLER_COUNT * 1.5) / durationOf(last); // symbols per ms
+    const boostedLength = boost.atMs + ((1 + boost.factor) / 2) * boost.rampMs + (boost.factor * (lastMs - boost.atMs - boost.rampMs)) / 3;
+    const extraFiller = suspense ? Math.max(0, Math.round(steadySpeed * boostedLength) - FILLER_COUNT) : 0;
+
+    let stopSound: (() => void) | null = null;
+    let suspenseTimer: number | null = null;
+    if (suspense) {
+      suspenseTimer = window.setTimeout(() => {
+        suspenseTimer = null;
+        this.startSuspenseFrame();
+        stopSound = startSuspenseSound?.(lastMs - boostAt) ?? null;
+      }, boostAt);
+    }
+    const spins = this.reels.map((reel, i) => {
+      const isLast = i === last;
+      return reel
+        .spinTo(
+          reelsResult[i],
+          isLast ? lastMs : durationOf(i),
+          0,
+          isLast ? extraFiller : 0,
+          isLast && suspense ? boost : undefined
+        )
+        .then(() => {
+          if (isLast && suspense) {
+            if (suspenseTimer !== null) window.clearTimeout(suspenseTimer);
+            if (!SUSPENSE_FRAME_PREVIEW) this.stopSuspenseFrame();
+            stopSound?.();
+          }
+          onReelLand?.(i);
+        });
+    });
     await Promise.all(spins);
+  }
+
+  private startSuspenseFrame(): void {
+    this.stopSuspenseFrame();
+    const frame = this.suspenseFrame;
+    frame.visible = true;
+    const f = SUSPENSE_FRAME;
+    const x0 = f.offsetX - f.widthAdjust / 2;
+    const y0 = f.offsetY - f.heightAdjust / 2;
+    const w = CELL_WIDTH + f.widthAdjust;
+    const h = VISIBLE_ROWS * CELL_HEIGHT + f.heightAdjust;
+    const start = performance.now();
+    const animate = () => {
+      const pulse = 0.5 + 0.5 * Math.sin(((performance.now() - start) / 260) * Math.PI * 2);
+      frame.clear();
+      // Inner shadow: thin rings stepping inward from the border, each fainter than the last.
+      const steps = 10;
+      if (f.innerShadowAlpha > 0 && f.innerShadowSize > 0) {
+        const ring = f.innerShadowSize / steps;
+        for (let k = 0; k < steps; k++) {
+          const inset = k * ring + ring / 2;
+          frame.roundRect(x0 + inset, y0 + inset, w - inset * 2, h - inset * 2, Math.max(0, f.radius - inset));
+          frame.stroke({ color: f.innerShadowColor, width: ring + 0.5, alpha: f.innerShadowAlpha * Math.pow(1 - k / steps, 2) });
+        }
+      }
+      // Soft outer glow (a few widening, fading strokes).
+      if (f.outerGlowStrength > 0) {
+        for (let k = 3; k >= 1; k--) {
+          frame.roundRect(x0 - 4 * k, y0 - 4 * k, w + 8 * k, h + 8 * k, f.radius + 2 + 4 * k);
+          frame.stroke({ color: f.outerGlowColor, width: 8, alpha: (f.outerGlowStrength * (0.12 + pulse * 0.18)) / k });
+        }
+      }
+      // The crisp border itself.
+      frame.roundRect(x0 - 3, y0 - 3, w + 6, h + 6, f.radius);
+      frame.stroke({ color: f.borderColor, width: f.borderWidth + pulse * f.borderPulse, alpha: 0.75 + pulse * 0.25 });
+      this.suspenseRafId = requestAnimationFrame(animate);
+    };
+    this.suspenseRafId = requestAnimationFrame(animate);
+  }
+
+  private stopSuspenseFrame(): void {
+    if (this.suspenseRafId !== null) cancelAnimationFrame(this.suspenseRafId);
+    this.suspenseRafId = null;
+    this.suspenseFrame.clear();
+    this.suspenseFrame.visible = false;
   }
 
   /** Win treatment on the payline (a rainbow-cycling halo around the symbol plus a scale
@@ -404,6 +542,7 @@ export class FruityScene {
     gsap.killTweensOf(this.fairy.sprite);
     this.fairy.destroy();
     this.winEffectStartTimeouts.forEach((id) => window.clearTimeout(id));
+    if (this.suspenseRafId !== null) cancelAnimationFrame(this.suspenseRafId);
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });
   }

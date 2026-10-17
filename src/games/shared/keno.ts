@@ -2,7 +2,7 @@
  * Hexa Keno and Super Keno Balls — shared draw engine and admin settings, all client-side like
  * the slot games: every draw is resolved in the browser and the balance is updated through
  * AuthContext. Ported from what used to live in backEnd/src/games/{HexaKeno,SuperKenoBalls}
- * (same pool, draw, paytables and win tiers).
+ * (same pool, draw and paytables). No Big/Mega/Jackpot celebration tiers.
  *
  * Both games' settings live in one localStorage document, edited on one admin page
  * (admin/AdminKenoRtpPage.tsx). Every draw re-reads it, so a saved change applies to the next
@@ -14,13 +14,15 @@
  * probability k/20 and multiplies the pay by the bonus multiplier.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "./serverRtpConfig";
+import { apiClient } from "../../api/client";
+
 export const POOL_SIZE = 80;
 export const DRAWN_COUNT = 20;
 export const MIN_PICKS = 1;
 export const MAX_PICKS = 10;
 
 export type KenoGameId = "hexa-keno" | "super-keno-balls";
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export const KENO_GAMES: { id: KenoGameId; name: string }[] = [
   { id: "hexa-keno", name: "Hexa Keno" },
@@ -72,17 +74,6 @@ const DEFAULT_PAYTABLES: Record<KenoGameId, number[][]> = {
     [0, 1, 1, 1, 1, 4, 8, 25, 125, 500, 1000],
   ],
 };
-
-/** Celebration tiers by credited win amount (not x bet), as on the backend. */
-const WIN_TIERS: { name: WinTierName; minAmount: number }[] = [
-  { name: "JACKPOT", minAmount: 750 },
-  { name: "MEGA WIN", minAmount: 150 },
-  { name: "BIG WIN", minAmount: 25 },
-];
-
-export function getWinTier(amount: number): WinTierName | null {
-  return WIN_TIERS.find((t) => amount >= t.minAmount)?.name ?? null;
-}
 
 // --- Exact RTP math --------------------------------------------------------------------------
 
@@ -248,6 +239,17 @@ export function setKenoRtpConfig(config: KenoRtpConfig): void {
   }
 }
 
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncKenoRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("keno", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveKenoRtpConfigToServer(config: KenoRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("keno", config);
+}
+
 // --- Draw ------------------------------------------------------------------------------------
 
 /** Uniform integer in [0, max) from the crypto RNG, rejection-sampled to avoid modulo bias. */
@@ -290,7 +292,6 @@ export interface KenoDrawResult {
   bonusHit: boolean;
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   balance: number;
 }
 
@@ -324,7 +325,16 @@ export function playKenoDraw(gameId: KenoGameId, betAmount: number, picks: numbe
     bonusHit,
     multiplier,
     winAmount,
-    tier: winAmount > 0 ? getWinTier(winAmount) : null,
     balance: round2(balance - betAmount + winAmount),
   };
+}
+
+/** Fire-and-forget: reports a draw that already happened (in the browser) to the game's backend
+ * spin-log, which records it and applies it (-bet +win) to the player's stored balance so the
+ * balance survives a refresh. Gameplay never waits on it. */
+export async function logKenoDraw(
+  gameId: KenoGameId,
+  params: { betAmount: number; winAmount: number; picks: number[]; drawn: number[]; matched: number[] }
+): Promise<void> {
+  await apiClient.post(`/api/games/${gameId}/spin-log`, params);
 }

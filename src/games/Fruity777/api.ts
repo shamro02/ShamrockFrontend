@@ -26,6 +26,8 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type FruitySymbol =
@@ -42,7 +44,6 @@ export type FruitySymbol =
   | "STAR"
   | "BONUS";
 
-export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface PayoutRow {
   symbol: FruitySymbol;
@@ -55,7 +56,6 @@ export interface SpinResponse {
   winTierKey: string | null;
   multiplier: number;
   winAmount: number;
-  tier: WinTierName | null;
   freeSpinsAwarded: number;
   balance: number;
   meta: { forced: boolean };
@@ -143,11 +143,10 @@ export interface Fruity777RtpConfig {
    * MIN_FREE_SPINS/MAX_FREE_SPINS), not read from this field. */
   freeSpinsGranted: number;
   tiers: FruityTierRow[];
-  celebrationMap: Partial<Record<TierKey, WinTierName | null>>;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-fruity777-rtp-config";
-export const DEFAULT_FRUITY_TARGET_RTP_PERCENT = 92.61;
+export const DEFAULT_FRUITY_TARGET_RTP_PERCENT = 90;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["fruity-777"] — the actual live odds
  * this game shipped with. freeSpinPayoutMultiplier == payoutMultiplier for every tier (confirmed:
@@ -168,31 +167,32 @@ const BASE_TIERS: FruityTierRow[] = [
   { key: "star", frequencyPercent: 0.005, payoutMultiplier: 250, freeSpinPayoutMultiplier: 250 },
 ];
 
-const BASE_CELEBRATION_MAP: Partial<Record<TierKey, WinTierName | null>> = {
-  loss: null,
-  freeSpin: null,
-  apple: null,
-  lemon: null,
-  orange: null,
-  peach: null,
-  pineapple: null,
-  grape: null,
-  watermelon: "BIG WIN",
-  dragonFruit: "BIG WIN",
-  seven: "BIG WIN",
-  bar: "MEGA WIN",
-  star: "JACKPOT",
-};
-
 const DEFAULT_FREE_SPINS_GRANTED_PREVIEW = (MIN_FREE_SPINS + MAX_FREE_SPINS) / 2;
 
 export function getFruityDefaultConfig(): Fruity777RtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_FRUITY_TARGET_RTP_PERCENT,
     freeSpinsGranted: DEFAULT_FREE_SPINS_GRANTED_PREVIEW,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-    celebrationMap: { ...BASE_CELEBRATION_MAP },
+  });
+}
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(input: Fruity777RtpConfig): Fruity777RtpConfig {
+  const config: Fruity777RtpConfig = {
+    ...input,
+    targetRtpPercent: capTargetRtp(input.targetRtpPercent),
+    tiers: input.tiers.map((t) => ({
+      ...t,
+      payoutMultiplier: wholeX(t.payoutMultiplier),
+      freeSpinPayoutMultiplier: wholeX(t.freeSpinPayoutMultiplier),
+    })),
   };
+  const rtp = computeFruityRtpPercent(config);
+  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
+  return { ...config, tiers: fitFruityTiersToTarget(config, config.targetRtpPercent) };
 }
 
 function isValidConfig(value: unknown): value is Fruity777RtpConfig {
@@ -202,9 +202,7 @@ function isValidConfig(value: unknown): value is Fruity777RtpConfig {
     typeof v.targetRtpPercent === "number" &&
     typeof v.freeSpinsGranted === "number" &&
     Array.isArray(v.tiers) &&
-    v.tiers.length > 0 &&
-    typeof v.celebrationMap === "object" &&
-    v.celebrationMap !== null
+    v.tiers.length > 0
   );
 }
 
@@ -212,26 +210,51 @@ function isValidConfig(value: unknown): value is Fruity777RtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getFruityRtpConfig(): Fruity777RtpConfig {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
-    if (raw === null) return getFruityDefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getFruityDefaultConfig();
-    return parsed;
+    raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
   } catch {
-    return getFruityDefaultConfig();
+    /* storage unavailable — use the default */
   }
+  if (fittedCache && fittedCache.raw === raw) return fittedCache.config;
+  let config = getFruityDefaultConfig();
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (isValidConfig(parsed)) config = parsed;
+    } catch {
+      /* corrupt — use the default */
+    }
+  }
+  config = applyHouseRules(config);
+  fittedCache = { raw, config };
+  return config;
 }
+
+/** Last config read, keyed by the raw stored string — spinRequest reads the config every spin. */
+let fittedCache: { raw: string | null; config: Fruity777RtpConfig } | null = null;
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
  * every call, see below), no reload or cross-tab wiring needed. Silently no-ops if localStorage
  * isn't available. */
 export function setFruityRtpConfig(config: Fruity777RtpConfig): void {
+  fittedCache = null;
   try {
     localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify(config));
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncFruityRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("fruity-777", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveFruityRtpConfigToServer(config: Fruity777RtpConfig): Promise<void> {
+  return saveRtpConfigToServer("fruity-777", config);
 }
 
 /** Mirrors the backend's generic computeRtpPercent fallback (services/paytableConfig.ts) exactly
@@ -252,7 +275,54 @@ export function computeFruityRtpPercent(config: Fruity777RtpConfig): number {
   );
   const freeSpinRtp = (freeSpinRow.frequencyPercent / 100) * config.freeSpinsGranted * freeSpinTierSum;
 
-  return (baseRtp + freeSpinRtp) * 100;
+  // Round minimum: a round whose spins all lost has its last spin land the cheapest winning line
+  // that covers FREE_SPIN_ROUND_MIN_WIN_X (see guaranteedTierFor). Free spins never roll the
+  // Bonus row, so a free spin loses with odds loss / (everything but Bonus).
+  const lossPct = config.tiers.find((t) => t.key === "loss")?.frequencyPercent ?? 0;
+  const freePoolPct = config.tiers.reduce((sum, t) => (t.key === "freeSpin" ? sum : sum + t.frequencyPercent), 0);
+  const pFreeLoss = freePoolPct > 0 ? lossPct / freePoolPct : 0;
+  const guaranteed = guaranteedTierFor(config.tiers, FREE_SPIN_ROUND_MIN_WIN_X);
+  const guaranteedPay = guaranteed ? freePayOf(guaranteed) : 0;
+  const minimumRtp = (freeSpinRow.frequencyPercent / 100) * Math.pow(pFreeLoss, config.freeSpinsGranted) * guaranteedPay;
+
+  return (baseRtp + freeSpinRtp + minimumRtp) * 100;
+}
+
+/** Every free-spins round pays at least this x of its bet in total — a round still short going
+ * into its last spin has that spin land a real winning line (see guaranteedTierFor). */
+export const FREE_SPIN_ROUND_MIN_WIN_X = 1;
+
+function freePayOf(tier: FruityTierRow): number {
+  return tier.freeSpinPayoutMultiplier ?? tier.payoutMultiplier ?? 0;
+}
+
+/** The winning line a short round's last spin is forced to: the lowest-paying tier whose free-spin
+ * x value covers `shortfallX` — or, if none does, the highest-paying one. */
+function guaranteedTierFor(tiers: FruityTierRow[], shortfallX: number): FruityTierRow | null {
+  const byPay = tiers
+    .filter((t) => t.key !== "loss" && t.key !== "freeSpin" && TIER_SYMBOL[t.key] && freePayOf(t) > 0)
+    .sort((a, b) => freePayOf(a) - freePayOf(b));
+  if (byPay.length === 0) return null;
+  return byPay.find((t) => freePayOf(t) >= shortfallX - 1e-9) ?? byPay[byPay.length - 1];
+}
+
+/** How many x of the bet a round is still short of its minimum (0 = already met). */
+export function getFreeSpinShortfallX(betAmount: number, roundWinnings: number): number {
+  if (betAmount <= 0) return 0;
+  const shortfall = FREE_SPIN_ROUND_MIN_WIN_X - roundWinnings / betAmount;
+  return shortfall > 1e-9 ? shortfall : 0;
+}
+
+/** Repeatedly rescales the winning rows until the RTP lands on `target` — the round-minimum term
+ * isn't linear in the scale, so one proportional pass can miss slightly. */
+export function fitFruityTiersToTarget(config: Fruity777RtpConfig, target: number): FruityTierRow[] {
+  let tiers = config.tiers;
+  for (let i = 0; i < 30; i++) {
+    const rtp = computeFruityRtpPercent({ ...config, tiers });
+    if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - target) < 0.005) break;
+    tiers = rescaleFruityTiers(tiers, target / rtp);
+  }
+  return tiers;
 }
 
 /** Rescales `tiers` to land on a new target — identical technique to the generic admin page's own
@@ -341,21 +411,23 @@ function randomFreeSpinsAwarded(): number {
   return MIN_FREE_SPINS + Math.floor(Math.random() * (MAX_FREE_SPINS - MIN_FREE_SPINS + 1));
 }
 
-function getCelebration(tierKey: TierKey, config: Fruity777RtpConfig): WinTierName | null {
-  const configured = config.celebrationMap[tierKey];
-  return configured !== undefined ? configured : (BASE_CELEBRATION_MAP[tierKey] ?? null);
-}
-
 /** Runs one local, outcome-first spin: the tier is decided first (by frequency), then the line is
  * synthesized to match it exactly — same algorithm as the old backend's engine.ts. `betAmount` is
  * the total bet (0 during a free spin). `currentBalance` is the player's balance right before this
  * spin — the new balance (bet deducted, win credited) is computed here and returned. Resolves on
  * the same tick (no network involved), kept as an async function purely so call sites can keep
  * using `await spinRequest(...)` unchanged. */
-export async function spinRequest(betAmount: number, freeSpin = false, currentBalance = 0): Promise<SpinResponse> {
+export async function spinRequest(
+  betAmount: number,
+  freeSpin = false,
+  currentBalance = 0,
+  guaranteeShortfallX = 0
+): Promise<SpinResponse> {
   const config = getFruityRtpConfig();
   const forcedBonus = FORCE_BONUS_TRIGGER && !freeSpin ? config.tiers.find((t) => t.key === "freeSpin") : undefined;
-  const tier = forcedBonus ?? rollTier(config.tiers, freeSpin);
+  // The round's last free spin while still under the round minimum → a real line that covers it.
+  const guaranteed = freeSpin && guaranteeShortfallX > 0 ? guaranteedTierFor(config.tiers, guaranteeShortfallX) : null;
+  const tier = forcedBonus ?? guaranteed ?? rollTier(config.tiers, freeSpin);
 
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const isFreeSpinTrigger = tier.key === "freeSpin";
@@ -378,7 +450,6 @@ export async function spinRequest(betAmount: number, freeSpin = false, currentBa
     winTierKey: tier.key === "loss" ? null : tier.key,
     multiplier,
     winAmount,
-    tier: tier.key === "loss" || isFreeSpinTrigger ? null : getCelebration(tier.key, config),
     freeSpinsAwarded,
     balance,
     meta: { forced: false },
@@ -407,7 +478,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: FruitySymbol[][];
   balanceAfter: number;
-  tier: WinTierName | null;
 }): Promise<void> {
-  await apiClient.post("/api/games/fruity-777/spin-log", params);
+  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
+  await apiClient.post("/api/games/fruity-777/spin-log", { ...params, tier: null });
 }

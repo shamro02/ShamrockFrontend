@@ -14,6 +14,8 @@ import {
   BONUS_TRIGGER_COUNT,
   BAR_FAMILY,
   ANY_BAR_PAYOUT,
+  SEVEN_FAMILY,
+  ANY_SEVEN_PAYOUT,
   FREE_GAMES_AWARDS,
   MYSTERY_SPIN_COUNTS,
   MYSTERY_MULTIPLIER_POOL,
@@ -28,7 +30,8 @@ import {
 export type Cell = SizzlingSymbol | null;
 export type Grid = Cell[][];
 
-export type Paytable = Record<Exclude<SizzlingSymbol, "WILD_2X">, number>;
+/** 3-matching pays per symbol, plus the two mixed-family pays (any 3 BARs / any 3 Sevens). */
+export type Paytable = Record<Exclude<SizzlingSymbol, "WILD_2X">, number> & { ANY_BAR: number; ANY_SEVEN: number };
 
 export interface LineWin {
   lineNumber: number;
@@ -41,6 +44,8 @@ export interface LineWin {
   finalWin: number;
   positions: [number, number][]; // [reelIndex, rowIndex] for every winning cell on this line
   isPureWild: boolean;
+  /** Set when this line paid a mixed-family rate (any 3 BARs / any 3 Sevens) rather than 3 matching. */
+  mixed?: "ANY_BAR" | "ANY_SEVEN";
 }
 
 export interface SpinEvaluation {
@@ -65,6 +70,8 @@ function isPayingSymbol(s: Cell): s is PayingSymbol {
  * else) — a line where every symbol is in this set counts for ANY_BAR_PAYOUT (see
  * evaluatePayline's candidateC), whether or not the 3 BAR symbols actually match each other. */
 const ANY_BAR_SET = new Set<Cell>([...BAR_FAMILY, WILD_SYMBOL]);
+/** Same idea for the Sevens: every symbol on the line is a Red 7, Blue 7 or Wild. */
+const ANY_SEVEN_SET = new Set<Cell>([...SEVEN_FAMILY, WILD_SYMBOL]);
 
 /** Reads the 3 symbols a payline passes through, one per reel. */
 function symbolsOnLine(grid: Grid, line: readonly [number, number, number]): Cell[] {
@@ -164,24 +171,28 @@ export function evaluatePayline(
   // ANY_BAR_PAYOUT is always lower than any single BAR symbol's own exact-match payout, so max()
   // below picks candidate A automatically in that case). No Wild-count multiplier — this is a
   // flat rate, same as a pure-Wild run.
-  let candidateC: LineWin | null = null;
-  if (symbols.every((s) => ANY_BAR_SET.has(s))) {
+  const mixedFamily = (family: Set<Cell>, pay: number, mixed: "ANY_BAR" | "ANY_SEVEN"): LineWin | null => {
+    if (pay <= 0 || !symbols.every((s) => family.has(s))) return null;
     const positions: [number, number][] = line.map((row, reel) => [reel, row]);
-    candidateC = {
+    return {
       lineNumber,
       symbol: symbols[0] as SizzlingSymbol,
       matchCount: 3,
-      basePayout: ANY_BAR_PAYOUT,
+      basePayout: pay,
       wildCount: symbols.filter((s) => s === WILD_SYMBOL).length,
       wildMultiplier: 1,
       betMultiplier,
-      finalWin: ANY_BAR_PAYOUT * betMultiplier,
+      finalWin: pay * betMultiplier,
       positions,
       isPureWild: false,
+      mixed,
     };
-  }
+  };
+  const candidateC = mixedFamily(ANY_BAR_SET, paytable.ANY_BAR ?? ANY_BAR_PAYOUT, "ANY_BAR");
+  // Candidate D: the Sevens' counterpart — any mix of Red 7 / Blue 7 (Wild substitutes in).
+  const candidateD = mixedFamily(ANY_SEVEN_SET, paytable.ANY_SEVEN ?? ANY_SEVEN_PAYOUT, "ANY_SEVEN");
 
-  const candidates = [candidateA, candidateB, candidateC].filter((c): c is LineWin => c !== null);
+  const candidates = [candidateA, candidateB, candidateC, candidateD].filter((c): c is LineWin => c !== null);
   if (candidates.length === 0) return null;
   return candidates.reduce((best, c) => (c.finalWin > best.finalWin ? c : best));
 }
