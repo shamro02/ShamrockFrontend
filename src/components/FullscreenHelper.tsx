@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { USES_ROTATE_SCREEN } from "../platform";
 
 /**
  * Full screen on phones / tablets, the way each platform allows it:
@@ -76,7 +77,8 @@ export function FullscreenHelper() {
 
   /* ---------- Android / iPad: tap anywhere → full screen ---------- */
   useEffect(() => {
-    if (inAdmin || isStandalone() || !fullscreenSupported() || !window.matchMedia(TOUCH_QUERY).matches) return;
+    // iPad / Android Chrome: handled by IOSFullscreen / AndroidChromeFullscreen
+    if (USES_ROTATE_SCREEN || inAdmin || isStandalone() || !fullscreenSupported() || !window.matchMedia(TOUCH_QUERY).matches) return;
     const onTap = () => {
       if (!isFullscreen()) requestFullscreen();
     };
@@ -101,7 +103,7 @@ export function FullscreenHelper() {
 
   // On a CSS-rotated page the button / guide turn with it, so they read upright in landscape:
   // the page's top-right corner is the screen's bottom-right corner after a 90° turn.
-  const turn = rotated && rotatedPage;
+  const turn = rotated && rotatedPage && !USES_ROTATE_SCREEN; // those pages are never CSS-rotated
 
   const dismiss = () => {
     setDismissed(true);

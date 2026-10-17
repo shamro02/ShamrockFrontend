@@ -3,9 +3,18 @@ import { HOME_IMAGES } from "../shared/images";
 
 const BAR_DELAY = 1000;
 const FILL_DURATION = 2000;
-const SPLASH_DURATION = BAR_DELAY + FILL_DURATION;
 
-export function SplashScreen({ onFinish }: { onFinish: () => void }) {
+export function SplashScreen({
+  onFinish,
+  barDelay = BAR_DELAY,
+  fillDuration = FILL_DURATION,
+}: {
+  onFinish: () => void;
+  /** ms before the progress bar appears (default 1000) */
+  barDelay?: number;
+  /** ms the bar takes to fill; the splash ends when it's full (default 2000) */
+  fillDuration?: number;
+}) {
   const [showBar, setShowBar] = useState(false);
   const [filled, setFilled] = useState(false);
 
@@ -13,13 +22,13 @@ export function SplashScreen({ onFinish }: { onFinish: () => void }) {
     const barTimer = window.setTimeout(() => {
       setShowBar(true);
       requestAnimationFrame(() => setFilled(true));
-    }, BAR_DELAY);
-    const finishTimer = window.setTimeout(onFinish, SPLASH_DURATION);
+    }, barDelay);
+    const finishTimer = window.setTimeout(onFinish, barDelay + fillDuration);
     return () => {
       window.clearTimeout(barTimer);
       window.clearTimeout(finishTimer);
     };
-  }, [onFinish]);
+  }, [onFinish, barDelay, fillDuration]);
 
   return (
     <div className="fixed inset-0 z-[10000] bg-black">
@@ -32,7 +41,7 @@ export function SplashScreen({ onFinish }: { onFinish: () => void }) {
               className="h-full rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-brand-yellow"
               style={{
                 width: filled ? "100%" : "0%",
-                transition: `width ${FILL_DURATION}ms linear`,
+                transition: `width ${fillDuration}ms linear`,
               }}
             />
           </div>

@@ -3,6 +3,10 @@ import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { Navbar } from "./components/Navbar";
 import { FullscreenHelper } from "./components/FullscreenHelper";
+import { RotatePhone } from "./components/RotatePhone";
+import { IOSFullscreen } from "./components/IOSFullscreen";
+import { AndroidChromeFullscreen } from "./components/AndroidChromeFullscreen";
+import { IS_ANDROID_CHROME, IS_IOS, USES_ROTATE_SCREEN } from "./platform";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequireAdmin } from "./components/RequireAdmin";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
@@ -100,6 +104,7 @@ function AdminFallback() {
 
 function AppShell() {
   const location = useLocation();
+  const inAdmin = location.pathname.startsWith("/admin");
   // "/" (HomePage) has its own complete chrome (Sidebar + TopBar, both already mobile-responsive
   // and already showing the same balance/account/logo Navbar would) — stacking Navbar on top of
   // that duplicated the balance pill and, since Navbar itself never wraps/shrinks, forced the
@@ -114,6 +119,12 @@ function AppShell() {
       {!hideNavbar && <Navbar />}
       {/* full screen on phones / tablets (tap anywhere on Android/iPad, Home Screen guide on iPhone) */}
       <FullscreenHelper />
+      {/* iPhone / iPad (any browser) and Android Chrome, every page except admin: "Please rotate your
+          phone" when upright (pure CSS — hides the instant the device is turned) and full screen in
+          landscape (each platform its own way) */}
+      {USES_ROTATE_SCREEN && !inAdmin && <RotatePhone touchPortraitOnly />}
+      {IS_IOS && !inAdmin && <IOSFullscreen />}
+      {IS_ANDROID_CHROME && !inAdmin && <AndroidChromeFullscreen />}
       <Routes>
           <Route path="/" element={<Home2Page />} />
           <Route path="/login" element={<LoginPage />} />

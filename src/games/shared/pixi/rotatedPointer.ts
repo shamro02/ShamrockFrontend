@@ -1,5 +1,6 @@
 import type { Application } from "pixi.js";
 import { FORCE_LANDSCAPE_QUERY } from "../useFitScale";
+import { USES_ROTATE_SCREEN } from "../../../platform";
 
 /**
  * On portrait touch devices GamePage rotates the whole page 90deg with CSS (see
@@ -12,7 +13,7 @@ export function fixPointerMappingWhenRotated(app: Application, width: number, he
   const events = app.renderer.events;
   const baseMap = events.mapPositionToPoint.bind(events);
   events.mapPositionToPoint = (point, x, y) => {
-    if (!rotated.matches) {
+    if (USES_ROTATE_SCREEN || !rotated.matches) {
       baseMap(point, x, y);
       return;
     }

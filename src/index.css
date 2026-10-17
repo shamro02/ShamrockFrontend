@@ -28,6 +28,47 @@ html {
   overflow-x: hidden;
 }
 
+/* iPhone / iPad / Android Chrome (html.rotate-screen): the home page's splash (Home2Page) sits above the RotatePhone screen and keeps its turned
+ * 90° look on a device held upright — the splash's own fixed root fills this box. */
+html.rotate-screen .rotate-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100001;
+}
+@media (orientation: portrait) and (any-pointer: coarse) {
+  html.rotate-screen .rotate-splash {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    height: 100dvw;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+/* iPhone has no Fullscreen API for web pages. While the "Swipe up for full screen" layer
+ * (components/IOSFullscreen.tsx) is active it adds this class: in landscape the document gets some
+ * scroll room while the page itself (#root) stays fixed to the screen, so the player's swipe
+ * scrolls the document and Safari collapses its address / tab bars — the closest thing to full
+ * screen an iPhone allows. The page content never moves. */
+@media (orientation: landscape) {
+  html.ios-bar-collapse,
+  html.ios-bar-collapse body {
+    height: auto;
+  }
+  html.ios-bar-collapse body {
+    min-height: calc(100vh + 160px);
+  }
+  html.ios-bar-collapse #root {
+    position: fixed;
+    inset: 0;
+    height: auto;
+    overflow-y: auto;
+  }
+}
+
 body {
   margin: 0;
   background-color: #020617;
@@ -72,7 +113,8 @@ body {
  * CSS-rotated content — if that ever reads upside-down on a real device, flip this to -90deg.
  */
 @media screen and (orientation: portrait) and (hover: none) and (pointer: coarse) {
-  .force-landscape-wrapper {
+  /* html.rotate-screen (iPhone / iPad / Android Chrome) is excluded: there the RotatePhone screen covers upright pages instead */
+  html:not(.rotate-screen) .force-landscape-wrapper {
     position: fixed !important;
     top: 50% !important;
     left: 50% !important;
@@ -95,7 +137,7 @@ body {
    * instead of depending silently on the inherited-containing-block behavior above. The same
    * reasoning covers every other fixed-position overlay nested in the wrapper (WinCelebration,
    * free-spin intro/outro, the WebGL-context-lost fallback) without needing a rule each. */
-  .force-landscape-wrapper .loading-screen-root {
+  html:not(.rotate-screen) .force-landscape-wrapper .loading-screen-root {
     inset: 0 !important;
   }
 
@@ -104,7 +146,7 @@ body {
    * than the screen) and starts at the top instead of centering — centered overflow would clip
    * the top of the page out of reach. Tailwind's `forced-landscape:` variant (tailwind.config.js)
    * uses this same media query for in-page layout tweaks. */
-  .force-landscape-page {
+  html:not(.rotate-screen) .force-landscape-page {
     position: fixed !important;
     top: 50% !important;
     left: 50% !important;

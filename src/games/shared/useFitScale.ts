@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { USES_ROTATE_SCREEN } from "../../platform";
 
 /** MUST stay byte-identical to the media query on ".force-landscape-wrapper" in index.css —
  * that CSS rule is what actually rotates game pages into landscape on touch-primary devices
@@ -41,9 +42,11 @@ export function useFitScale(measureRefs: RefObject<HTMLElement | null>[], option
   // Whether the force-landscape CSS rotation is currently active (see FORCE_LANDSCAPE_QUERY's
   // doc comment) — a plain media-query match, not a sensor reading, so no permission and no
   // debounce is needed; it's already exactly as stable as the browser's own orientation state.
-  const [rotated, setRotated] = useState(() => window.matchMedia(FORCE_LANDSCAPE_QUERY).matches);
+  // iOS / Android Chrome never CSS-rotate (RotatePhone screen instead — see index.css), so never "rotated" there.
+  const [rotated, setRotated] = useState(() => !USES_ROTATE_SCREEN && window.matchMedia(FORCE_LANDSCAPE_QUERY).matches);
 
   useEffect(() => {
+    if (USES_ROTATE_SCREEN) return;
     const mql = window.matchMedia(FORCE_LANDSCAPE_QUERY);
     const handleChange = () => setRotated(mql.matches);
     handleChange();
