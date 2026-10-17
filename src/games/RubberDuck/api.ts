@@ -401,7 +401,29 @@ function weightedSymbol(tiers: RubberDuckTierRow[]): RubberDuckSymbol {
 function drawReels(tiers: RubberDuckTierRow[]): RubberDuckSymbol[] {
   const reels: RubberDuckSymbol[] = [];
   for (let i = 0; i < REEL_COUNT; i++) reels.push(weightedSymbol(tiers));
-  return reels;
+  return capRepeatedFruits(reels);
+}
+
+/** The same never-paying fruit may show on at most this many reels in one spin. */
+const MAX_SAME_FRUIT = 2;
+
+/** No fruit (they never pay) shows more than MAX_SAME_FRUIT times on one spin — 3 matching fruits
+ * would look like a win that pays nothing. Each extra copy becomes a different fruit that's still
+ * under the cap (6 fruits, 5 reels, so there's always one). Fruit only ever swaps for fruit, so
+ * what the spin pays, BONUS triggers and the RTP are all unchanged. */
+function capRepeatedFruits(reels: RubberDuckSymbol[]): RubberDuckSymbol[] {
+  const isFruit = (s: RubberDuckSymbol) => FRUIT_SYMBOLS.includes(s as FruitSymbol);
+  const counts = new Map<RubberDuckSymbol, number>();
+  return reels.map((symbol) => {
+    if (!isFruit(symbol)) return symbol;
+    let chosen = symbol;
+    if ((counts.get(symbol) ?? 0) >= MAX_SAME_FRUIT) {
+      const open = FRUIT_SYMBOLS.filter((f) => (counts.get(f) ?? 0) < MAX_SAME_FRUIT);
+      chosen = open[Math.floor(Math.random() * open.length)] ?? symbol;
+    }
+    counts.set(chosen, (counts.get(chosen) ?? 0) + 1);
+    return chosen;
+  });
 }
 
 function paytableFrom(config: RubberDuckRtpConfig): Partial<Record<PayingSymbol, number>> {

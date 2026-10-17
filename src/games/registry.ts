@@ -6,8 +6,8 @@ import {
   // ShipWheel, Spade,
   type LucideIcon } from "lucide-react";
 import { shamrockSpinMeta } from "./ShamrockSpin/meta";
-import { cashMachineMeta } from "./CashMachine/meta";
-import { buffalo777Meta } from "./Buffalo777/meta";
+// import { cashMachineMeta } from "./CashMachine/meta";
+// import { buffalo777Meta } from "./Buffalo777/meta";
 import { crazy777Meta } from "./Crazy777/meta";
 // import { fiveXRewindMeta } from "./FiveXRewind/meta";
 import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
@@ -76,24 +76,24 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./ShamrockSpin/ShamrockSpinGame").then((m) => ({ default: m.ShamrockSpinGame }))
     ),
   },
-  {
-    slug: cashMachineMeta.slug,
-    name: cashMachineMeta.name,
-    description: cashMachineMeta.description,
-    category: "slots",
-    component: lazy(() =>
-      import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
-    ),
-  },
-  {
-    slug: buffalo777Meta.slug,
-    name: buffalo777Meta.name,
-    description: buffalo777Meta.description,
-    category: "slots",
-    component: lazy(() =>
-      import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
-    ),
-  },
+  // {
+  //   slug: cashMachineMeta.slug,
+  //   name: cashMachineMeta.name,
+  //   description: cashMachineMeta.description,
+  //   category: "slots",
+  //   component: lazy(() =>
+  //     import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
+  //   ),
+  // },
+  // {
+  //   slug: buffalo777Meta.slug,
+  //   name: buffalo777Meta.name,
+  //   description: buffalo777Meta.description,
+  //   category: "slots",
+  //   component: lazy(() =>
+  //     import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
+  //   ),
+  // },
   {
     slug: crazy777Meta.slug,
     name: crazy777Meta.name,

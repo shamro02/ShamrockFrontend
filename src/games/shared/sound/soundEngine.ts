@@ -404,6 +404,19 @@ export function playReelStop(): void {
   tone(85, t, 0.16, "sine", 0.18);
 }
 
+/** Bright coin/bell "ding" for a paying symbol landing. `step` is how many paying symbols have
+ * already landed this spin (0 for the first) — each one rings a little higher, so a run of hits
+ * climbs. */
+export function playSymbolHit(step = 0): void {
+  if (muted) return;
+  const ctx = getContext();
+  const t = ctx.currentTime;
+  const base = 1046.5 * Math.pow(2, Math.min(step, 6) / 12); // C6, up a semitone per hit
+  tone(base, t, 0.32, "sine", 0.22); // body
+  tone(base * 2, t, 0.18, "triangle", 0.08); // shimmer an octave up
+  tone(base * 1.5, t + 0.05, 0.22, "sine", 0.1); // quick fifth for the "ding-ling"
+}
+
 /** Synthesized single kick-drum-style hit — a punchier, more "drum beat" feel than the generic
  * mechanical playReelStop clunk above. A sine oscillator sweeps quickly from a higher pitch down
  * to a low thump (the classic synthesized-kick technique) under a fast amplitude decay. */

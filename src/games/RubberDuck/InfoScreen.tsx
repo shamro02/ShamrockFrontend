@@ -24,20 +24,20 @@ const THEME: InfoTheme = {
 };
 
 const SYMBOL_IMAGES: Record<PayingSymbol, string> = {
-  TRIPLE_7: `${ASSET_BASE}/tripple7.png`,
-  DOUBLE_7: `${ASSET_BASE}/double7.png`,
-  SEVEN: `${ASSET_BASE}/7.png`,
-  BOAT: `${ASSET_BASE}/boat.png`,
-  GUN: `${ASSET_BASE}/gun.png`,
-  TOOL: `${ASSET_BASE}/tool.png`,
-  SHAMPOO: `${ASSET_BASE}/shampoo.png`,
-  TOWEL: `${ASSET_BASE}/towel.png`,
-  BRUSH: `${ASSET_BASE}/brush.png`,
-  SAFEGUARD: `${ASSET_BASE}/saveGaurd.png`,
-  CAP: `${ASSET_BASE}/cap.png`,
-  POT: `${ASSET_BASE}/pot.png`,
-  SOAP: `${ASSET_BASE}/soap.png`,
-  SPONGE: `${ASSET_BASE}/sponch.png`,
+  TRIPLE_7: `${ASSET_BASE}/tripple7.webp`,
+  DOUBLE_7: `${ASSET_BASE}/double7.webp`,
+  SEVEN: `${ASSET_BASE}/7.webp`,
+  BOAT: `${ASSET_BASE}/boat.webp`,
+  GUN: `${ASSET_BASE}/gun.webp`,
+  TOOL: `${ASSET_BASE}/tool.webp`,
+  SHAMPOO: `${ASSET_BASE}/shampoo.webp`,
+  TOWEL: `${ASSET_BASE}/towel.webp`,
+  BRUSH: `${ASSET_BASE}/brush.webp`,
+  SAFEGUARD: `${ASSET_BASE}/saveGaurd.webp`,
+  CAP: `${ASSET_BASE}/cap.webp`,
+  POT: `${ASSET_BASE}/pot.webp`,
+  SOAP: `${ASSET_BASE}/soap.webp`,
+  SPONGE: `${ASSET_BASE}/sponch.webp`,
 };
 
 const SYMBOL_NAMES: Record<PayingSymbol, string> = {
@@ -58,15 +58,15 @@ const SYMBOL_NAMES: Record<PayingSymbol, string> = {
 };
 
 const FRUIT_IMAGES: Record<FruitSymbol, string> = {
-  AVOCADO: `${ASSET_BASE}/avacado.png`,
-  BANANA: `${ASSET_BASE}/banana.png`,
-  COCONUT: `${ASSET_BASE}/coconut.png`,
-  GRAPES: `${ASSET_BASE}/grapes.png`,
-  LEMON: `${ASSET_BASE}/lemon.png`,
-  STRAWBERRY: `${ASSET_BASE}/strawberry.png`,
+  AVOCADO: `${ASSET_BASE}/avacado.webp`,
+  BANANA: `${ASSET_BASE}/banana.webp`,
+  COCONUT: `${ASSET_BASE}/coconut.webp`,
+  GRAPES: `${ASSET_BASE}/grapes.webp`,
+  LEMON: `${ASSET_BASE}/lemon.webp`,
+  STRAWBERRY: `${ASSET_BASE}/strawberry.webp`,
 };
 
-const BONUS_IMAGE = `${ASSET_BASE}/bonus.png`;
+const BONUS_IMAGE = `${ASSET_BASE}/bonus.webp`;
 
 export function InfoScreen({ config, bet, onClose }: { config: RubberDuckConfigResponse; bet: number; onClose: () => void }) {
   const fs = config.freeSpins;

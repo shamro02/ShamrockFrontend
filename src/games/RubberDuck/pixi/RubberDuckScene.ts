@@ -1,6 +1,6 @@
-import { Application, Container, Sprite, Texture } from "pixi.js";
+import { Application, Container, Texture } from "pixi.js";
 import { RubberDuckSymbol, PositionWin } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture, loadFrameTexture } from "./symbols";
+import { loadSymbolTextures, loadFrameTexture } from "./symbols";
 import { Reel } from "./Reel";
 
 const REEL_COUNT = 5;
@@ -21,21 +21,28 @@ const WINDOW_WIDTH = WINDOW_RIGHT - WINDOW_LEFT;
 export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_COUNT;
 export const CELL_HEIGHT = WINDOW_BOTTOM - WINDOW_TOP;
 
+/** The canvas only covers the reel strip plus room for the BONUS frame (drawn 1.5x a cell, so it
+ * reaches ~60px past each cell) — not the whole 1920x1080 design. The background art is a plain
+ * <img> behind it (see RubberDuckGame), and a smaller canvas means proportionally smaller GPU
+ * drawing buffers. The scene keeps laying out in full design coordinates; its root is just shifted
+ * by -VIEW_*. */
+const VIEW_MARGIN = 70;
+export const VIEW_LEFT = WINDOW_LEFT - VIEW_MARGIN;
+export const VIEW_TOP = WINDOW_TOP - VIEW_MARGIN;
+export const VIEW_WIDTH = WINDOW_RIGHT + VIEW_MARGIN - VIEW_LEFT;
+export const VIEW_HEIGHT = WINDOW_BOTTOM + VIEW_MARGIN - VIEW_TOP;
+
 const IDLE_SYMBOLS: RubberDuckSymbol[] = ["GRAPES", "LEMON", "AVOCADO", "COCONUT", "BANANA"];
 
 export class RubberDuckScene {
   private reels: Reel[] = [];
   private root: Container;
 
-  private constructor(
-    app: Application,
-    background: Sprite,
-    textures: Record<RubberDuckSymbol, Texture>,
-    frameTexture: Texture
-  ) {
+  private constructor(app: Application, textures: Record<RubberDuckSymbol, Texture>, frameTexture: Texture) {
     this.root = new Container();
+    // Layout below stays in full design coordinates; shift it into the cropped canvas.
+    this.root.position.set(-VIEW_LEFT, -VIEW_TOP);
     app.stage.addChild(this.root);
-    this.root.addChild(background);
 
     for (let i = 0; i < REEL_COUNT; i++) {
       const reelWindow = new Container();
@@ -52,15 +59,13 @@ export class RubberDuckScene {
   }
 
   static async create(app: Application): Promise<RubberDuckScene> {
-    const [background, textures, frameTexture] = await Promise.all([
-      loadBackgroundTexture(),
-      loadSymbolTextures(),
-      loadFrameTexture(),
+    // Textures sized to what the canvas actually renders at (see loadSymbolTextures).
+    const resolution = app.renderer.resolution;
+    const [textures, frameTexture] = await Promise.all([
+      loadSymbolTextures(Math.max(CELL_WIDTH, CELL_HEIGHT) * resolution),
+      loadFrameTexture(Math.max(CELL_WIDTH, CELL_HEIGHT) * 1.5 * resolution),
     ]);
-    const bgSprite = new Sprite(background);
-    bgSprite.width = app.screen.width;
-    bgSprite.height = app.screen.height;
-    return new RubberDuckScene(app, bgSprite, textures, frameTexture);
+    return new RubberDuckScene(app, textures, frameTexture);
   }
 
   /** Spins all 5 reels and lands on the given result — resolves once every reel has stopped,
