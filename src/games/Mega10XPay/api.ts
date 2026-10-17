@@ -21,6 +21,8 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type Mega10xSymbol =
@@ -180,10 +182,10 @@ const BASE_TIERS: Mega10xTierRow[] = [
 ];
 
 export function getMega10xDefaultConfig(): Mega10xPayRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_MEGA10X_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
-  };
+  });
 }
 
 function isValidConfig(value: unknown): value is Mega10xPayRtpConfig {
@@ -200,15 +202,37 @@ function isValidConfig(value: unknown): value is Mega10xPayRtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getMega10xRtpConfig(): Mega10xPayRtpConfig {
-  try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
+  return loadConfig();
+}
+
+/** Saved config (or the default) with the house rules applied — cached per stored string. */
+const loadConfig = makeConfigLoader<Mega10xPayRtpConfig>(
+  RTP_CONFIG_STORAGE_KEY,
+  (raw) => {
     if (raw === null) return getMega10xDefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getMega10xDefaultConfig();
-    return parsed;
-  } catch {
-    return getMega10xDefaultConfig();
-  }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return isValidConfig(parsed) ? parsed : getMega10xDefaultConfig();
+    } catch {
+      return getMega10xDefaultConfig();
+    }
+  },
+  applyHouseRules
+);
+
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(config: Mega10xPayRtpConfig): Mega10xPayRtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  const whole: Mega10xPayRtpConfig = {
+    ...config,
+    targetRtpPercent,
+    tiers: config.tiers.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
+  };
+  if (Math.abs(computeMega10xRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
+  return { ...whole, tiers: fitFrequencies(whole.tiers, (r) => computeMega10xRtpPercent({ ...whole, tiers: r }), rescaleMega10xTiers, targetRtpPercent) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
@@ -220,6 +244,17 @@ export function setMega10xRtpConfig(config: Mega10xPayRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncMega10xRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("mega-10x-pay", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveMega10xRtpConfigToServer(config: Mega10xPayRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("mega-10x-pay", config);
 }
 
 /** Mirrors the backend's generic computeRtpPercent fallback (services/paytableConfig.ts) exactly

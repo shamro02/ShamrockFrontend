@@ -11,6 +11,7 @@ import {
   Buffalo777ConfigResponse,
   PayoutRow,
   BONUS_FREE_SPINS,
+  syncBuffaloRtpConfigFromServer,
 } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -115,7 +116,13 @@ export function Buffalo777Game() {
     from: number;
     highlight: boolean;
     autoCloseMs?: number;
+    /** Shown instead of the counted-up money amount (the free-spins start board shows a count). */
+    amountText?: string;
+    /** Replaces the board's "Tap to continue" line. */
+    footer?: string;
   } | null>(null);
+  /** The free-spins start board is up — SPIN is live (green) again and starts the round. */
+  const [awaitingBonusStart, setAwaitingBonusStart] = useState(false);
   const bonusBoardCloseRef = useRef<(() => void) | null>(null);
   const [showStampede, setShowStampede] = useState(false);
   const { info: jackpotInfo, takePending: takeJackpotHit, claim: claimJackpot } = useJackpot("buffalo-777", { canDeliver: true });
@@ -130,7 +137,22 @@ export function Buffalo777Game() {
     preloadBullsRunFrames().catch(() => {});
   }, []);
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncBuffaloRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getBuffalo777Config()
       .then((c) => {
         setConfig(c);
@@ -139,7 +161,7 @@ export function Buffalo777Game() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -266,7 +288,9 @@ export function Buffalo777Game() {
       if (board.autoCloseMs) timer = window.setTimeout(close, board.autoCloseMs);
     });
 
-  const runFreeSpinsBonus = async (balanceAtStart: number, jackpotHit: JackpotPending | null) => {
+  /** `balanceAtStart` already includes the trigger spin's win (`triggerWin`), which is held — shown
+   * in WIN and paid with the bonus total when its final board is tapped away. */
+  const runFreeSpinsBonus = async (balanceAtStart: number, jackpotHit: JackpotPending | null, triggerWin: number) => {
     const scene = sceneRef.current;
     if (!scene) return;
 
@@ -282,27 +306,42 @@ export function Buffalo777Game() {
     winGlowActiveRef.current = false;
     await scene.setBonusMode(true);
     setFreeSpinsLeft(BONUS_FREE_SPINS);
-    setWinAmount(0);
+    setWinAmount(triggerWin);
+
+    // The round waits for the player (autoplay included): tap the board or press SPIN to start.
+    setAwaitingBonusStart(true);
+    await showBoard({
+      title: "FREE SPINS",
+      amount: BONUS_FREE_SPINS,
+      from: BONUS_FREE_SPINS,
+      highlight: true,
+      amountText: String(BONUS_FREE_SPINS),
+      footer: "Tap or press SPIN to start",
+    });
+    setAwaitingBonusStart(false);
+    if (!sceneRef.current) return;
 
     let balance = balanceAtStart;
-    let bonusTotal = 0;
+    // Starts from the trigger spin's held win; the 2x minimum below counts the free spins only.
+    let bonusTotal = triggerWin;
     for (let i = 0; i < BONUS_FREE_SPINS; i++) {
       if (!sceneRef.current) return;
       await clearWinGlow();
       setFreeSpinsLeft(BONUS_FREE_SPINS - i);
 
       const isLastFreeSpin = i === BONUS_FREE_SPINS - 1;
-      const minWin = isLastFreeSpin ? Math.max(0, betAmount * BONUS_MIN_WIN_BET_MULTIPLE - bonusTotal) : 0;
+      const minWin = isLastFreeSpin ? Math.max(0, betAmount * BONUS_MIN_WIN_BET_MULTIPLE - (bonusTotal - triggerWin)) : 0;
       const r = await spinRequest(betAmount, true, minWin);
       sound.startReelSpinLoop();
       await sceneRef.current?.spin(r.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       if (!sceneRef.current) return;
 
+      // Free-spin wins pile up in the WIN box; the balance is only credited once the round's
+      // final board is tapped away (below).
       bonusTotal = Math.round((bonusTotal + r.winAmount) * 100) / 100;
       balance = Math.round((balance + r.winAmount) * 100) / 100;
       setWinAmount(bonusTotal);
-      setBalance(balance);
       logSpinResult({
         betAmount: 0,
         winAmount: r.winAmount,
@@ -330,7 +369,6 @@ export function Buffalo777Game() {
     const paid = jackpotHit ? await claimJackpot(jackpotHit.hitId) : null;
     if (paid) {
       balance = Math.round((balance + paid.amount) * 100) / 100;
-      setBalance(balance);
       const total = Math.round((paid.amount + bonusTotal) * 100) / 100;
       sound.playCelebration("JACKPOT");
       await showBoard({ title: `${paid.label.toUpperCase()} WIN`, amount: paid.amount, from: 0, highlight: true, autoCloseMs: JACKPOT_STEP_MS });
@@ -343,6 +381,10 @@ export function Buffalo777Game() {
       sound.playWinChime();
       await showBoard({ title: "BONUS WIN", amount: bonusTotal, from: bonusTotal, highlight: false });
     }
+    // Board tapped away — only now does the round's total (and any jackpot) reach the balance.
+    setBalance(balance);
+    // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
+    setAutoplay(false);
 
     await clearWinGlow();
     sceneRef.current?.setWinGlow(false);
@@ -399,7 +441,8 @@ export function Buffalo777Game() {
       // Buffalo777 is a fully offline test game — there's no server balance to read back, so
       // this mirrors the same deduct-bet-then-credit-win math the backend used to do.
       const newBalance = Math.round((balanceBefore - betAmount + result.winAmount) * 100) / 100;
-      setBalance(newBalance);
+      // A spin that starts the bonus holds its own win too — it's paid with the bonus total.
+      setBalance(result.bonusTriggered ? Math.round((balanceBefore - betAmount) * 100) / 100 : newBalance);
 
       // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
       // waits on or depends on this succeeding.
@@ -425,7 +468,7 @@ export function Buffalo777Game() {
 
       if (result.bonusTriggered) {
         sound.playWinChime();
-        await runFreeSpinsBonus(newBalance, jackpotHit);
+        await runFreeSpinsBonus(newBalance, jackpotHit, result.winAmount);
       } else if (result.winAmount > 0) {
         // Every win gets the plain chime — no Big/Mega/Jackpot celebration in this game.
         sound.playWinChime();
@@ -625,12 +668,16 @@ export function Buffalo777Game() {
         />
       </div>
 
-      <div className="absolute" style={{ left: 1409, top: 834, width: 245, height: 105, transform: "translate(-50%, -50%)," }}>
+      {/* Raised above the free-spins start board while it's up so SPIN can start the round. */}
+      <div
+        className={`absolute ${awaitingBonusStart ? "z-30" : ""}`}
+        style={{ left: 1409, top: 834, width: 245, height: 105, transform: "translate(-50%, -50%)," }}
+      >
         <ImgButton
-          onClick={() => runSpin()}
-          disabled={!ready || spinning}
+          onClick={() => (awaitingBonusStart ? bonusBoardCloseRef.current?.() : runSpin())}
+          disabled={!ready || (spinning && !awaitingBonusStart)}
           dimDisabled={!spinning}
-          src={spinning ? BUTTON_IMAGES.spinRed : BUTTON_IMAGES.spinGreen}
+          src={spinning && !awaitingBonusStart ? BUTTON_IMAGES.spinRed : BUTTON_IMAGES.spinGreen}
           alt="Spin"
           className="h-full w-full"
         />
@@ -721,9 +768,9 @@ export function Buffalo777Game() {
                 animation: "buffaloWinPulse 1.2s ease-in-out 0.15s infinite",
               }}
             >
-              <BoardAmount from={bonusBoard.from} to={bonusBoard.amount} />
+              {bonusBoard.amountText ?? <BoardAmount from={bonusBoard.from} to={bonusBoard.amount} />}
             </div>
-            <div className="text-lg font-bold uppercase tracking-wide text-amber-900/70">Tap to continue</div>
+            <div className="text-lg font-bold uppercase tracking-wide text-amber-900/70">{bonusBoard.footer ?? "Tap to continue"}</div>
           </div>
           <CoinRain />
         </div>
@@ -738,7 +785,7 @@ export function Buffalo777Game() {
     {showLoadingScreen && (
       <LoadingScreen
         title="Buffalo 777"
-        ready={ready}
+        ready={ready && rtpReady}
         error={initError}
         onRetry={retryInit}
         onDone={() => {

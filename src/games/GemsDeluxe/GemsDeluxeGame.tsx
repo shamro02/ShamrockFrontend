@@ -14,6 +14,7 @@ import {
   SpinResponseBonus,
   ReelResult,
   GemsDeluxeSymbol,
+  syncGemsDeluxeRtpConfigFromServer,
 } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -159,7 +160,22 @@ export function GemsDeluxeGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncGemsDeluxeRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getGemsDeluxeConfig()
       .then((c) => {
         setConfig(c);
@@ -168,7 +184,7 @@ export function GemsDeluxeGame() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -496,7 +512,7 @@ export function GemsDeluxeGame() {
       {showLoadingScreen && (
         <LoadingScreen
           title="Gems Deluxe"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {

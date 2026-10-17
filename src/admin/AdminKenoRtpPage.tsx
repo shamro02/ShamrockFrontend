@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import {
@@ -17,6 +17,8 @@ import {
   rowRtpPercent,
   rowTolerancePercent,
   setKenoRtpConfig,
+  saveKenoRtpConfigToServer,
+  syncKenoRtpConfigFromServer,
 } from "../games/shared/keno";
 
 const PICK_COUNTS = Array.from({ length: MAX_PICKS }, (_, i) => i + 1);
@@ -61,6 +63,25 @@ const hasOneDecimal = (v: number) => Math.abs(roundPay(v) - v) < 1e-9;
  */
 export function AdminKenoRtpPage() {
   const [config, setConfig] = useState<KenoRtpConfig>(() => getKenoRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncKenoRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getKenoRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [betText, setBetText] = useState<Record<KenoGameId, string>>(() => {
     const c = getKenoRtpConfig();
     return { "hexa-keno": c["hexa-keno"].betLevels.join(", "), "super-keno-balls": c["super-keno-balls"].betLevels.join(", ") };
@@ -99,11 +120,23 @@ export function AdminKenoRtpPage() {
     });
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!allValid) return;
     const next = { ...config };
     for (const { id } of KENO_GAMES) next[id] = { ...next[id], betLevels: parseBetLevels(betText[id])! };
     setConfig(next);
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveKenoRtpConfigToServer(next);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setKenoRtpConfig(next);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -121,7 +154,7 @@ export function AdminKenoRtpPage() {
       <AdminPageHeader
         title="Keno RTP — Hexa Keno & Super Keno Balls"
         gameSlugs={["hexa-keno", "super-keno-balls"]}
-        description="Hexa Keno and Super Keno Balls — set each game's target RTP, pays, bonus and bet levels. Lives in the browser like the other games' controls and applies to the next draw."
+        description="Hexa Keno and Super Keno Balls — set each game's target RTP, pays, bonus and bet levels. Saved to the server — every player's game loads it each time it opens."
       />
 
       <div className="max-w-6xl space-y-6">
@@ -265,11 +298,11 @@ export function AdminKenoRtpPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!allValid}
+            onClick={() => void save()}
+            disabled={!allValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save both games
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save both games"}
           </button>
           <button
             onClick={resetToDefault}
@@ -278,7 +311,10 @@ export function AdminKenoRtpPage() {
             Reset to defaults ({DEFAULT_KENO_TARGET_RTP_PERCENT}%)
           </button>
           {!allValid && <span className="text-xs text-slate-500">Save unlocks when every row of both games is on target.</span>}
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — applies to the next draw.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

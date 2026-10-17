@@ -14,7 +14,7 @@ import {
   PaylinePattern,
   WinHighlightGroup,
 } from "./pixi/LifeOfLuxuryScene";
-import { getLifeOfLuxuryConfig, spinRequest, logSpinResult, Grid } from "./api";
+import { getLifeOfLuxuryConfig, spinRequest, logSpinResult, Grid, syncLifeOfLuxuryRtpConfigFromServer } from "./api";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -177,12 +177,21 @@ export function LifeOfLuxuryGame() {
     lockedBetIndex: number;
   } | null>(null);
   const [freeSpinAward, setFreeSpinAward] = useState<number | null>(null);
+  /** Player pressed SPIN while the free-spins banner was up — plays its exit, then the round starts. */
+  const [freeSpinStartRequested, setFreeSpinStartRequested] = useState(false);
+  /** Running total of the current free-spins round (wild bonus included once it ends) — shown in
+   * the WIN box during the round and only credited to the balance once the outro is tapped away. */
+  const roundWinRef = useRef(0);
+  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
+  const triggerWinRef = useRef(0);
   const [freeSpinsSummary, setFreeSpinsSummary] = useState<{
     totalWin: number;
     wildCount: number;
     multiplier: number;
     bonusWin: number;
     finalWin: number;
+    /** The triggering spin's own win, held and paid out with the round (not multiplied). */
+    triggerWin: number;
   } | null>(null);
   /** How many wilds have landed so far this free-spin round, as shown by the header badge —
    * bumped one at a time as each flying-wild animation lands (see playWildFlights), reset when a
@@ -194,13 +203,28 @@ export function LifeOfLuxuryGame() {
   const balance = user?.balance ?? 0;
   const inFreeSpins = freeSpins !== null;
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncLifeOfLuxuryRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getLifeOfLuxuryConfig()
       .then((c) => setBetLevels(c.betLevels))
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -418,8 +442,7 @@ export function LifeOfLuxuryGame() {
       /** Set once the spin result is in — after that a failure must not refund the bet. */
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBet) * 100) / 100);
-      setWinAmount(0);
-      setFreeSpinsSummary(null);
+      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
       setPaylinesVisible(false);
       stopWinCycle();
       if (!sceneRef.current) {
@@ -433,8 +456,20 @@ export function LifeOfLuxuryGame() {
         spinResolved = true;
         await sceneRef.current.spin(result.grid, fast);
 
-        setWinAmount(result.winAmount);
-        setBalance(result.balance);
+        let balanceAfter = result.balance;
+        if (isFreeSpin) {
+          // Free-spin wins (and, on the last spin, the round's wild bonus) pile up in the WIN box;
+          // the balance is only credited when the round's outro is tapped away (see collectRoundWin).
+          roundWinRef.current =
+            Math.round((roundWinRef.current + result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0)) * 100) / 100;
+          setWinAmount(roundWinRef.current);
+          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
+        } else {
+          setWinAmount(result.winAmount);
+          // A spin that starts a free-spin round holds its own win too — it's credited with the
+          // round's total when the round's result is tapped away.
+          if (!(result.freeSpinsAwarded)) setBalance(result.balance);
+        }
 
         // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
         // waits on or depends on this succeeding. winAmount includes this spin's own line/
@@ -444,7 +479,7 @@ export function LifeOfLuxuryGame() {
           betAmount: isFreeSpin ? 0 : spinBet,
           winAmount: result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0),
           reelSymbols: result.grid,
-          balanceAfter: result.balance,
+          balanceAfter,
         }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {
@@ -459,8 +494,18 @@ export function LifeOfLuxuryGame() {
             // to the counter before the outro covers the screen with the final multiplied total.
             await playWildFlights(wildPositions);
             const r = result.freeSpinRoundResult;
-            setFreeSpinsSummary({ totalWin: r.totalWin, wildCount: r.wildCount, multiplier: r.multiplier, bonusWin: r.bonusWin, finalWin: r.finalWin });
+            setFreeSpinsSummary({
+              totalWin: r.totalWin,
+              wildCount: r.wildCount,
+              multiplier: r.multiplier,
+              bonusWin: r.bonusWin,
+              // What's actually credited on tap: the round's multiplied total plus the held trigger win.
+              finalWin: roundWinRef.current,
+              triggerWin: triggerWinRef.current,
+            });
             setFreeSpins(null);
+            // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
+            setAutoplay(false);
           } else {
             // No retriggering — a coin during an active free-spins round only ever adds to
             // totalWin via its cash scatter prize (already folded into result.winAmount), never
@@ -471,6 +516,9 @@ export function LifeOfLuxuryGame() {
             await playWildFlights(wildPositions);
           }
         } else if (result.freeSpinsAwarded) {
+          // The round's total starts from the triggering spin's own (held) win.
+          roundWinRef.current = result.winAmount;
+          triggerWinRef.current = result.winAmount;
           setFreeSpinAward(result.freeSpinsAwarded);
           setDisplayWildCount(0);
           setFreeSpins({
@@ -485,8 +533,13 @@ export function LifeOfLuxuryGame() {
         if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
-        if (isFreeSpin) setFreeSpins(null);
-        else setAutoplay(false);
+        if (isFreeSpin) {
+          // The round can't continue — still show (and credit) what it had won so far.
+          setFreeSpins(null);
+          const won = roundWinRef.current;
+          setFreeSpinsSummary((prev) => prev ?? { totalWin: won, wildCount: 0, multiplier: 1, bonusWin: 0, finalWin: won, triggerWin: 0 });
+        }
+        setAutoplay(false);
       } finally {
         spinLockRef.current = false;
         setSpinning(false);
@@ -496,15 +549,28 @@ export function LifeOfLuxuryGame() {
   );
 
   const startManualSpin = useCallback(() => {
-    if (!sceneRef.current || spinning || freeSpins) return;
+    // The free-spins banner is up — SPIN starts the round, same as tapping the banner.
+    if (freeSpinAward !== null) {
+      setFreeSpinStartRequested(true);
+      return;
+    }
+    if (!sceneRef.current || spinning || freeSpins || freeSpinsSummary) return;
     runSpin(false);
-  }, [freeSpins, runSpin, spinning]);
+  }, [freeSpinAward, freeSpins, freeSpinsSummary, runSpin, spinning]);
+
+  /** Closes the round's outro and only now adds the round's total to the balance. */
+  const collectRoundWin = useCallback(() => {
+    const total = roundWinRef.current;
+    roundWinRef.current = 0;
+    setFreeSpinsSummary(null);
+    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
+  }, [setBalance]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins) return;
+    if (!autoplay || spinning || !ready || freeSpins || freeSpinsSummary) return;
     const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, runSpin]);
+  }, [autoplay, spinning, ready, freeSpins, freeSpinsSummary, runSpin]);
 
   // Round-ending is handled synchronously inside runSpin (the server's freeSpinRoundResult is
   // authoritative on when the round is over), so freeSpins here is only ever seen with spins
@@ -529,7 +595,9 @@ export function LifeOfLuxuryGame() {
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
-  const spinDisabled = !ready || spinning || inFreeSpins;
+  // While the free-spins banner is up SPIN is live again — pressing it starts the round.
+  const spinDisabled =
+    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null);
   /** Whichever line's sidebar dot should blink right now, in step with the canvas — null while
    * nothing's cycling, or while the scatter (no sidebar dot) is the active group. */
   const activeLineNumber = winGroups[activeGroupIndex]?.lineNumber ?? null;
@@ -680,8 +748,18 @@ export function LifeOfLuxuryGame() {
             </div>
           )}
 
-          {/* Footer controls */}
-          <div className="relative z-10 flex w-full items-center justify-between gap-4 border-t border-white/10 bg-gradient-to-b from-emerald-950 via-black to-black px-6 py-4">
+          {freeSpinAward !== null && (
+            <FreeSpinIntro
+              startRequested={freeSpinStartRequested}
+              onDismiss={() => {
+                setFreeSpinAward(null);
+                setFreeSpinStartRequested(false);
+              }}
+            />
+          )}
+
+          {/* Footer controls — raised above the free-spins banner while it's up so SPIN can start the round. */}
+          <div className={`relative ${freeSpinAward !== null ? "z-40" : "z-10"} flex w-full items-center justify-between gap-4 border-t border-white/10 bg-gradient-to-b from-emerald-950 via-black to-black px-6 py-4`}>
             <div className="flex items-center gap-3">
               <CtrlButton ariaLabel="Info" className="h-[64px] w-[64px]" onClick={() => {}}>
                 <InfoIcon />
@@ -765,22 +843,21 @@ export function LifeOfLuxuryGame() {
       <div ref={wildFlightLayerRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 9998 }} />
 
 
-      {freeSpinAward !== null && <FreeSpinIntro onDismiss={() => setFreeSpinAward(null)} />}
-
       {freeSpinsSummary && (
         <FreeSpinOutro
           totalWin={freeSpinsSummary.totalWin}
           wildCount={freeSpinsSummary.wildCount}
           multiplier={freeSpinsSummary.multiplier}
           finalWin={freeSpinsSummary.finalWin}
-          onDismiss={() => setFreeSpinsSummary(null)}
+          triggerWin={freeSpinsSummary.triggerWin}
+          onDismiss={collectRoundWin}
         />
       )}
 
       {showLoadingScreen && (
         <LoadingScreen
           title="Life of Luxury"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => setShowLoadingScreen(false)}

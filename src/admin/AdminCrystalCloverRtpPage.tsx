@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
 import {
@@ -12,6 +13,8 @@ import {
   getCrystalCloverRtpConfig,
   rescaleCrystalCloverOutcomes,
   setCrystalCloverRtpConfig,
+  saveCrystalCloverRtpConfigToServer,
+  syncCrystalCloverRtpConfigFromServer,
 } from "../games/CrystalClover/api";
 
 const SPECIAL_TIER_LABELS: Record<SpecialTierKey, string> = {
@@ -69,6 +72,25 @@ function inputClass(invalid = false): string {
  */
 export function AdminCrystalCloverRtpPage() {
   const [config, setConfig] = useState<CrystalCloverRtpConfig>(() => getCrystalCloverRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncCrystalCloverRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getCrystalCloverRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [savedOk, setSavedOk] = useState(false);
 
   const computedRtp = computeCrystalCloverRtpPercent(config);
@@ -113,8 +135,20 @@ export function AdminCrystalCloverRtpPage() {
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, outcomes }));
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!isValid) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveCrystalCloverRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setCrystalCloverRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -130,7 +164,7 @@ export function AdminCrystalCloverRtpPage() {
       <AdminPageHeader
         title="7 Crystal Clover RTP"
         gameSlugs={["crystal-clover"]}
-        description="7 Crystal Clover is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player\'s 7 Crystal Clover loads this config each time the game opens. Spins still resolve in the player\'s browser."
       />
 
       <div className="max-w-4xl space-y-5">
@@ -140,8 +174,9 @@ export function AdminCrystalCloverRtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
@@ -201,9 +236,10 @@ export function AdminCrystalCloverRtpPage() {
                     ) : (
                       <input
                         type="number"
-                        step="0.0001"
+                        step="1"
+                min="0"
                         value={row.payoutMultiplier}
-                        onChange={(e) => updateOutcome(row.key, { payoutMultiplier: Number(e.target.value) })}
+                        onChange={(e) => updateOutcome(row.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                         className={inputClass()}
                       />
                     )}
@@ -248,9 +284,10 @@ export function AdminCrystalCloverRtpPage() {
                       ) : (
                         <input
                           type="number"
-                          step="0.01"
+                          step="1"
+                min="0"
                           value={tier.payoutMultiplier}
-                          onChange={(e) => updateSpecialTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                          onChange={(e) => updateSpecialTier(tier.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                           className={inputClass()}
                         />
                       )}
@@ -285,11 +322,11 @@ export function AdminCrystalCloverRtpPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -297,7 +334,10 @@ export function AdminCrystalCloverRtpPage() {
           >
             Reset to default ({DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT}%)
           </button>
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

@@ -20,6 +20,8 @@
  * It never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { MAX_TARGET_RTP_PERCENT, wholeXInUnits } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import {
   SizzlingSymbol,
@@ -170,10 +172,10 @@ export function getSizzlingDefaultConfig(): SizzlingRtpConfig {
   return {
     targetRtpPercent: 90.0,
     // Pays are stored in line units (each winning line pays pay x bet / LINE_COST, LINE_COST = 30),
-    // i.e. x bet x 30: Bar 2.5x, Double Bar 3x, Triple Bar 5x, Blue 7 10x, Red 7 25x, Bonus 6x,
+    // i.e. x bet x 30: Bar 3x, Double Bar 3x, Triple Bar 5x, Blue 7 10x, Red 7 25x, Bonus 6x,
     // 3-Wild 4x. The weights below are the lowest-RTP shape for these pays (found by simulation).
     tiers: [
-      { key: "BAR", frequencyPercent: 29.38, payoutMultiplier: 75 },
+      { key: "BAR", frequencyPercent: 29.38, payoutMultiplier: 90 },
       { key: "DOUBLE_BAR", frequencyPercent: 21.71, payoutMultiplier: 90 },
       { key: "TRIPLE_BAR", frequencyPercent: 13.81, payoutMultiplier: 150 },
       { key: "BLUE_7", frequencyPercent: 20.29, payoutMultiplier: 300 },
@@ -183,10 +185,11 @@ export function getSizzlingDefaultConfig(): SizzlingRtpConfig {
     ],
     // Any 3 Bars 2x, Any 3 Sevens 1x.
     mixedPays: { anyBar: 60, anySeven: 30 },
-    // 81.4% of paid spins lose → ~90% RTP. The natural rate of these weights is ~48%, saved so
-    // the forcing chance is known before the admin page has measured anything.
-    lossPercent: 81.4,
-    naturalLossPercent: 48.0,
+    // 81.71% of paid spins lose → 90% RTP (natural RTP of these weights/pays ≈ 255.5%, measured
+    // by computeSizzlingStats). The natural loss rate (~48.08%) is saved so the forcing chance is
+    // known before the admin page has measured anything.
+    lossPercent: 81.71,
+    naturalLossPercent: 48.08,
   };
 }
 
@@ -212,16 +215,32 @@ export function getSizzlingRtpConfig(): SizzlingRtpConfig {
     ) {
       return getSizzlingDefaultConfig();
     }
-    return {
+    return applyHouseRules({
       targetRtpPercent: parsed.targetRtpPercent,
       tiers: parsed.tiers,
       mixedPays: parsed.mixedPays,
       lossPercent: parsed.lossPercent,
       naturalLossPercent: parsed.naturalLossPercent,
-    };
+    });
   } catch {
     return getSizzlingDefaultConfig();
   }
+}
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet (pays are stored
+ * in line units — LINE_COST per 1x) and a target of at most 90%. This game's RTP can only be
+ * measured by simulation (too slow to re-fit on every load), so a saved config that breaks these
+ * rules is replaced by the default — which already follows them — until the admin re-tunes it
+ * (Solve on the RTP page) and saves again. */
+function applyHouseRules(config: SizzlingRtpConfig): SizzlingRtpConfig {
+  const wholeUnits = (units: number) => wholeXInUnits(units, LINE_COST);
+  const mixed = getMixedPays(config);
+  const compliant =
+    config.targetRtpPercent <= MAX_TARGET_RTP_PERCENT &&
+    config.tiers.every((t) => wholeUnits(t.payoutMultiplier) === t.payoutMultiplier) &&
+    wholeUnits(mixed.anyBar) === mixed.anyBar &&
+    wholeUnits(mixed.anySeven) === mixed.anySeven;
+  return compliant ? config : getSizzlingDefaultConfig();
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (rollTier-equivalent
@@ -233,6 +252,17 @@ export function setSizzlingRtpConfig(config: SizzlingRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncSizzlingRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("sizzling-7s", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveSizzlingRtpConfigToServer(config: SizzlingRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("sizzling-7s", config);
 }
 
 /** Admin-configured 3-match payouts (from each symbol's own tier row), falling back to the
@@ -270,7 +300,10 @@ export async function spinRequest(
   grid: Grid,
   isFreeSpin: boolean,
   freeGameMultiplierPool: number[] | null,
-  currentBalance: number
+  currentBalance: number,
+  /** A free spin's multiplier, when the caller already drew it (a round's guaranteed last spin
+   * picks its landing with this multiplier in hand — see makeFreeSpinWinOf). */
+  forcedMultiplier?: number
 ): Promise<SpinResponse> {
   const rtpConfig = getSizzlingRtpConfig();
   const paytable = paytableFrom(rtpConfig);
@@ -278,7 +311,12 @@ export async function spinRequest(
 
   const totalBet = betLevel;
   const betMultiplier = totalBet / LINE_COST;
-  const freeGameMultiplier = isFreeSpin && freeGameMultiplierPool ? pickFreeSpinMultiplier(freeGameMultiplierPool) : 1;
+  const freeGameMultiplier =
+    isFreeSpin && forcedMultiplier !== undefined
+      ? forcedMultiplier
+      : isFreeSpin && freeGameMultiplierPool
+        ? pickFreeSpinMultiplier(freeGameMultiplierPool)
+        : 1;
 
   const evaluation = calculateSpinWin(grid, paytable, betMultiplier, freeGameMultiplier, pureWildPayout);
   const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
@@ -294,6 +332,59 @@ export async function spinRequest(
     balance,
     meta: { forced: false },
   };
+}
+
+// --- Free Games round minimum -------------------------------------------------------------
+//
+// A round still under its FREE_GAMES_MIN_WIN_X floor going into its last spin (one that doesn't
+// retrigger) has that spin land a real winning board: fresh landings are drawn and the
+// lowest-paying one that covers the shortfall is used. Only if no draw covers it is the small
+// remainder topped up, as a last resort.
+
+/** Fresh landings tried for a short round's last spin. */
+const GUARANTEE_ATTEMPTS = 400;
+
+/** Scores a candidate board for a free spin at `betLevel` with its multiplier already drawn. */
+export function makeFreeSpinWinOf(betLevel: number, multiplier: number): (grid: Grid) => { win: number; triggers: boolean } {
+  const config = getSizzlingRtpConfig();
+  const paytable = paytableFrom(config);
+  const pureWildPayout = pureWildPayoutFrom(config.tiers);
+  const betMultiplier = betLevel / LINE_COST;
+  return (grid) => {
+    const e = calculateSpinWin(grid, paytable, betMultiplier, multiplier, pureWildPayout);
+    return { win: e.finalWin, triggers: e.triggeredFreeGames };
+  };
+}
+
+/** `natural` if it already covers `need` (or retriggers); otherwise the lowest-paying of up to
+ * GUARANTEE_ATTEMPTS fresh draws that covers it — or the best draw seen if none does. */
+export function pickCoveringGrid(
+  natural: Grid,
+  draw: () => Grid,
+  winOf: (grid: Grid) => { win: number; triggers: boolean },
+  need: number
+): Grid {
+  const own = winOf(natural);
+  if (own.triggers || own.win >= need - 1e-9) return natural;
+  let cover: { grid: Grid; win: number } | null = null;
+  let best = { grid: natural, win: own.win };
+  for (let i = 0; i < GUARANTEE_ATTEMPTS; i++) {
+    const grid = draw();
+    const r = winOf(grid);
+    if (r.triggers) continue;
+    if (r.win >= need - 1e-9) {
+      if (!cover || r.win < cover.win) cover = { grid, win: r.win };
+    } else if (r.win > best.win) {
+      best = { grid, win: r.win };
+    }
+  }
+  return (cover ?? best).grid;
+}
+
+/** The round's floor for this round, in money — a value in [minX, maxX] x bet, drawn per round. */
+export function drawFreeGamesFloor(betLevel: number, rng: () => number = Math.random): number {
+  const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
+  return (minX + rng() * (maxX - minX)) * betLevel;
 }
 
 // --- RTP measurement + solve -------------------------------------------------------------
@@ -398,15 +489,26 @@ export async function computeSizzlingStats(
     let roundWin = 0;
     for (let played = 0; remaining > 0 && played < MAX_FREE_SPINS_PER_ROUND; played++) {
       const multiplier = pickFreeSpinMultiplier(award.multiplierPool, rng);
-      const spin = calculateSpinWin(simGrid(config.tiers, totalWeight, rng), paytable, betMultiplier, multiplier, pureWildPayout);
+      let grid = simGrid(config.tiers, totalWeight, rng);
+      const winOf = (g: Grid) => {
+        const e = calculateSpinWin(g, paytable, betMultiplier, multiplier, pureWildPayout);
+        return { win: e.finalWin, triggers: e.triggeredFreeGames };
+      };
+      let floor = 0;
+      if (remaining === 1) {
+        // The round's last spin: land a real board that covers the floor, as the game does.
+        floor = minX + rng() * (maxX - minX);
+        grid = pickCoveringGrid(grid, () => simGrid(config.tiers, totalWeight, rng), winOf, floor - roundWin);
+      }
+      const spin = calculateSpinWin(grid, paytable, betMultiplier, multiplier, pureWildPayout);
       roundWin += spin.finalWin;
       remaining--;
       if (spin.triggeredFreeGames) {
         award = triggerFreeGames(rng);
         remaining += award.freeSpins;
       } else if (remaining === 0) {
-        // The round's last spin: top up to the minimum-win floor, as the game does.
-        roundWin = Math.max(roundWin, minX + rng() * (maxX - minX));
+        // Last resort only (no draw covered it): top up the small remainder.
+        roundWin = Math.max(roundWin, floor);
       }
     }
     total += roundWin;

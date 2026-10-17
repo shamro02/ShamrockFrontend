@@ -10,6 +10,7 @@
  * (admin/AdminZeusVsHadesRtpPage.tsx), which saves them to localStorage. Every round and every
  * price lookup re-reads that, so a saved change takes effect on the next spin.
  */
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { apiClient } from "../../api/client";
 import {
   COINS_PER_BET,
@@ -116,6 +117,19 @@ export function setZeusRtpConfig(config: ZeusRtpConfig): void {
   } catch {
     // localStorage unavailable — nothing to persist to.
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads — and puts its tuning into the engine. */
+export async function syncZeusRtpConfigFromServer(): Promise<boolean> {
+  const stored = await syncRtpConfigFromServer("zeus-vs-hades", RTP_CONFIG_STORAGE_KEY);
+  if (stored) applyTuning(getZeusRtpConfig().tuning);
+  return stored;
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveZeusRtpConfigToServer(config: ZeusRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("zeus-vs-hades", config);
 }
 
 // The game's labels (free spins count, max win, special-bet prices) read the engine's live

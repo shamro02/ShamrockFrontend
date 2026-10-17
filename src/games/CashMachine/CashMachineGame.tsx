@@ -4,7 +4,7 @@ import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CashMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CashMachineScene";
-import { getCashMachineConfig, spinRequest, logSpinResult, CashMachineConfigResponse } from "./api";
+import { getCashMachineConfig, spinRequest, logSpinResult, CashMachineConfigResponse, syncCashRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -63,7 +63,22 @@ export function CashMachineGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncCashRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getCashMachineConfig()
       .then((c) => {
         setConfig(c);
@@ -72,7 +87,7 @@ export function CashMachineGame() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -372,7 +387,7 @@ export function CashMachineGame() {
     {showLoadingScreen && (
       <LoadingScreen
         title="Cash Machine"
-        ready={ready}
+        ready={ready && rtpReady}
         error={initError}
         onRetry={retryInit}
         onDone={() => {

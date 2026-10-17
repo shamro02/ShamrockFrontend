@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
-import { useFitScale } from "../shared/useFitScale";
 
-const HOLD_MS = 2800;
 /** freespin-1.png / freespin-2.png are two frames of the same banner (only the coins shift) —
  * flipped back and forth at this cadence for the whole time the banner is up. */
 const FRAME_SOURCES = ["/symbols/theFinerThing/freespin-1.png", "/symbols/theFinerThing/freespin-2.png"];
@@ -12,18 +10,20 @@ const ZOOM_OUT_S = 0.35;
 
 interface FreeSpinIntroProps {
   onDismiss: () => void;
+  /** Set true when the player presses the cabinet's PLAY button — same exit as tapping the banner. */
+  startRequested?: boolean;
+  /** Where the banner sits inside the game card (design pixels) — kept clear of the cabinet's
+   * button row so PLAY stays visible and pressable while the banner is up. */
+  frameStyle?: CSSProperties;
 }
 
-/** Full-screen "you've won free spins" banner — the game's own two-frame freespin-1/-2 art (it
- * already bakes in the spin count text), alternated as a flip-book animation. The art zooms in on
- * arrival and zooms back out
- * on the way out (the backdrop still just fades, as before); tap-to-skip + auto-dismiss like
- * every other celebration overlay in this app. */
-export function FreeSpinIntro({ onDismiss }: FreeSpinIntroProps) {
+/** "You've won free spins" banner — the game's own two-frame freespin-1/-2 art (it already bakes
+ * in the spin count text), alternated as a flip-book animation. The art zooms in on arrival and
+ * zooms back out on the way out (the backdrop just fades). Stays up until the player taps it or
+ * presses PLAY — the round never starts on its own. */
+export function FreeSpinIntro({ onDismiss, startRequested = false, frameStyle }: FreeSpinIntroProps) {
   const [dismissing, setDismissing] = useState(false);
-  const contentRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const fitScale = useFitScale([contentRef]);
   const [frame, setFrame] = useState(0);
 
   useEffect(() => {
@@ -42,9 +42,8 @@ export function FreeSpinIntro({ onDismiss }: FreeSpinIntroProps) {
   }, []);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setDismissing(true), HOLD_MS);
-    return () => window.clearTimeout(t);
-  }, []);
+    if (startRequested) setDismissing(true);
+  }, [startRequested]);
 
   // Zoom back out, then actually dismiss once that animation (not a fixed timer) finishes.
   useEffect(() => {
@@ -58,21 +57,21 @@ export function FreeSpinIntro({ onDismiss }: FreeSpinIntroProps) {
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex cursor-pointer items-center justify-center bg-black/75 transition-opacity duration-300 ${
+      className={`absolute z-30 flex cursor-pointer items-center justify-center bg-black/75 transition-opacity duration-300 ${
         dismissing ? "opacity-0" : "opacity-100"
       }`}
+      style={frameStyle ?? { inset: 0 }}
       onClick={() => setDismissing(true)}
       role="button"
       tabIndex={0}
+      aria-label="Start Free Spins"
     >
-      <div ref={contentRef} style={fitScale < 1 ? { transform: `scale(${fitScale})` } : undefined}>
-        <img
-          ref={imgRef}
-          src={FRAME_SOURCES[frame]}
-          alt="Free Spins"
-          className="max-h-[90vh] max-w-[92vw] drop-shadow-[0_20px_40px_rgba(0,0,0,0.6)]"
-        />
-      </div>
+      <img
+        ref={imgRef}
+        src={FRAME_SOURCES[frame]}
+        alt="Free Spins"
+        className="max-h-[92%] max-w-[90%] drop-shadow-[0_20px_40px_rgba(0,0,0,0.6)]"
+      />
     </div>
   );
 }

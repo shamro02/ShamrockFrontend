@@ -153,7 +153,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                 Land <InfoAccent>3 Gold Coins</InfoAccent> on the payline to win <InfoMoney>{payout("coin")}x</InfoMoney> your bet (
                 <InfoMoney>{fmtMoney(payout("coin") * bet)}</InfoMoney>) <InfoAccent>and</InfoAccent> start the bonus.
               </>,
-              <>The buffalo herd stampedes across the screen, then {BONUS_FREE_SPINS} free spins play automatically at the same bet — they cost nothing.</>,
+              <>The buffalo herd stampedes across the screen, then tap the board or SPIN to start — {BONUS_FREE_SPINS} free spins play automatically at the same bet and cost nothing. The bonus total is added to your balance when you tap its board away; auto play stops when the bonus ends.</>,
               <>Every free spin win is added straight to your balance.</>,
               <>
                 The {BONUS_FREE_SPINS} free spins always pay at least <InfoAccent>{BONUS_MIN_WIN_BET_MULTIPLE}× your bet</InfoAccent> in total.

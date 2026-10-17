@@ -29,6 +29,8 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type CashSymbol = "null" | "0" | "1" | "2" | "5" | "10";
@@ -156,7 +158,7 @@ export interface CashRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-cashmachine-rtp-config";
-export const DEFAULT_CASH_TARGET_RTP_PERCENT = 171.02;
+export const DEFAULT_CASH_TARGET_RTP_PERCENT = 90;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["cash-machine"] — the actual live
  * odds this game shipped with, derived via Monte Carlo simulation of the previous weighted-digit
@@ -180,11 +182,21 @@ const BASE_AMOUNT_THRESHOLDS = {
 };
 
 export function getCashDefaultConfig(): CashRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_CASH_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
-  };
+  });
+}
+
+/** House rules (see shared/rtpRules.ts): target capped at 90%, matched by re-fitting the bands'
+ * frequencies. Unlike every other game, Cash Machine has no x-bet pays to make whole — it pays
+ * the number the reels spell out, and each band's payoutMultiplier is only an RTP estimate. */
+function applyHouseRules(config: CashRtpConfig): CashRtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  if (Math.abs(computeCashRtpPercent(config) - targetRtpPercent) < 0.05) return { ...config, targetRtpPercent };
+  const tiers = fitFrequencies(config.tiers, (t) => computeCashRtpPercent({ ...config, tiers: t }), rescaleCashTiers, targetRtpPercent);
+  return { ...config, targetRtpPercent, tiers };
 }
 
 function isValidConfig(value: unknown): value is CashRtpConfig {
@@ -208,7 +220,7 @@ export function getCashRtpConfig(): CashRtpConfig {
     if (raw === null) return getCashDefaultConfig();
     const parsed = JSON.parse(raw) as unknown;
     if (!isValidConfig(parsed)) return getCashDefaultConfig();
-    return parsed;
+    return applyHouseRules(parsed);
   } catch {
     return getCashDefaultConfig();
   }
@@ -223,6 +235,17 @@ export function setCashRtpConfig(config: CashRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncCashRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("cash-machine", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveCashRtpConfigToServer(config: CashRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("cash-machine", config);
 }
 
 /** Mirrors the backend's generic computeRtpPercent fallback (services/paytableConfig.ts) exactly

@@ -6,7 +6,7 @@ import {
   // ShipWheel, Spade,
   type LucideIcon } from "lucide-react";
 import { shamrockSpinMeta } from "./ShamrockSpin/meta";
-// import { cashMachineMeta } from "./CashMachine/meta";
+import { cashMachineMeta } from "./CashMachine/meta";
 import { buffalo777Meta } from "./Buffalo777/meta";
 import { crazy777Meta } from "./Crazy777/meta";
 // import { fiveXRewindMeta } from "./FiveXRewind/meta";
@@ -14,7 +14,7 @@ import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
 // import { crystalCloverMeta } from "./CrystalClover/meta";
 import { fruity777Meta } from "./Fruity777/meta";
 // import { mega10xPayMeta } from "./Mega10XPay/meta";
-// import { vegasHitsMeta } from "./VegasHits/meta";
+import { vegasHitsMeta } from "./VegasHits/meta";
 // import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
 // import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
@@ -23,7 +23,7 @@ import { rubberDuckMeta } from "./RubberDuck/meta";
 // import { hexaKenoMeta } from "./HexaKeno/meta";
 // import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 // import { fishGameMeta } from "./FishGame/meta";
-import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
+// import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -76,15 +76,15 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./ShamrockSpin/ShamrockSpinGame").then((m) => ({ default: m.ShamrockSpinGame }))
     ),
   },
-  // {
-  //   slug: cashMachineMeta.slug,
-  //   name: cashMachineMeta.name,
-  //   description: cashMachineMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
-  //   ),
-  // },
+  {
+    slug: cashMachineMeta.slug,
+    name: cashMachineMeta.name,
+    description: cashMachineMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
+    ),
+  },
   {
     slug: buffalo777Meta.slug,
     name: buffalo777Meta.name,
@@ -148,15 +148,15 @@ export const gameRegistry: GameRegistryEntry[] = [
   //     import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
   //   ),
   // },
-  // {
-  //   slug: vegasHitsMeta.slug,
-  //   name: vegasHitsMeta.name,
-  //   description: vegasHitsMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
-  //   ),
-  // },
+  {
+    slug: vegasHitsMeta.slug,
+    name: vegasHitsMeta.name,
+    description: vegasHitsMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
+    ),
+  },
   // {
   //   slug: lifeOfLuxuryMeta.slug,
   //   name: lifeOfLuxuryMeta.name,
@@ -234,16 +234,16 @@ export const gameRegistry: GameRegistryEntry[] = [
   //     import("./FishGame/FishGameGame").then((m) => ({ default: m.FishGameGame }))
   //   ),
   // },
-  {
-    slug: zeusVsHadesMeta.slug,
-    name: zeusVsHadesMeta.name,
-    description: zeusVsHadesMeta.description,
-    category: "slots",
-    tag: "NEW",
-    component: lazy(() =>
-      import("./ZeusVsHades/ZeusVsHadesGame").then((m) => ({ default: m.ZeusVsHadesGame }))
-    ),
-  },
+  // {
+  //   slug: zeusVsHadesMeta.slug,
+  //   name: zeusVsHadesMeta.name,
+  //   description: zeusVsHadesMeta.description,
+  //   category: "slots",
+  //   tag: "NEW",
+  //   component: lazy(() =>
+  //     import("./ZeusVsHades/ZeusVsHadesGame").then((m) => ({ default: m.ZeusVsHadesGame }))
+  //   ),
+  // },
   // Fishing games are still in development — these are placeholder cards (no
   // component, no route) so the category isn't empty in the lobby while they're built.
   // {

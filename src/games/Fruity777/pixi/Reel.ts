@@ -3,7 +3,30 @@ import { Container, Sprite, Texture } from "pixi.js";
 import { Flipbook } from "./flipbook";
 import { FruitySymbol } from "../api";
 
-const FILLER_COUNT = 18;
+export const FILLER_COUNT = 18;
+
+/** Fraction (0..1) of the scroll done `elapsed` ms into a boosted spin (see spinTo's `boost`):
+ * constant speed v until atMs, a linear ramp up to factor*v over rampMs, then a cubic ease-out
+ * from that speed to a stop at `duration`. v is solved so the whole distance is covered exactly. */
+function boostedProgress(elapsed: number, duration: number, boost: { atMs: number; rampMs: number; factor: number }): number {
+  const T1 = Math.min(boost.atMs, duration);
+  const R = Math.min(boost.rampMs, Math.max(0, duration - T1));
+  const Td = Math.max(1, duration - T1 - R);
+  const k = boost.factor;
+  // Distance (in units of v) covered by each phase; normalising by their sum gives fractions.
+  const total = T1 + ((1 + k) / 2) * R + (k * Td) / 3;
+  const t = Math.min(Math.max(elapsed, 0), duration);
+  let x: number;
+  if (t < T1) x = t;
+  else if (t < T1 + R) {
+    const u = t - T1;
+    x = T1 + u + ((k - 1) * u * u) / (2 * R);
+  } else {
+    const s = (t - T1 - R) / Td;
+    x = T1 + ((1 + k) / 2) * R + ((k * Td) / 3) * (1 - Math.pow(1 - s, 3));
+  }
+  return Math.min(1, x / total);
+}
 const SYMBOL_PADDING = 20;
 const GLOW_PULSE_PERIOD_MS = 580;
 /** How long one full rotation of the rainbow glow takes — independent of GLOW_PULSE_PERIOD_MS,
@@ -211,7 +234,18 @@ export class Reel {
    * the newly-prepended target into the window — see prependCells' doc comment for why this
    * reads as a top-to-bottom fall.
    */
-  spinTo(target: [FruitySymbol, FruitySymbol, FruitySymbol], duration: number, delay: number): Promise<void> {
+  spinTo(
+    target: [FruitySymbol, FruitySymbol, FruitySymbol],
+    duration: number,
+    delay: number,
+    /** More symbols to scroll past — pair with a proportionally longer `duration` so the reel
+     * genuinely spins longer (suspense) instead of just slowing down. */
+    extraFiller = 0,
+    /** Suspense speed-up: steady speed until `atMs`, then over `rampMs` it accelerates to
+     * `factor`x that speed, then eases out to land at `duration`. Without it the reel just
+     * decelerates (ease-out) over the whole spin. */
+    boost?: { atMs: number; rampMs: number; factor: number }
+  ): Promise<void> {
     this.stopWinEffect();
     if (this.visibleCells.length === 0) {
       // Nothing on screen yet (first render) — seed with a static frame to continue from.
@@ -219,7 +253,7 @@ export class Reel {
     }
 
     const startY = this.container.y;
-    const filler: FruitySymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const filler: FruitySymbol[] = Array.from({ length: FILLER_COUNT + extraFiller }, () => this.randomSymbol());
     // Prepend order matters: filler first (ends up *below* the target, closer to the old
     // stack — passes through the window first), then target BELOW->MIDDLE->ABOVE last, so
     // "above" ends up the most-negative (topmost) of the three, per prependCells' contract.
@@ -237,7 +271,7 @@ export class Reel {
         const start = performance.now();
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
-          const eased = 1 - Math.pow(1 - t, 3);
+          const eased = boost ? boostedProgress(now - start, duration, boost) : 1 - Math.pow(1 - t, 3);
           this.container.y = startY + (finalY - startY) * eased;
           if (t < 1) {
             rafId = requestAnimationFrame(tick);

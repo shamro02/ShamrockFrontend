@@ -1,3 +1,4 @@
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import {
@@ -9,7 +10,9 @@ import {
   getLifeOfLuxuryDefaultConfig,
   getLifeOfLuxuryRtpConfig,
   setLifeOfLuxuryRtpConfig,
-  solveLifeOfLuxuryPays,
+  solveLifeOfLuxuryWeights,
+  saveLifeOfLuxuryRtpConfigToServer,
+  syncLifeOfLuxuryRtpConfigFromServer,
 } from "../games/LifeOfLuxury/api";
 
 type RegularSymbol = Exclude<LifeOfLuxurySymbol, "COIN" | "WILD">;
@@ -80,6 +83,26 @@ function inputClass(invalid = false): string {
  */
 export function AdminLifeOfLuxuryRtpPage() {
   const [config, setConfig] = useState<LifeOfLuxuryRtpConfig>(() => getLifeOfLuxuryRtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched — the page then shows that (the live
+   * config every player loads), not just whatever this browser had. */
+  const [loadingServer, setLoadingServer] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void syncLifeOfLuxuryRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getLifeOfLuxuryRtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) setConfig(next);
+      if (changed) void measure(next);
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [savedOk, setSavedOk] = useState(false);
   const [stats, setStats] = useState<LifeOfLuxuryStats | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -106,7 +129,7 @@ export function AdminLifeOfLuxuryRtpPage() {
     const id = ++runId.current;
     setSavedOk(false);
     setRun({ kind: "solve", fraction: 0 });
-    const result = await solveLifeOfLuxuryPays(config, config.targetRtpPercent, (fraction) => {
+    const result = await solveLifeOfLuxuryWeights(config, config.targetRtpPercent, (fraction) => {
       if (runId.current === id) setRun({ kind: "solve", fraction });
     });
     if (runId.current !== id) return;
@@ -160,8 +183,20 @@ export function AdminLifeOfLuxuryRtpPage() {
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget }));
   }
 
-  function save() {
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
     if (!isValid) return;
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveLifeOfLuxuryRtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     setLifeOfLuxuryRtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
@@ -178,7 +213,7 @@ export function AdminLifeOfLuxuryRtpPage() {
       <AdminPageHeader
         title="Life of Luxury RTP"
         gameSlugs={["life-of-luxury"]}
-        description="Life of Luxury is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player\'s Life of Luxury loads this config each time the game opens. Spins still resolve in the player\'s browser."
       />
 
       <div className="max-w-3xl space-y-5">
@@ -188,8 +223,9 @@ export function AdminLifeOfLuxuryRtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               disabled={run !== null}
               className={inputClass(stats !== null && !rtpValid)}
             />
@@ -314,9 +350,10 @@ export function AdminLifeOfLuxuryRtpPage() {
                       <td key={field} className="py-2 pr-3">
                         <input
                           type="number"
-                          step="0.01"
+                          step="1"
+                min="0"
                           value={config.symbolPayouts[symbol][field]}
-                          onChange={(e) => updateSymbolPayout(symbol, { [field]: Number(e.target.value) })}
+                          onChange={(e) => updateSymbolPayout(symbol, { [field]: parseWholeX(e.target.value) })}
                           className={`${inputClass()} w-24`}
                         />
                       </td>
@@ -354,9 +391,10 @@ export function AdminLifeOfLuxuryRtpPage() {
               <label className="block text-xs text-slate-500">X3 (bet)</label>
               <input
                 type="number"
-                step="0.01"
+                step="1"
+                min="0"
                 value={config.scatterRules.x3}
-                onChange={(e) => updateScatterRules({ x3: Number(e.target.value) })}
+                onChange={(e) => updateScatterRules({ x3: parseWholeX(e.target.value) })}
                 className={`${inputClass()} mt-1 w-28`}
               />
             </div>
@@ -364,9 +402,10 @@ export function AdminLifeOfLuxuryRtpPage() {
               <label className="block text-xs text-slate-500">X4 (bet)</label>
               <input
                 type="number"
-                step="0.01"
+                step="1"
+                min="0"
                 value={config.scatterRules.x4}
-                onChange={(e) => updateScatterRules({ x4: Number(e.target.value) })}
+                onChange={(e) => updateScatterRules({ x4: parseWholeX(e.target.value) })}
                 className={`${inputClass()} mt-1 w-28`}
               />
             </div>
@@ -374,9 +413,10 @@ export function AdminLifeOfLuxuryRtpPage() {
               <label className="block text-xs text-slate-500">X5+ (bet)</label>
               <input
                 type="number"
-                step="0.01"
+                step="1"
+                min="0"
                 value={config.scatterRules.x5}
-                onChange={(e) => updateScatterRules({ x5: Number(e.target.value) })}
+                onChange={(e) => updateScatterRules({ x5: parseWholeX(e.target.value) })}
                 className={`${inputClass()} mt-1 w-28`}
               />
             </div>
@@ -397,11 +437,11 @@ export function AdminLifeOfLuxuryRtpPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -413,7 +453,10 @@ export function AdminLifeOfLuxuryRtpPage() {
           {!isValid && run === null && (
             <span className="text-xs text-slate-500">Save unlocks when the measured RTP is on target.</span>
           )}
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

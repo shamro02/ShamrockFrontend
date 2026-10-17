@@ -105,7 +105,9 @@ export const WILD_MULTIPLIER_BASE = 2;
  * leading-Wild count; a run longer than the highest defined key (3) still uses that key's
  * payout. Only the 3-Wild figure is admin-editable (see the RTP admin tab); 1/2-Wild stay
  * fixed consolation amounts, not worth their own admin rows. */
-export const PURE_WILD_PAYOUT: Record<1 | 2 | 3, number> = { 1: 0.1163, 2: 0.4653, 3: 0.5678 };
+// Whole-number x of the bet (house rule, see shared/rtpRules.ts): 1 and 2 leading Wilds pay 1x
+// (30 line units); the 3-Wild default is the admin-editable WILD_2X row.
+export const PURE_WILD_PAYOUT: Record<1 | 2 | 3, number> = { 1: 30, 2: 30, 3: 120 };
 
 export const BONUS_TRIGGER_COUNT = 3;
 

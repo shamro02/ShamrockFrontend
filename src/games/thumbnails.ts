@@ -8,7 +8,7 @@ import sizzlingThumbnail from "/symbols/sizzling7s/thumbnail.webp";
 import crystalCloverThumbnail from "/symbols/crystalClover/thumbnail.png";
 import fruity777Thumbnail from "/symbols/fruity777/thumbnail.webp";
 import mega10xPayThumbnail from "/symbols/mega10x/thumbnail.png";
-import vegasHitsThumbnail from "/symbols/vegasHit/thumbnail.png";
+import vegasHitsThumbnail from "/symbols/vegasHit/thumbnail.webp";
 import lifeOfLuxuryThumbnail from "/symbols/lifeOfLuxury/thumbnail.png";
 import theFinerThingThumbnail from "/symbols/theFinerThing/thumbnail.png";
 import rubberDuckThumbnail from "/symbols/rubberDuck/thumbnail.png";

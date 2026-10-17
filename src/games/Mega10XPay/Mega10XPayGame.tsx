@@ -4,7 +4,7 @@ import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Mega10XPayScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Mega10XPayScene";
-import { getMega10xPayConfig, spinRequest, logSpinResult, Mega10xPayConfigResponse } from "./api";
+import { getMega10xPayConfig, spinRequest, logSpinResult, Mega10xPayConfigResponse, syncMega10xRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -50,7 +50,22 @@ export function Mega10XPayGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncMega10xRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getMega10xPayConfig()
       .then((c) => {
         setConfig(c);
@@ -59,7 +74,7 @@ export function Mega10XPayGame() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -331,7 +346,7 @@ export function Mega10XPayGame() {
       {showLoadingScreen && (
         <LoadingScreen
           title="Mega 10X Pay"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {

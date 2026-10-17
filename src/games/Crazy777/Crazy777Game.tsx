@@ -4,7 +4,8 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse } from "./api";
+import { getCrazy777Config, getRespinShortfallX, spinRequest, logSpinResult, Crazy777ConfigResponse, syncCrazy777RtpConfigFromServer } from "./api";
+import { RespinIntro, RespinOutro } from "./RespinIntro";
 import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { SimpleWinPopup } from "./SimpleWinPopup";
@@ -17,7 +18,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
 
-const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+const WIN_GLOW_MIN_DISPLAY_MS = 1000;
 /** Pixi redraw cap while the reels are idle. Every animation here (reel motion, win-glow
  * pulses, the reel-4 reveal) runs on its own requestAnimationFrame and only *changes* sprites;
  * the ticker does the drawing — so capping it only lowers how often the GPU redraws, never an
@@ -28,6 +29,8 @@ const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 // animation ever gets stuck (backgrounded tab throttling rAF, etc.) this guarantees the spin
 // flow still continues instead of hanging forever and freezing the SPIN button.
 const SPECIAL_REVEAL_TIMEOUT_MS = 3500;
+/** Pause between the WIN box finishing its count-up and the win being added to the balance. */
+const BALANCE_CREDIT_DELAY_MS = 1200;
 
 function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);
@@ -65,7 +68,12 @@ export function Crazy777Game() {
   const [controllerWinPending, setControllerWinPending] = useState(false);
   const winAmountRef = useRef(0);
   winAmountRef.current = winAmount;
-  const winAnimating = simpleWinPopup !== null || controllerWinPending;
+  /** A plain win's new balance, waiting for its 3-step animation to finish: popup on screen →
+   * into the WIN box → (BALANCE_CREDIT_DELAY_MS later) into the balance. */
+  const pendingCreditRef = useRef<number | null>(null);
+  const [creditPending, setCreditPending] = useState(false);
+  const creditTimerRef = useRef<number | null>(null);
+  const winAnimating = simpleWinPopup !== null || controllerWinPending || creditPending;
   const simpleWinIdRef = useRef(0);
   const winBoxRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,10 +94,36 @@ export function Crazy777Game() {
   const [respinsTotalAwarded, setRespinsTotalAwarded] = useState(0);
   const lockedBetRef = useRef(0);
   const inRespins = respinsRemaining > 0;
+  /** Respins awarded, while the "PLAY TO START" banner is up (null = not showing) — the round
+   * waits for a tap or SPIN, autoplay included. */
+  const [respinIntro, setRespinIntro] = useState<number | null>(null);
+  const [respinStartRequested, setRespinStartRequested] = useState(false);
+  /** The respins' own winnings this round (the trigger spin's win excluded) — what the round
+   * minimum is measured against. */
+  const respinWinRef = useRef(0);
+  /** True from a respin award until the round's total card is shown. */
+  const respinRoundActiveRef = useRef(false);
+  /** The finished round's total while its card is up — credited to the balance on tap. */
+  const [respinRoundTotal, setRespinRoundTotal] = useState<number | null>(null);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncCrazy777RtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getCrazy777Config()
       .then((c) => {
         setConfig(c);
@@ -98,7 +132,7 @@ export function Crazy777Game() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -192,9 +226,9 @@ export function Crazy777Game() {
   }, []);
 
   const runSpin = useCallback(
-    async (isRespin: boolean) => {
+    async (isRespin: boolean, guaranteeShortfallX = 0) => {
       sound.resumeAudio();
-      if (!sceneRef.current || spinning || spinLockRef.current || winAnimating) return;
+      if (!sceneRef.current || spinning || spinLockRef.current || winAnimating || respinRoundTotal !== null) return;
       const stake = isRespin ? lockedBetRef.current : betAmount;
       if (!isRespin && (!user || user.balance < stake)) {
         setError("Insufficient balance");
@@ -210,7 +244,8 @@ export function Crazy777Game() {
       // (Autoplay still holds the glow for WIN_GLOW_MIN_DISPLAY_MS — see its effect below.)
       if (winGlowActiveRef.current) {
         sceneRef.current?.setLineWinGlow(false);
-        sceneRef.current?.setSpecialGlow(false);
+        // Reel 4's RESPIN glow is held for the whole respin round (see setRespinMode).
+        if (!isRespin) sceneRef.current?.setSpecialGlow(false);
         sceneRef.current?.setPaylineWon(false);
         winGlowActiveRef.current = false;
       }
@@ -225,7 +260,7 @@ export function Crazy777Game() {
       if (!isRespin) setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
       try {
-        const result = await spinRequest(stake, isRespin, balanceBefore);
+        const result = await spinRequest(stake, isRespin, balanceBefore, guaranteeShortfallX);
         spinResolved = true;
         sound.startReelSpinLoop();
         await sceneRef.current.spin(
@@ -235,10 +270,31 @@ export function Crazy777Game() {
           result.specialIsHalfStop,
           () => sound.playReelStop(),
           turbo,
-          isRespin
+          isRespin,
+          // Reels 1-3 won → reel 4 spins on a little longer, glowing, for suspense.
+          result.baseWin > 0 && !isRespin
         );
         sound.stopReelSpinLoop();
-        setBalance(result.balance);
+
+        // A paid spin starts a fresh total; each respin adds to it, so through a respin round the
+        // WIN box keeps everything won since the spin that triggered it.
+        roundWinRef.current = Math.round(((isRespin ? roundWinRef.current : 0) + result.winAmount) * 100) / 100;
+        if (isRespin) respinWinRef.current = Math.round((respinWinRef.current + result.winAmount) * 100) / 100;
+
+        // A respin round's winnings (the triggering spin's own win included) are only credited
+        // when its total card is tapped away — until then the balance just shows the bet taken.
+        const holdsCredit = isRespin || result.respinsAwarded > 0;
+        if (!holdsCredit) {
+          if (result.winAmount > 0) {
+            // A win reaches the balance last — after its popup has landed in the WIN box and the
+            // box has counted up (see creditAfterWinBox).
+            pendingCreditRef.current = result.balance;
+            setCreditPending(true);
+          } else {
+            setBalance(result.balance);
+          }
+        }
+        const balanceAfter = holdsCredit ? Math.round((balanceRef.current + roundWinRef.current) * 100) / 100 : result.balance;
 
         // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
         // waits on or depends on this succeeding.
@@ -246,7 +302,7 @@ export function Crazy777Game() {
           betAmount: isRespin ? 0 : stake,
           winAmount: result.winAmount,
           reelSymbols: [...result.reels, result.specialReel],
-          balanceAfter: result.balance,
+          balanceAfter,
         }).catch(() => {});
 
         // Reels 1-3 never get the backdrop/border treatment — pulse only, always. The bg-wash +
@@ -272,14 +328,18 @@ export function Crazy777Game() {
 
         if (result.respinsAwarded > 0) {
           sound.playFreeSpinsJingle();
-          if (!isRespin) lockedBetRef.current = betAmount;
+          if (!isRespin) {
+            lockedBetRef.current = betAmount;
+            respinWinRef.current = 0;
+          }
+          respinRoundActiveRef.current = true;
+          // Respin-round look until the round's total card is tapped away: freespinBg.webp,
+          // reel 4's RESPIN pulsing with its animated background.
+          sceneRef.current.setRespinMode(true);
           setRespinsTotalAwarded((t) => t + result.respinsAwarded);
           setRespinsRemaining((r) => r + result.respinsAwarded);
+          setRespinIntro(result.respinsAwarded);
         }
-
-        // A paid spin starts a fresh total; each respin adds to it, so through a respin round the
-        // WIN box keeps everything won since the spin that triggered it.
-        roundWinRef.current = Math.round(((isRespin ? roundWinRef.current : 0) + result.winAmount) * 100) / 100;
 
         if (result.winAmount > 0) {
           sound.playWinChime();
@@ -305,22 +365,73 @@ export function Crazy777Game() {
         if (isRespin) setRespinsRemaining((r) => Math.max(r - 1, 0));
       }
     },
-    [betAmount, spinning, winAnimating, user, setBalance, turbo]
+    [betAmount, spinning, winAnimating, respinRoundTotal, user, setBalance, turbo]
+  );
+
+  /** Step 3 of a win: once the WIN box has shown it, wait BALANCE_CREDIT_DELAY_MS, then add it to
+   * the balance — only then is the win's animation complete (SPIN/autoplay are held until now). */
+  const creditAfterWinBox = useCallback(() => {
+    if (creditTimerRef.current !== null) return;
+    if (pendingCreditRef.current === null) {
+      setCreditPending(false);
+      return;
+    }
+    creditTimerRef.current = window.setTimeout(() => {
+      creditTimerRef.current = null;
+      if (pendingCreditRef.current !== null) setBalance(pendingCreditRef.current);
+      pendingCreditRef.current = null;
+      setCreditPending(false);
+    }, BALANCE_CREDIT_DELAY_MS);
+  }, [setBalance]);
+
+  // Never lose a pending win's credit if the player leaves mid-animation.
+  useEffect(
+    () => () => {
+      if (creditTimerRef.current !== null) window.clearTimeout(creditTimerRef.current);
+      if (pendingCreditRef.current !== null) setBalance(pendingCreditRef.current);
+    },
+    [setBalance]
   );
 
   // Safety net: never leave SPIN locked if the controller's end signal somehow doesn't arrive.
   useEffect(() => {
     if (!controllerWinPending) return;
-    const id = window.setTimeout(() => setControllerWinPending(false), 6000);
+    const id = window.setTimeout(() => {
+      setControllerWinPending(false);
+      creditAfterWinBox();
+    }, 6000);
     return () => window.clearTimeout(id);
-  }, [controllerWinPending]);
+  }, [controllerWinPending, creditAfterWinBox]);
 
-  // Auto-continue while respins remain — after the previous win's animations finish.
+  // Auto-continue while respins remain — after the previous win's animations finish, and only
+  // once the player has started the round from its "PLAY TO START" banner.
   useEffect(() => {
-    if (!inRespins || spinning || !ready || winAnimating) return;
-    const id = window.setTimeout(() => runSpin(true), 900);
+    if (!inRespins || spinning || !ready || winAnimating || respinIntro !== null) return;
+    // Last respin and the respins are still under the 1x minimum → it lands a real line that covers it.
+    const shortfallX = respinsRemaining === 1 ? getRespinShortfallX(lockedBetRef.current, respinWinRef.current) : 0;
+    const id = window.setTimeout(() => runSpin(true, shortfallX), 900);
     return () => window.clearTimeout(id);
-  }, [inRespins, spinning, ready, winAnimating, runSpin]);
+  }, [inRespins, spinning, ready, winAnimating, respinIntro, respinsRemaining, runSpin]);
+
+  // Round over (last respin landed and its win animation finished) → the total card; autoplay
+  // stops so the player resumes with SPIN or AUTO.
+  useEffect(() => {
+    if (!respinRoundActiveRef.current || inRespins || spinning || winAnimating || respinIntro !== null) return;
+    respinRoundActiveRef.current = false;
+    setRespinRoundTotal(roundWinRef.current);
+    setAutoplay(false);
+  }, [inRespins, spinning, winAnimating, respinIntro]);
+
+  /** The round's total card was tapped away — only now is the round's total added to the balance. */
+  const collectRespinRound = useCallback(() => {
+    sceneRef.current?.setRespinMode(false);
+    const total = roundWinRef.current;
+    setRespinRoundTotal(null);
+    if (total > 0) {
+      sound.playWinChime();
+      setBalance(Math.round((balanceRef.current + total) * 100) / 100);
+    }
+  }, [setBalance]);
 
   // Reset the respin tally once the bonus round ends.
   useEffect(() => {
@@ -337,7 +448,7 @@ export function Crazy777Game() {
     if (!autoplay) autoFirstSpinRef.current = true;
   }, [autoplay]);
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inRespins || showPaytable || winAnimating) return;
+    if (!autoplay || spinning || !ready || inRespins || showPaytable || winAnimating || respinRoundTotal !== null) return;
     const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
     const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
@@ -345,7 +456,7 @@ export function Crazy777Game() {
       runSpin(false);
     }, delay);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inRespins, showPaytable, winAnimating, runSpin]);
+  }, [autoplay, spinning, ready, inRespins, showPaytable, winAnimating, respinRoundTotal, runSpin]);
 
   // Keep the ladder's win-value LCD readouts in sync with the current bet.
   useEffect(() => {
@@ -404,16 +515,38 @@ export function Crazy777Game() {
           key={simpleWinPopup.id}
           winAmount={simpleWinPopup.amount}
           targetRef={winBoxRef}
-          onHalfway={() => {
-            // Same amount as the box already shows → the controller won't re-animate, so don't wait on it.
-            if (simpleWinPopup.boxAmount !== winAmountRef.current) setControllerWinPending(true);
-            setWinAmount(simpleWinPopup.boxAmount);
+          onComplete={() => {
+            // Step 2: the popup has landed in the WIN box — the box counts up to it now. Same
+            // amount as the box already shows → the controller won't re-animate, so go straight on.
+            setSimpleWinPopup(null);
+            if (simpleWinPopup.boxAmount !== winAmountRef.current) {
+              setControllerWinPending(true);
+              setWinAmount(simpleWinPopup.boxAmount);
+            } else {
+              creditAfterWinBox();
+            }
           }}
-          onComplete={() => setSimpleWinPopup(null)}
         />
       )}
 
-      <div className="absolute bottom-0 w-full">
+      {/* Waits for the trigger spin's own win popup to drop into the WIN box first — both sit
+          centre-screen in the same lettering. */}
+      {respinIntro !== null && simpleWinPopup === null && (
+        <RespinIntro
+          count={respinIntro}
+          startRequested={respinStartRequested}
+          onDismiss={() => {
+            setRespinIntro(null);
+            setRespinStartRequested(false);
+          }}
+        />
+      )}
+
+      {/* Respin round total — tap anywhere to continue; only then is it credited. */}
+      {respinRoundTotal !== null && <RespinOutro total={respinRoundTotal} onDismiss={collectRespinRound} />}
+
+      {/* Raised above the respins banner while it's up so SPIN can start the round. */}
+      <div className={`absolute bottom-0 w-full ${respinIntro !== null ? "z-40" : ""}`}>
         {/* SlotControlBar — commented out per request; GameController below is the active footer
             for Crazy777. To switch back: restore this block, its import, and the `muted` state.
         <SlotControlBar
@@ -453,9 +586,17 @@ export function Crazy777Game() {
           betIncreaseDisabled={betIndex === betLevels.length - 1 || inRespins}
           win={winAmount}
           spinning={spinning}
-          spinDisabled={!ready || spinning || inRespins || winAnimating}
-          onWinAnimationEnd={() => setControllerWinPending(false)}
-          onSpin={() => runSpin(false)}
+          // While the respins banner is up SPIN is live again — pressing it starts the round.
+          spinDisabled={
+            respinIntro !== null
+              ? respinStartRequested
+              : !ready || spinning || inRespins || winAnimating || respinRoundTotal !== null
+          }
+          onWinAnimationEnd={() => {
+            setControllerWinPending(false);
+            creditAfterWinBox();
+          }}
+          onSpin={() => (respinIntro !== null ? setRespinStartRequested(true) : runSpin(false))}
           auto={autoplay}
           onToggleAuto={() => {
             sound.resumeAudio();
@@ -481,7 +622,7 @@ export function Crazy777Game() {
     {showLoadingScreen && (
       <LoadingScreen
         title="Crazy 777"
-        ready={ready}
+        ready={ready && rtpReady}
         error={initError}
         onRetry={retryInit}
         onDone={() => {

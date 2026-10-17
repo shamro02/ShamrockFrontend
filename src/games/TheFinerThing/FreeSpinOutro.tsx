@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useFitScale } from "../shared/useFitScale";
 
-const HOLD_MS = 3000;
 const FINER_FONT = '"Times New Roman", Georgia, serif';
 
 interface FreeSpinOutroProps {
@@ -13,23 +12,20 @@ interface FreeSpinOutroProps {
   multiplier: number;
   /** totalWin * multiplier — the amount actually credited, and the number this banner leads with. */
   finalWin: number;
+  /** The triggering spin's own win, paid with the round on top of the multiplied total. */
+  triggerWin?: number;
   onDismiss: () => void;
 }
 
 /** Full-screen "free spins round is over" banner — congrat.png with the final (wild-multiplied)
- * win amount overlaid dead-center on the image, tap-to-skip + auto-dismiss like every other
- * celebration overlay in this app. When at least one wild landed during the round, a small line
+ * win amount overlaid dead-center on the image. Stays up until the player taps it — the round's
+ * total is only added to the balance then (see the game's collect handler). When at least one wild landed during the round, a small line
  * underneath spells out the multiplier that turned totalWin into finalWin; at 0 wilds the win is
  * just the win, so that line is skipped entirely. */
-export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, onDismiss }: FreeSpinOutroProps) {
+export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, triggerWin = 0, onDismiss }: FreeSpinOutroProps) {
   const [dismissing, setDismissing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const fitScale = useFitScale([contentRef]);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setDismissing(true), HOLD_MS);
-    return () => window.clearTimeout(t);
-  }, []);
 
   useEffect(() => {
     if (!dismissing) return;
@@ -70,6 +66,7 @@ export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, onDis
             >
               <img src="/symbols/theFinerThing/daimond.png" alt="" className="h-6 w-6 rounded-full object-cover" />
               {wildCount} Wild{wildCount > 1 ? "s" : ""} · {totalWin.toFixed(2)} × {multiplier}
+              {triggerWin > 0 && ` + ${triggerWin.toFixed(2)}`}
             </span>
           )}
         </div>

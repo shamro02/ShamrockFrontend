@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
 import {
@@ -8,8 +9,10 @@ import {
   computeFruityRtpPercent,
   getFruityDefaultConfig,
   getFruityRtpConfig,
-  rescaleFruityTiers,
+  fitFruityTiersToTarget,
   setFruityRtpConfig,
+  saveFruityRtpConfigToServer,
+  syncFruityRtpConfigFromServer,
 } from "../games/Fruity777/api";
 
 const TIER_LABELS: Record<TierKey, string> = {
@@ -64,6 +67,23 @@ function inputClass(invalid = false): string {
 export function AdminFruity777RtpPage() {
   const [config, setConfig] = useState<Fruity777RtpConfig>(() => getFruityRtpConfig());
   const [savedOk, setSavedOk] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  /** True until the server's saved config has been fetched (the page then shows that, not just
+   * whatever this browser had). */
+  const [loadingServer, setLoadingServer] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    void syncFruityRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      setConfig(getFruityRtpConfig());
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const computedRtp = computeFruityRtpPercent(config);
   const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
@@ -89,15 +109,25 @@ export function AdminFruity777RtpPage() {
       setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget }));
       return;
     }
-    const tiers = rescaleFruityTiers(config.tiers, newTarget / oldRtp);
+    const tiers = fitFruityTiersToTarget(config, newTarget);
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
   }
 
-  function save() {
-    if (!isValid) return;
-    setFruityRtpConfig(config);
-    setSavedOk(true);
-    window.setTimeout(() => setSavedOk(false), 2000);
+  /** Saves to the database (every player's game loads it from there) and to this browser. */
+  async function save() {
+    if (!isValid || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveFruityRtpConfigToServer(config);
+      setFruityRtpConfig(config);
+      setSavedOk(true);
+      window.setTimeout(() => setSavedOk(false), 2000);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function resetToDefault() {
@@ -110,7 +140,7 @@ export function AdminFruity777RtpPage() {
       <AdminPageHeader
         title="777 Fruity RTP"
         gameSlugs={["fruity-777"]}
-        description="777 Fruity is a fully offline, client-side test game — this control lives entirely in the browser (no backend involved) and takes effect on the very next spin."
+        description="Saved to the server — every player's 777 Fruity loads this config each time the game opens. Spins still resolve in the player's browser."
       />
 
       <div className="max-w-4xl space-y-5">
@@ -120,8 +150,9 @@ export function AdminFruity777RtpPage() {
             <input
               type="number"
               step="0.01"
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Number(e.target.value))}
+              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
@@ -172,9 +203,10 @@ export function AdminFruity777RtpPage() {
                     ) : (
                       <input
                         type="number"
-                        step="0.01"
+                        step="1"
+                min="0"
                         value={tier.payoutMultiplier}
-                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: Number(e.target.value) })}
+                        onChange={(e) => updateTier(tier.key, { payoutMultiplier: parseWholeX(e.target.value) })}
                         className={inputClass()}
                       />
                     )}
@@ -185,9 +217,10 @@ export function AdminFruity777RtpPage() {
                     ) : (
                       <input
                         type="number"
-                        step="0.01"
+                        step="1"
+                min="0"
                         value={tier.freeSpinPayoutMultiplier}
-                        onChange={(e) => updateTier(tier.key, { freeSpinPayoutMultiplier: Number(e.target.value) })}
+                        onChange={(e) => updateTier(tier.key, { freeSpinPayoutMultiplier: parseWholeX(e.target.value) })}
                         className={inputClass()}
                       />
                     )}
@@ -219,11 +252,11 @@ export function AdminFruity777RtpPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={save}
-            disabled={!isValid}
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
             className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
           >
-            Save
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
@@ -231,7 +264,10 @@ export function AdminFruity777RtpPage() {
           >
             Reset to default ({DEFAULT_FRUITY_TARGET_RTP_PERCENT}%)
           </button>
-          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved — takes effect on the next spin.</div>}
+          {savedOk && (
+            <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>
+          )}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
         </div>
       </div>
     </div>

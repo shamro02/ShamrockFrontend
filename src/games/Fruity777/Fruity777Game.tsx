@@ -16,6 +16,8 @@ import {
   Fruity777ConfigResponse,
   FruitySymbol,
   PayoutRow,
+  getFreeSpinShortfallX,
+  syncFruityRtpConfigFromServer,
 } from "./api";
 import { FreeGamesIntro, FreeGamesBigWin } from "./FreeGamesOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -33,6 +35,10 @@ const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const STAR_INTRO_MS = (STAR_SWEEP_SECONDS - WIN_GLOW_START_OVERLAP_SECONDS) * 1000;
 const WIN_GLOW_MIN_DISPLAY_MS = 3500 + STAR_INTRO_MS;
 const FREE_SPIN_GAP_MS = 900;
+/** A normal (non-free) spin paying at least this x of the bet shows the Big Win screen. */
+const BIG_WIN_MIN_X = 10;
+/** How long the payline win effect shows before the Big Win screen covers it. */
+const BIG_WIN_SCREEN_DELAY_MS = 900;
 const AUTOPLAY_GAP_MS = 700;
 // FAST spin mode: the reels themselves spin quicker (see FruityScene.spin) and every pause
 // between spins is shortened to match, so autoplay/free spins actually feel faster too.
@@ -106,18 +112,44 @@ export function Fruity777Game() {
   } | null>(null);
   // Free spins count while the full-screen FREE GAMES intro is showing (null = not showing).
   const [freeIntro, setFreeIntro] = useState<number | null>(null);
+  /** Player pressed SPIN while the FREE GAMES intro was up — closes it, same as tapping it. */
+  const [freeIntroStartRequested, setFreeIntroStartRequested] = useState(false);
+  /** A normal spin's 10x+ win while its Big Win screen is up (null = not showing). */
+  const [baseBigWin, setBaseBigWin] = useState<number | null>(null);
+  /** The balance that win brings, applied when the screen is collected. */
+  const pendingBigWinRef = useRef<number | null>(null);
+  /** Running total of the current free-spins round — shown in the WIN box during the round and
+   * only credited to the balance once the player collects the Big Win screen. */
+  const roundWinRef = useRef(0);
+  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
+  const triggerWinRef = useRef(0);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server and stored locally —
+   * the loading screen stays up until then, so the very first spin already uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
+
   useEffect(() => {
-    getFruity777Config()
-      .then((c) => {
-        setConfig(c);
-        setBetLevels(c.betLevels);
-      })
-      .catch(() => {
-        /* fall back to default bet levels already set */
-      });
+    let cancelled = false;
+    // Server config first (if it can't be fetched the game keeps its local/default config), then
+    // the paytable/bet levels read from what's now stored.
+    void syncFruityRtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      setRtpReady(true);
+      getFruity777Config()
+        .then((c) => {
+          if (cancelled) return;
+          setConfig(c);
+          setBetLevels(c.betLevels);
+        })
+        .catch(() => {
+          /* fall back to default bet levels already set */
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Warm the free games background and Big Win art so they don't flash in.
@@ -225,11 +257,11 @@ export function Fruity777Game() {
    * actually staked (and whether a Bonus trigger starts a new round vs adds to one already
    * running) differs. */
   const runSpin = useCallback(
-    async (isFreeSpin: boolean) => {
+    async (isFreeSpin: boolean, guaranteeShortfallX = 0) => {
       if (!sceneRef.current || spinLockRef.current) return;
       spinLockRef.current = true;
       setSpinning(true);
-      setWinAmount(0);
+      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
 
       // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
       // added back once the reels land, a loss leaves it as is.
@@ -254,14 +286,28 @@ export function Fruity777Game() {
       try {
         sceneRef.current.setWinEffect(false);
         sound.startReelSpinLoop();
-        const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore);
+        const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore, guaranteeShortfallX);
         spinResolved = true;
-        await sceneRef.current.spin(result.reels, () => sound.playReelStop(), fastSpin);
+        // Reels 1 and 2 matching on the payline → reel 3 spins on with a drum roll (see FruityScene.spin).
+        await sceneRef.current.spin(result.reels, () => sound.playReelStop(), fastSpin, (ms) => sound.startDrumRoll(ms));
         sound.stopReelSpinLoop();
 
-        setWinAmount(result.winAmount);
-        // result.balance = balanceBefore - stake + win, i.e. the already-deducted balance plus the win.
-        if (result.winAmount > 0) setBalance(result.balance);
+        let balanceAfter = result.balance;
+        let isBigWin = false;
+        if (isFreeSpin) {
+          // Free-spin wins pile up in the WIN box; the balance is only credited when the round's
+          // Big Win screen is collected (see collectFreeGamesTotal).
+          roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
+          setWinAmount(roundWinRef.current);
+          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
+        } else {
+          setWinAmount(result.winAmount);
+          // A 10x+ win is held for the Big Win screen (credited when it's collected — see
+          // collectBaseBigWin), like a spin that starts free spins.
+          isBigWin = result.multiplier >= BIG_WIN_MIN_X && result.winAmount > 0;
+          // result.balance = balanceBefore - stake + win, i.e. the already-deducted balance plus the win.
+          if (result.winAmount > 0 && !(result.freeSpinsAwarded > 0) && !isBigWin) setBalance(result.balance);
+        }
 
         // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
         // waits on or depends on this succeeding.
@@ -269,7 +315,7 @@ export function Fruity777Game() {
           betAmount: isFreeSpin ? 0 : stakeBet,
           winAmount: result.winAmount,
           reelSymbols: result.reels,
-          balanceAfter: result.balance,
+          balanceAfter,
         }).catch(() => {});
 
         if (result.winAmount > 0) {
@@ -291,6 +337,17 @@ export function Fruity777Game() {
 
         if (result.winAmount > 0) sound.playWinChime();
 
+        if (isBigWin) {
+          // Let the payline win effect show for a moment, then the Big Win screen (waits for a tap,
+          // autoplay included — and autoplay switches off).
+          await new Promise((r) => window.setTimeout(r, BIG_WIN_SCREEN_DELAY_MS));
+          if (!sceneRef.current) return;
+          pendingBigWinRef.current = result.balance;
+          setAutoplay(false);
+          sound.playCelebration("BIG WIN");
+          setBaseBigWin(result.winAmount);
+        }
+
         if (isFreeSpin) {
           setFreeGames((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
         } else if (result.freeSpinsAwarded > 0) {
@@ -298,6 +355,9 @@ export function Fruity777Game() {
           sound.playFreeSpinsJingle();
           await new Promise((r) => window.setTimeout(r, fastSpin ? BONUS_BELL_INTRO_MS / 2 : BONUS_BELL_INTRO_MS));
           if (!sceneRef.current) return;
+          // The round's total starts from the triggering spin's own (held) win.
+          roundWinRef.current = result.winAmount;
+          triggerWinRef.current = result.winAmount;
           setFreeIntro(result.freeSpinsAwarded);
           setFreeGames({
             remaining: result.freeSpinsAwarded,
@@ -312,8 +372,12 @@ export function Fruity777Game() {
         setError(message);
         // The spin request itself failed — give the bet back.
         if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
-        if (isFreeSpin) setFreeGames(null);
-        else setAutoplay(false);
+        if (isFreeSpin) {
+          // The round can't continue — still show (and credit) what it had won so far.
+          setFreeGames(null);
+          setFreeGamesTotal(roundWinRef.current);
+        }
+        setAutoplay(false);
       } finally {
         spinLockRef.current = false;
         setSpinning(false);
@@ -322,9 +386,29 @@ export function Fruity777Game() {
     [betAmount, betIndex, betLevels, freeGames, setBalance, fastSpin]
   );
 
+  /** Big Win screen collected → only now does the win reach the balance. */
+  const collectBaseBigWin = useCallback(() => {
+    if (pendingBigWinRef.current !== null) setBalance(pendingBigWinRef.current);
+    pendingBigWinRef.current = null;
+    setBaseBigWin(null);
+  }, [setBalance]);
+
+  // Never lose a held Big Win if the player leaves before collecting it.
+  useEffect(
+    () => () => {
+      if (pendingBigWinRef.current !== null) setBalance(pendingBigWinRef.current);
+    },
+    [setBalance]
+  );
+
   const startManualSpin = useCallback(() => {
     sound.resumeAudio();
-    if (!sceneRef.current || spinning || winAnimating || freeGames) return;
+    // The FREE GAMES intro is up — SPIN starts the round, same as tapping the intro.
+    if (freeIntro !== null) {
+      setFreeIntroStartRequested(true);
+      return;
+    }
+    if (!sceneRef.current || spinning || winAnimating || freeGames || freeGamesTotal !== null || baseBigWin !== null) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -332,7 +416,7 @@ export function Fruity777Game() {
     }
     setError(null);
     runSpin(false);
-  }, [betAmount, freeGames, runSpin, spinning, winAnimating, user]);
+  }, [betAmount, freeGames, freeGamesTotal, freeIntro, baseBigWin, runSpin, spinning, winAnimating, user]);
 
   // Autoplay — repeats a normal paid spin on a short delay until toggled off, balance runs
   // out, or a spin errors (see runSpin's catch block). Never fires during a Bonus round (that
@@ -358,24 +442,34 @@ export function Fruity777Game() {
       // Round over → Big Win screen with the round's total (COLLECT returns to the base game).
       const id = window.setTimeout(() => {
         sound.playCelebration("BIG WIN");
-        setFreeGamesTotal(freeGames.totalWin);
+        setFreeGamesTotal(roundWinRef.current);
         setFreeGames(null);
+        // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
+        setAutoplay(false);
       }, FREE_GAMES_END_DELAY_MS);
       return () => window.clearTimeout(id);
     }
-    const id = window.setTimeout(() => runSpin(true), fastSpin ? FAST_FREE_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
+    // Last spin of the round and it's still under the 1x minimum → this spin lands a real line that covers it.
+    const lockedBet = betLevels[freeGames.lockedBetIndex] ?? betAmount;
+    const shortfallX = freeGames.remaining === 1 ? getFreeSpinShortfallX(lockedBet, roundWinRef.current - triggerWinRef.current) : 0;
+    const id = window.setTimeout(() => runSpin(true, shortfallX), fastSpin ? FAST_FREE_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [freeGames, spinning, ready, freeIntro, showInfo, runSpin, fastSpin]);
+  }, [freeGames, spinning, ready, freeIntro, showInfo, runSpin, fastSpin, betLevels, betAmount]);
 
   /** FREE GAMES intro finished → switch to the free games background; the auto-continue effect
    * above then starts the spins. */
   const closeFreeIntro = useCallback(() => {
     setFreeIntro(null);
+    setFreeIntroStartRequested(false);
     setFreeGameBg(true);
   }, []);
 
-  /** Big Win total collected → back to the normal background and base game. */
+  /** Big Win total collected → only now is the round's total added to the balance; back to the
+   * normal background and base game. */
   const collectFreeGamesTotal = useCallback(() => {
+    const total = roundWinRef.current;
+    roundWinRef.current = 0;
+    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
     setFreeGamesTotal(null);
     sceneRef.current?.setWinEffect(false);
     winEffectActiveRef.current = false;
@@ -384,7 +478,7 @@ export function Fruity777Game() {
     winAnimTimerRef.current = null;
     setWinAnimating(false);
     setFreeGameBg(false);
-  }, []);
+  }, [setBalance]);
 
   const changeBet = (direction: 1 | -1) => {
     if (freeGames || autoplay) return;
@@ -394,7 +488,10 @@ export function Fruity777Game() {
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
   const inFreeGames = freeGames !== null;
-  const spinDisabled = !ready || spinning || winAnimating || inFreeGames;
+  // While the FREE GAMES intro is up SPIN is live again — pressing it starts the round.
+  const introUp = freeIntro !== null;
+  const spinDisabled =
+    !ready || spinning || freeIntroStartRequested || (introUp ? false : winAnimating || inFreeGames || baseBigWin !== null);
 
   return (
     <>
@@ -419,7 +516,6 @@ export function Fruity777Game() {
                 <span className="text-white">
                   {freeGames!.remaining} left (of {freeGames!.total})
                 </span>
-                <span className="text-lime-300">Win: {freeGames!.totalWin.toFixed(2)}</span>
               </div>
             )}
           </div>
@@ -441,12 +537,15 @@ export function Fruity777Game() {
             </div>
           )}
 
-          {freeIntro !== null && <FreeGamesIntro spins={freeIntro} onDone={closeFreeIntro} />}
+          {freeIntro !== null && <FreeGamesIntro spins={freeIntro} onDone={closeFreeIntro} startRequested={freeIntroStartRequested} />}
 
           {freeGamesTotal !== null && <FreeGamesBigWin totalWin={freeGamesTotal} onClose={collectFreeGamesTotal} />}
 
+          {baseBigWin !== null && <FreeGamesBigWin totalWin={baseBigWin} caption="YOU WIN" onClose={collectBaseBigWin} />}
+
           {/* ---------------- 3D control console ---------------- */}
-          <div className="f7-console-wrap absolute bottom-0 z-10 w-full px-5">
+          {/* Raised above the FREE GAMES intro while it's up so SPIN can start the round. */}
+          <div className={`f7-console-wrap absolute bottom-0 ${introUp ? "z-40" : "z-10"} w-full px-5`}>
             <div className="f7-deck">
               <div className="flex h-full items-center gap-5 px-7">
                 {/* Opens the menu: Home, sound on/off, game info. */}
@@ -516,7 +615,7 @@ export function Fruity777Game() {
                       </span>
                     ) : (
                       <span className="text-[46px] font-black italic tracking-wide text-white" style={{ textShadow: "0 3px 0 #9a3412, 0 5px 8px rgba(0,0,0,.5)" }}>
-                        {inFreeGames ? "FREE" : "SPIN"}
+                        {inFreeGames && !introUp ? "FREE" : "SPIN"}
                       </span>
                     )}
                   </ConsoleKey>
@@ -556,7 +655,7 @@ export function Fruity777Game() {
       {showLoadingScreen && (
         <LoadingScreen
           title="777 Fruity"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {
@@ -922,7 +1021,7 @@ function InfoScreen({
           </div>
           <ul className="max-w-[1050px] list-disc space-y-3 pl-6 text-[14px] sm:text-[16px] leading-[19px] sm:leading-[22px] text-white/85">
             <li>Land <b className="text-amber-300">3 BONUS symbols</b> on the payline to trigger the feature and win {spinsLabel} free spins.</li>
-            <li>Free spins play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing.</li>
+            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 1x that bet in total. The total is added to your balance when you collect it; auto play stops when the round ends.</li>
             <li>Free spins use the same paytable as the base game. Every win is credited to your balance straight away.</li>
             <li>The feature cannot be retriggered during free spins.</li>
             <li>Bet changes and AUTO are locked until the round ends; your total free spins win is shown at the end.</li>

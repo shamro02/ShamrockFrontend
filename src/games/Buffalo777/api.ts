@@ -16,6 +16,8 @@
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
 
@@ -195,10 +197,22 @@ export function getBuffaloRtpConfig(): Buffalo777RtpConfig {
     ) {
       return getBuffaloDefaultConfig();
     }
-    return { targetRtpPercent: parsed.targetRtpPercent, tiers: parsed.tiers };
+    return applyHouseRules({ targetRtpPercent: parsed.targetRtpPercent, tiers: parsed.tiers });
   } catch {
     return getBuffaloDefaultConfig();
   }
+}
+
+/** House rules (see shared/rtpRules.ts): whole-number pays, target capped at 90%, and the RTP
+ * matched by re-fitting frequencies — so a config saved before these rules still plays by them. */
+function applyHouseRules(config: Buffalo777RtpConfig): Buffalo777RtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  const whole = config.tiers.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: wholeX(t.payoutMultiplier) }));
+  const tiers =
+    Math.abs(computeBuffaloRtpPercent(whole) - targetRtpPercent) < 0.05
+      ? whole
+      : fitFrequencies(whole, computeBuffaloRtpPercent, rescaleBuffaloTiers, targetRtpPercent);
+  return { targetRtpPercent, tiers };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (rollTier() re-reads this
@@ -210,6 +224,17 @@ export function setBuffaloRtpConfig(config: Buffalo777RtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncBuffaloRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("buffalo-777", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveBuffaloRtpConfigToServer(config: Buffalo777RtpConfig): Promise<void> {
+  return saveRtpConfigToServer("buffalo-777", config);
 }
 
 /** Every win tier maps 1:1 to a single symbol/combo — anyBar has no fixed symbol (it's a

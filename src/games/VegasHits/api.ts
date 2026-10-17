@@ -20,7 +20,7 @@
  * retriggering free-games chain is combinatorially far too large), so it's estimated via a
  * seeded Monte Carlo simulation (computeVegasHitsStats, originally ported from
  * `frontEnd/src/admin/adminApi.ts`). The admin page's Solve scales every payout together to hit
- * the target RTP (solveVegasHitsPays) — RTP is linear in the pays, so that lands precisely.
+ * the target RTP (solveVegasHitsWeights) by changing symbol weights — pays never change.
  *
  * The one exception is `logSpinResult`: a write-only, fire-and-forget call to a minimal backend
  * endpoint (`backEnd/src/games/VegasHits/routes.ts`) that just records the already-decided result
@@ -29,6 +29,9 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { MAX_TARGET_RTP_PERCENT, wholeXInUnits } from "../shared/rtpRules";
+import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 
 export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | "RED_7" | "BLUE_7" | "WILD" | "BONUS";
@@ -37,6 +40,8 @@ export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | 
  * no symbol on this row at all — every reel always shows either 1 symbol on the middle row, or 2
  * symbols on the top+bottom rows, never all 3 (same 2-state reel shape as 7 Crystal Clover). */
 export type Grid = (VegasHitsSymbol | null)[][];
+
+export type WinTierName = "BIG WIN" | "MEGA WIN" | "JACKPOT";
 
 export interface LineWin {
   lineNumber: number;
@@ -72,6 +77,7 @@ export interface SpinResponse {
   grid: Grid;
   evaluation: SpinEvaluation;
   winAmount: number;
+  tier: WinTierName | null;
   freeGamesAward: FreeGamesAward | null;
   balance: number;
   meta: { forced: boolean };
@@ -143,11 +149,11 @@ function countOnGrid(grid: Grid, symbol: VegasHitsSymbol): number {
 /** 3-matching-symbol payouts (as a multiple of the *line* bet, i.e. before the bet-level scale
  * is applied). */
 const DEFAULT_PAYTABLE: Paytable = {
-  TRIPLE_GREEN_7: 23.5 * 30,
-  DOUBLE_GREEN_7: 11.75 * 30,
-  GREEN_7: 4.7 * 30,
-  RED_7: 2.82 * 30,
-  BLUE_7: 3.525 * 30,
+  TRIPLE_GREEN_7: 34 * 30,
+  DOUBLE_GREEN_7: 17 * 30,
+  GREEN_7: 7 * 30,
+  RED_7: 4 * 30,
+  BLUE_7: 5 * 30,
 };
 
 export interface WildRules {
@@ -159,13 +165,14 @@ export interface WildRules {
   anyMixBet: number;
 }
 
+// Every pay a whole-number x of the bet (house rule, see shared/rtpRules.ts) — stored x 30.
 const DEFAULT_WILD_RULES: WildRules = {
-  onePureBet: 0.47 * 30,
-  twoPureBet: 1.41 * 30,
-  threePureBet: 117.5 * 30,
+  onePureBet: 1 * 30,
+  twoPureBet: 1 * 30,
+  threePureBet: 118 * 30,
   oneCompleteMultiplier: 3,
   twoCompleteMultiplier: 6,
-  anyMixBet: 0.705 * 30,
+  anyMixBet: 1 * 30,
 };
 
 const BONUS_TRIGGER_COUNT = 3;
@@ -188,6 +195,7 @@ export interface VegasHitsTierRow {
 export interface VegasHitsRtpConfig {
   targetRtpPercent: number;
   tiers: VegasHitsTierRow[];
+  amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
   reelStateConfig: { centerRowChancePercent: number };
   wildRules: WildRules;
 }
@@ -195,25 +203,27 @@ export interface VegasHitsRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-vegashits-rtp-config";
 export const DEFAULT_VEGASHITS_TARGET_RTP_PERCENT = 85.0;
 
-/** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["vegas-hits"] — the actual live odds
- * this game shipped with, a hand-picked baseline (targeted search, confirmed by simulation)
- * landing at ~85% RTP at this payout scale. */
+/** Default odds — whole-number pays with weights solved (by simulation) to the 85% target. */
 const BASE_TIERS: VegasHitsTierRow[] = [
-  { key: "GREEN_7", frequencyPercent: 32, payoutMultiplier: 205.6 },
-  { key: "DOUBLE_GREEN_7", frequencyPercent: 13, payoutMultiplier: 514 },
-  { key: "TRIPLE_GREEN_7", frequencyPercent: 2.5, payoutMultiplier: 1028 },
-  { key: "RED_7", frequencyPercent: 22, payoutMultiplier: 123.36 },
-  { key: "BLUE_7", frequencyPercent: 20, payoutMultiplier: 154.2 },
-  { key: "WILD", frequencyPercent: 4.5, payoutMultiplier: null },
-  { key: "BONUS", frequencyPercent: 6, payoutMultiplier: null },
+  // Whole-number pays (x bet x 30); weights + center-row chance found by solveVegasHitsWeights
+  // for the 85% default target.
+  { key: "GREEN_7", frequencyPercent: 30.7813, payoutMultiplier: 210 },
+  { key: "DOUBLE_GREEN_7", frequencyPercent: 6.9063, payoutMultiplier: 510 },
+  { key: "TRIPLE_GREEN_7", frequencyPercent: 1.5859, payoutMultiplier: 1020 },
+  { key: "RED_7", frequencyPercent: 26.875, payoutMultiplier: 120 },
+  { key: "BLUE_7", frequencyPercent: 26.0937, payoutMultiplier: 150 },
+  { key: "WILD", frequencyPercent: 2.0625, payoutMultiplier: null },
+  { key: "BONUS", frequencyPercent: 5.6953, payoutMultiplier: null },
 ];
 
-const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 50 };
+const BASE_AMOUNT_THRESHOLDS = { bigWinMin: 15, megaWinMin: 35, jackpotMin: 70 };
+const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 60.97 };
 
 export function getVegasHitsDefaultConfig(): VegasHitsRtpConfig {
   return {
     targetRtpPercent: DEFAULT_VEGASHITS_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
+    amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
     reelStateConfig: { ...BASE_REEL_STATE_CONFIG },
     wildRules: { ...DEFAULT_WILD_RULES },
   };
@@ -226,6 +236,8 @@ function isValidConfig(value: unknown): value is VegasHitsRtpConfig {
     typeof v.targetRtpPercent === "number" &&
     Array.isArray(v.tiers) &&
     v.tiers.length > 0 &&
+    typeof v.amountThresholds === "object" &&
+    v.amountThresholds !== null &&
     typeof v.reelStateConfig === "object" &&
     v.reelStateConfig !== null &&
     typeof v.wildRules === "object" &&
@@ -242,10 +254,27 @@ export function getVegasHitsRtpConfig(): VegasHitsRtpConfig {
     if (raw === null) return getVegasHitsDefaultConfig();
     const parsed = JSON.parse(raw) as unknown;
     if (!isValidConfig(parsed)) return getVegasHitsDefaultConfig();
-    return parsed;
+    return applyHouseRules(parsed);
   } catch {
     return getVegasHitsDefaultConfig();
   }
+}
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet (stored in line
+ * units — LINE_COST per 1x) and a target of at most 90%. RTP here can only be measured by
+ * simulation (too slow to re-fit on every load), so a saved config that breaks these rules is
+ * replaced by the default — which already follows them — until the admin re-tunes it (Solve on
+ * the RTP page) and saves again. */
+function applyHouseRules(config: VegasHitsRtpConfig): VegasHitsRtpConfig {
+  const whole = (units: number) => wholeXInUnits(units, LINE_COST) === units;
+  const w = config.wildRules;
+  const compliant =
+    config.targetRtpPercent <= MAX_TARGET_RTP_PERCENT &&
+    config.tiers.every((t) => t.payoutMultiplier === null || whole(t.payoutMultiplier)) &&
+    [w.onePureBet, w.twoPureBet, w.threePureBet, w.anyMixBet].every(whole) &&
+    Number.isInteger(w.oneCompleteMultiplier) &&
+    Number.isInteger(w.twoCompleteMultiplier);
+  return compliant ? config : getVegasHitsDefaultConfig();
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
@@ -257,6 +286,17 @@ export function setVegasHitsRtpConfig(config: VegasHitsRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncVegasHitsRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("vegas-hits", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveVegasHitsRtpConfigToServer(config: VegasHitsRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("vegas-hits", config);
 }
 
 // --- RTP simulation — ported verbatim from frontEnd/src/admin/adminApi.ts's VegasHits mirror -
@@ -418,44 +458,67 @@ export async function computeVegasHitsStats(
   return { rtpPercent: (total / LINE_COST / sims) * 100, lossPercent: (lossCount / sims) * 100 };
 }
 
-const round2 = (x: number) => Math.round(x * 100) / 100;
+/** Weight shapes the solver slides toward (pays never change — house rule, see
+ * shared/rtpRules.ts): `lean` puts the weight on the cheap 7s (most filled lines pay only the 1x
+ * Any-Mix) with few Wilds and more center-row stops (fewer filled lines); `rich` leans on the
+ * high 7s and Wilds. */
+const LEAN_WEIGHTS: Record<VegasHitsSymbol, number> = {
+  GREEN_7: 30, DOUBLE_GREEN_7: 3, TRIPLE_GREEN_7: 1, RED_7: 30, BLUE_7: 30, WILD: 0.5, BONUS: 5.5,
+};
+const LEAN_CENTER_ROW_PERCENT = 68;
+const RICH_WEIGHTS: Record<VegasHitsSymbol, number> = {
+  GREEN_7: 20, DOUBLE_GREEN_7: 18, TRIPLE_GREEN_7: 8, RED_7: 15, BLUE_7: 15, WILD: 8, BONUS: 6,
+};
+const RICH_CENTER_ROW_PERCENT = 50;
 
-/** Every payout scaled by `factor`: the 5 symbol pays and the Wild rules' 4 flat pays. The Wild
- * "completes a match" ratios, the Bonus scatter pay and the symbol weights stay as they are. */
-export function scaleVegasHitsPays(config: VegasHitsRtpConfig, factor: number): VegasHitsRtpConfig {
-  const w = config.wildRules;
+function withShape(config: VegasHitsRtpConfig, weights: Record<VegasHitsSymbol, number>, centerRow: number): VegasHitsRtpConfig {
   return {
     ...config,
-    tiers: config.tiers.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: round2(t.payoutMultiplier * factor) })),
-    wildRules: {
-      ...w,
-      onePureBet: round2(w.onePureBet * factor),
-      twoPureBet: round2(w.twoPureBet * factor),
-      threePureBet: round2(w.threePureBet * factor),
-      anyMixBet: round2(w.anyMixBet * factor),
-    },
+    tiers: config.tiers.map((t) => ({ ...t, frequencyPercent: weights[t.key] ?? t.frequencyPercent })),
+    reelStateConfig: { centerRowChancePercent: centerRow },
   };
 }
 
+function blendShapes(a: VegasHitsRtpConfig, b: VegasHitsRtpConfig, t: number): VegasHitsRtpConfig {
+  const center = a.reelStateConfig.centerRowChancePercent * (1 - t) + b.reelStateConfig.centerRowChancePercent * t;
+  return {
+    ...a,
+    tiers: blendFrequencies(a.tiers, b.tiers, t),
+    reelStateConfig: { centerRowChancePercent: Math.round(center * 100) / 100 },
+  };
+}
+
+/** Spins per solver step — each bisection step only needs to tell "above / below target". */
+const SOLVE_STEP_SIMS = 500_000;
+
 /**
- * Scales every payout so the game returns `targetRtpPercent`, keeping their proportions and the
- * symbol weights. With a fixed seed every simulated spin lands the same board whatever the pays,
- * so RTP is exactly linear in the scale: RTP(f) = f * A + B, where B is the Bonus scatter's flat
- * pay (the one win that doesn't scale). Measuring f=1 and f=0 on the same seed gives A and B
- * exactly; the result is then re-measured on a fresh seed for an honest estimate.
+ * Finds symbol weights (and the reel's center-row chance) that make the game return
+ * `targetRtpPercent` — every pay stays exactly as set. Slides the weights from the current config
+ * toward the lean or rich shape above and bisects on a fixed seed; the result is then re-measured
+ * on a fresh seed for an honest estimate. `reachable` is false when even the lean/rich end can't
+ * get there (the config returned is then that end).
  */
-export async function solveVegasHitsPays(
+export async function solveVegasHitsWeights(
   config: VegasHitsRtpConfig,
   targetRtpPercent: number,
   onProgress?: (fraction: number) => void
-): Promise<{ config: VegasHitsRtpConfig; stats: VegasHitsStats }> {
-  const part = (from: number) => (f: number) => onProgress?.((from + f) / 3);
-  const atOne = (await computeVegasHitsStats(config, { onProgress: part(0) })).rtpPercent;
-  const atZero = (await computeVegasHitsStats(scaleVegasHitsPays(config, 0), { onProgress: part(1) })).rtpPercent;
-  const factor = atOne > atZero ? Math.max(0, (targetRtpPercent - atZero) / (atOne - atZero)) : 1;
-  const solved = { ...scaleVegasHitsPays(config, factor), targetRtpPercent };
-  const stats = await computeVegasHitsStats(solved, { seed: Math.floor(Math.random() * 2 ** 31), onProgress: part(2) });
-  return { config: solved, stats };
+): Promise<{ config: VegasHitsRtpConfig; stats: VegasHitsStats; reachable: boolean }> {
+  const solved = await solveByBlend({
+    current: config,
+    lean: withShape(config, LEAN_WEIGHTS, LEAN_CENTER_ROW_PERCENT),
+    rich: withShape(config, RICH_WEIGHTS, RICH_CENTER_ROW_PERCENT),
+    blend: blendShapes,
+    measure: async (c, progress) => (await computeVegasHitsStats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
+    target: targetRtpPercent,
+    tolerance: 0.3,
+    onProgress: (f) => onProgress?.(f * 0.75),
+  });
+  const result = { ...solved.config, targetRtpPercent };
+  const stats = await computeVegasHitsStats(result, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.75 + f * 0.25),
+  });
+  return { config: result, stats, reachable: solved.reachable };
 }
 
 // --- Win-line logic (real gameplay) — ported verbatim from backEnd/src/games/VegasHits/{engine,winCalc}.ts
@@ -604,6 +667,14 @@ function pickChiliMultiplier(): number {
   return CHILI_MULTIPLIER_POOL[Math.floor(Math.random() * CHILI_MULTIPLIER_POOL.length)];
 }
 
+function celebrationTier(finalWin: number, totalBet: number, thresholds: VegasHitsRtpConfig["amountThresholds"]): WinTierName | null {
+  const multiple = totalBet > 0 ? finalWin / totalBet : 0;
+  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
+  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
+  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
+  return null;
+}
+
 /** Runs one local, server-equivalent spin: the grid is drawn fresh, then scored — same algorithm
  * as the old backend's engine.ts. `betLevel` is the real total bet (0.10-30); the paytable's own
  * numbers are expressed relative to the fixed LINE_COST reference, so the scale factor actually
@@ -630,11 +701,12 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
   const paytable = paytableFrom(config.tiers);
   const evaluation = calculateSpinWin(grid, paytable, config.wildRules, betMultiplier, totalBet, chiliMultiplier);
   const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
+  const tier = celebrationTier(evaluation.finalWin, totalBet, config.amountThresholds);
 
   const stakedAmount = isFreeSpin ? 0 : totalBet;
   const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin) * 100) / 100;
 
-  return { grid, evaluation, winAmount: evaluation.finalWin, freeGamesAward, balance, meta: { forced: false } };
+  return { grid, evaluation, winAmount: evaluation.finalWin, tier, freeGamesAward, balance, meta: { forced: false } };
 }
 
 export async function getVegasHitsConfig(): Promise<VegasHitsConfigResponse> {
@@ -675,7 +747,7 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: Grid;
   balanceAfter: number;
+  tier: WinTierName | null;
 }): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/vegas-hits/spin-log", { ...params, tier: null });
+  await apiClient.post("/api/games/vegas-hits/spin-log", params);
 }

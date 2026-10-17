@@ -66,6 +66,24 @@ function buildFiller(count: number, randomSymbol: () => VegasHitsSymbol): (Vegas
   return result;
 }
 
+let sharedBgTexture: Texture | null = null;
+
+function getBgTexture(windowHeight: number): Texture {
+  if (sharedBgTexture && !sharedBgTexture.destroyed) return sharedBgTexture;
+  const gradCanvas = document.createElement("canvas");
+  gradCanvas.width = 1;
+  gradCanvas.height = Math.max(1, Math.round(windowHeight));
+  const gradCtx = gradCanvas.getContext("2d", { willReadFrequently: true })!;
+  const grad = gradCtx.createLinearGradient(0, 0, 0, gradCanvas.height);
+  grad.addColorStop(0, "#444444");
+  grad.addColorStop(0.5, "#ffffff");
+  grad.addColorStop(1, "#191919");
+  gradCtx.fillStyle = grad;
+  gradCtx.fillRect(0, 0, 1, gradCanvas.height);
+  sharedBgTexture = Texture.from(gradCanvas);
+  return sharedBgTexture;
+}
+
 /**
  * A single reel, 3 rows tall — classic auto-stop (the server predetermines the whole grid, see
  * engine.ts's spin()); the client only ever plays a fixed-duration animation landing on it,
@@ -117,17 +135,7 @@ export class Reel {
 
     const background = new Graphics();
     background.rect(0, 0, cellWidth, windowHeight);
-    const gradCanvas = document.createElement("canvas");
-    gradCanvas.width = 1;
-    gradCanvas.height = Math.max(1, Math.round(windowHeight));
-    const gradCtx = gradCanvas.getContext("2d")!;
-    const grad = gradCtx.createLinearGradient(0, 0, 0, gradCanvas.height);
-    grad.addColorStop(0, "#444444");
-    grad.addColorStop(0.5, "#ffffff");
-    grad.addColorStop(1, "#191919");
-    gradCtx.fillStyle = grad;
-    gradCtx.fillRect(0, 0, 1, gradCanvas.height);
-    background.fill({ texture: Texture.from(gradCanvas) });
+    background.fill({ texture: getBgTexture(windowHeight) });
     this.view.addChild(background);
 
     const mask = new Graphics();

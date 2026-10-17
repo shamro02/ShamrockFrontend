@@ -163,7 +163,7 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
               <>
                 Shamrock Spin symbols also act as <InfoAccent>Wilds</InfoAccent> and substitute for Sevens and BARs to complete winning lines!
               </>,
-              <>Free spins play automatically at your current bet and cost nothing.</>,
+              <>Tap the screen or SPIN to start the free spins — they then play automatically at your current bet and cost nothing.</>,
               <>
                 Wins during free spins use the enhanced <InfoAccent>Free spins</InfoAccent> column of the paytable.
               </>,
@@ -178,7 +178,7 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
               <>
                 Free spins can be retriggered during the round, up to <InfoAccent>{maxTotalFreeSpins} total free spins</InfoAccent>.
               </>,
-              <>Auto play pauses during the round; your total bonus winnings are shown when it ends.</>,
+              <>Your round total builds up in the WIN box; when the round ends it is shown on screen and added to your balance when you tap to continue. Auto play stops when the round ends.</>,
             ]}
           />
         </div>

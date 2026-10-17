@@ -7,7 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/ZeusVsHadesScene";
 import { SYMBOL_NAMES } from "./pixi/symbols";
 import { CELEBRATION_FX, COLUMN_STONE, REEL_FRAMES, UI, symbolUrl } from "./art";
-import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, logSpinResult, playBuy, playSpin, spinCost, type PlayedRound } from "./api";
+import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, logSpinResult, playBuy, playSpin, spinCost, type PlayedRound, syncZeusRtpConfigFromServer } from "./api";
 import {
   RULES,
   MULTIPLIER_VALUES,
@@ -74,6 +74,20 @@ export function ZeusVsHadesGame() {
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
 
   const [ready, setReady] = useState(false);
+
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void syncZeusRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [betIndex, setBetIndex] = useState(DEFAULT_BET_INDEX);
@@ -450,7 +464,7 @@ export function ZeusVsHadesGame() {
       {showLoadingScreen && (
         <LoadingScreen
           title="Zeus vs Hades"
-          ready={ready}
+          ready={ready && rtpReady}
           onDone={() => {
             setShowLoadingScreen(false);
             sound.startBackgroundMusic(BG_MUSIC_URL);

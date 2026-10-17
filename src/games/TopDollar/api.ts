@@ -43,6 +43,8 @@
  * time (bet staked, win 0) and once at resolve time (bet 0, win the credited offer).
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type TopDollarSymbol = "SEVEN" | "TRIPLE_BAR" | "DOUBLE_BAR" | "SINGLE_BAR" | "DIAMOND" | "DOLLAR";
@@ -212,11 +214,11 @@ const BASE_BONUS_POOL: BonusPoolTierRow[] = [
 ];
 
 export function getTopDollarDefaultConfig(): TopDollarRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     bonusPool: BASE_BONUS_POOL.map((t) => ({ ...t })),
-  };
+  });
 }
 
 function isValidConfig(value: unknown): value is TopDollarRtpConfig {
@@ -235,15 +237,46 @@ function isValidConfig(value: unknown): value is TopDollarRtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getTopDollarRtpConfig(): TopDollarRtpConfig {
-  try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
+  return loadConfig();
+}
+
+/** Saved config (or the default) with the house rules applied — cached per stored string. */
+const loadConfig = makeConfigLoader<TopDollarRtpConfig>(
+  RTP_CONFIG_STORAGE_KEY,
+  (raw) => {
     if (raw === null) return getTopDollarDefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getTopDollarDefaultConfig();
-    return parsed;
-  } catch {
-    return getTopDollarDefaultConfig();
-  }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return isValidConfig(parsed) ? parsed : getTopDollarDefaultConfig();
+    } catch {
+      return getTopDollarDefaultConfig();
+    }
+  },
+  applyHouseRules
+);
+
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(config: TopDollarRtpConfig): TopDollarRtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  const whole: TopDollarRtpConfig = {
+    ...config,
+    targetRtpPercent,
+    tiers: config.tiers.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
+  };
+  if (Math.abs(computeTopDollarRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
+  return { ...whole, tiers: fitFrequencies(whole.tiers, (r) => computeTopDollarRtpPercent({ ...whole, tiers: r }), rescaleAllWinRows, targetRtpPercent) };
+}
+
+/** Frequency-only rescale over every non-loss row — including the bonus trigger (whose RTP comes
+ * from the bonus pool, not a payoutMultiplier), since that's this game's biggest RTP lever. "loss"
+ * absorbs the rest so frequencies still sum to 100%. */
+function rescaleAllWinRows<R extends { key: string; frequencyPercent: number }>(rowsIn: R[], scale: number): R[] {
+  const scaled = rowsIn.map((r) => (r.key === "loss" ? r : { ...r, frequencyPercent: Math.max(0, r.frequencyPercent * scale) }));
+  const nonLossSum = scaled.reduce((sum, r) => (r.key === "loss" ? sum : sum + r.frequencyPercent), 0);
+  return scaled.map((r) => (r.key === "loss" ? { ...r, frequencyPercent: Math.max(0, 100 - nonLossSum) } : r));
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
@@ -255,6 +288,17 @@ export function setTopDollarRtpConfig(config: TopDollarRtpConfig): void {
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncTopDollarRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("top-dollar", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveTopDollarRtpConfigToServer(config: TopDollarRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("top-dollar", config);
 }
 
 /**

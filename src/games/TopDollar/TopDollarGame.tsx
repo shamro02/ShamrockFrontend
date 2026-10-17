@@ -14,6 +14,7 @@ import {
   SpinResponseBonus,
   ReelResult,
   TopDollarSymbol,
+  syncTopDollarRtpConfigFromServer,
 } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -119,7 +120,22 @@ export function TopDollarGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncTopDollarRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getTopDollarConfig()
       .then((c) => {
         setConfig(c);
@@ -128,7 +144,7 @@ export function TopDollarGame() {
       .catch(() => {
         /* fall back to default bet levels already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -502,7 +518,7 @@ export function TopDollarGame() {
       {showLoadingScreen && (
         <LoadingScreen
           title="Top Dollar"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {

@@ -4,15 +4,25 @@ import { loadSymbolTextures } from "./symbols";
 import { Grid, VegasHitsSymbol } from "../api";
 
 export const CANVAS_WIDTH = 1920;
-export const CANVAS_HEIGHT = 1080;
+export const CANVAS_HEIGHT = 1028;
 
 const REEL_COUNT = 3;
 const ROW_COUNT = 3;
 const REEL_AREA_LEFT = 0.194;
 const REEL_AREA_RIGHT = 0.805;
-const REEL_AREA_TOP = 0.215;
-const REEL_AREA_BOTTOM = 0.765;
+const REEL_AREA_TOP = 0.200;
+const REEL_AREA_BOTTOM = 0.775;
 const REEL_GAP_FRAC = 0.048;
+
+/** The canvas only covers the reel area plus room for the win frame-glow (its widest stroke
+ * reaches ~34px past the reels) — not the whole 1920x1028 design. Everything outside it is the
+ * DOM cabinet background, and a smaller canvas means proportionally smaller GPU drawing buffers.
+ * The scene keeps laying out in full design coordinates; its root is just shifted by -VIEW_*. */
+const VIEW_MARGIN = 48;
+export const VIEW_LEFT = Math.floor(CANVAS_WIDTH * REEL_AREA_LEFT - VIEW_MARGIN);
+export const VIEW_TOP = Math.floor(CANVAS_HEIGHT * REEL_AREA_TOP - VIEW_MARGIN);
+export const VIEW_WIDTH = Math.ceil(CANVAS_WIDTH * REEL_AREA_RIGHT + VIEW_MARGIN) - VIEW_LEFT;
+export const VIEW_HEIGHT = Math.ceil(CANVAS_HEIGHT * REEL_AREA_BOTTOM + VIEW_MARGIN) - VIEW_TOP;
 
 const GLOW_COLOR = 0xffb300;
 const GLOW_PULSE_PERIOD_MS = 520;
@@ -37,9 +47,13 @@ export class VegasHitsScene {
   private frameGlowBorder: Graphics;
   private frameGlowBounds: Bounds;
   private frameGlowRafId: number | null = null;
+  private textures: Record<VegasHitsSymbol, Texture>;
 
   private constructor(app: Application, textures: Record<VegasHitsSymbol, Texture>, symbolWeights: Partial<Record<VegasHitsSymbol, number>>) {
+    this.textures = textures;
     this.root = new Container();
+    // Layout below stays in full design coordinates; shift it into the cropped canvas.
+    this.root.position.set(-VIEW_LEFT, -VIEW_TOP);
     app.stage.addChild(this.root);
 
     const areaLeft = CANVAS_WIDTH * REEL_AREA_LEFT;
@@ -171,6 +185,11 @@ export class VegasHitsScene {
   destroy(): void {
     this.clearWinHighlights();
     this.reels.forEach((r) => r.destroy());
+    this.frameGlowBackdrop.destroy();
+    this.frameGlowBorder.destroy();
     this.root.destroy({ children: true });
+    Object.values(this.textures).forEach((t) => {
+      if (!t.destroyed) t.destroy(true);
+    });
   }
 }

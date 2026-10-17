@@ -215,7 +215,11 @@ export function InfoScreen({
               win.
             </li>
             <li>Coins during free games still pay their scatter prize, but free games cannot be retriggered.</li>
-            <li>Bet changes and AUTO PLAY are locked until the round ends.</li>
+            <li>
+              Tap the screen or PLAY to start the free games. Every round pays at least <b className="text-lime-300">1×</b> your bet in total,
+              and the total is added to your balance when you tap its result away.
+            </li>
+            <li>Bet changes and AUTO PLAY are locked until the round ends; AUTO PLAY switches off when it does.</li>
           </ul>
         </div>
       ),

@@ -14,6 +14,7 @@
  * probability k/20 and multiplies the pay by the bonus multiplier.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "./serverRtpConfig";
 import { apiClient } from "../../api/client";
 
 export const POOL_SIZE = 80;
@@ -236,6 +237,17 @@ export function setKenoRtpConfig(config: KenoRtpConfig): void {
   } catch {
     // localStorage unavailable — nothing to persist to.
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncKenoRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("keno", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveKenoRtpConfigToServer(config: KenoRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("keno", config);
 }
 
 // --- Draw ------------------------------------------------------------------------------------

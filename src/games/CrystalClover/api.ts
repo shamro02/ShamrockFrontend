@@ -27,6 +27,8 @@
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type CrystalCloverSymbol = "SEVEN_CLOVER" | "TRIPLE_BAR" | "DOUBLE_BAR" | "BAR" | "WILD" | "MULTIPLIER_2X";
@@ -179,12 +181,12 @@ const BASE_SPECIAL_TIERS: SpecialTierRow[] = [
 const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 50 };
 
 export function getCrystalCloverDefaultConfig(): CrystalCloverRtpConfig {
-  return {
+  return applyHouseRules({
     targetRtpPercent: DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT,
     outcomes: BASE_OUTCOMES.map((o) => ({ ...o })),
     specialReelTiers: BASE_SPECIAL_TIERS.map((t) => ({ ...t })),
     reelStateConfig: { ...BASE_REEL_STATE_CONFIG },
-  };
+  });
 }
 
 function isValidConfig(value: unknown): value is CrystalCloverRtpConfig {
@@ -206,15 +208,38 @@ function isValidConfig(value: unknown): value is CrystalCloverRtpConfig {
  * nothing's been saved yet, the stored value is corrupt/malformed, or localStorage itself is
  * unavailable (private browsing, etc.). */
 export function getCrystalCloverRtpConfig(): CrystalCloverRtpConfig {
-  try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
+  return loadConfig();
+}
+
+/** Saved config (or the default) with the house rules applied — cached per stored string. */
+const loadConfig = makeConfigLoader<CrystalCloverRtpConfig>(
+  RTP_CONFIG_STORAGE_KEY,
+  (raw) => {
     if (raw === null) return getCrystalCloverDefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed)) return getCrystalCloverDefaultConfig();
-    return parsed;
-  } catch {
-    return getCrystalCloverDefaultConfig();
-  }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return isValidConfig(parsed) ? parsed : getCrystalCloverDefaultConfig();
+    } catch {
+      return getCrystalCloverDefaultConfig();
+    }
+  },
+  applyHouseRules
+);
+
+
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet, target capped at
+ * 90%, and the RTP matched by re-fitting frequencies (never the pays) — applied to the default and
+ * to any saved config, so one saved before these rules still plays by them. */
+function applyHouseRules(config: CrystalCloverRtpConfig): CrystalCloverRtpConfig {
+  const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
+  const whole: CrystalCloverRtpConfig = {
+    ...config,
+    targetRtpPercent,
+    outcomes: config.outcomes.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
+    specialReelTiers: config.specialReelTiers.map((r) => ({ ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
+  };
+  if (Math.abs(computeCrystalCloverRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
+  return { ...whole, outcomes: fitFrequencies(whole.outcomes, (r) => computeCrystalCloverRtpPercent({ ...whole, outcomes: r }), rescaleCrystalCloverOutcomes, targetRtpPercent) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on
@@ -226,6 +251,17 @@ export function setCrystalCloverRtpConfig(config: CrystalCloverRtpConfig): void 
   } catch {
     /* private browsing / storage disabled — setting just won't persist */
   }
+}
+
+/** Fetches the admin-saved config from the server into localStorage (see
+ * shared/serverRtpConfig.ts) — called while the game loads, before its loading screen finishes. */
+export function syncCrystalCloverRtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer("crystal-clover", RTP_CONFIG_STORAGE_KEY);
+}
+
+/** Admin page: saves the config to the server — every player's game loads it from there. */
+export function saveCrystalCloverRtpConfigToServer(config: CrystalCloverRtpConfig): Promise<void> {
+  return saveRtpConfigToServer("crystal-clover", config);
 }
 
 /**

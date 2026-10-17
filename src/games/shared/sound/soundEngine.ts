@@ -425,6 +425,64 @@ export function playDrumBeat(): void {
   osc.stop(t + 0.25);
 }
 
+/** Suspense drum roll for `durationMs`: snare-like hits that speed up (≈170ms → 55ms apart) and
+ * rise in pitch toward the end. Returns a stop function — call it the moment the suspense
+ * resolves (e.g. the last reel lands); the roll fades out over ~60ms. */
+export function startDrumRoll(durationMs: number): () => void {
+  if (muted) return () => {};
+  const ctx = getContext();
+  const rollGain = ctx.createGain();
+  rollGain.gain.value = 1;
+  rollGain.connect(masterGain!);
+  const t0 = ctx.currentTime;
+  const total = durationMs / 1000;
+  let at = 0;
+  while (at < total) {
+    const progress = at / total;
+    const t = t0 + at;
+    // Snare body: a short burst of band-limited noise.
+    const frames = Math.max(1, Math.floor(ctx.sampleRate * 0.06));
+    const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < frames; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / frames);
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 1800 + progress * 1400;
+    const hitGain = ctx.createGain();
+    const peak = 0.18 + progress * 0.22;
+    hitGain.gain.setValueAtTime(peak, t);
+    hitGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    noise.connect(filter);
+    filter.connect(hitGain);
+    hitGain.connect(rollGain);
+    noise.start(t);
+    noise.stop(t + 0.08);
+    // Low tom underneath, climbing in pitch.
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(110 + progress * 120, t);
+    oscGain.gain.setValueAtTime(0.12 + progress * 0.1, t);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    osc.connect(oscGain);
+    oscGain.connect(rollGain);
+    osc.start(t);
+    osc.stop(t + 0.1);
+    at += 0.17 - progress * 0.115;
+  }
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    const now = ctx.currentTime;
+    rollGain.gain.setValueAtTime(rollGain.gain.value, now);
+    rollGain.gain.linearRampToValueAtTime(0, now + 0.06);
+    window.setTimeout(() => rollGain.disconnect(), 120);
+  };
+}
+
 /** A short burst of filtered white noise with an exponential decay — the raw material for a
  * physical "hit" sound (rattle, explosion) that a pure oscillator can't produce. */
 function noiseBurst(startTime: number, duration: number, peakGain: number, lowpassFreq: number): void {

@@ -129,3 +129,14 @@
     background: rgba(0, 0, 0, 0);
   }
 }
+
+/* Inside the game card instead of over the whole viewport (sized in the card's 1920px design
+   space), so the game's controls can sit above it while the free-spins award is up. */
+.big-win-banner--contained {
+  position: absolute;
+  z-index: 30;
+}
+
+.big-win-banner--contained .big-win-banner-content {
+  width: 1400px;
+}

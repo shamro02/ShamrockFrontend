@@ -10,7 +10,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { KenoInfoPopup } from "../shared/KenoInfoPopup";
-import { logKenoDraw } from "../shared/keno";
+import { logKenoDraw, syncKenoRtpConfigFromServer } from "../shared/keno";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import {
   SuperKenoBallsScene,
@@ -108,7 +108,22 @@ export function SuperKenoBallsGame() {
     });
   }
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncKenoRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getSuperKenoBallsConfig()
       .then((c) => {
         setConfig(c);
@@ -118,7 +133,7 @@ export function SuperKenoBallsGame() {
         /* fall back to defaults already set */
       })
       .finally(() => setConfigLoaded(true));
-  }, []);
+  }, [rtpReady]);
 
   // The scene is created once; it calls back through this ref so it always reaches the
   // latest closures (current picks, bet, etc.).
@@ -448,7 +463,7 @@ export function SuperKenoBallsGame() {
 
 
       {showLoadingScreen && !initError && (
-        <LoadingScreen title="Super Keno Balls" ready={ready} onDone={() => setShowLoadingScreen(false)} />
+        <LoadingScreen title="Super Keno Balls" ready={ready && rtpReady} onDone={() => setShowLoadingScreen(false)} />
       )}
     </>
   );

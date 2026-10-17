@@ -24,7 +24,12 @@ import {
   logSpinResult,
   SizzlingSevensConfigResponse,
   FreeGamesAward,
+  drawFreeGamesFloor,
+  makeFreeSpinWinOf,
+  pickCoveringGrid,
+  syncSizzlingRtpConfigFromServer,
 } from "./api";
+import { pickFreeSpinMultiplier, type Grid } from "./winCalc";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { FREE_GAMES_MIN_WIN_X } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -94,7 +99,17 @@ export function SizzlingSevensGame() {
    * spin can queue both (round total first, then a retriggered Free Spins award). Free spins wait
    * while any banner is up. */
   const [banners, setBanners] = useState<Banner[]>([]);
-  const dismissBanner = useCallback(() => setBanners((q) => q.slice(1)), []);
+  /** Player pressed SPIN while a Free Spins banner was up — it leaves, then the round (re)starts. */
+  const [bannerStartRequested, setBannerStartRequested] = useState(false);
+  const dismissBanner = useCallback(() => {
+    setBanners((q) => q.slice(1));
+    setBannerStartRequested(false);
+  }, []);
+  /** Running total of the current Free Games round — shown in the WIN box during the round and
+   * only credited to the balance once the player taps the round's Big Win banner away. */
+  const roundWinRef = useRef(0);
+  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
+  const triggerWinRef = useRef(0);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -114,7 +129,22 @@ export function SizzlingSevensGame() {
   const betLevel = betLevels[betIndex] ?? betLevels[0];
   const totalBet = betLevel;
 
+  /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
+   * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
+  const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    void syncSizzlingRtpConfigFromServer().then(() => {
+      if (!cancelled) setRtpReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reads the (now server-synced) config — runs once the sync above is done.
+  useEffect(() => {
+    if (!rtpReady) return;
     getSizzlingSevensConfig()
       .then((c) => {
         setConfig(c);
@@ -123,7 +153,7 @@ export function SizzlingSevensGame() {
       .catch(() => {
         /* fall back to defaults already set */
       });
-  }, []);
+  }, [rtpReady]);
 
   // Waits for config (the reel needs its symbolWeights before it can start scrolling with the
   // right distribution — see pixi/Reel.ts) before creating the Pixi app/scene.
@@ -224,8 +254,17 @@ export function SizzlingSevensGame() {
       },
       isFreeSpin: boolean
     ) => {
-      setWinAmount(result.winAmount);
-      setBalance(result.balance);
+      if (isFreeSpin) {
+        // Free-game wins pile up in the WIN box; the balance is only credited when the round's
+        // Big Win banner is tapped away (see collectRoundWin).
+        roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
+        setWinAmount(roundWinRef.current);
+      } else {
+        setWinAmount(result.winAmount);
+        // A spin that starts a free-spin round holds its own win too — it's credited with the
+        // round's total when the round's result is tapped away.
+        if (!(result.freeGamesAward)) setBalance(result.balance);
+      }
 
       if (result.winningPositions.length > 0) {
         sceneRef.current?.showWinHighlights(result.winningPositions);
@@ -254,6 +293,9 @@ export function SizzlingSevensGame() {
           return { ...prev, remaining: prev.remaining - 1, totalWin };
         });
       } else if (result.freeGamesAward) {
+        // The round's total starts from the triggering spin's own (held) win.
+        roundWinRef.current = result.winAmount;
+        triggerWinRef.current = result.winAmount;
         setFreeGames({
           remaining: result.freeGamesAward.freeSpins,
           total: result.freeGamesAward.freeSpins,
@@ -341,27 +383,32 @@ export function SizzlingSevensGame() {
     if (!sceneRef.current || !freeGames || spinLockRef.current) return;
     spinLockRef.current = true;
     setSpinning(true);
-    setWinAmount(0);
+    setWinAmount(roundWinRef.current);
     sceneRef.current.startSpin();
 
     try {
       await new Promise((r) => window.setTimeout(r, FREE_SPIN_AUTO_STOP_MS));
-      const grid = await sceneRef.current.freezeSpin();
+      const freeBetLevel = betLevels[freeGames.lockedBetIndex];
+      // Last spin of the round: if the round is still under its FREE_GAMES_MIN_WIN_X floor, the
+      // reels land a real winning board that covers it (multiplier drawn first, so the pick can
+      // account for it).
+      const lastSpin = freeGames.remaining === 1;
+      const multiplier = lastSpin ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
+      const floor = lastSpin ? drawFreeGamesFloor(freeBetLevel) : 0;
+      const need = floor - (roundWinRef.current - triggerWinRef.current);
+      const forceWin =
+        multiplier !== undefined && need > 0
+          ? { pick: (natural: Grid, draw: () => Grid) => pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need) }
+          : undefined;
+      const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin);
       sound.playDrumBeat();
 
-      const freeBetLevel = betLevels[freeGames.lockedBetIndex];
-      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current);
+      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
 
-      // Last spin of the round (and it didn't retrigger): top the round's total up to the
-      // FREE_GAMES_MIN_WIN_X floor if the spins so far fell short.
-      if (freeGames.remaining === 1 && !result.freeGamesAward) {
-        const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
-        const floor = (minX + Math.random() * (maxX - minX)) * freeBetLevel;
-        const shortfall = Math.round((floor - (freeGames.totalWin + result.winAmount)) * 100) / 100;
-        if (shortfall > 0) {
-          result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
-          result.balance = Math.round((result.balance + shortfall) * 100) / 100;
-        }
+      // Last resort only — no fresh landing covered the floor: top up the small remainder.
+      if (lastSpin && !result.freeGamesAward) {
+        const shortfall = Math.round((floor - (roundWinRef.current - triggerWinRef.current + result.winAmount)) * 100) / 100;
+        if (shortfall > 0) result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
       }
       applyResult(
         {
@@ -375,16 +422,18 @@ export function SizzlingSevensGame() {
 
       // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
       // waits on or depends on this succeeding. Bet is logged as 0 since free spins never
-      // stake anything (matches the balance math above).
+      // stake anything; balanceAfter counts the round's (not yet shown) winnings so far.
       logSpinResult({
         betAmount: 0,
         winAmount: result.winAmount,
         reelSymbols: result.grid,
-        balanceAfter: result.balance,
+        balanceAfter: Math.round((balanceRef.current + roundWinRef.current) * 100) / 100,
       }).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Free spin failed");
+      // The round can't continue — still show (and credit) what it had won so far.
       setFreeGames(null);
+      setBanners((q) => [...q, { kind: "bigWin", winAmount: roundWinRef.current }]);
     } finally {
       spinLockRef.current = false;
       setSpinning(false);
@@ -396,17 +445,25 @@ export function SizzlingSevensGame() {
   useEffect(() => {
     if (!freeGames || spinning || !ready || banners.length > 0 || showPaytable) return;
     if (freeGames.remaining <= 0) {
-      // Round over — show its total in the Big Win banner.
-      if (freeGames.totalWin > 0) {
-        sound.playCelebration("BIG WIN");
-        setBanners((q) => [...q, { kind: "bigWin", winAmount: freeGames.totalWin }]);
-      }
+      // Round over — show its total in the Big Win banner; tapping it away credits the balance.
+      sound.playCelebration("BIG WIN");
+      setBanners((q) => [...q, { kind: "bigWin", winAmount: roundWinRef.current }]);
       setFreeGames(null);
       return;
     }
     const id = window.setTimeout(() => runFreeSpin(), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
   }, [freeGames, spinning, ready, banners.length, showPaytable, runFreeSpin]);
+
+  /** The round's Big Win banner was tapped away — only now is its total added to the balance. */
+  const collectRoundWin = useCallback(() => {
+    const total = roundWinRef.current;
+    roundWinRef.current = 0;
+    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
+    dismissBanner();
+  }, [dismissBanner, setBalance]);
+
+  const freeSpinsBannerUp = banners[0]?.kind === "freeSpins";
 
   const changeBet = (direction: 1 | -1) => {
     if (freeGames) return;
@@ -452,7 +509,6 @@ export function SizzlingSevensGame() {
                 {freeGames!.remaining} left (of {freeGames!.total})
               </span>
               {freeGames!.lastMultiplier !== null && <span className="text-lime-300">x{freeGames!.lastMultiplier}</span>}
-              <span>Win: {freeGames!.totalWin.toFixed(2)}</span>
             </div>
           )}
 
@@ -537,7 +593,24 @@ export function SizzlingSevensGame() {
           </div>
           */}
           {/* below the game area (in the card's flow), so it no longer covers the bottom of the reels */}
-          <div className="relative z-10 w-full">
+          {/* Free Games banners — inside the card so the control bar can sit above a Free Spins
+              award (SPIN starts the round, same as tapping the banner). `key` gives each queued
+              banner a fresh mount, so its zoom-in and count-up replay. */}
+          {banners[0]?.kind === "bigWin" && (
+            <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={collectRoundWin} contained />
+          )}
+          {banners[0]?.kind === "freeSpins" && (
+            <FreeSpinsBanner
+              key={banners.length}
+              freeSpins={banners[0].freeSpins}
+              multiplierPool={banners[0].multiplierPool}
+              onDismiss={dismissBanner}
+              startRequested={bannerStartRequested}
+              contained
+            />
+          )}
+
+          <div className={`relative ${freeSpinsBannerUp ? "z-40" : "z-10"} w-full`}>
             {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
             <Suspense fallback={<div className="aspect-[1878/147] w-full bg-[#410117]" />}>
               <GameController3rd
@@ -554,8 +627,9 @@ export function SizzlingSevensGame() {
                 maxBetDisabled={betIndex === betLevels.length - 1 || inFreeGames}
                 win={winAmount}
                 spinning={spinning}
-                spinDisabled={!ready || inFreeGames}
-                onSpin={startManualSpin}
+                // While a Free Spins banner is up SPIN is live again — pressing it starts the round.
+                spinDisabled={!ready || bannerStartRequested || (freeSpinsBannerUp ? false : inFreeGames || banners.length > 0)}
+                onSpin={freeSpinsBannerUp ? () => setBannerStartRequested(true) : startManualSpin}
                 // tapping SPIN while the reels can be stopped stops them (the old STOP button)
                 onQuickStop={awaitingStop ? handleStopClick : undefined}
                 // Sizzling 7s has no autoplay — AUTO hidden, SPIN reads STOP while the reels spin
@@ -575,24 +649,10 @@ export function SizzlingSevensGame() {
       </div>
 
 
-      {/* Free Games round-total banner (no Big/Mega/Jackpot tiers on regular wins). `key`
-          gives each queued banner a fresh mount, so its zoom-in and count-up replay. */}
-      {banners[0]?.kind === "bigWin" && (
-        <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={dismissBanner} />
-      )}
-      {banners[0]?.kind === "freeSpins" && (
-        <FreeSpinsBanner
-          key={banners.length}
-          freeSpins={banners[0].freeSpins}
-          multiplierPool={banners[0].multiplierPool}
-          onDismiss={dismissBanner}
-        />
-      )}
-
       {showLoadingScreen && (
         <LoadingScreen
           title="Sizzling 7s"
-          ready={ready}
+          ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
           onDone={() => {
@@ -829,7 +889,7 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
               games with the widest range of multipliers.
             </li>
             <li>
-              Free games play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing.
+              Tap the screen or SPIN to start — free games then play automatically at the <b className="text-amber-300">same bet</b> that triggered them and cost nothing. The total is added to your balance when you tap it away.
             </li>
             <li>
               Every free game draws a <b className="text-amber-300">fresh multiplier</b> from the round's list and multiplies that game's whole
