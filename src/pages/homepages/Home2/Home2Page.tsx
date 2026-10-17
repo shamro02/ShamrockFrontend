@@ -15,6 +15,7 @@ import {
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../Home1/SplashScreen";
+import { USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
 import { CATEGORIES, GAME_TAGS, type GameCategory } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
@@ -328,6 +329,15 @@ export function Home2Page() {
   if (showSplash) {
     // Same 90° landscape rotation as the page itself on phones/tablets held upright — the
     // splash's own fixed full-screen root fills this rotated box (see index.css).
+    // iPhone / iPad / Android Chrome: 1.3s instead of 3s, shown above the RotatePhone screen and
+    // turned 90° when upright (.rotate-splash in index.css); after it, RotatePhone (upright) or this page.
+    if (USES_ROTATE_SCREEN) {
+      return (
+        <div className="rotate-splash">
+          <SplashScreen onFinish={finishSplash} barDelay={300} fillDuration={1000} />
+        </div>
+      );
+    }
     return (
       <div className="force-landscape-page">
         <SplashScreen onFinish={finishSplash} />
