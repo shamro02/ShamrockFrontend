@@ -55,6 +55,13 @@ export interface ForcedOutcomeEntry {
   createdAt: string;
 }
 
+/** Maintenance mode (admin dashboard → Overview). */
+export interface MaintenanceState {
+  enabled: boolean;
+  message: string;
+  updatedAt: string | null;
+}
+
 export interface AdminStats {
   totalPlayers: number;
   onlineNow: number;
@@ -1326,6 +1333,11 @@ export function computeRtpPercent(config: PaytableConfig): number {
 
 export const adminApi = {
   stats: async (): Promise<AdminStats> => (await apiClient.get("/api/admin/stats")).data,
+
+  getMaintenance: async (): Promise<MaintenanceState> => (await apiClient.get("/api/admin/maintenance")).data,
+
+  setMaintenance: async (enabled: boolean, message: string): Promise<MaintenanceState> =>
+    (await apiClient.put("/api/admin/maintenance", { enabled, message })).data,
 
   listUsers: async (status: "active" | "deleted" | "all" = "active"): Promise<AdminUser[]> =>
     (await apiClient.get("/api/admin/users", { params: { status } })).data.users,

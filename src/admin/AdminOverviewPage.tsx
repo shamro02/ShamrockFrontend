@@ -6,6 +6,7 @@ import { StatTile } from "./StatTile";
 import { adminApi, AdminStats } from "./adminApi";
 import { formatBalance, formatCount, formatRelativeTime } from "./format";
 import { useLiveSpinFeed } from "./useLiveSpinFeed";
+import { MaintenanceCard } from "./MaintenanceCard";
 
 export function AdminOverviewPage() {
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -18,6 +19,9 @@ export function AdminOverviewPage() {
   return (
     <div>
       <AdminPageHeader title="Overview" description="Platform-wide activity at a glance." />
+
+      {/* switch the whole website into / out of maintenance mode */}
+      <MaintenanceCard />
 
       {stats && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

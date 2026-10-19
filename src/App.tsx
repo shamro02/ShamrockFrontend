@@ -1,6 +1,8 @@
 import { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
-import { AuthProvider } from "./context/AuthContext";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { MaintenanceProvider, useMaintenance } from "./context/MaintenanceContext";
+import { MaintenancePage } from "./pages/MaintenancePage";
 import { Navbar } from "./components/Navbar";
 import { FullscreenHelper } from "./components/FullscreenHelper";
 import { RotatePhone } from "./components/RotatePhone";
@@ -105,6 +107,16 @@ function AdminFallback() {
 function AppShell() {
   const location = useLocation();
   const inAdmin = location.pathname.startsWith("/admin");
+  const { user } = useAuth();
+  const { maintenance, ready: maintenanceKnown } = useMaintenance();
+  const isAdmin = user?.role === "admin";
+  // Maintenance mode (admin dashboard): everyone except admins gets the maintenance page — on every
+  // URL, instead of the whole site. /login stays reachable so an admin can sign in; /admin itself
+  // redirects non-admins (RequireAdmin) and so lands here too.
+  if (!maintenanceKnown) return null; // one quick status request — nothing is routed before it answers
+  if (maintenance && !isAdmin && location.pathname !== "/login") {
+    return <MaintenancePage />;
+  }
   // "/" (HomePage) has its own complete chrome (Sidebar + TopBar, both already mobile-responsive
   // and already showing the same balance/account/logo Navbar would) — stacking Navbar on top of
   // that duplicated the balance pill and, since Navbar itself never wraps/shrinks, forced the
@@ -117,6 +129,15 @@ function AppShell() {
   return (
     <>
       {!hideNavbar && <Navbar />}
+      {/* admins browsing the site while it's in maintenance: a small reminder that players can't get in */}
+      {maintenance && isAdmin && !inAdmin && (
+        <a
+          href="/admin"
+          className="fixed bottom-3 left-3 z-[60] rounded-full bg-red-600/90 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
+        >
+          Maintenance mode ON — players see the maintenance page
+        </a>
+      )}
       {/* full screen on phones / tablets (tap anywhere on Android/iPad, Home Screen guide on iPhone) */}
       <FullscreenHelper />
       {/* iPhone / iPad (any browser) and Android Chrome, every page except admin: "Please rotate your
@@ -414,9 +435,11 @@ function AppShell() {
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppShell />
-      </BrowserRouter>
+      <MaintenanceProvider>
+        <BrowserRouter>
+          <AppShell />
+        </BrowserRouter>
+      </MaintenanceProvider>
     </AuthProvider>
   );
 }
