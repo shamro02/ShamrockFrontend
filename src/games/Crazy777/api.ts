@@ -79,7 +79,7 @@ const SPECIAL_SYMBOLS: SpecialSymbol[] = ["MULT_2X", "MULT_5X", "MULT_10X", "DOL
 const SEVEN_SYMBOLS: ReadonlySet<CrazySymbol> = new Set(["SEVEN_LOW", "SEVEN_MID", "SEVEN_HIGH"]);
 const BAR_SYMBOLS: ReadonlySet<CrazySymbol> = new Set(["SINGLE_BAR", "DOUBLE_BAR"]);
 
-const BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 /** Cosmetic/display reference for reel 4's effects — not admin-tunable, matches every other
  * offline game's REFERENCE_PAYTABLE-style constant. */

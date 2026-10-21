@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useBalanceCountUp } from "./useCountUp";
 
 /**
  * GameController — a faithful port of the dark-metallic "slot game controller" bar from the
@@ -78,25 +79,31 @@ const DESIGN_W = 1912;
 const DESIGN_H = 196;
 const BAR_TOP = 34;
 
-/** Animates a number from 0 → target whenever `target` or `key` changes — ported verbatim from
- * the reference's useCountUp hook. */
+/** Animates a number up to `target` whenever `target` or `key` changes, starting from the value
+ * currently shown (so 20 → 30 counts 20…30, not 0…30). A drop (e.g. reset to 0 for a new spin)
+ * snaps straight down. Based on the reference's useCountUp hook. */
 function useCountUp(target: number, durationMs: number, key: number): number {
   const [value, setValue] = useState(target);
+  const valueRef = useRef(target);
   const raf = useRef<number>();
 
   useEffect(() => {
-    if (target <= 0 || durationMs <= 0) {
-      setValue(target);
+    const set = (v: number) => {
+      valueRef.current = v;
+      setValue(v);
+    };
+    const from = valueRef.current;
+    if (target <= from || durationMs <= 0) {
+      set(target);
       return;
     }
     const start = performance.now();
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / durationMs);
       const eased = 1 - Math.pow(1 - t, 3);
-      setValue(target * eased);
+      set(t < 1 ? from + (target - from) * eased : target);
       if (t < 1) raf.current = requestAnimationFrame(tick);
     };
-    setValue(0);
     raf.current = requestAnimationFrame(tick);
     return () => {
       if (raf.current) cancelAnimationFrame(raf.current);
@@ -259,12 +266,13 @@ function PanelRow({ label, value, compact }: { label: string; value: string; com
  * both rows styled identically; slightly smaller text when there are two rows so they fit. */
 function BetPanel({ betAmount, credit }: { betAmount: number; credit?: number }) {
   const twoRows = credit !== undefined;
+  const shownCredit = useBalanceCountUp(credit ?? 0);
   return (
     <div className={`flex h-[132px] w-[274px] flex-col items-center justify-center rounded-[8px] border-[2px] border-[#d4a017] shadow-[0_0_0_2px_#0a0102,inset_0_0_14px_rgba(0,0,0,.65),0_0_6px_rgba(255,179,0,.3)] bg-[linear-gradient(180deg,#1f0406_0%,#0a0102_100%)] ${
       twoRows ? "py-[8px]" : ""
     }`}>
       <PanelRow label="BET:" value={betAmount.toFixed(2)} compact={twoRows} />
-      {twoRows && <PanelRow label="BAL:" value={credit.toFixed(2)} compact />}
+      {twoRows && <PanelRow label="BAL:" value={shownCredit.toFixed(2)} compact />}
     </div>
   );
 }

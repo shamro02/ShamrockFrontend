@@ -33,17 +33,17 @@ const TIER_LABELS: Record<LifeOfLuxurySymbol, string> = {
 
 /** Same reel-symbol art the game itself uses. */
 const TIER_IMAGES: Record<LifeOfLuxurySymbol, string> = {
-  AEROPLANE: "/symbols/lifeOfLuxury/aeroplane.png",
-  BOAT: "/symbols/lifeOfLuxury/boat.png",
-  CAR: "/symbols/lifeOfLuxury/car.png",
-  RING: "/symbols/lifeOfLuxury/ring.png",
-  MONEY: "/symbols/lifeOfLuxury/money.png",
-  WATCH: "/symbols/lifeOfLuxury/watch.png",
-  GOLD_BAR: "/symbols/lifeOfLuxury/goldBar.png",
-  SILVER_BAR: "/symbols/lifeOfLuxury/silverBar.png",
-  BRONZE_BAR: "/symbols/lifeOfLuxury/bronzeBar.png",
-  WILD: "/symbols/lifeOfLuxury/daimond.png",
-  COIN: "/symbols/lifeOfLuxury/coin.png",
+  AEROPLANE: "/symbols/lifeOfLuxury/aeroplane.webp",
+  BOAT: "/symbols/lifeOfLuxury/boat.webp",
+  CAR: "/symbols/lifeOfLuxury/car.webp",
+  RING: "/symbols/lifeOfLuxury/ring.webp",
+  MONEY: "/symbols/lifeOfLuxury/money.webp",
+  WATCH: "/symbols/lifeOfLuxury/watch.webp",
+  GOLD_BAR: "/symbols/lifeOfLuxury/goldBar.webp",
+  SILVER_BAR: "/symbols/lifeOfLuxury/silverBar.webp",
+  BRONZE_BAR: "/symbols/lifeOfLuxury/bronzeBar.webp",
+  WILD: "/symbols/lifeOfLuxury/daimond.webp",
+  COIN: "/symbols/lifeOfLuxury/coin.webp",
 };
 
 const REGULAR_SYMBOLS: RegularSymbol[] = [

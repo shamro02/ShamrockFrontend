@@ -109,7 +109,7 @@ const REEL_COUNT = 3;
 const ROW_COUNT = 3;
 
 const LINE_COST = 30;
-const BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 /** The 5 fixed payline patterns — one row index (0/1/2) per reel. */
 const PAYLINES: readonly [number, number, number][] = [

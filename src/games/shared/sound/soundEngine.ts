@@ -496,6 +496,99 @@ export function startDrumRoll(durationMs: number): () => void {
   };
 }
 
+/** '90s 8-bit arcade suspense riser for `durationMs`: square-wave arpeggio notes that climb in
+ * pitch and speed up toward the end (like an old console's "something's coming" jingle), over a
+ * low pulsing bass. Layer it with startDrumRoll. Returns a stop function (fades out in ~60ms). */
+export function startChiptuneRiser(durationMs: number): () => void {
+  if (muted) return () => {};
+  const ctx = getContext();
+  const out = ctx.createGain();
+  out.gain.value = CHIPTUNE_RISER_VOLUME;
+  out.connect(masterGain!);
+  // Dip the background music while the riser plays so it cuts through; restored on stop.
+  const restoreMusic = duckMusic(RISER_MUSIC_DUCK);
+  const t0 = ctx.currentTime;
+  const total = durationMs / 1000;
+  // Minor-arpeggio steps (semitones above the root), climbing an octave each time round.
+  const steps = [0, 3, 7, 12];
+  let at = 0;
+  let n = 0;
+  while (at < total) {
+    const progress = at / total;
+    const t = t0 + at;
+    // The arpeggio steps up an octave a third of the way in, and again at two thirds.
+    const semis = steps[n % steps.length] + 12 * Math.min(2, Math.floor(progress * 3));
+    const freq = 330 * Math.pow(2, semis / 12);
+    const len = 0.07;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.1 + progress * 0.18, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(t);
+    osc.stop(t + len + 0.02);
+    // Low square-bass pulse on every 4th note, rising with the arpeggio.
+    if (n % 4 === 0) {
+      const bass = ctx.createOscillator();
+      const bg = ctx.createGain();
+      bass.type = "square";
+      bass.frequency.setValueAtTime(82.4 * Math.pow(2, Math.floor(progress * 5) / 12), t);
+      bg.gain.setValueAtTime(0.0001, t);
+      bg.gain.linearRampToValueAtTime(0.2, t + 0.005);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      bass.connect(bg);
+      bg.connect(out);
+      bass.start(t);
+      bass.stop(t + 0.18);
+    }
+    at += 0.11 - progress * 0.06; // 110ms apart at the start, 50ms by the end
+    n++;
+  }
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    const now = ctx.currentTime;
+    out.gain.setValueAtTime(out.gain.value, now);
+    out.gain.linearRampToValueAtTime(0, now + 0.06);
+    window.setTimeout(() => out.disconnect(), 120);
+    restoreMusic();
+  };
+}
+
+/** startChiptuneRiser's overall loudness (its notes rise from ~0.1 to ~0.28 within this). */
+const CHIPTUNE_RISER_VOLUME = 1;
+/** Background music level (fraction of MUSIC_VOLUME) while the riser plays. */
+const RISER_MUSIC_DUCK = 0.4;
+
+/** Fades the background music down to `level` x MUSIC_VOLUME; returns a function that fades it
+ * back. Nested ducks are counted, so the music only comes back when the last one ends. */
+let musicDuckCount = 0;
+function duckMusic(level: number): () => void {
+  if (!musicGain) return () => {};
+  const ctx = getContext();
+  const gain = musicGain.gain;
+  musicDuckCount++;
+  gain.cancelScheduledValues(ctx.currentTime);
+  gain.setValueAtTime(gain.value, ctx.currentTime);
+  gain.linearRampToValueAtTime(MUSIC_VOLUME * level, ctx.currentTime + 0.25);
+  let restored = false;
+  return () => {
+    if (restored) return;
+    restored = true;
+    musicDuckCount = Math.max(0, musicDuckCount - 1);
+    if (musicDuckCount > 0 || !musicGain) return;
+    const now = getContext().currentTime;
+    musicGain.gain.cancelScheduledValues(now);
+    musicGain.gain.setValueAtTime(musicGain.gain.value, now);
+    musicGain.gain.linearRampToValueAtTime(MUSIC_VOLUME, now + 0.4);
+  };
+}
+
 /** A short burst of filtered white noise with an exponential decay — the raw material for a
  * physical "hit" sound (rattle, explosion) that a pure oscillator can't produce. */
 function noiseBurst(startTime: number, duration: number, peakGain: number, lowpassFreq: number): void {

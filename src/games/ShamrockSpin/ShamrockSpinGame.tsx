@@ -11,7 +11,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
 
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
 
@@ -357,13 +357,23 @@ export function ShamrockSpinGame() {
             Loading reels...
           </div>
         )}
+        {/* Free-spin counter, sitting inside the top panel of bg_freespin.webp (its inner box is
+            x 250–1049, y 57–181 on the 1300×929 canvas — centred, like the canvas itself). */}
         {inFreeSpins && !freeSpinCelebration && (
-          <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded-full bg-black/90 border-2 border-amber-400/60 px-7 py-2.5 shadow-[0_0_30px_rgba(0,150,12,0.8),0_4px_20px_rgba(0,0,0,0.9)] z-20 whitespace-nowrap flex items-center gap-3">
-            <span className="text-3xl font-black uppercase tracking-wider text-amber-300 [text-shadow:0_2px_4px_rgba(0,0,0,0.9),0_0_12px_rgba(251,191,36,0.6)]">
-              FREE SPINS:
+          <div
+            className="pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 items-center justify-center gap-8 whitespace-nowrap"
+            style={{ top: 57, width: 799, height: 124 }}
+          >
+            <span className="bg-[linear-gradient(180deg,#fff7c2_0%,#ffd84a_45%,#e08a12_100%)] bg-clip-text text-[54px] font-black uppercase tracking-[0.08em] text-transparent [filter:drop-shadow(0_3px_0_#3a1c00)_drop-shadow(0_0_14px_rgba(255,140,20,0.65))]">
+              Free Spins
             </span>
-            <span className="text-3xl font-black text-amber-200 tabular-nums">
-              {freeSpinsRemaining}/{freeSpinsTotal}
+            <span
+              key={freeSpinsRemaining}
+              className="animate-gc-win-pop tabular-nums text-[66px] font-black leading-none text-white [text-shadow:0_3px_0_#053a1b,0_0_18px_rgba(255,170,40,0.9)]"
+            >
+              {freeSpinsRemaining}
+              <span className="mx-2 text-[44px] text-[#ffd84a]">/</span>
+              <span className="text-[44px] text-[#ffe9a0]">{freeSpinsTotal}</span>
             </span>
           </div>
         )}

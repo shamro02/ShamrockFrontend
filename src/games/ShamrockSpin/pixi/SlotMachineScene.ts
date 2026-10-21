@@ -2,6 +2,7 @@ import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { SlotSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture } from "./symbols";
 import { Reel } from "./Reel";
+import { FireEffect, PANEL_FIRE, SIDE_FIRE } from "./FireEffect";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -47,6 +48,9 @@ export class SlotMachineScene {
   private bgSprite: Sprite;
   private bgNormalTexture: Texture;
   private bgFreeSpinTexture: Texture;
+  /** Free-spin fire, layered over the background and under the reels: the side panels / bottom
+   * strip, and a red one inside the top counter panel. */
+  private fires: FireEffect[];
 
   private constructor(
     app: Application,
@@ -62,6 +66,9 @@ export class SlotMachineScene {
     this.bgNormalTexture = bgNormalTexture;
     this.bgFreeSpinTexture = bgFreeSpinTexture;
     this.root.addChild(this.bgSprite);
+
+    this.fires = [new FireEffect(app, SIDE_FIRE), new FireEffect(app, PANEL_FIRE)];
+    this.fires.forEach((fire) => this.root.addChild(fire.view));
 
     for (let i = 0; i < REEL_COUNT; i++) {
       const geo = REEL_WINDOWS[i];
@@ -148,15 +155,17 @@ export class SlotMachineScene {
   }
 
   /**
-   * Switches reel drums to vibrant emerald 3D cylindrical green for the whole free-spin bonus round,
-   * and seamlessly reverts to classic silver reels during regular play.
+   * Switches to the free-spin background (bg_freespin.webp) and lights the fire for the whole
+   * free-spin bonus round; reverts to the regular background (the fire dies out) during regular play.
    */
   setFreeSpinOverlay(active: boolean): void {
     this.bgSprite.texture = active ? this.bgFreeSpinTexture : this.bgNormalTexture;
+    this.fires.forEach((fire) => fire.setActive(active));
   }
 
   destroy(): void {
     this.reels.forEach((r) => r.destroy());
+    this.fires.forEach((fire) => fire.destroy());
     this.root.destroy({ children: true });
   }
 }

@@ -12,17 +12,17 @@ const CABINET_FONT = '"Times New Roman", Georgia, serif';
 type RegularSymbol = Exclude<TheFinerThingSymbol, "COIN" | "WILD">;
 
 const SYMBOL_IMAGES: Record<TheFinerThingSymbol, string> = {
-  AEROPLANE: `${ASSET_BASE}/aeroplane.png`,
-  BOAT: `${ASSET_BASE}/boat.png`,
-  CAR: `${ASSET_BASE}/car.png`,
-  RING: `${ASSET_BASE}/ring.png`,
-  MONEY: `${ASSET_BASE}/money.png`,
-  WATCH: `${ASSET_BASE}/watch.png`,
-  GOLD_BAR: `${ASSET_BASE}/goldBar.png`,
-  SILVER_BAR: `${ASSET_BASE}/silverBar.png`,
-  BRONZE_BAR: `${ASSET_BASE}/bronzeBar.png`,
-  WILD: `${ASSET_BASE}/daimond.png`,
-  COIN: `${ASSET_BASE}/coin.png`,
+  AEROPLANE: `${ASSET_BASE}/aeroplane.webp`,
+  BOAT: `${ASSET_BASE}/boat.webp`,
+  CAR: `${ASSET_BASE}/car.webp`,
+  RING: `${ASSET_BASE}/ring.webp`,
+  MONEY: `${ASSET_BASE}/money.webp`,
+  WATCH: `${ASSET_BASE}/watch.webp`,
+  GOLD_BAR: `${ASSET_BASE}/goldBar.webp`,
+  SILVER_BAR: `${ASSET_BASE}/silverBar.webp`,
+  BRONZE_BAR: `${ASSET_BASE}/bronzeBar.webp`,
+  WILD: `${ASSET_BASE}/daimond.webp`,
+  COIN: `${ASSET_BASE}/coin.webp`,
 };
 
 const SYMBOL_NAMES: Record<RegularSymbol, string> = {

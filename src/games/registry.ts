@@ -15,8 +15,8 @@ import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
 import { fruity777Meta } from "./Fruity777/meta";
 // import { mega10xPayMeta } from "./Mega10XPay/meta";
 import { vegasHitsMeta } from "./VegasHits/meta";
-// import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
-// import { theFinerThingMeta } from "./TheFinerThing/meta";
+import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
+import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 // import { topDollarMeta } from "./TopDollar/meta";
 // import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
@@ -157,24 +157,24 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
     ),
   },
-  // {
-  //   slug: lifeOfLuxuryMeta.slug,
-  //   name: lifeOfLuxuryMeta.name,
-  //   description: lifeOfLuxuryMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
-  //   ),
-  // },
-  // {
-  //   slug: theFinerThingMeta.slug,
-  //   name: theFinerThingMeta.name,
-  //   description: theFinerThingMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
-  //   ),
-  // },
+  {
+    slug: lifeOfLuxuryMeta.slug,
+    name: lifeOfLuxuryMeta.name,
+    description: lifeOfLuxuryMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
+    ),
+  },
+  {
+    slug: theFinerThingMeta.slug,
+    name: theFinerThingMeta.name,
+    description: theFinerThingMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
+    ),
+  },
   {
     slug: rubberDuckMeta.slug,
     name: rubberDuckMeta.name,

@@ -26,7 +26,7 @@ import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 import { SlotConsole } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
 // 3-4 sec").

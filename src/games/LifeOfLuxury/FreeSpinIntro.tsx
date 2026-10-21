@@ -10,7 +10,7 @@ interface FreeSpinIntroProps {
   startRequested?: boolean;
 }
 
-/** "You've won free spins" banner over the game card — just the game's own freespin.png art (it
+/** "You've won free spins" banner over the game card — just the game's own freespin.webp art (it
  * already bakes in the spin count text). The art zooms in on arrival and zooms back out on the
  * way out (the backdrop just fades). Stays up until the player taps it or presses SPIN — the
  * round never starts on its own. The footer is raised above it so SPIN stays pressable. */
@@ -50,7 +50,7 @@ export function FreeSpinIntro({ onDismiss, startRequested = false }: FreeSpinInt
     >
       <img
         ref={imgRef}
-        src="/symbols/lifeOfLuxury/freespin.png"
+        src="/symbols/lifeOfLuxury/freespin.webp"
         alt="Free Spins"
         className="max-h-[80%] max-w-[90%] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
       />

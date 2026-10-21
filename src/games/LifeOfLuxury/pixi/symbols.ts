@@ -3,21 +3,24 @@ import { LifeOfLuxurySymbol } from "../api";
 
 const ASSET_BASE = "/symbols/lifeOfLuxury";
 
-/** daimond.png is the WILD symbol — it substitutes for any of the 9 regular symbols in a payline
+/** daimond.webp is the WILD symbol — it substitutes for any of the 9 regular symbols in a payline
  * run (see backEnd/src/games/LifeOfLuxury/winCalc.ts's evaluatePayline) and only ever lands on
  * reels 2/3/4 (see WILD_ALLOWED_REELS in backEnd/src/games/LifeOfLuxury/config.ts). */
+/** Every file is 288×288 — a reel cell is 250px and the canvas renders at ≤1.25× (see
+ * gameRendererOptions), so larger art would only be GPU memory nobody sees: 11 × 288² × 4 bytes
+ * ≈ 3.6 MB of textures, vs ≈ 11 MB at the old 500×500. */
 const SYMBOL_FILES: Record<LifeOfLuxurySymbol, string> = {
-  AEROPLANE: "aeroplane.png",
-  BOAT: "boat.png",
-  CAR: "car.png",
-  RING: "ring.png",
-  MONEY: "money.png",
-  WATCH: "watch.png",
-  GOLD_BAR: "goldBar.png",
-  SILVER_BAR: "silverBar.png",
-  BRONZE_BAR: "bronzeBar.png",
-  COIN: "coin.png",
-  WILD: "daimond.png",
+  AEROPLANE: "aeroplane.webp",
+  BOAT: "boat.webp",
+  CAR: "car.webp",
+  RING: "ring.webp",
+  MONEY: "money.webp",
+  WATCH: "watch.webp",
+  GOLD_BAR: "goldBar.webp",
+  SILVER_BAR: "silverBar.webp",
+  BRONZE_BAR: "bronzeBar.webp",
+  COIN: "coin.webp",
+  WILD: "daimond.webp",
 };
 
 export async function loadSymbolTextures(): Promise<Record<LifeOfLuxurySymbol, Texture>> {

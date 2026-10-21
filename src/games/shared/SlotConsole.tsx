@@ -1,5 +1,6 @@
 import { CSSProperties, ReactNode } from "react";
 import { Menu } from "lucide-react";
+import { useBalanceCountUp } from "./useCountUp";
 
 /**
  * The 3D slot control console first built for 777 Fruity — a tilted deck with chunky lit keys
@@ -33,6 +34,7 @@ export interface SlotConsoleProps {
 
 export function SlotConsole(props: SlotConsoleProps) {
   const { fast, auto } = props;
+  const shownCredit = useBalanceCountUp(props.credit);
   return (
     <div className={`f7-console-wrap w-full px-5 ${props.className ?? ""}`}>
       <style>{CONSOLE_CSS}</style>
@@ -43,7 +45,7 @@ export function SlotConsole(props: SlotConsoleProps) {
             <Menu size={42} strokeWidth={3} className="text-white" style={{ filter: "drop-shadow(0 2px 1px rgba(0,0,0,.9))" }} />
           </ConsoleKey>
 
-          <LcdDisplay label="Credit" value={props.credit.toFixed(2)} color="#7dd3fc" className="w-[270px]" />
+          <LcdDisplay label="Credit" value={shownCredit.toFixed(2)} color="#7dd3fc" className="w-[270px]" />
 
           <div className="flex items-center gap-3">
             <ConsoleKey tone="chrome" size={66} onClick={props.onBetDecrease} disabled={props.betDecreaseDisabled} ariaLabel="Decrease bet">

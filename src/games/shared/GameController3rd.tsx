@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
+import { COUNT_UP_MS, useCountUp } from "./useCountUp";
 
 /* ------------------------------------------------------------------ */
 /*  GameController3rd — React + Tailwind clone of the "Slot Controller */
@@ -359,6 +360,18 @@ function Key({
   );
 }
 
+/** A FitText money readout that counts up (see useCountUp). Its own component so the per-frame
+ * count re-renders only this one <text>, not the whole bar SVG (keys, filters, every FitText's
+ * text measuring) — that full re-render 60×/s competed with the reels and win animation. */
+function CountUpText({
+  value,
+  snapFirstLoad = false,
+  ...fit
+}: { value: number; snapFirstLoad?: boolean } & Omit<React.ComponentProps<typeof FitText>, "children">) {
+  const shown = useCountUp(value, COUNT_UP_MS, snapFirstLoad);
+  return <FitText {...fit}>{shown.toFixed(2)}</FitText>;
+}
+
 /** re-render once the bar font has loaded, so text is fitted with its real metrics */
 function useFontReady() {
   const [, setTick] = useState(0);
@@ -503,16 +516,14 @@ export default function GameController3rd({
               {credit !== undefined && (
                 <>
                   <FitText box={[203, 95, 48, 16]} anchor="l" weight={500} fill="#e488aa">BAL :</FitText>
-                  <FitText box={[357, 89, 75, 20]} anchor="r" weight={580} fill="#ffd2ea" sample="14.00">{credit.toFixed(2)}</FitText>
+                  <CountUpText value={credit} snapFirstLoad box={[357, 89, 75, 20]} anchor="r" weight={580} fill="#ffd2ea" sample="14.00" />
                 </>
               )}
             </>
           )}
 
           {/* WIN */}
-          <FitText box={[880, 26, 121, 38]} anchor="c" weight={700} fill={url("goldText")} sample="0.00" filter={url("textShadow")}>
-            {win.toFixed(2)}
-          </FitText>
+          <CountUpText value={win} box={[880, 26, 121, 38]} anchor="c" weight={700} fill={url("goldText")} sample="0.00" filter={url("textShadow")} />
           <FitText box={[884, 76, 109, 40]} anchor="c" weight={700} fill={url("winText")} filter={url("textShadow")}>
             WIN
           </FitText>

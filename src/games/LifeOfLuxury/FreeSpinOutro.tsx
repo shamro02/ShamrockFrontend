@@ -16,7 +16,7 @@ interface FreeSpinOutroProps {
   onDismiss: () => void;
 }
 
-/** Full-screen "free spins round is over" banner — congrat.png with the final (wild-multiplied)
+/** Full-screen "free spins round is over" banner — congrat.webp with the final (wild-multiplied)
  * win amount overlaid dead-center on the image. Stays up until the player taps it — the round's
  * total is only added to the balance then (see the game's collect handler). When at least one wild landed during the round, a small line
  * underneath spells out the multiplier that turned totalWin into finalWin; at 0 wilds the win is
@@ -47,7 +47,7 @@ export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, trigg
         style={fitScale < 1 ? { transform: `scale(${fitScale})` } : undefined}
       >
         <img
-          src="/symbols/lifeOfLuxury/congrat.png"
+          src="/symbols/lifeOfLuxury/congrat.webp"
           alt="Congratulations"
           className="block max-h-[90vh] max-w-[92vw] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
         />
@@ -63,7 +63,7 @@ export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, trigg
               className="flex items-center gap-2 rounded-full border border-sky-300 bg-sky-950/80 px-4 py-1.5 text-xl font-black text-sky-200"
               style={{ textShadow: "0 2px 8px rgba(0,0,0,0.85)" }}
             >
-              <img src="/symbols/lifeOfLuxury/daimond.png" alt="" className="h-6 w-6 rounded-full object-cover" />
+              <img src="/symbols/lifeOfLuxury/daimond.webp" alt="" className="h-6 w-6 rounded-full object-cover" />
               {wildCount} Wild{wildCount > 1 ? "s" : ""} · {totalWin.toFixed(2)} × {multiplier}
               {triggerWin > 0 && ` + ${triggerWin.toFixed(2)}`}
             </span>

@@ -16,7 +16,7 @@ import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
 const FREE_SPIN_GAP_MS = 900;
 const AUTOPLAY_GAP_MS = 700;
@@ -213,7 +213,6 @@ export function RubberDuckGame() {
       /** Set once the spin result is in — after that a failure must not refund the bet. */
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - stakeBet) * 100) / 100);
-      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
 
       if (winEffectActiveRef.current) {
         const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winEffectStartRef.current);
@@ -226,6 +225,8 @@ export function RubberDuckGame() {
         if (!isFreeSpin) setBalance(balanceBefore);
         return;
       }
+      // The last win stays in the WIN box until the new spin's reels actually start.
+      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
 
       try {
         sceneRef.current.setWinPositions([]);
@@ -236,10 +237,23 @@ export function RubberDuckGame() {
         // in pitch with every paying reel this spin.
         const payingReels = new Set(result.evaluation.positionWins.map((w) => w.reelIndex));
         let hits = 0;
-        await sceneRef.current.spin(result.reels, (reelIndex) => {
-          sound.playReelStop();
-          if (payingReels.has(reelIndex)) sound.playSymbolHit(hits++);
-        });
+        // 2 BONUS showing → the remaining reels build suspense one by one, with drums + an 8-bit riser.
+        await sceneRef.current.spin(
+          result.reels,
+          (reelIndex) => {
+            sound.playReelStop();
+            if (payingReels.has(reelIndex)) sound.playSymbolHit(hits++);
+          },
+          (ms) => {
+            // Drum roll + a '90s 8-bit arcade riser on top, both cut off when the reel lands.
+            const stopDrums = sound.startDrumRoll(ms);
+            const stopRiser = sound.startChiptuneRiser(ms);
+            return () => {
+              stopDrums();
+              stopRiser();
+            };
+          }
+        );
         sound.stopReelSpinLoop();
 
         let balanceAfter = result.balance;
@@ -350,6 +364,11 @@ export function RubberDuckGame() {
 
   useEffect(() => {
     if (!autoplay || spinning || !ready || freeSpins || freeSpinsSummary || showInfo) return;
+    // After a win, let it stay on screen (highlight + WIN box) for its full minimum time before
+    // the next autoplay spin starts and clears it.
+    const winShowingLeft = winEffectActiveRef.current
+      ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winEffectStartRef.current)
+      : 0;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -358,7 +377,7 @@ export function RubberDuckGame() {
       }
       setError(null);
       runSpin(false);
-    }, AUTOPLAY_GAP_MS);
+    }, Math.max(AUTOPLAY_GAP_MS, winShowingLeft));
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, freeSpins, freeSpinsSummary, showInfo, user, betAmount, runSpin]);
 

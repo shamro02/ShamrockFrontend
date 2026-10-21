@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, useCallback, CSSProperties, ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import gsap from "gsap";
 import { useAuth } from "../../context/AuthContext";
@@ -22,25 +21,32 @@ import { FreeSpinOutro } from "./FreeSpinOutro";
 import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameHomeButton } from "../shared/GameHomeButton";
+import GameController from "../shared/GameController";
+import * as sound from "../shared/sound/soundEngine";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-/** Design space = bg.png / freespinBg.png's own pixel size; every overlay below (reel canvas,
+/** Design space = bg.webp / freespinBg.webp's own pixel size; every overlay below (reel canvas,
  * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
  * art, and the whole card is then CSS-scaled to fit the viewport (see useFitScale). */
 export const CANVAS_WIDTH = 1354;
 export const CANVAS_HEIGHT = 784;
 
-const BG_SRC = "/symbols/theFinerThing/bg.png";
+const BG_SRC = "/symbols/theFinerThing/bg.webp";
+/** GPU-memory cap on the reel canvas's backing resolution. gameRendererOptions(2) allows up to
+ * 2.5× (the card is CSS-scaled up past its 1354px design size), which on a hi-DPI screen made each
+ * canvas buffer ~12 MB; the symbol textures are only 288px (see pixi/symbols.ts), so rendering
+ * sharper than this adds GPU memory, not detail. */
+const MAX_RESOLUTION = 1.4;
 /** Same cabinet art with the reel frame recoloured green — swapped in for the whole of a
  * free-games round. */
-const FREE_SPIN_BG_SRC = "/symbols/theFinerThing/freespinBg.png";
+const FREE_SPIN_BG_SRC = "/symbols/theFinerThing/freespinBg.webp";
 
 /** Top-left of the art's first white reel window — the Pixi canvas is pinned here. */
 const GRID_LEFT = 143;
 const GRID_TOP = 176;
 
-const DEFAULT_BET_LEVELS = [0.1, 0.2, 0.3, 0.4, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
 /** Blink cadence for the active winning line's border+bridge (canvas) and its payline tab —
@@ -73,7 +79,7 @@ const PAYLINES: PaylinePattern[] = [
 
 interface PaylineTab {
   lineNumber: number;
-  /** Vertical center of the tab baked into bg.png, in design-space px. */
+  /** Vertical center of the tab baked into bg.webp, in design-space px. */
   y: number;
   color: string;
 }
@@ -108,18 +114,15 @@ const LINE_COLORS: string[] = (() => {
   return colors;
 })();
 
-/** The 7 purple buttons baked into the bottom of the art (design-space x ranges, shared y). */
-const BUTTON_TOP = 698;
-const BUTTON_HEIGHT = 76;
-const BUTTON_XS: [number, number][] = [
-  [15, 190],
-  [208, 383],
-  [402, 577],
-  [595, 770],
-  [788, 962],
-  [978, 1153],
-  [1170, 1345],
-];
+/** The art's 7 purple buttons (y 698–774) are replaced by GameController (Crazy777's control
+ * bar): the art is cropped just above them, right under the CREDITS / PLAY / WIN / PRIZES wells,
+ * and the controller sits below. Its bar starts BAR_TOP (34 of its 1912×196 design px) under its
+ * top edge — that strip only holds the top of SPIN — so it's tucked up over the art by that much. */
+const CABINET_CUT = 692;
+const CONTROLLER_HEIGHT = Math.round((CANVAS_WIDTH * 196) / 1912);
+const CONTROLLER_TOP = CABINET_CUT - Math.round((CANVAS_WIDTH * 34) / 1912);
+/** The whole card: cropped cabinet art + the controller under it. */
+const CARD_HEIGHT = CONTROLLER_TOP + CONTROLLER_HEIGHT;
 
 /** The 4 dark value wells under the reels (CREDITS / PLAY / WIN / PRIZES). */
 const VALUE_BOX_TOP = 657;
@@ -131,10 +134,9 @@ const VALUE_BOX_XS: [number, number][] = [
   [1134, 1235],
 ];
 
-const CABINET_FONT = '"Times New Roman", Georgia, serif';
 const DISPLAY_FONT = "Arial, Helvetica, sans-serif";
 
-const WILD_GIF_SRC = "/symbols/theFinerThing/diamond.gif";
+const WILD_GIF_SRC = "/symbols/theFinerThing/diamond.webp";
 /** Durations (seconds) for one wild's flight: reel cell -> scale up -> center of screen -> hold
  * -> free-spin wild counter. Sequenced one wild at a time when more than one lands in a spin
  * (see playWildFlights). */
@@ -163,12 +165,13 @@ export function TheFinerThingGame() {
   const balanceRef = useRef(0);
   balanceRef.current = user?.balance ?? 0;
   const spinLockRef = useRef(false);
-  const navigate = useNavigate();
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<TheFinerThingScene | null>(null);
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
   /** Fixed-position overlay (viewport coordinates, see playWildFlights) that flying wild GIFs are
    * mounted into directly — imperative DOM, not React state, since these are short-lived and
    * don't need to survive re-renders. */
@@ -192,6 +195,7 @@ export function TheFinerThingGame() {
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   const [autoplay, setAutoplay] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [muted, setMuted] = useState(() => sound.isMuted());
   /** The current spin's winning lines/scatter, cycled through one at a time (see the three
    * effects below) — infinitely, until stopWinCycle cancels it at the start of the next spin. */
   const [winGroups, setWinGroups] = useState<WinHighlightGroup[]>([]);
@@ -268,6 +272,8 @@ export function TheFinerThingGame() {
         // The card is CSS-scaled up to fill the viewport (the design space is only 1354px wide),
         // so the reels render at a higher backing resolution to stay crisp after that scale.
         ...gameRendererOptions(2),
+        // ...but never more than actually reaches the screen at the current fit scale.
+        resolution: Math.min(fitResolution(fitScaleRef.current, 2), MAX_RESOLUTION),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -292,6 +298,7 @@ export function TheFinerThingGame() {
 
     return () => {
       cancelled = true;
+      sound.stopReelSpinLoop();
       sceneRef.current?.destroy();
       sceneRef.current = null;
       if (appRef.current) {
@@ -440,6 +447,7 @@ export function TheFinerThingGame() {
 
       setError(null);
       setSpinning(true);
+      sound.resumeAudio();
       // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
       // added back once the reels land (result.balance = balanceBefore - bet + win).
       spinLockRef.current = true;
@@ -459,7 +467,11 @@ export function TheFinerThingGame() {
       try {
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
-        await sceneRef.current.spin(result.grid);
+        sound.startReelSpinLoop();
+        await sceneRef.current.spin(result.grid, false, () => sound.playReelStop());
+        sound.stopReelSpinLoop();
+        if (result.freeSpinsAwarded) sound.playFreeSpinsJingle();
+        else if (result.winAmount > 0) sound.playWinChime();
         setSessionPrizes((p) => p + result.winAmount);
 
         let balanceAfter = result.balance;
@@ -549,6 +561,7 @@ export function TheFinerThingGame() {
         }
         setAutoplay(false);
       } finally {
+        sound.stopReelSpinLoop();
         spinLockRef.current = false;
         setSpinning(false);
       }
@@ -589,6 +602,28 @@ export function TheFinerThingGame() {
     return () => window.clearTimeout(id);
   }, [freeSpins, spinning, ready, freeSpinAward, showInfo, runSpin]);
 
+  // Preload the free-games background so mounting it at a round's start shows it straight away.
+  useEffect(() => {
+    const img = new Image();
+    img.src = FREE_SPIN_BG_SRC;
+    img.decode().catch(() => {});
+  }, []);
+
+  // Keep the canvas's backing resolution matched to its on-screen size (each canvas buffer is
+  // width × height × resolution² × 4 bytes of GPU memory). Debounced so a window drag doesn't
+  // reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = Math.min(fitResolution(fitScale, 2), MAX_RESOLUTION);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(GRID_WIDTH, GRID_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
+
   const betLocked = spinning || autoplay || inFreeSpins;
   const changeBet = (direction: 1 | -1) => {
     if (betLocked) return;
@@ -600,7 +635,7 @@ export function TheFinerThingGame() {
   };
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
-  const scaledHeight = CANVAS_HEIGHT * fitScale;
+  const scaledHeight = CARD_HEIGHT * fitScale;
   // While the free-spins banner is up SPIN is live again — pressing it starts the round.
   const spinDisabled =
     !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null);
@@ -617,7 +652,7 @@ export function TheFinerThingGame() {
           className="relative overflow-hidden bg-black shadow-2xl"
           style={{
             width: CANVAS_WIDTH,
-            height: CANVAS_HEIGHT,
+            height: CARD_HEIGHT,
             transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
             transformOrigin: "top left",
           }}
@@ -625,16 +660,33 @@ export function TheFinerThingGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="the-finer-thing" />
 
-          {/* Cabinet art — both layers always mounted (so the free-games swap never flashes while
-              the second image loads), cross-faded by opacity. */}
-          <img src={BG_SRC} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
-          <img
-            src={FREE_SPIN_BG_SRC}
-            alt=""
-            draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-500"
-            style={{ opacity: inFreeSpins ? 1 : 0 }}
-          />
+          {/* Cabinet art. The free-games layer is only mounted during a round (a hidden, always-mounted
+              copy still held its decoded pixels in GPU memory); it's preloaded on mount (see
+              below) so the swap doesn't flash, and fades in. */}
+          <div className="pointer-events-none absolute left-0 top-0 overflow-hidden" style={{ width: CANVAS_WIDTH, height: CABINET_CUT }}>
+            <img
+              src={BG_SRC}
+              alt=""
+              draggable={false}
+              className="absolute left-0 top-0 select-none"
+              style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
+            />
+            {inFreeSpins && (
+              <img
+                src={FREE_SPIN_BG_SRC}
+                alt=""
+                draggable={false}
+                className="absolute left-0 top-0 select-none"
+                style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, animation: "tftFadeIn 0.5s ease-out" }}
+              />
+            )}
+            <style>{`@keyframes tftFadeIn { from { opacity: 0; } to { opacity: 1; } }`}</style>
+          </div>
+
+          {/* Home — over the art's red lamp in the top-left corner (EXIT used to be a cabinet button). */}
+          <div className="absolute z-30" style={{ left: 14, top: 12 }}>
+            <GameHomeButton size={56} />
+          </div>
 
           {/* Top bar — "Current Play" normally; the free-games status (and the wild counter every
               flying wild lands on) during a round. */}
@@ -652,7 +704,7 @@ export function TheFinerThingGame() {
                   Win: <span className="text-yellow-300">{freeSpins!.totalWin.toFixed(2)}</span>
                 </span>
                 <div ref={wildCounterRef} className="flex items-center gap-1">
-                  <img src="/symbols/theFinerThing/daimond.png" alt="Wild" className="h-6 w-6 object-contain" />
+                  <img src="/symbols/theFinerThing/daimond.webp" alt="Wild" className="h-6 w-6 object-contain" />
                   <span ref={wildCountTextRef} className="inline-block text-sky-200">
                     x{displayWildCount}
                   </span>
@@ -674,7 +726,7 @@ export function TheFinerThingGame() {
             {PAYLINES.length} LINES
           </div>
 
-          {/* Payline tabs — baked into both bg.png and freespinBg.png at the same spots, so the
+          {/* Payline tabs — baked into both bg.webp and freespinBg.webp at the same spots, so the
               numbers stay up in the base game and during free games alike. */}
           {[...LEFT_TABS.map((tab) => ({ tab, side: "left" as const })), ...RIGHT_TABS.map((tab) => ({ tab, side: "right" as const }))].map(
             ({ tab, side }) => (
@@ -749,7 +801,7 @@ export function TheFinerThingGame() {
           {freeSpinAward !== null && (
             <FreeSpinIntro
               startRequested={freeSpinStartRequested}
-              frameStyle={{ left: 0, top: 0, width: "100%", height: BUTTON_TOP - 6 }}
+              frameStyle={{ left: 0, top: 0, width: "100%", height: CABINET_CUT }}
               onDismiss={() => {
                 setFreeSpinAward(null);
                 setFreeSpinStartRequested(false);
@@ -757,33 +809,35 @@ export function TheFinerThingGame() {
             />
           )}
 
-          {/* Controls — labels drawn onto the art's 7 purple buttons. */}
-          <CabinetButton index={0} label="EXIT" ariaLabel="Exit" onClick={() => navigate(GAME_EXIT_PATH)} />
-          <CabinetButton
-            index={1}
-            label="HELP"
-            ariaLabel="Game rules and information"
-            onClick={() => setShowInfo(true)}
-            active={showInfo}
-          />
-          <CabinetButton index={2} label="LESS" ariaLabel="Decrease bet" onClick={() => changeBet(-1)} disabled={betLocked || betIndex === 0} />
-          <CabinetButton index={3} label="ADD" ariaLabel="Increase bet" onClick={() => changeBet(1)} disabled={betLocked || atMaxBet} />
-          <CabinetButton index={4} label="MAX" ariaLabel="Max bet" onClick={setMaxBet} disabled={betLocked || atMaxBet} />
-          <CabinetButton
-            index={5}
-            label={
-              <span className="flex flex-col items-center leading-[0.9]">
-                <span>AUTO</span>
-                <span>PLAY</span>
-              </span>
-            }
-            ariaLabel="Autoplay"
-            onClick={() => setAutoplay((v) => !v)}
-            disabled={inFreeSpins}
-            active={autoplay}
-            labelStyle={{ color: "#ff5f7e", fontSize: 30, textShadow: "0 2px 0 #5a0820, 0 0 6px rgba(60,0,20,0.5)" }}
-          />
-          <CabinetButton index={6} label={spinning ? "..." : "PLAY"} ariaLabel="Spin" onClick={startManualSpin} disabled={spinDisabled} />
+          {/* GameController (Crazy777's control bar) in place of the art's 7 purple buttons — above
+              the free-spins banner so SPIN can start the round. */}
+          <div className="absolute left-0 z-40" style={{ top: CONTROLLER_TOP, width: CANVAS_WIDTH }}>
+            <GameController
+              betAmount={inFreeSpins && freeSpins ? betLevels[freeSpins.lockedBetIndex] ?? bet : bet}
+              credit={user?.balance ?? 0}
+              onBetDecrease={() => changeBet(-1)}
+              onBetIncrease={() => changeBet(1)}
+              betDecreaseDisabled={betLocked || betIndex === 0}
+              betIncreaseDisabled={betLocked || atMaxBet}
+              win={winAmount}
+              spinning={spinning}
+              spinDisabled={spinDisabled}
+              onSpin={startManualSpin}
+              auto={autoplay}
+              onToggleAuto={() => {
+                if (!inFreeSpins) setAutoplay((v) => !v);
+              }}
+              allowQuickStop={false}
+              onMaxBet={setMaxBet}
+              maxBetDisabled={betLocked || atMaxBet}
+              onInfo={() => setShowInfo((v) => !v)}
+              muted={muted}
+              onToggleMute={() => {
+                sound.resumeAudio();
+                setMuted(sound.toggleMuted());
+              }}
+            />
+          </div>
 
           {showInfo && <InfoScreen bet={bet} paylines={PAYLINES} lineColors={LINE_COLORS} onClose={() => setShowInfo(false)} />}
         </div>
@@ -850,49 +904,3 @@ function PaylineTabLabel({
   );
 }
 
-/** A transparent hit area laid exactly over one of the art's purple buttons, with its label in
- * the cabinet's serif lettering — the art itself provides the button face. */
-function CabinetButton({
-  index,
-  label,
-  ariaLabel,
-  onClick,
-  disabled = false,
-  active = false,
-  labelStyle,
-}: {
-  index: number;
-  label: ReactNode;
-  ariaLabel: string;
-  onClick: () => void;
-  disabled?: boolean;
-  /** Toggle buttons (HELP, AUTO PLAY) glow while switched on. */
-  active?: boolean;
-  labelStyle?: CSSProperties;
-}) {
-  const [x0, x1] = BUTTON_XS[index];
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      aria-pressed={active || undefined}
-      className={`absolute flex items-center justify-center rounded-[18px] transition-[transform,background-color,box-shadow] duration-100 ease-out hover:bg-white/10 active:translate-y-[2px] active:bg-black/10 disabled:pointer-events-none border-t border-2 ${
-        active ? "shadow-[0_0_0_3px_#ffd84a,0_0_18px_rgba(255,216,74,0.75)]" : ""
-      }`}
-      style={{ left: x0, top: BUTTON_TOP, width: x1 - x0, height: BUTTON_HEIGHT }}
-    >
-      <span
-        className={`text-[34px] font-bold tracking-wide ${disabled ? "opacity-45" : ""}`}
-        style={{
-          fontFamily: CABINET_FONT,
-          color: "#f6ecff",
-          textShadow: "0 2px 0 #3d0e55, 0 0 6px rgba(40,0,60,0.6)",
-          ...labelStyle,
-        }}
-      >
-        {label}
-      </span>
-    </button>
-  );
-}
