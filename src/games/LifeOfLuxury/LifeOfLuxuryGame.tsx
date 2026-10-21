@@ -28,7 +28,7 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
-const LINE_COUNT = 15;
+// const LINE_COUNT = 15;
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
@@ -172,7 +172,7 @@ export function LifeOfLuxuryGame() {
   const [showInfo, setShowInfo] = useState(false);
   /** Paytable / paylines / scatter rules for the info popup — null until loaded. */
   const [config, setConfig] = useState<LifeOfLuxuryConfigResponse | null>(null);
-  const [paylinesVisible, setPaylinesVisible] = useState(true);
+  // const [paylinesVisible, setPaylinesVisible] = useState(true);
   /** The current spin's winning lines/scatter, cycled through one at a time (see the three
    * effects below) — infinitely, until stopWinCycle cancels it at the start of the next spin. */
   const [winGroups, setWinGroups] = useState<WinHighlightGroup[]>([]);
@@ -209,7 +209,7 @@ export function LifeOfLuxuryGame() {
   const [displayWildCount, setDisplayWildCount] = useState(0);
 
   const bet = betLevels[betIndex] ?? betLevels[0];
-  const balance = user?.balance ?? 0;
+  // const balance = user?.balance ?? 0;
   const inFreeSpins = freeSpins !== null;
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
@@ -475,7 +475,7 @@ export function LifeOfLuxuryGame() {
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBet) * 100) / 100);
       setWinAmount(isFreeSpin ? roundWinRef.current : 0);
-      setPaylinesVisible(false);
+      // setPaylinesVisible(false);
       stopWinCycle();
       if (!sceneRef.current) {
         spinLockRef.current = false;
@@ -623,12 +623,12 @@ export function LifeOfLuxuryGame() {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
   };
 
-  const togglePaylines = () => {
-    if (!sceneRef.current || spinning) return;
-    const next = !paylinesVisible;
-    setPaylinesVisible(next);
-    sceneRef.current.setAllPaylinesVisible(next, PAYLINES, LINE_DOT_COLORS);
-  };
+  // const togglePaylines = () => {
+  //   if (!sceneRef.current || spinning) return;
+  //   const next = !paylinesVisible;
+  //   setPaylinesVisible(next);
+  //   sceneRef.current.setAllPaylinesVisible(next, PAYLINES, LINE_DOT_COLORS);
+  // };
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
