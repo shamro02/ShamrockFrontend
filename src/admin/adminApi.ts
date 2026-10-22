@@ -62,6 +62,22 @@ export interface MaintenanceState {
   updatedAt: string | null;
 }
 
+/** Country block (admin dashboard → Overview). */
+export interface GeoBlockState {
+  enabled: boolean;
+  /** ISO 3166 alpha-2 codes, e.g. "PK" */
+  countries: string[];
+  /** IPs that are never blocked */
+  allowIps: string[];
+  updatedAt: string | null;
+  updatedBy: string | null;
+  /** GEOBLOCK_FORCE_OFF=true on the server overrides the dashboard */
+  forcedOff: boolean;
+  database: { loaded: boolean; buildDate: string | null; error: string | null; autoUpdate: boolean };
+  /** the admin's own connection */
+  you: { ip: string; country: string | null };
+}
+
 export interface AdminStats {
   totalPlayers: number;
   onlineNow: number;
@@ -1338,6 +1354,14 @@ export const adminApi = {
 
   setMaintenance: async (enabled: boolean, message: string): Promise<MaintenanceState> =>
     (await apiClient.put("/api/admin/maintenance", { enabled, message })).data,
+
+  getGeoBlock: async (): Promise<GeoBlockState> => (await apiClient.get("/api/admin/geo-block")).data,
+
+  setGeoBlock: async (update: { enabled?: boolean; countries?: string[]; allowIps?: string[] }): Promise<GeoBlockState> =>
+    (await apiClient.put("/api/admin/geo-block", update)).data,
+
+  updateGeoDatabase: async (): Promise<GeoBlockState> =>
+    (await apiClient.post("/api/admin/geo-block/update-database")).data,
 
   listUsers: async (status: "active" | "deleted" | "all" = "active"): Promise<AdminUser[]> =>
     (await apiClient.get("/api/admin/users", { params: { status } })).data.users,

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { MaintenanceProvider, useMaintenance } from "./context/MaintenanceContext";
 import { MaintenancePage } from "./pages/MaintenancePage";
+import { RegionBlockedPage } from "./pages/RegionBlockedPage";
 import { Navbar } from "./components/Navbar";
 import { FullscreenHelper } from "./components/FullscreenHelper";
 import { RotatePhone } from "./components/RotatePhone";
@@ -108,12 +109,17 @@ function AppShell() {
   const location = useLocation();
   const inAdmin = location.pathname.startsWith("/admin");
   const { user } = useAuth();
-  const { maintenance, ready: maintenanceKnown } = useMaintenance();
+  const { maintenance, geoBlocked, ready: maintenanceKnown } = useMaintenance();
   const isAdmin = user?.role === "admin";
   // Maintenance mode (admin dashboard): everyone except admins gets the maintenance page — on every
   // URL, instead of the whole site. /login stays reachable so an admin can sign in; /admin itself
   // redirects non-admins (RequireAdmin) and so lands here too.
   if (!maintenanceKnown) return null; // one quick status request — nothing is routed before it answers
+  // Country block (admin dashboard): visitors from a blocked country get the "not available in your
+  // region" page on every URL — /login stays reachable so an admin can still sign in.
+  if (geoBlocked && !isAdmin && location.pathname !== "/login") {
+    return <RegionBlockedPage />;
+  }
   if (maintenance && !isAdmin && location.pathname !== "/login") {
     return <MaintenancePage />;
   }
