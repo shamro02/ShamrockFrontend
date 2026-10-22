@@ -6,8 +6,8 @@ import {
   // ShipWheel, Spade,
   type LucideIcon } from "lucide-react";
 import { shamrockSpinMeta } from "./ShamrockSpin/meta";
-import { cashMachineMeta } from "./CashMachine/meta";
-import { buffalo777Meta } from "./Buffalo777/meta";
+// import { cashMachineMeta } from "./CashMachine/meta";
+// import { buffalo777Meta } from "./Buffalo777/meta";
 import { crazy777Meta } from "./Crazy777/meta";
 // import { fiveXRewindMeta } from "./FiveXRewind/meta";
 import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
@@ -15,8 +15,8 @@ import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
 import { fruity777Meta } from "./Fruity777/meta";
 // import { mega10xPayMeta } from "./Mega10XPay/meta";
 import { vegasHitsMeta } from "./VegasHits/meta";
-// import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
-// import { theFinerThingMeta } from "./TheFinerThing/meta";
+import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
+import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 // import { topDollarMeta } from "./TopDollar/meta";
 // import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
@@ -76,24 +76,24 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./ShamrockSpin/ShamrockSpinGame").then((m) => ({ default: m.ShamrockSpinGame }))
     ),
   },
-  {
-    slug: cashMachineMeta.slug,
-    name: cashMachineMeta.name,
-    description: cashMachineMeta.description,
-    category: "slots",
-    component: lazy(() =>
-      import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
-    ),
-  },
-  {
-    slug: buffalo777Meta.slug,
-    name: buffalo777Meta.name,
-    description: buffalo777Meta.description,
-    category: "slots",
-    component: lazy(() =>
-      import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
-    ),
-  },
+  // {
+  //   slug: cashMachineMeta.slug,
+  //   name: cashMachineMeta.name,
+  //   description: cashMachineMeta.description,
+  //   category: "slots",
+  //   component: lazy(() =>
+  //     import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
+  //   ),
+  // },
+  // {
+  //   slug: buffalo777Meta.slug,
+  //   name: buffalo777Meta.name,
+  //   description: buffalo777Meta.description,
+  //   category: "slots",
+  //   component: lazy(() =>
+  //     import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
+  //   ),
+  // },
   {
     slug: crazy777Meta.slug,
     name: crazy777Meta.name,
@@ -157,24 +157,24 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
     ),
   },
-  // {
-  //   slug: lifeOfLuxuryMeta.slug,
-  //   name: lifeOfLuxuryMeta.name,
-  //   description: lifeOfLuxuryMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
-  //   ),
-  // },
-  // {
-  //   slug: theFinerThingMeta.slug,
-  //   name: theFinerThingMeta.name,
-  //   description: theFinerThingMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
-  //   ),
-  // },
+  {
+    slug: lifeOfLuxuryMeta.slug,
+    name: lifeOfLuxuryMeta.name,
+    description: lifeOfLuxuryMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
+    ),
+  },
+  {
+    slug: theFinerThingMeta.slug,
+    name: theFinerThingMeta.name,
+    description: theFinerThingMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
+    ),
+  },
   {
     slug: rubberDuckMeta.slug,
     name: rubberDuckMeta.name,

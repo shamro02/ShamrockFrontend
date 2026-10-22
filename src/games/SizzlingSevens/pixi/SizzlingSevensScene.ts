@@ -47,10 +47,10 @@ const WILD: SizzlingSymbol = "WILD_2X";
 const BONUS: SizzlingSymbol = "BONUS";
 /** Every symbol a Wild can substitute for — mirrors backend config.ts's WILD_SUBSTITUTES_FOR.
  * Only used here to decide, purely visually, whether a peeked grid is a winner (see
- * isWinningGrid) — the server is still the sole source of truth for what actually gets paid. */
+ * winningSymbols) — the server is still the sole source of truth for what actually gets paid. */
 const WILD_SUBSTITUTES_FOR = new Set<Cell>(["RED_7", "BLUE_7", "BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
 /** Mirrors backend config.ts's BAR_FAMILY plus Wild — a line where every symbol is some mix of
- * these (not necessarily identical) still wins via the flat ANY_BAR rule, so isWinningGrid needs
+ * these (not necessarily identical) still wins via the flat ANY_BAR rule, so winningSymbols needs
  * to recognize it too or a spin that actually wins could cosmetically land as a "near miss". */
 const ANY_BAR_SET = new Set<Cell>(["BAR", "DOUBLE_BAR", "TRIPLE_BAR", "WILD_2X"]);
 const BONUS_TRIGGER_COUNT = 3;
@@ -69,7 +69,7 @@ export class SizzlingSevensScene {
    * replaced by a newer one) doesn't draw anything. */
   private winGeneration = 0;
   /** Live from GET /config (see api.ts) — used only to decide, purely visually, whether a
-   * peeked grid is a winner (see isWinningGrid/freezeSpin), never to compute a payout. */
+   * peeked grid is a winner (see winningSymbols/freezeSpin), never to compute a payout. */
   private paylines: [number, number, number][];
   /** ONE overlay spanning the whole reel background (not per-symbol boxes) — hidden until a
    * win, then dims everything under it while each winning symbol's own highlight (see
@@ -198,27 +198,37 @@ export class SizzlingSevensScene {
    * scoring — the server (see SizzlingSevensGame.tsx's spinRequest) remains the only source of
    * truth for what actually pays. Used solely to pick the *cosmetic* landing style for a spin
    * that's already fully decided (see freezeSpin) — RTP is entirely unaffected by this check,
-   * since it never changes which symbols get reported. */
-  private isWinningGrid(grid: Grid): boolean {
+   * since it never changes which symbols get reported.
+   *
+   * Returns the symbols sitting on winning lines (plus BONUS on a scatter trigger) — empty for a
+   * loss. A small superset of the cells that will actually animate, so freezeSpin can also
+   * pre-decode just their win frames instead of every landed symbol's. */
+  private winningSymbols(grid: Grid): Set<SizzlingSymbol> {
+    const winners = new Set<SizzlingSymbol>();
     for (const line of this.paylines) {
       const symbols = line.map((row, reel) => grid[reel][row]);
-      let leadingWilds = 0;
-      while (leadingWilds < 3 && symbols[leadingWilds] === WILD) leadingWilds++;
-      if (leadingWilds >= 1) return true; // any pure-Wild run pays something, however small
-      const anchor = symbols[0];
-      if (anchor === BONUS || !WILD_SUBSTITUTES_FOR.has(anchor)) continue;
-      let matchCount = 0;
-      for (let i = 0; i < 3; i++) {
-        if (symbols[i] === anchor || symbols[i] === WILD) matchCount++;
-        else break;
-      }
-      if (matchCount >= 3) return true;
-      if (symbols.every((s) => ANY_BAR_SET.has(s))) return true;
+      if (this.lineWins(symbols)) symbols.forEach((s) => s && winners.add(s));
     }
 
     let bonusCount = 0;
     for (const column of grid) for (const symbol of column) if (symbol === BONUS) bonusCount++;
-    return bonusCount >= BONUS_TRIGGER_COUNT;
+    if (bonusCount >= BONUS_TRIGGER_COUNT) winners.add(BONUS);
+    return winners;
+  }
+
+  private lineWins(symbols: Cell[]): boolean {
+    let leadingWilds = 0;
+    while (leadingWilds < 3 && symbols[leadingWilds] === WILD) leadingWilds++;
+    if (leadingWilds >= 1) return true; // any pure-Wild run pays something, however small
+    const anchor = symbols[0];
+    if (anchor === BONUS || !WILD_SUBSTITUTES_FOR.has(anchor)) return false;
+    let matchCount = 0;
+    for (let i = 0; i < 3; i++) {
+      if (symbols[i] === anchor || symbols[i] === WILD) matchCount++;
+      else break;
+    }
+    if (matchCount >= 3) return true;
+    return symbols.every((s) => ANY_BAR_SET.has(s));
   }
 
   /** Stops every reel (advance-and-bounce, no predetermined target, no symbol swap — see
@@ -262,7 +272,12 @@ export class SizzlingSevensScene {
         }
       }
     }
-    const landClean = forceLoss ? !forceLoss.isLosing(peeked) : this.isWinningGrid(peeked);
+    const winners = this.winningSymbols(peeked);
+    const landClean = forceLoss ? !forceLoss.isLosing(peeked) : winners.size > 0;
+    // A win: start fetching/decoding the winning lines' frames now, while the reels settle, so
+    // showWinHighlights can play them the moment the reels stop (decoding is async — see
+    // symbols.ts's loadImage — so this doesn't stall the landing animation).
+    if (landClean) this.winFrames.ensure(winners).catch(() => {});
     return Promise.all(this.reels.map((reel) => reel.stopAndSettle(landClean)));
   }
 
@@ -270,10 +285,12 @@ export class SizzlingSevensScene {
    * .gif (or pulse, for BONUS) above it so only the winners read as "still important" —
    * `positions` is [reelIndex, rowIndex] pairs, exactly SpinEvaluation.winningPositions from
    * the spin response. A losing spin (empty positions) leaves everything untouched rather than
-   * graying out a grid with nothing to celebrate. */
-  showWinHighlights(positions: [number, number][]): void {
-    this.clearWinAnimations();
-    if (positions.length === 0) return;
+   * graying out a grid with nothing to celebrate. Resolves once the highlight is on screen (or
+   * straight away for a loss), so the game can show the WIN amount after the symbols. */
+  showWinHighlights(positions: [number, number][]): Promise<void> {
+    // Keep the frames freezeSpin already started decoding for this win — only clear the visuals.
+    this.clearWinAnimations(false);
+    if (positions.length === 0) return Promise.resolve();
 
     // Decode just the winning symbols' frame sets, then draw the highlight in one go (overlay
     // and animations together, same as before — just after the decode instead of at startup).
@@ -281,7 +298,7 @@ export class SizzlingSevensScene {
     const symbols = positions
       .map(([reelIndex, rowIndex]) => this.reels[reelIndex]?.getRowSymbol(rowIndex))
       .filter((symbol): symbol is SizzlingSymbol => !!symbol);
-    this.winFrames
+    return this.winFrames
       .ensure(symbols)
       .catch((err) => console.warn("[sizzling7s] win animation frames failed to load", err))
       .then(() => {
@@ -318,7 +335,7 @@ export class SizzlingSevensScene {
     }
   }
 
-  clearWinAnimations(): void {
+  clearWinAnimations(releaseFrames = true): void {
     this.winGeneration++;
     this.winOverlay.visible = false;
     this.activeWinVisuals.forEach((v) => v.destroy());
@@ -326,7 +343,7 @@ export class SizzlingSevensScene {
     this.hiddenSpriteRows.forEach(({ reel, row }) => reel.setRowSpriteVisible(row, true));
     this.hiddenSpriteRows = [];
     // Nothing uses the frames once the visuals above are destroyed — free them until the next win.
-    this.winFrames.releaseAll();
+    if (releaseFrames) this.winFrames.releaseAll();
   }
 
   destroy(): void {

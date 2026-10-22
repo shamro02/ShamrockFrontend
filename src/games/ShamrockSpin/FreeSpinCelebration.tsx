@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import "./FreeSpinCelebration.css";
 
 interface FreeSpinCelebrationProps {
@@ -8,7 +8,32 @@ interface FreeSpinCelebrationProps {
   startRequested?: boolean;
   /** What's being awarded, singular / plural (default "FREE SPIN" / "FREE SPINS"). */
   unit?: { one: string; many: string };
+  /** The banner's theme colours (default: Shamrock Spin's greens). The gold lettering stays. */
+  palette?: CelebrationPalette;
 }
+
+/** Colours behind the gold lettering — outline, 3D shadow layers and glows. */
+export interface CelebrationPalette {
+  /** Bright outline around every letter. */
+  stroke: string;
+  /** Dark 3D extrusion under the letters, and its deeper second layer. */
+  shadow: string;
+  deepShadow: string;
+  /** Soft outer glow around the whole text. */
+  glow: string;
+  /** The blinking "PLAY TO START" glow, at full and faint strength (CSS colours). */
+  blinkGlow: string;
+  blinkGlowFaint: string;
+}
+
+export const SHAMROCK_PALETTE: CelebrationPalette = {
+  stroke: "#0db836",
+  shadow: "#01240a",
+  deepShadow: "#001806",
+  glow: "#00e640",
+  blinkGlow: "rgba(0, 230, 64, 0.9)",
+  blinkGlowFaint: "rgba(0, 230, 64, 0.2)",
+};
 
 const DEFAULT_UNIT = { one: "FREE SPIN", many: "FREE SPINS" };
 
@@ -20,7 +45,13 @@ const DEFAULT_UNIT = { one: "FREE SPIN", many: "FREE SPINS" };
  * - Punchy slot-machine slam-in animation + gentle breathing pulse + blink effect
  * - Stays visible until the player clicks to start
  */
-export function FreeSpinCelebration({ count, onDismiss, startRequested = false, unit = DEFAULT_UNIT }: FreeSpinCelebrationProps) {
+export function FreeSpinCelebration({
+  count,
+  onDismiss,
+  startRequested = false,
+  unit = DEFAULT_UNIT,
+  palette = SHAMROCK_PALETTE,
+}: FreeSpinCelebrationProps) {
   const words = ` ${count === 1 ? unit.one : unit.many}`;
   const [dismissing, setDismissing] = useState(false);
 
@@ -47,6 +78,7 @@ export function FreeSpinCelebration({ count, onDismiss, startRequested = false, 
       role="button"
       tabIndex={0}
       aria-label="Start Free Spins"
+      style={{ "--fs-blink-glow": palette.blinkGlow, "--fs-blink-glow-faint": palette.blinkGlowFaint } as CSSProperties}
     >
       <div className="free-spin-celebration-banner">
         <svg
@@ -63,10 +95,10 @@ export function FreeSpinCelebration({ count, onDismiss, startRequested = false, 
             </linearGradient>
 
             <filter id="shamrock3DShadow" x="-30%" y="-30%" width="160%" height="170%">
-              <feDropShadow dx="0" dy="4" stdDeviation="0" floodColor="#01240a" floodOpacity="1" />
-              <feDropShadow dx="0" dy="7" stdDeviation="1" floodColor="#001806" floodOpacity="1" />
+              <feDropShadow dx="0" dy="4" stdDeviation="0" floodColor={palette.shadow} floodOpacity="1" />
+              <feDropShadow dx="0" dy="7" stdDeviation="1" floodColor={palette.deepShadow} floodOpacity="1" />
               <feDropShadow dx="0" dy="10" stdDeviation="6" floodColor="#000000" floodOpacity="0.9" />
-              <feDropShadow dx="0" dy="0" stdDeviation="14" floodColor="#00e640" floodOpacity="0.75" />
+              <feDropShadow dx="0" dy="0" stdDeviation="14" floodColor={palette.glow} floodOpacity="0.75" />
             </filter>
           </defs>
 
@@ -79,10 +111,10 @@ export function FreeSpinCelebration({ count, onDismiss, startRequested = false, 
               textAnchor="middle"
               className="free-spin-svg-title free-spin-layer-shadow"
               dy="5"
-              stroke="#01240a"
+              stroke={palette.shadow}
               strokeWidth="16"
               strokeLinejoin="round"
-              fill="#01240a"
+              fill={palette.shadow}
             >
               <tspan className="free-spin-number-tspan" fontSize="118">
                 {count}
@@ -98,10 +130,10 @@ export function FreeSpinCelebration({ count, onDismiss, startRequested = false, 
               y="105"
               textAnchor="middle"
               className="free-spin-svg-title free-spin-layer-stroke"
-              stroke="#0db836"
+              stroke={palette.stroke}
               strokeWidth="12"
               strokeLinejoin="round"
-              fill="#0db836"
+              fill={palette.stroke}
             >
               <tspan className="free-spin-number-tspan" fontSize="118">
                 {count}
@@ -156,10 +188,10 @@ export function FreeSpinCelebration({ count, onDismiss, startRequested = false, 
               textAnchor="middle"
               className="free-spin-svg-subtitle free-spin-layer-shadow"
               dy="4"
-              stroke="#01240a"
+              stroke={palette.shadow}
               strokeWidth="11"
               strokeLinejoin="round"
-              fill="#01240a"
+              fill={palette.shadow}
             >
               PLAY TO START
             </text>
@@ -170,10 +202,10 @@ export function FreeSpinCelebration({ count, onDismiss, startRequested = false, 
               y="186"
               textAnchor="middle"
               className="free-spin-svg-subtitle free-spin-layer-stroke"
-              stroke="#0db836"
+              stroke={palette.stroke}
               strokeWidth="8"
               strokeLinejoin="round"
-              fill="#0db836"
+              fill={palette.stroke}
             >
               PLAY TO START
             </text>

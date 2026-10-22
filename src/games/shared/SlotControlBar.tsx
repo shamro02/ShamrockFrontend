@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useBalanceCountUp } from "./useCountUp";
 
 /**
  * SlotControlBar — the shared 3D key-cap slot-machine control bar (info / mute / CREDIT / BET
@@ -314,6 +315,7 @@ export default function SlotControlBar({
   onToggleMute,
   onInfo,
 }: SlotControlBarProps) {
+  const shownCredit = useBalanceCountUp(credit);
   /* ---------- responsive scaling ---------- */
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -385,7 +387,7 @@ export default function SlotControlBar({
                   </div>
                   <div className="grid grid-cols-[60px_110px] items-baseline whitespace-nowrap">
                     <span className="font-['Chakra_Petch',sans-serif] text-[20px] font-black italic text-white [text-shadow:0_2px_0_#000]">BAL : </span>
-                    <span className="overflow-hidden text-ellipsis font-['Chakra_Petch',sans-serif] text-[26px] font-black italic text-[#ffe100] [text-shadow:0_2px_0_#000]">{credit.toFixed(2)}</span>
+                    <span className="overflow-hidden text-ellipsis font-['Chakra_Petch',sans-serif] text-[26px] font-black italic text-[#ffe100] [text-shadow:0_2px_0_#000]">{shownCredit.toFixed(2)}</span>
                   </div>
                 </div>
                 <Key

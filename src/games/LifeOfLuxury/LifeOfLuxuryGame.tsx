@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import gsap from "gsap";
 import { useAuth } from "../../context/AuthContext";
@@ -14,19 +14,22 @@ import {
   PaylinePattern,
   WinHighlightGroup,
 } from "./pixi/LifeOfLuxuryScene";
-import { getLifeOfLuxuryConfig, spinRequest, logSpinResult, Grid, syncLifeOfLuxuryRtpConfigFromServer } from "./api";
+import { getLifeOfLuxuryConfig, spinRequest, logSpinResult, Grid, syncLifeOfLuxuryRtpConfigFromServer, LifeOfLuxuryConfigResponse } from "./api";
+import { InfoScreen } from "./InfoScreen";
+import * as sound from "../shared/sound/soundEngine";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { GameHomeButton } from "../shared/GameHomeButton";
+import GameController from "../shared/GameController";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
 const LINE_COUNT = 15;
-const DEFAULT_BET_LEVELS = [0.1, 0.2, 0.3, 0.4, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
 /** Blink cadence for the active winning line's border+bridge (canvas) and its sidebar tick —
@@ -73,7 +76,7 @@ interface PaylineDotSpec {
   angleDeg: number;
 }
 
-const WILD_GIF_SRC = "/symbols/lifeOfLuxury/diamond.gif";
+const WILD_GIF_SRC = "/symbols/lifeOfLuxury/diamond.webp";
 /** Durations (seconds) for one wild's flight: reel cell -> scale up -> center of screen -> hold
  * -> free-spin wild counter. Sequenced one wild at a time when more than one lands in a spin
  * (see playWildFlights). */
@@ -136,6 +139,8 @@ export function LifeOfLuxuryGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
   /** Fixed-position overlay (viewport coordinates, see playWildFlights) that flying wild GIFs are
    * mounted into directly — imperative DOM, not React state, since these are short-lived and
    * don't need to survive re-renders. */
@@ -163,6 +168,10 @@ export function LifeOfLuxuryGame() {
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
   const [fast, setFast] = useState(false);
+  const [muted, setMuted] = useState(() => sound.isMuted());
+  const [showInfo, setShowInfo] = useState(false);
+  /** Paytable / paylines / scatter rules for the info popup — null until loaded. */
+  const [config, setConfig] = useState<LifeOfLuxuryConfigResponse | null>(null);
   const [paylinesVisible, setPaylinesVisible] = useState(true);
   /** The current spin's winning lines/scatter, cycled through one at a time (see the three
    * effects below) — infinitely, until stopWinCycle cancels it at the start of the next spin. */
@@ -220,7 +229,10 @@ export function LifeOfLuxuryGame() {
   useEffect(() => {
     if (!rtpReady) return;
     getLifeOfLuxuryConfig()
-      .then((c) => setBetLevels(c.betLevels))
+      .then((c) => {
+        setConfig(c);
+        setBetLevels(c.betLevels);
+      })
       .catch(() => {
         /* fall back to default bet levels already set */
       });
@@ -236,6 +248,8 @@ export function LifeOfLuxuryGame() {
         width: GRID_WIDTH,
         height: GRID_HEIGHT,
         ...gameRendererOptions(),
+        // The card is CSS-scaled by fitScale — render only the pixels that actually reach the screen.
+        resolution: fitResolution(fitScaleRef.current),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -280,6 +294,7 @@ export function LifeOfLuxuryGame() {
 
     return () => {
       cancelled = true;
+      sound.stopReelSpinLoop();
       sceneRef.current?.destroy();
       sceneRef.current = null;
       if (appRef.current) {
@@ -289,6 +304,22 @@ export function LifeOfLuxuryGame() {
       releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: the game card is
+  // CSS-scaled by fitScale, so rendering at full design size is mostly pixels the browser throws
+  // away (each canvas buffer is width × height × resolution² × 4 bytes of GPU memory). Debounced
+  // so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(GRID_WIDTH, GRID_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -434,6 +465,7 @@ export function LifeOfLuxuryGame() {
 
       setError(null);
       setSpinning(true);
+      sound.resumeAudio();
       // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
       // added back once the reels land (result.balance = balanceBefore - bet + win).
       spinLockRef.current = true;
@@ -454,7 +486,11 @@ export function LifeOfLuxuryGame() {
       try {
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
-        await sceneRef.current.spin(result.grid, fast);
+        sound.startReelSpinLoop();
+        await sceneRef.current.spin(result.grid, fast, () => sound.playReelStop());
+        sound.stopReelSpinLoop();
+        if (result.freeSpinsAwarded) sound.playFreeSpinsJingle();
+        else if (result.winAmount > 0) sound.playWinChime();
 
         let balanceAfter = result.balance;
         if (isFreeSpin) {
@@ -541,6 +577,7 @@ export function LifeOfLuxuryGame() {
         }
         setAutoplay(false);
       } finally {
+        sound.stopReelSpinLoop();
         spinLockRef.current = false;
         setSpinning(false);
       }
@@ -623,10 +660,23 @@ export function LifeOfLuxuryGame() {
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">
               <GameHomeButton size={81} />
-              <div className="flex items-center gap-2 rounded-full border-2 border-amber-300 bg-black/70 px-5 py-2 shadow-[0_0_12px_rgba(0,0,0,0.6)]">
+              {/* <div className="flex items-center gap-2 rounded-full border-2 border-amber-300 bg-black/70 px-5 py-2 shadow-[0_0_12px_rgba(0,0,0,0.6)]">
                 <CoinIcon size={30} />
                 <span className="text-2xl font-black text-white">{balance.toFixed(2)}</span>
-              </div>
+              </div> */}
+              {/* Paylines toggle — moved here from the old footer when GameController replaced it. */}
+              {/* <button
+                onClick={togglePaylines}
+                disabled={spinning}
+                aria-label={paylinesVisible ? "Hide paylines" : "Show paylines"}
+                aria-pressed={paylinesVisible}
+                className={`flex flex-col items-center justify-center rounded-lg border-2 px-4 py-1.5 leading-tight transition-colors disabled:opacity-50 ${
+                  paylinesVisible ? "border-amber-300 bg-amber-500/20" : "border-amber-400 bg-black/70 hover:bg-black/50"
+                }`}
+              >
+                <span className="text-3xl font-black text-white">{LINE_COUNT}</span>
+                <span className="text-xs font-bold uppercase tracking-wide text-amber-300">Lines</span>
+              </button> */}
             </div>
 
             <div className="pointer-events-none absolute left-1/2 top-0 flex -translate-x-1/2 flex-col items-center">
@@ -662,7 +712,7 @@ export function LifeOfLuxuryGame() {
                 </span>
                 <span className="text-lime-300">Win: {freeSpins!.totalWin.toFixed(2)}</span>
                 <div ref={wildCounterRef} className="flex items-center gap-1.5 rounded-full border border-sky-300 bg-sky-950/80 px-2.5 py-1">
-                  <img src="/symbols/lifeOfLuxury/daimond.png" alt="Wild" className="h-6 w-6 rounded-full object-cover" />
+                  <img src="/symbols/lifeOfLuxury/daimond.webp" alt="Wild" className="h-6 w-6 rounded-full object-cover" />
                   <span ref={wildCountTextRef} className="inline-block text-sky-200">
                     x{displayWildCount}
                   </span>
@@ -671,9 +721,9 @@ export function LifeOfLuxuryGame() {
             ) : (
               <button
                 aria-label="Menu"
-                className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-black bg-white text-black hover:bg-white"
+                className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-transparent bg-transparent text-black hover:bg-transparent"
               >
-                <MenuIcon size={28} />
+                {/* <MenuIcon size={28} /> */}
               </button>
             )}
           </div>
@@ -685,7 +735,7 @@ export function LifeOfLuxuryGame() {
               style={
                 inFreeSpins
                   ? {
-                      backgroundImage: "url(/symbols/lifeOfLuxury/reelBg.png)",
+                      backgroundImage: "url(/symbols/lifeOfLuxury/reelBg.webp)",
                       backgroundSize: "cover",
                       backgroundPosition: "center",
                     }
@@ -758,81 +808,34 @@ export function LifeOfLuxuryGame() {
             />
           )}
 
-          {/* Footer controls — raised above the free-spins banner while it's up so SPIN can start the round. */}
-          <div className={`relative ${freeSpinAward !== null ? "z-40" : "z-10"} flex w-full items-center justify-between gap-4 border-t border-white/10 bg-gradient-to-b from-emerald-950 via-black to-black px-6 py-4`}>
-            <div className="flex items-center gap-3">
-              <CtrlButton ariaLabel="Info" className="h-[64px] w-[64px]" onClick={() => {}}>
-                <InfoIcon />
-              </CtrlButton>
-              <button
-                onClick={togglePaylines}
-                disabled={spinning}
-                aria-label={paylinesVisible ? "Hide paylines" : "Show paylines"}
-                aria-pressed={paylinesVisible}
-                className={`flex flex-col items-center justify-center rounded-lg border-2 px-4 py-1.5 leading-tight transition-colors disabled:opacity-50 ${
-                  paylinesVisible ? "border-amber-300 bg-amber-500/20" : "border-amber-400 bg-black/70 hover:bg-black/50"
-                }`}
-              >
-                <span className="text-3xl font-black text-white">{LINE_COUNT}</span>
-                <span className="text-xs font-bold uppercase tracking-wide text-amber-300">Lines</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <CtrlButton onClick={() => changeBet(-1)} disabled={betIndex === 0 || spinning || autoplay || inFreeSpins} ariaLabel="Decrease bet" className="h-[56px] w-[56px]">
-                <MinusIcon />
-              </CtrlButton>
-              <div className="flex flex-col items-center leading-tight">
-                <span className="text-sm font-bold uppercase tracking-wide text-amber-300">Bet</span>
-                <span className="text-2xl font-bold text-white">{bet.toFixed(2)}</span>
-              </div>
-              <CtrlButton onClick={() => changeBet(1)} disabled={betIndex === betLevels.length - 1 || spinning || autoplay || inFreeSpins} ariaLabel="Increase bet" className="h-[56px] w-[56px]">
-                <PlusIcon />
-              </CtrlButton>
-            </div>
-
-            <div className="flex min-w-[260px] flex-1 max-w-md flex-col items-center justify-center rounded-lg border border-black bg-black/70 py-1.5 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]">
-              <span className="text-5xl font-black text-amber-300">{winAmount.toFixed(2)}</span>
-              <span className="text-lg font-bold uppercase tracking-wide text-white">Win</span>
-            </div>
-
-            <div className="flex items-center gap-5">
-              <button
-                onClick={() => setAutoplay((v) => !v)}
-                disabled={inFreeSpins}
-                aria-label="Autoplay"
-                className={`relative flex h-[90px] w-[90px] items-center justify-center rounded-full border-2 text-lg font-black tracking-wide transition-all duration-150 ease-out active:translate-y-[2px] disabled:opacity-40 disabled:active:translate-y-0 ${
-                  autoplay
-                    ? "border-amber-300 bg-amber-500/30 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.55)]"
-                    : "border-white/15 bg-white/[0.06] text-white/80 hover:border-amber-300/40 hover:bg-white/[0.1]"
-                }`}
-              >
-                AUTO
-              </button>
-
-              <button
-                onClick={() => setFast((v) => !v)}
-                aria-label="Fast spin"
-                className={`relative flex h-[80px] w-[80px] items-center justify-center rounded-full border-2 border-red-950 bg-gradient-to-b from-red-500 to-red-800 text-sm font-black italic text-white shadow-[0_4px_0_#450a0a] transition-transform duration-100 active:translate-y-[2px] ${
-                  fast ? "ring-4 ring-red-300" : ""
-                }`}
-              >
-                FAST
-              </button>
-
-              <button
-                onClick={startManualSpin}
-                disabled={spinDisabled}
-                className="relative flex h-[130px] w-[190px] flex-col items-center justify-center rounded-3xl border-2 border-emerald-950 bg-gradient-to-b from-lime-300 via-green-500 to-emerald-700 font-black italic tracking-wide text-white transition-transform duration-100 ease-out active:translate-y-[3px] disabled:opacity-60 disabled:active:translate-y-0"
-                style={{
-                  boxShadow: "0 5px 0 #052e16, 0 9px 14px rgba(0,0,0,0.55), inset 0 2px 2px rgba(255,255,255,0.6), inset 0 -5px 8px rgba(0,0,0,0.3)",
-                }}
-              >
-                <span className="pointer-events-none absolute inset-x-[12%] top-[8%] h-[28%] rounded-full bg-white/40" style={{ filter: "blur(3px)" }} />
-                <span className="text-5xl">{spinning ? "..." : "SPIN"}</span>
-                <span className="text-xs font-bold not-italic tracking-wide text-emerald-100">HOLD FOR AUTOSPIN</span>
-              </button>
-            </div>
+          {/* GameController (Crazy777's control bar) — raised above the free-spins banner while
+              it's up so SPIN can start the round. */}
+          <div className={`relative ${freeSpinAward !== null ? "z-40" : "z-10"} w-full`}>
+            <GameController
+              betAmount={inFreeSpins && freeSpins ? betLevels[freeSpins.lockedBetIndex] ?? bet : bet}
+              credit={user?.balance ?? 0}
+              onBetDecrease={() => changeBet(-1)}
+              onBetIncrease={() => changeBet(1)}
+              betDecreaseDisabled={betIndex === 0 || spinning || autoplay || inFreeSpins}
+              betIncreaseDisabled={betIndex === betLevels.length - 1 || spinning || autoplay || inFreeSpins}
+              win={winAmount}
+              spinning={spinning}
+              spinDisabled={spinDisabled}
+              onSpin={startManualSpin}
+              auto={autoplay}
+              onToggleAuto={() => {
+                if (!inFreeSpins) setAutoplay((v) => !v);
+              }}
+              allowQuickStop={false}
+              fast={fast}
+              onToggleFast={() => setFast((v) => !v)}
+              onInfo={() => setShowInfo((v) => !v)}
+              muted={muted}
+              onToggleMute={() => {
+                sound.resumeAudio();
+                setMuted(sound.toggleMuted());
+              }}
+            />
           </div>
         </div>
       </div>
@@ -842,6 +845,14 @@ export function LifeOfLuxuryGame() {
           viewport coordinates apply directly, with no containing-block transform to fight. */}
       <div ref={wildFlightLayerRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 9998 }} />
 
+
+      {showInfo && config && (
+        <InfoScreen
+          config={config}
+          bet={freeSpins ? betLevels[freeSpins.lockedBetIndex] ?? bet : bet}
+          onClose={() => setShowInfo(false)}
+        />
+      )}
 
       {freeSpinsSummary && (
         <FreeSpinOutro
@@ -899,79 +910,24 @@ function PaylineDot({
   );
 }
 
-function MenuIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-      <line x1="4" y1="7" x2="20" y2="7" strokeLinecap="round" />
-      <line x1="4" y1="12" x2="20" y2="12" strokeLinecap="round" />
-      <line x1="4" y1="17" x2="20" y2="17" strokeLinecap="round" />
-    </svg>
-  );
-}
+// function MenuIcon({ size = 18 }: { size?: number }) {
+//   return (
+//     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+//       <line x1="4" y1="7" x2="20" y2="7" strokeLinecap="round" />
+//       <line x1="4" y1="12" x2="20" y2="12" strokeLinecap="round" />
+//       <line x1="4" y1="17" x2="20" y2="17" strokeLinecap="round" />
+//     </svg>
+//   );
+// }
 
-function CoinIcon({ size = 24 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="10" fill="#fbbf24" stroke="#92400e" strokeWidth="1.5" />
-      <text x="12" y="16.5" fontSize="12" fontWeight="bold" fill="#92400e" textAnchor="middle">
-        $
-      </text>
-    </svg>
-  );
-}
+// function CoinIcon({ size = 24 }: { size?: number }) {
+//   return (
+//     <svg width={size} height={size} viewBox="0 0 24 24">
+//       <circle cx="12" cy="12" r="10" fill="#fbbf24" stroke="#92400e" strokeWidth="1.5" />
+//       <text x="12" y="16.5" fontSize="12" fontWeight="bold" fill="#92400e" textAnchor="middle">
+//         $
+//       </text>
+//     </svg>
+//   );
+// }
 
-function InfoIcon() {
-  return (
-    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
-    </svg>
-  );
-}
-
-function MinusIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24">
-      <rect x="4" y="10.5" width="16" height="3" rx="1.5" fill="black" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24">
-      <rect x="4" y="10.5" width="16" height="3" rx="1.5" fill="black" />
-      <rect x="10.5" y="4" width="3" height="16" rx="1.5" fill="black" />
-    </svg>
-  );
-}
-
-function CtrlButton({
-  onClick,
-  disabled = false,
-  ariaLabel,
-  className = "",
-  children,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  ariaLabel: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-full border-2 border-black/70 bg-gradient-to-b from-white via-neutral-100 to-neutral-300 transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${className}`}
-      style={{
-        boxShadow: "0 4px 0 #0a0a0a, 0 7px 10px rgba(255,255,255,0.9), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)",
-      }}
-    >
-      <span className="pointer-events-none absolute inset-x-[16%] top-[9%] h-[36%] rounded-full bg-white/55" style={{ filter: "blur(2px)" }} />
-      {children}
-    </button>
-  );
-}

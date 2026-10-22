@@ -141,13 +141,13 @@
 @keyframes play-to-start-blink {
   0% {
     opacity: 1;
-    filter: drop-shadow(0 0 10px rgba(0, 230, 64, 0.9));
+    filter: drop-shadow(0 0 10px var(--fs-blink-glow, rgba(0, 230, 64, 0.9)));
   }
   50% {
     opacity: 0.75;
   }
   100% {
     opacity: 0.35;
-    filter: drop-shadow(0 0 2px rgba(0, 230, 64, 0.2));
+    filter: drop-shadow(0 0 2px var(--fs-blink-glow-faint, rgba(0, 230, 64, 0.2)));
   }
 }

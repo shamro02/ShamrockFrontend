@@ -53,7 +53,7 @@ export function VegasHitsGame() {
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<VegasHitsConfigResponse | null>(null);
-  const [betLevels, setBetLevels] = useState<number[]>([0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30]);
+  const [betLevels, setBetLevels] = useState<number[]>([0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10]);
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);

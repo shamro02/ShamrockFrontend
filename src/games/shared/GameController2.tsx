@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useBalanceCountUp } from "./useCountUp";
 
 /**
  * GameController2 — a React port of the standalone "Slot Controller" HTML reference (gold-railed
@@ -42,8 +43,8 @@ export interface GameController2Props {
   lines?: number;
   onCycleLines?: () => void;
   win: number;
-  /** True while WIN is a held total that isn't in the balance yet (a free-spin round) — BALANCE
-   * then stays put instead of counting up alongside WIN. */
+  /** True while WIN is a held total that isn't in the balance yet (a free-spin round). No longer
+   * needed — BALANCE now only counts up when `credit` itself rises — kept so callers still compile. */
   holdBalance?: boolean;
   spinning: boolean;
   /** Blocks *starting* a spin (not loaded yet, mid bonus round, …). STOP still works. */
@@ -383,14 +384,21 @@ function VText({
 /*  Win count-up                                                       */
 /* ------------------------------------------------------------------ */
 
-/** Animates a number 0 → target whenever `target` changes (the reference's win count-up). */
+/** Animates the WIN count up to `target` whenever it changes, from the value currently shown. */
 function useCountUp(target: number, durationMs: number): [number, boolean] {
   const [value, setValue] = useState(target);
+  const valueRef = useRef(target);
   const [counting, setCounting] = useState(false);
   const raf = useRef<number>();
   useEffect(() => {
-    if (target <= 0) {
-      setValue(target);
+    const set = (v: number) => {
+      valueRef.current = v;
+      setValue(v);
+    };
+    // count up from what's shown now (20 → 30 counts 20…30); a drop (new spin's reset to 0) snaps
+    const from = valueRef.current;
+    if (target <= from) {
+      set(target);
       setCounting(false);
       return;
     }
@@ -398,7 +406,7 @@ function useCountUp(target: number, durationMs: number): [number, boolean] {
     setCounting(true);
     const step = (now: number) => {
       const k = Math.min(1, (now - start) / durationMs);
-      setValue(Math.round(target * k * 100) / 100);
+      set(Math.round((from + (target - from) * k) * 100) / 100);
       if (k < 1) raf.current = requestAnimationFrame(step);
       else setCounting(false);
     };
@@ -710,7 +718,6 @@ export default function GameController2({
   lines,
   onCycleLines,
   win,
-  holdBalance = false,
   spinning,
   spinDisabled,
   onSpin,
@@ -754,10 +761,10 @@ export default function GameController2({
   }, [spinning]);
   const stopMode = spinning || spinEnding;
 
-  /* ---------- WIN count-up (+ BALANCE counting up alongside it, as in the reference) ---------- */
+  /* ---------- WIN count-up (+ BALANCE counting up from its old value, over the same time) ---------- */
   const countMs = turbo ? 400 : Math.min(1800, 500 + win * 60);
   const [shownWin, counting] = useCountUp(win, countMs);
-  const shownBalance = counting && !holdBalance ? credit - (win - shownWin) : credit;
+  const shownBalance = useBalanceCountUp(credit, countMs);
 
   /* ---------- SPIN gestures: tap / hold-for-autospin / tap-to-stop ---------- */
   const holdTimer = useRef<number>();

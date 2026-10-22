@@ -33,17 +33,17 @@ const TIER_LABELS: Record<TheFinerThingSymbol, string> = {
 
 /** Same reel-symbol art the game itself uses. */
 const TIER_IMAGES: Record<TheFinerThingSymbol, string> = {
-  AEROPLANE: "/symbols/theFinerThing/aeroplane.png",
-  BOAT: "/symbols/theFinerThing/boat.png",
-  CAR: "/symbols/theFinerThing/car.png",
-  RING: "/symbols/theFinerThing/ring.png",
-  MONEY: "/symbols/theFinerThing/money.png",
-  WATCH: "/symbols/theFinerThing/watch.png",
-  GOLD_BAR: "/symbols/theFinerThing/goldBar.png",
-  SILVER_BAR: "/symbols/theFinerThing/silverBar.png",
-  BRONZE_BAR: "/symbols/theFinerThing/bronzeBar.png",
-  WILD: "/symbols/theFinerThing/daimond.png",
-  COIN: "/symbols/theFinerThing/coin.png",
+  AEROPLANE: "/symbols/theFinerThing/aeroplane.webp",
+  BOAT: "/symbols/theFinerThing/boat.webp",
+  CAR: "/symbols/theFinerThing/car.webp",
+  RING: "/symbols/theFinerThing/ring.webp",
+  MONEY: "/symbols/theFinerThing/money.webp",
+  WATCH: "/symbols/theFinerThing/watch.webp",
+  GOLD_BAR: "/symbols/theFinerThing/goldBar.webp",
+  SILVER_BAR: "/symbols/theFinerThing/silverBar.webp",
+  BRONZE_BAR: "/symbols/theFinerThing/bronzeBar.webp",
+  WILD: "/symbols/theFinerThing/daimond.webp",
+  COIN: "/symbols/theFinerThing/coin.webp",
 };
 
 const REGULAR_SYMBOLS: RegularSymbol[] = [

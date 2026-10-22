@@ -8,13 +8,18 @@ import { makeFittedTexture } from "../../shared/pixi/scaledTexture";
  * RENDER_QUALITY), so the 512-1080px source art was mostly pixels the GPU held and never showed. */
 const TEXTURE_SIZE = 288;
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
-    img.src = url;
-  });
+/** Loads and fully decodes an image. `decode()` does the decoding off the main thread — without
+ * it the browser decodes lazily inside makeFittedTexture's drawImage, synchronously, which for
+ * the ~1000px win frames stalled the reels' landing animation (frame drops / "jerks"). */
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+  } catch {
+    throw new Error(`Failed to load image: ${url}`);
+  }
+  return img;
 }
 
 async function loadFittedTexture(url: string): Promise<Texture> {

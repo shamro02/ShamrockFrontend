@@ -143,7 +143,7 @@ const ROW_COUNT = 3;
 const LINE_COUNT = 15;
 const SCATTER_TRIGGER_COUNT = 3;
 
-const BET_LEVELS = [0.1, 0.2, 0.3, 0.4, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 /** The 15 fixed payline patterns — one row index (0=top/1=mid/2=bottom) per reel. */
 const PAYLINES: [number, number, number, number, number][] = [
@@ -595,6 +595,10 @@ let activeRound: { remaining: number; wildCount: number; totalWin: number } | nu
  * never drift apart (e.g. if a previous call threw mid-round). `currentBalance` is the player's
  * balance right before this spin — the new balance (bet deducted, wins/bonus credited) is
  * computed here and returned. */
+/** Testing aid: true = every base spin lands 3 Coins (middle row of reels 1, 3 and 5), so it always
+ * triggers free spins. Leave false for real play. */
+const FORCE_FREE_SPINS = false;
+
 export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalance: number): Promise<SpinResponse> {
   const actuallyFreeSpin = activeRound !== null && activeRound.remaining > 0;
   if (isFreeSpin !== actuallyFreeSpin) {
@@ -605,6 +609,9 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
 
   const config = getTheFinerThingRtpConfig();
   let grid = drawGrid(config.tiers, config.scatterRules.chancePercent);
+  if (FORCE_FREE_SPINS && !actuallyFreeSpin) {
+    for (const reel of [0, 2, 4]) grid[reel][1] = SCATTER_SYMBOL;
+  }
   // The round's last free spin: if the round (with its wild bonus) would still end under the
   // FREE_SPIN_ROUND_MIN_WIN_X minimum, this spin lands a real winning line that covers it.
   if (actuallyFreeSpin && activeRound && activeRound.remaining === 1) {
@@ -613,7 +620,11 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   const evaluation = calculateSpinWin(grid, config.symbolPayouts, bet, config.scatterRules);
   // No retriggering: a coin scatter during an already-active free-spins round still pays its
   // cash prize (already folded into evaluation.finalWin) but never awards more free spins.
-  const freeSpinsAwarded = evaluation.scatter.triggered && !actuallyFreeSpin ? config.scatterRules.freeSpinsAwarded : null;
+  // FORCE_FREE_SPINS also covers an admin-saved config whose free-spin count is 0 / missing, which
+  // would otherwise land the 3 Coins (and pay them) but award nothing.
+  const awardCount =
+    FORCE_FREE_SPINS && !(config.scatterRules.freeSpinsAwarded > 0) ? DEFAULT_SCATTER_RULES.freeSpinsAwarded : config.scatterRules.freeSpinsAwarded;
+  const freeSpinsAwarded = evaluation.scatter.triggered && !actuallyFreeSpin ? awardCount : null;
 
   // End-of-round wild bonus: total free-spin win × (wilds seen across the round + 1). Only wilds
   // landing *during* the round count, never the triggering base spin's own grid. bonusWin is

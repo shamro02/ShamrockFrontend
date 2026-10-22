@@ -5,7 +5,7 @@ import { TheFinerThingSymbol } from "../api";
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
-/** Cell geometry is measured off bg.png/freespinBg.png (1354x784) — the canvas sits exactly over
+/** Cell geometry is measured off bg.webp/freespinBg.webp (1354x784) — the canvas sits exactly over
  * the cabinet art's 5 white reel windows (see TheFinerThingGame.tsx's GRID_LEFT/GRID_TOP), so
  * these are in that image's own pixel units, not arbitrary. */
 export const CELL_WIDTH = 200;

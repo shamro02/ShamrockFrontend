@@ -99,8 +99,8 @@ const SUSPENSE_EXTRA_FAST_MS = 1200;
 const SUSPENSE_START_FRAC = 0.8;
 /** How long reel 3 takes to reach its suspense speed, and how many times faster that is than
  * its steady speed before it. */
-const SUSPENSE_RAMP_MS = 300;
-const SUSPENSE_SPEED_UP = 1.8;
+const SUSPENSE_RAMP_MS = 30;
+const SUSPENSE_SPEED_UP = 0.9;
 
 /** TESTING ONLY — true = the reel-3 suspense frame stays on screen all the time (still pulsing),
  * so its look and placement can be tuned in SUSPENSE_FRAME below while you watch. false = normal:

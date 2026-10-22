@@ -16,7 +16,7 @@ import GameController from "../shared/GameController"; // ported from E:\Office 
 import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 1000;
 /** Pixi redraw cap while the reels are idle. Every animation here (reel motion, win-glow

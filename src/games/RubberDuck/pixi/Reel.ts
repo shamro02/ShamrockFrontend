@@ -5,7 +5,7 @@ import { RubberDuckSymbol } from "../api";
  * Reel.ts uses (FILLER_COUNT = 72 there), not scaled per-reel duration. Generous on purpose: a
  * spin should visibly show a long continuous run of different symbols crossing the window, not
  * just a couple before landing. */
-const FILLER_COUNT = 40;
+export const FILLER_COUNT = 40;
 /** Kept small on purpose — this is the gap between consecutive symbols on the strip as it
  * scrolls, not just breathing room around the settled icon. A big padding here means a stretch
  * of bare background visibly passes between every symbol while spinning, which reads as
@@ -41,6 +41,29 @@ const WIN_TEXT_STYLE = new TextStyle({
  * multi-phase accelerate/cruise/decelerate — this one curve is genuinely all those games use,
  * and the "spin" feel there comes from the continuous strip + this curve, not from anything
  * fancier layered on top. */
+/** Fraction (0..1) of the scroll done `elapsed` ms into a suspense spin (see spinTo's `boost`):
+ * constant speed v until atMs, a linear ramp up to factor*v over rampMs, then a cubic ease-out
+ * from that speed to a stop at `duration` — same profile as 777 Fruity's suspense reel. v is
+ * solved so the whole distance is covered exactly. */
+function boostedProgress(elapsed: number, duration: number, boost: { atMs: number; rampMs: number; factor: number }): number {
+  const T1 = Math.min(boost.atMs, duration);
+  const R = Math.min(boost.rampMs, Math.max(0, duration - T1));
+  const Td = Math.max(1, duration - T1 - R);
+  const k = boost.factor;
+  const total = T1 + ((1 + k) / 2) * R + (k * Td) / 3;
+  const t = Math.min(Math.max(elapsed, 0), duration);
+  let x: number;
+  if (t < T1) x = t;
+  else if (t < T1 + R) {
+    const u = t - T1;
+    x = T1 + u + ((k - 1) * u * u) / (2 * R);
+  } else {
+    const s = (t - T1 - R) / Td;
+    x = T1 + ((1 + k) / 2) * R + ((k * Td) / 3) * (1 - Math.pow(1 - s, 3));
+  }
+  return Math.min(1, x / total);
+}
+
 function easeOutBack(t: number): number {
   const c1 = 0.25;
   const c3 = c1 + 0.8;
@@ -197,13 +220,22 @@ export class Reel {
    * centered in the box, every time; there's no "between the line" state to land in here.
    * Everything scrolling happens inside `stripContainer`, which is masked to exactly one cell —
    * filler symbols above/below the landing spot never spill outside this reel's own box. */
-  spinTo(symbol: RubberDuckSymbol, duration: number, delay: number): Promise<void> {
+  spinTo(
+    symbol: RubberDuckSymbol,
+    duration: number,
+    delay: number,
+    /** More symbols to scroll past — pair with a proportionally longer `duration` so the reel
+     * genuinely spins longer (suspense) instead of just slowing down. */
+    extraFiller = 0,
+    /** Suspense: steady speed until `atMs`, then a speed-up, then an ease-out to land. */
+    boost?: { atMs: number; rampMs: number; factor: number }
+  ): Promise<void> {
     this.setWin(false);
     this.clearBonusFrame();
     if (!this.visibleCell) this.showStatic(this.randomSymbol());
 
     const startY = this.stripContainer.y;
-    const filler: RubberDuckSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const filler: RubberDuckSymbol[] = Array.from({ length: FILLER_COUNT + extraFiller }, () => this.randomSymbol());
     this.prependCells(filler);
     const [targetCell] = this.prependCells([symbol]);
     const finalY = -this.nextSlotAbove * this.cellHeight;
@@ -214,7 +246,7 @@ export class Reel {
         const start = performance.now();
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
-          const eased = easeOutBack(t);
+          const eased = boost ? boostedProgress(now - start, duration, boost) : easeOutBack(t);
           this.stripContainer.y = startY + (finalY - startY) * eased;
 
           if (t < 1) {

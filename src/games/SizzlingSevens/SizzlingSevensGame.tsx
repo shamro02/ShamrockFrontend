@@ -36,6 +36,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GameHomeButton } from "../shared/GameHomeButton";
+import { COUNT_UP_MS } from "../shared/useCountUp";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 
@@ -47,6 +48,8 @@ const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3
  * — a normal spin instead lands whenever the player clicks Stop. */
 const FREE_SPIN_AUTO_STOP_MS = 1400;
 const FREE_SPIN_GAP_MS = 900;
+/** Longest a win waits for its symbol animation to load before WIN is shown anyway. */
+const MAX_HIGHLIGHT_WAIT_MS = 400;
 /** Testing aid — true lands a BONUS on every reel of every paid spin (3 scatters), so Free Games
  * trigger every time. Never applied to the free spins themselves, so a round still ends.
  * false = normal play. */
@@ -66,6 +69,10 @@ export function SizzlingSevensGame() {
   balanceRef.current = user?.balance ?? 0;
   const spinBalanceBeforeRef = useRef(0);
   const spinLockRef = useRef(false);
+  /** A base-game win waiting to be added to the balance: it goes in once the WIN readout has
+   * finished counting up (COUNT_UP_MS), or straight away if a new spin starts / the game closes first. */
+  const pendingCreditRef = useRef<{ amount: number; timer: number } | null>(null);
+  const flushPendingCreditRef = useRef(() => {});
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<SizzlingSevensScene | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -88,7 +95,7 @@ export function SizzlingSevensGame() {
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<SizzlingSevensConfigResponse | null>(null);
-  const [betLevels, setBetLevels] = useState<number[]>([0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30]);
+  const [betLevels, setBetLevels] = useState<number[]>([0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10]);
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [awaitingStop, setAwaitingStop] = useState(false);
@@ -245,7 +252,7 @@ export function SizzlingSevensGame() {
   /** Applies a resolved spin's result to state — shared by the manual (Stop-clicked) path and
    * the free-spin auto-stop path. */
   const applyResult = useCallback(
-    (
+    async (
       result: {
         winAmount: number;
         winningPositions: [number, number][];
@@ -254,6 +261,15 @@ export function SizzlingSevensGame() {
       },
       isFreeSpin: boolean
     ) => {
+      // Order: the winning symbols animate first, then WIN counts up in the controller, then the
+      // win is added to the balance (which counts up too) once WIN has finished.
+      // The frames are normally ready (freezeSpin starts decoding them while the reels land);
+      // on a slow connection don't hold WIN / SPIN for them — the symbols join in when loaded.
+      if (result.winningPositions.length > 0) {
+        const highlighted = sceneRef.current?.showWinHighlights(result.winningPositions);
+        await Promise.race([highlighted, new Promise((r) => window.setTimeout(r, MAX_HIGHLIGHT_WAIT_MS))]);
+      }
+
       if (isFreeSpin) {
         // Free-game wins pile up in the WIN box; the balance is only credited when the round's
         // Big Win banner is tapped away (see collectRoundWin).
@@ -262,12 +278,15 @@ export function SizzlingSevensGame() {
       } else {
         setWinAmount(result.winAmount);
         // A spin that starts a free-spin round holds its own win too — it's credited with the
-        // round's total when the round's result is tapped away.
-        if (!(result.freeGamesAward)) setBalance(result.balance);
-      }
-
-      if (result.winningPositions.length > 0) {
-        sceneRef.current?.showWinHighlights(result.winningPositions);
+        // round's total when the round's result is tapped away. (The bet already left the
+        // balance on SPIN, so only the win is still to add.)
+        if (!result.freeGamesAward && result.winAmount > 0) {
+          flushPendingCreditRef.current();
+          pendingCreditRef.current = {
+            amount: result.winAmount,
+            timer: window.setTimeout(() => flushPendingCreditRef.current(), COUNT_UP_MS),
+          };
+        }
       }
 
       if (result.winAmount > 0) sound.playWinChime();
@@ -306,8 +325,21 @@ export function SizzlingSevensGame() {
         });
       }
     },
-    [betIndex, setBalance]
+    [betIndex]
   );
+
+  /** Adds a waiting base-game win to the balance now (see pendingCreditRef). */
+  flushPendingCreditRef.current = () => {
+    const pending = pendingCreditRef.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pendingCreditRef.current = null;
+    // balanceRef is only refreshed on render — update it too, for a spin starting right after.
+    balanceRef.current = Math.round((balanceRef.current + pending.amount) * 100) / 100;
+    setBalance(balanceRef.current);
+  };
+  // Closing the game mid-count still credits the win.
+  useEffect(() => () => flushPendingCreditRef.current(), []);
 
   /** Manual spin (SPIN button) — purely local: starts the reels scrolling and arms the button
    * as "Stop". No server call yet, nothing deducted — the round only becomes real once Stop
@@ -315,7 +347,9 @@ export function SizzlingSevensGame() {
   const startManualSpin = useCallback(() => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning || spinLockRef.current) return;
-    if (!user || user.balance < totalBet) {
+    // The last win goes into the balance first, so this spin's bet comes off the right total.
+    flushPendingCreditRef.current();
+    if (!user || balanceRef.current < totalBet) {
       setError("Insufficient balance");
       return;
     }
@@ -347,7 +381,7 @@ export function SizzlingSevensGame() {
       // result.balance = balanceBefore - bet + win (the bet already left the balance on SPIN).
       const result = await spinRequest(betLevel, grid, false, null, balanceBefore);
       spinResolved = true;
-      applyResult(
+      await applyResult(
         {
           winAmount: result.winAmount,
           winningPositions: result.evaluation.winningPositions,
@@ -410,7 +444,7 @@ export function SizzlingSevensGame() {
         const shortfall = Math.round((floor - (roundWinRef.current - triggerWinRef.current + result.winAmount)) * 100) / 100;
         if (shortfall > 0) result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
       }
-      applyResult(
+      await applyResult(
         {
           winAmount: result.winAmount,
           winningPositions: result.evaluation.winningPositions,
@@ -457,6 +491,7 @@ export function SizzlingSevensGame() {
 
   /** The round's Big Win banner was tapped away — only now is its total added to the balance. */
   const collectRoundWin = useCallback(() => {
+    flushPendingCreditRef.current();
     const total = roundWinRef.current;
     roundWinRef.current = 0;
     if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);

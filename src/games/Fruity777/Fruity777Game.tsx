@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties } from "react";
 import { GameInfoPopup, InfoTheme } from "../shared/GameInfoPopup";
-import { Menu } from "lucide-react";
 import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -24,9 +23,10 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
+import { SlotConsole } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
 // 3-4 sec").
@@ -495,7 +495,6 @@ export function Fruity777Game() {
 
   return (
     <>
-      <style>{CONSOLE_CSS}</style>
       <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
         <div
           ref={gameCardRef}
@@ -543,87 +542,39 @@ export function Fruity777Game() {
 
           {baseBigWin !== null && <FreeGamesBigWin totalWin={baseBigWin} caption="YOU WIN" onClose={collectBaseBigWin} />}
 
-          {/* ---------------- 3D control console ---------------- */}
-          {/* Raised above the FREE GAMES intro while it's up so SPIN can start the round. */}
-          <div className={`f7-console-wrap absolute bottom-0 ${introUp ? "z-40" : "z-10"} w-full px-5`}>
-            <div className="f7-deck">
-              <div className="flex h-full items-center gap-5 px-7">
-                {/* Opens the menu: Home, sound on/off, game info. */}
-                <ConsoleKey tone="blue" size={78} on={showMenu} ariaLabel="Menu" onClick={() => setShowMenu((v) => !v)}>
-                  <Menu size={42} strokeWidth={3} className="text-white" style={{ filter: "drop-shadow(0 2px 1px rgba(0,0,0,.9))" }} />
-                </ConsoleKey>
-
-                <LcdDisplay label="Credit" value={(user?.balance ?? 0).toFixed(2)} color="#7dd3fc" className="w-[270px]" />
-
-                <div className="flex items-center gap-3">
-                  <ConsoleKey tone="chrome" size={66} onClick={() => changeBet(-1)} disabled={betIndex === 0 || inFreeGames || autoplay} ariaLabel="Decrease bet">
-                    <MinusPlusIcon plus={false} />
-                  </ConsoleKey>
-                  <LcdDisplay label="Bet" value={betAmount.toFixed(2)} color="#fcd34d" className="w-[190px]" />
-                  <ConsoleKey
-                    tone="chrome"
-                    size={66}
-                    onClick={() => changeBet(1)}
-                    disabled={betIndex === betLevels.length - 1 || inFreeGames || autoplay}
-                    ariaLabel="Increase bet"
-                  >
-                    <MinusPlusIcon plus />
-                  </ConsoleKey>
-                </div>
-
-                <LcdDisplay label="Win" value={winAmount.toFixed(2)} color="#bef264" big className="min-w-[260px] flex-1" />
-
-                <div className="flex items-center gap-4">
-                  <ConsoleKey
-                    tone="cyan"
-                    size={92}
-                    on={fastSpin}
-                    ariaLabel={fastSpin ? "Fast spin on" : "Fast spin off"}
-                    onClick={() => {
-                      sound.resumeAudio();
-                      setFastSpin((v) => !v);
-                    }}
-                  >
-                    <div className="flex flex-col items-center leading-none text-white" style={{ textShadow: "0 2px 2px rgba(0,0,0,.45)" }}>
-                      <BoltIcon />
-                      <span className="mt-0.5 text-[17px] font-black tracking-wider">FAST</span>
-                    </div>
-                  </ConsoleKey>
-                  <ConsoleKey
-                    tone="violet"
-                    size={92}
-                    on={autoplay}
-                    disabled={inFreeGames}
-                    ariaLabel={autoplay ? "Stop autoplay" : "Start autoplay"}
-                    onClick={() => {
-                      sound.resumeAudio();
-                      setAutoplay((v) => !v);
-                    }}
-                  >
-                    <div className="flex flex-col items-center leading-none text-white" style={{ textShadow: "0 2px 2px rgba(0,0,0,.45)" }}>
-                      <AutoIcon spinning={autoplay} />
-                      <span className="mt-0.5 text-[17px] font-black tracking-wider">{autoplay ? "STOP" : "AUTO"}</span>
-                    </div>
-                  </ConsoleKey>
-                </div>
-
-                <div className="f7-spin-socket">
-                  <ConsoleKey tone="spin" size={156} depth={9} disabled={spinDisabled} ariaLabel="Spin" onClick={startManualSpin}>
-                    {spinning ? (
-                      <span className="f7-spin-icon">
-                        <AutoIcon spinning size={70} />
-                      </span>
-                    ) : (
-                      <span className="text-[46px] font-black italic tracking-wide text-white" style={{ textShadow: "0 3px 0 #9a3412, 0 5px 8px rgba(0,0,0,.5)" }}>
-                        {inFreeGames && !introUp ? "FREE" : "SPIN"}
-                      </span>
-                    )}
-                  </ConsoleKey>
-                </div>
-              </div>
-            </div>
-            <div className="f7-deck-front" />
-          </div>
+          {/* 3D control console (shared — see shared/SlotConsole). Raised above the FREE GAMES intro
+              while it's up so SPIN can start the round. */}
+          <SlotConsole
+            className={`absolute bottom-0 ${introUp ? "z-40" : "z-10"}`}
+            credit={user?.balance ?? 0}
+            bet={betAmount}
+            win={winAmount}
+            onBetDecrease={() => changeBet(-1)}
+            onBetIncrease={() => changeBet(1)}
+            betDecreaseDisabled={betIndex === 0 || inFreeGames || autoplay}
+            betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeGames || autoplay}
+            fast={{
+              on: fastSpin,
+              onToggle: () => {
+                sound.resumeAudio();
+                setFastSpin((v) => !v);
+              },
+            }}
+            auto={{
+              on: autoplay,
+              disabled: inFreeGames,
+              onToggle: () => {
+                sound.resumeAudio();
+                setAutoplay((v) => !v);
+              },
+            }}
+            spinning={spinning}
+            spinDisabled={spinDisabled}
+            spinLabel={inFreeGames && !introUp ? "FREE" : "SPIN"}
+            onSpin={startManualSpin}
+            menuOpen={showMenu}
+            onToggleMenu={() => setShowMenu((v) => !v)}
+          />
 
           {showMenu && (
             <GameMenu
@@ -665,186 +616,6 @@ export function Fruity777Game() {
         />
       )}
     </>
-  );
-}
-
-// ------------------------------------------------------------------------------------------
-// 3D console styling — kept as plain CSS (not Tailwind classes) since the layered bevel /
-// ledge / gloss shadows need CSS variables and pseudo-elements.
-// ------------------------------------------------------------------------------------------
-
-const CONSOLE_CSS = `
-.f7-console-wrap { perspective: 1400px; perspective-origin: 50% 0%; }
-.f7-deck {
-  position: relative;
-  height: 150px;
-  border-radius: 34px 34px 10px 10px;
-  transform: rotateX(14deg);
-  transform-origin: 50% 100%;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 35%),
-    repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 2px, rgba(0,0,0,0) 2px 5px),
-    linear-gradient(180deg, #3a2f52 0%, #241b38 45%, #140e22 100%);
-  border: 2px solid #0b0713;
-  box-shadow:
-    0 -14px 40px rgba(0,0,0,.55),
-    inset 0 3px 0 rgba(255,214,120,.55),
-    inset 0 -10px 18px rgba(0,0,0,.6),
-    inset 0 0 0 4px rgba(255,255,255,.03);
-}
-.f7-deck::before {
-  content: ""; position: absolute; left: 22px; right: 22px; top: 7px; height: 2px; border-radius: 2px;
-  background: linear-gradient(90deg, transparent, rgba(255,214,120,.8), transparent);
-  pointer-events: none;
-}
-.f7-deck-front {
-  height: 16px; margin: 0 6px;
-  border-radius: 0 0 14px 14px;
-  background: linear-gradient(180deg, #120c1d 0%, #07040c 100%);
-  box-shadow: inset 0 2px 0 rgba(255,255,255,.06), 0 6px 10px rgba(0,0,0,.7);
-}
-.f7-bezel {
-  position: relative; flex: none; border-radius: 9999px;
-  background: linear-gradient(150deg, #8d8a99 0%, #2a2733 45%, #121018 60%, #5d5a68 100%);
-  box-shadow: inset 0 3px 5px rgba(0,0,0,.85), inset 0 -1px 0 rgba(255,255,255,.25), 0 1px 0 rgba(255,255,255,.12);
-  transition: box-shadow .2s;
-}
-.f7-bezel[data-on="true"] {
-  box-shadow: inset 0 3px 5px rgba(0,0,0,.85), 0 0 0 2px var(--glow), 0 0 26px 4px var(--glow);
-}
-.f7-key {
-  position: absolute; border-radius: 9999px; display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(circle at 50% 28%, var(--hi) 0%, var(--mid) 48%, var(--lo) 100%);
-  box-shadow:
-    0 var(--depth) 0 var(--ledge),
-    0 calc(var(--depth) + 5px) 12px rgba(0,0,0,.7),
-    inset 0 3px 2px rgba(255,255,255,.6),
-    inset 0 -6px 10px rgba(0,0,0,.35);
-  transition: transform .07s ease-out, box-shadow .07s ease-out, filter .15s;
-  cursor: pointer;
-}
-.f7-key::after {
-  content: ""; position: absolute; left: 17%; right: 17%; top: 6%; height: 40%; border-radius: 50%;
-  background: linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,0));
-  pointer-events: none;
-}
-.f7-key > * { position: relative; z-index: 1; }
-.f7-key:hover:not(:disabled) { filter: brightness(1.08); }
-.f7-key:active:not(:disabled) {
-  transform: translateY(calc(var(--depth) - 1px));
-  box-shadow: 0 1px 0 var(--ledge), 0 3px 6px rgba(0,0,0,.7), inset 0 3px 2px rgba(255,255,255,.5), inset 0 -3px 8px rgba(0,0,0,.4);
-}
-.f7-key:disabled { filter: grayscale(.7) brightness(.6); cursor: not-allowed; }
-.f7-led {
-  position: absolute; top: -13px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 9999px;
-  background: #2a2633; box-shadow: inset 0 1px 2px rgba(0,0,0,.8);
-  transition: background .2s, box-shadow .2s;
-}
-.f7-bezel[data-on="true"] .f7-led { background: var(--led); box-shadow: 0 0 10px 2px var(--led), inset 0 -1px 2px rgba(0,0,0,.3); }
-.f7-spin-socket { margin-top: -54px; }
-.f7-lcd {
-  position: relative; border-radius: 14px; padding: 6px 18px 8px; overflow: hidden;
-  background: linear-gradient(180deg, #04050a 0%, #0d1220 100%);
-  border: 2px solid #000;
-  box-shadow: inset 0 5px 12px rgba(0,0,0,.95), inset 0 -1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(255,255,255,.14), 0 0 0 3px #1c1628;
-}
-.f7-lcd::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(170deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 40%);
-}
-@keyframes f7-rotate { to { transform: rotate(360deg); } }
-.f7-rotating { animation: f7-rotate 1.1s linear infinite; }
-.f7-spin-icon { display: flex; }
-@keyframes f7-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
-.f7-info-panel { animation: f7-pop .18s ease-out both; }
-`;
-
-type KeyTone = "chrome" | "blue" | "cyan" | "violet" | "spin";
-
-const TONES: Record<KeyTone, { hi: string; mid: string; lo: string; ledge: string; glow: string; led: string }> = {
-  chrome: { hi: "#ffffff", mid: "#d9d8e0", lo: "#8b8996", ledge: "#3a3844", glow: "rgba(255,255,255,.55)", led: "#f87171" },
-  blue: { hi: "#bfdbfe", mid: "#3b82f6", lo: "#1d3fa8", ledge: "#172554", glow: "rgba(59,130,246,.7)", led: "#60a5fa" },
-  cyan: { hi: "#cffafe", mid: "#06b6d4", lo: "#0e6a80", ledge: "#123c4a", glow: "rgba(34,211,238,.8)", led: "#67e8f9" },
-  violet: { hi: "#ede9fe", mid: "#8b5cf6", lo: "#5b21b6", ledge: "#2e1065", glow: "rgba(167,139,250,.8)", led: "#c4b5fd" },
-  spin: { hi: "#fff1b8", mid: "#f59e0b", lo: "#c2410c", ledge: "#6c2108", glow: "rgba(251,191,36,.8)", led: "#fde68a" },
-};
-
-function ConsoleKey({
-  tone,
-  size,
-  depth = 6,
-  on,
-  disabled = false,
-  ariaLabel,
-  onClick,
-  children,
-}: {
-  tone: KeyTone;
-  size: number;
-  depth?: number;
-  /** Toggle state — undefined for plain push buttons (no LED shown). */
-  on?: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  const t = TONES[tone];
-  const ring = Math.round(size * 0.075);
-  const vars = {
-    "--hi": t.hi,
-    "--mid": t.mid,
-    "--lo": t.lo,
-    "--ledge": t.ledge,
-    "--glow": t.glow,
-    "--led": t.led,
-    "--depth": `${depth}px`,
-  } as CSSProperties;
-  return (
-    <div
-      className="f7-bezel"
-      data-on={on ? "true" : "false"}
-      style={{ ...vars, width: size + ring * 2, height: size + ring * 2 + depth }}
-    >
-      {on !== undefined && <span className="f7-led" />}
-      <button
-        type="button"
-        className="f7-key"
-        onClick={onClick}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-pressed={on}
-        style={{ left: ring, top: ring, width: size, height: size }}
-      >
-        {children}
-      </button>
-    </div>
-  );
-}
-
-function LcdDisplay({
-  label,
-  value,
-  color,
-  big = false,
-  className = "",
-}: {
-  label: string;
-  value: string;
-  color: string;
-  big?: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={`f7-lcd flex flex-col items-center leading-tight ${className}`}>
-      <span className="text-[15px] font-bold uppercase tracking-[0.25em] text-white/55">{label}</span>
-      <span
-        className={`${big ? "text-[50px]" : "text-[34px]"} font-black tabular-nums leading-none`}
-        style={{ color, }}
-      >
-        {value}
-      </span>
-    </div>
   );
 }
 
@@ -1032,37 +803,4 @@ function InfoScreen({
   ];
 
   return <GameInfoPopup label="777 Fruity rules" theme={INFO_THEME} steps={steps} onClose={onClose} />;
-}
-
-
-// ------------------------------------------------------------------------------------------
-// Icons
-// ------------------------------------------------------------------------------------------
-
-function MinusPlusIcon({ plus }: { plus: boolean }) {
-  return (
-    <svg width="30" height="30" viewBox="0 0 24 24" stroke="#1f1b2b" strokeWidth="4" strokeLinecap="round">
-      <path d="M5 12h14" />
-      {plus && <path d="M12 5v14" />}
-    </svg>
-  );
-}
-
-function BoltIcon() {
-  return (
-    <svg width="34" height="34" viewBox="0 0 24 24">
-      <path d="M13.5 2 4.5 13.5h6L9.5 22l10-12.5h-6.2L13.5 2Z" fill="#fff" stroke="#0e4a5a" strokeWidth="1.2" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function AutoIcon({ spinning = false, size = 32 }: { spinning?: boolean; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className={spinning ? "f7-rotating" : undefined}>
-      <path d="M20 11a8 8 0 0 0-14.3-4.9" />
-      <path d="M4 4v4h4" />
-      <path d="M4 13a8 8 0 0 0 14.3 4.9" />
-      <path d="M20 20v-4h-4" />
-    </svg>
-  );
 }

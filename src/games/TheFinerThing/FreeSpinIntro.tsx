@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
 
-/** freespin-1.png / freespin-2.png are two frames of the same banner (only the coins shift) —
+/** freespin-1.webp / freespin-2.webp are two frames of the same banner (only the coins shift) —
  * flipped back and forth at this cadence for the whole time the banner is up. */
-const FRAME_SOURCES = ["/symbols/theFinerThing/freespin-1.png", "/symbols/theFinerThing/freespin-2.png"];
+const FRAME_SOURCES = ["/symbols/theFinerThing/freespin-1.webp", "/symbols/theFinerThing/freespin-2.webp"];
 const FRAME_MS = 220;
 const ZOOM_IN_S = 0.45;
 const ZOOM_OUT_S = 0.35;
