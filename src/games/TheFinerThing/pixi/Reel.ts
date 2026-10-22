@@ -1,4 +1,5 @@
 import { Container, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { TheFinerThingSymbol } from "../api";
 
 const FILLER_COUNT = 78;
@@ -84,7 +85,7 @@ export class Reel {
 
   /** Spins and lands exactly on `target` (server-predetermined). Continues from whatever is
    * currently displayed, scrolling top-to-bottom with an ease-out landing. */
-  spinTo(target: [TheFinerThingSymbol, TheFinerThingSymbol, TheFinerThingSymbol], duration: number, delay: number): Promise<void> {
+  spinTo(target: [TheFinerThingSymbol, TheFinerThingSymbol, TheFinerThingSymbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
     if (this.visibleCells.length === 0) {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
@@ -100,14 +101,17 @@ export class Reel {
       let rafId = 0;
       const timeoutId = window.setTimeout(() => {
         const start = performance.now();
+        const land = reelLanding(startY, finalY, onLand);
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = 1 - Math.pow(1 - t, 3);
           this.container.y = startY + (finalY - startY) * eased;
+          land(this.container.y);
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.container.y = finalY;
+            land(finalY);
             this.keepOnly(targetCells);
             resolve();
           }

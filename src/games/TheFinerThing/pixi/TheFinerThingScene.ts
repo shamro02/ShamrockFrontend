@@ -113,7 +113,7 @@ export class TheFinerThingScene {
     this.setAllPaylinesVisible(false);
     const speed = turbo ? 0.4 : 1;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(grid[i] as [TheFinerThingSymbol, TheFinerThingSymbol, TheFinerThingSymbol], (900 + i * 300) * speed, 0).then(() => onReelLand?.(i))
+      reel.spinTo(grid[i] as [TheFinerThingSymbol, TheFinerThingSymbol, TheFinerThingSymbol], (900 + i * 300) * speed, 0, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

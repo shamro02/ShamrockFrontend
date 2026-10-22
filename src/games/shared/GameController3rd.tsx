@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "./SoundSettings";
 import { COUNT_UP_MS, useCountUp } from "./useCountUp";
 
 /* ------------------------------------------------------------------ */
@@ -49,8 +50,10 @@ export interface GameController3rdProps {
   /** hold time that turns SPIN into AUTO (reference: 1000ms) */
   holdMs?: number;
   onInfo?: () => void;
+  /** Pass to show the Sound key — pressing it opens the shared sound settings popup (see
+   * SoundSettings.tsx), and its icon follows those settings. `muted` and the callback itself are no
+   * longer used; kept so existing callers still compile. Omit it to show the sound key dimmed. */
   muted?: boolean;
-  /** omit to show the sound key dimmed */
   onToggleMute?: () => void;
   className?: string;
 }
@@ -415,10 +418,12 @@ export default function GameController3rd({
   autoDisabled,
   holdMs = 1000,
   onInfo,
-  muted = false,
   onToggleMute,
   className = "",
 }: GameController3rdProps) {
+  const soundSettings = useSoundSettings();
+  const [soundOpen, setSoundOpen] = useState(false);
+  const soundSilent = isSilent(soundSettings);
   useFontReady();
   const p = useId().replace(/:/g, "");
   const gid = (n: string) => `gc3rd${p}${n}`;
@@ -535,7 +540,7 @@ export default function GameController3rd({
           <FitText box={[23, 13, 18, 30]} anchor="c" weight={700} fill={G}>?</FitText>
         </Key>
         <Key
-          label={muted ? "Unmute sound" : "Mute sound"}
+          label="Sound settings"
           x={20}
           y={85}
           w={64}
@@ -544,18 +549,20 @@ export default function GameController3rd({
           url={url}
           holdMs={holdMs}
           dim={!onToggleMute}
-          onUp={onToggleMute}
+          onUp={onToggleMute ? () => setSoundOpen(true) : undefined}
         >
           {/* speaker (drawn for a 76-wide face, scaled to this one) */}
           <g transform="scale(.842)">
             <path d="M20,26 H28 L40,16 V50 L28,40 H20 Z" fill={G} stroke={G} strokeWidth={2.5} strokeLinejoin="round" />
-            {muted ? (
+            {soundSilent ? (
               <path d="M46,26 L58,40 M58,26 L46,40" fill="none" stroke={G} strokeWidth={5} strokeLinecap="round" />
             ) : (
               <path d="M46,26 Q51,33 46,40 M52,20 Q61,33 52,46" fill="none" stroke={G} strokeWidth={4.5} strokeLinecap="round" />
             )}
           </g>
         </Key>
+
+        {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
 
         {/* − / + change the bet on touch (as the reference) */}
         <Key

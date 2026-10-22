@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { drawSoftRect } from "../../shared/pixi/softGlow";
 
 export const FILLER_COUNT = 18;
@@ -135,7 +136,7 @@ export class Reel<S extends string> {
    */
   /** `extraFiller` adds that many more symbols to scroll past — pair it with a proportionally
    * longer `duration` so the reel genuinely spins longer instead of just slowing down. */
-  spinTo(target: [S, S, S], duration: number, delay: number, halfStop = false, extraFiller = 0): Promise<void> {
+  spinTo(target: [S, S, S], duration: number, delay: number, halfStop = false, extraFiller = 0, onLand?: () => void): Promise<void> {
     this.stopWinGlow();
 
     const startY = this.container.y;
@@ -170,16 +171,19 @@ export class Reel<S extends string> {
       let rafId = 0;
       const timeoutId = window.setTimeout(() => {
         const start = performance.now();
+        const land = reelLanding(startY, finalY, onLand);
         const tick = (now: number) => {
           // Clamped to >=0 — see WinCelebration.tsx for why requestAnimationFrame's
           // timestamp can otherwise come in marginally before `start`.
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = easeOutBack(t);
           this.container.y = startY + (finalY - startY) * eased;
+          land(this.container.y);
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.container.y = finalY;
+            land(finalY);
             if (halfStop) {
               this.keepOnlyHalfStop(targetCells, lastFillerCell);
             } else {

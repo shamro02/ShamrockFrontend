@@ -13,12 +13,12 @@ import { crazy777Meta } from "./Crazy777/meta";
 import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
 // import { crystalCloverMeta } from "./CrystalClover/meta";
 import { fruity777Meta } from "./Fruity777/meta";
-// import { mega10xPayMeta } from "./Mega10XPay/meta";
+import { mega10xPayMeta } from "./Mega10XPay/meta";
 import { vegasHitsMeta } from "./VegasHits/meta";
 import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
 import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
-// import { topDollarMeta } from "./TopDollar/meta";
+import { topDollarMeta } from "./TopDollar/meta";
 // import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 // import { hexaKenoMeta } from "./HexaKeno/meta";
 // import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
@@ -139,15 +139,15 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./Fruity777/Fruity777Game").then((m) => ({ default: m.Fruity777Game }))
     ),
   },
-  // {
-  //   slug: mega10xPayMeta.slug,
-  //   name: mega10xPayMeta.name,
-  //   description: mega10xPayMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
-  //   ),
-  // },
+  {
+    slug: mega10xPayMeta.slug,
+    name: mega10xPayMeta.name,
+    description: mega10xPayMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
+    ),
+  },
   {
     slug: vegasHitsMeta.slug,
     name: vegasHitsMeta.name,
@@ -184,16 +184,16 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./RubberDuck/RubberDuckGame").then((m) => ({ default: m.RubberDuckGame }))
     ),
   },
-  // {
-  //   slug: topDollarMeta.slug,
-  //   name: topDollarMeta.name,
-  //   description: topDollarMeta.description,
-  //   category: "slots",
-  //   tag: "HOT",
-  //   component: lazy(() =>
-  //     import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
-  //   ),
-  // },
+  {
+    slug: topDollarMeta.slug,
+    name: topDollarMeta.name,
+    description: topDollarMeta.description,
+    category: "slots",
+    tag: "HOT",
+    component: lazy(() =>
+      import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
+    ),
+  },
   // {
   //   slug: gemsDeluxeMeta.slug,
   //   name: gemsDeluxeMeta.name,

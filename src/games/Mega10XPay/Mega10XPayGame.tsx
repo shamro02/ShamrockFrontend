@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { Mega10XPayScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/Mega10XPayScene";
+import { Mega10XPayScene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Mega10XPayScene";
 import { getMega10xPayConfig, spinRequest, logSpinResult, Mega10xPayConfigResponse, syncMega10xRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
+import { useBalanceCountUp, useCountUp } from "../shared/useCountUp";
 import * as sound from "../shared/sound/soundEngine";
 import { GameHomeButton } from "../shared/GameHomeButton";
 import { InfoScreen } from "./InfoScreen";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundSettings";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+/** A win at least this many times the bet gets the coin shower. */
+const COIN_SHOWER_MIN_X = 20;
 const BG_MUSIC_URL = "/Sound/what-s-next-nick-petrov-main-version-48836-02-22.mp3";
+/** Redraw cap while idle (fps) — every animation runs on its own requestAnimationFrame and only
+ * *changes* sprites; the ticker does the drawing, so capping it only lowers how often the GPU
+ * redraws, never an animation's timing. Lifted to the display's full rate while a spin is in flight. */
+const IDLE_MAX_FPS = 30;
 
 
 export function Mega10XPayGame() {
@@ -29,12 +37,16 @@ export function Mega10XPayGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<Mega10xPayConfigResponse | null>(null);
   const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
+  /** A win celebration (multiplier stamp / coin shower) is still animating. */
+  const [celebrating, setCelebrating] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
@@ -43,7 +55,9 @@ export function Mega10XPayGame() {
   // from `error` above, which is for in-game spin failures after the game has already loaded.
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
-  const [muted, setMuted] = useState(false);
+  // The Sound key opens the shared sound settings popup; its icon shows muted when nothing can be heard.
+  const [showSound, setShowSound] = useState(false);
+  const muted = isSilent(useSoundSettings());
   const [autoplay, setAutoplay] = useState(false);
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
@@ -86,6 +100,7 @@ export function Mega10XPayGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
       })
       .then(async () => {
@@ -94,6 +109,7 @@ export function Mega10XPayGame() {
           return;
         }
         appRef.current = app;
+        app.ticker.maxFPS = IDLE_MAX_FPS; // full speed only while spinning — see the effect below
         canvasHostRef.current.appendChild(app.canvas);
         try {
           const scene = await Mega10XPayScene.create(app);
@@ -142,12 +158,43 @@ export function Mega10XPayGame() {
     setInitRetryKey((k) => k + 1);
   }, []);
 
-  // Keeps the scene's own BET/WIN readouts (rendered inside bg.png's baked-in box, not the
-  // HTML control bar) in sync with the latest bet selection and spin result.
+  // Full frame rate while a spin is in flight; back to the idle cap once it settles. 0 = uncapped.
+  useEffect(() => {
+    const app = appRef.current;
+    if (app) app.ticker.maxFPS = spinning || celebrating ? 0 : IDLE_MAX_FPS;
+  }, [spinning, celebrating, ready]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size: it's CSS-scaled by
+  // fitScale, so a full-size backing buffer is mostly pixels the browser throws away.
+  // Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = fitResolution(fitScale) * RENDER_QUALITY;
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+      sceneRef.current?.setBackgroundResolution(resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
+
+  // WIN counts up to a new win, and BALANCE counts up alongside it over the same time — same
+  // timing as GameController2 (bigger wins count a little longer). The balance pill pulses
+  // while it's counting.
+  const balance = user?.balance ?? 0;
+  const countMs = Math.min(1800, 500 + winAmount * 60);
+  const shownWin = useCountUp(winAmount, countMs);
+  const shownBalance = useBalanceCountUp(balance, countMs);
+  const balanceCounting = shownBalance < balance;
+
+  // Keeps the scene's own BET/WIN readouts (rendered inside bg.webp's baked-in box, not the
+  // HTML control bar) in sync with the latest bet selection and the counting-up win.
   useEffect(() => {
     if (!ready || !sceneRef.current) return;
-    sceneRef.current.updateReadouts(betAmount, winAmount);
-  }, [ready, betAmount, winAmount]);
+    sceneRef.current.updateReadouts(betAmount, shownWin);
+  }, [ready, betAmount, shownWin]);
 
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
@@ -182,8 +229,30 @@ export function Mega10XPayGame() {
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
       sound.startReelSpinLoop();
-      await sceneRef.current.spin(result.reels, result.winAmount > 0, () => sound.playReelStop());
+      await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop());
       sound.stopReelSpinLoop();
+
+      const scene = sceneRef.current;
+      if (!scene) return;
+      const celebrations: Promise<void>[] = [];
+      if (result.winAmount > 0) {
+        // Only the symbols that make the win glow (a cherry win doesn't light the BAR beside it).
+        scene.setWinGlow(true, result.winningReels);
+        winGlowActiveRef.current = true;
+        winGlowStartRef.current = Date.now();
+        // 10X / 3X multiplied this win: slam the multiplier first, WIN counts up as it lands.
+        if (result.wildMultiplier > 1) {
+          const stamp = scene.playMultiplierStamp(result.wildMultiplier);
+          celebrations.push(stamp.done);
+          setCelebrating(true);
+          await stamp.landed;
+        }
+        if (result.winAmount >= betAmount * COIN_SHOWER_MIN_X) {
+          celebrations.push(scene.playCoinShower(25 + result.winAmount / betAmount / 2));
+          setCelebrating(true);
+        }
+      }
+      if (celebrations.length) void Promise.all(celebrations).then(() => setCelebrating(false));
 
       setWinAmount(result.winAmount);
       setBalance(result.balance);
@@ -196,12 +265,6 @@ export function Mega10XPayGame() {
         reelSymbols: result.reels,
         balanceAfter: result.balance,
       }).catch(() => {});
-
-      if (result.winAmount > 0) {
-        sceneRef.current.setWinGlow(true);
-        winGlowActiveRef.current = true;
-        winGlowStartRef.current = Date.now();
-      }
 
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
@@ -253,13 +316,19 @@ export function Mega10XPayGame() {
           <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
             <GameHomeButton size={56} />
             <div className="flex items-center gap-2">
-              <Bevel3DButton onClick={() => { sound.resumeAudio(); setMuted(sound.toggleMuted()); }} active={muted} ariaLabel={muted ? "Unmute" : "Mute"} size={36}>
+              <Bevel3DButton onClick={() => { sound.resumeAudio(); setShowSound(true); }} active={showSound} ariaLabel="Sound settings" size={36}>
                 <SoundIcon muted={muted} />
               </Bevel3DButton>
-              <div className="flex items-center gap-2 rounded-full bg-slate-900/90 px-3 py-1.5 shadow-[inset_0_1px_2px_rgba(255,255,255,0.1),0_2px_4px_rgba(0,0,0,0.6)]">
+              <div
+                className={`flex items-center gap-2 rounded-full bg-slate-900/90 px-3 py-1.5 transition-shadow duration-200 ${
+                  balanceCounting
+                    ? "origin-center animate-gc2-winpop shadow-[0_0_14px_rgba(251,191,36,0.75),0_2px_4px_rgba(0,0,0,0.6)]"
+                    : "shadow-[inset_0_1px_2px_rgba(255,255,255,0.1),0_2px_4px_rgba(0,0,0,0.6)]"
+                }`}
+              >
                 <CoinIcon />
                 <span className="min-w-[70px] text-right font-mono text-lg font-bold text-amber-300">
-                  {(user?.balance ?? 0).toFixed(2)}
+                  {shownBalance.toFixed(2)}
                 </span>
               </div>
             </div>
@@ -342,6 +411,7 @@ export function Mega10XPayGame() {
       </div>
 
       {showInfo && config && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
+      {showSound && <SoundSettingsPopup onClose={() => setShowSound(false)} />}
 
       {showLoadingScreen && (
         <LoadingScreen

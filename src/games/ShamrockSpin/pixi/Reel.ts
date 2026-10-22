@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { SlotSymbol } from "../api";
 
 const FILLER_COUNT = 12;
@@ -128,7 +129,7 @@ export class Reel {
    * One smooth ease-out run straight to the resting position — no overshoot, no bounce-back,
    * no movement of any kind once it reaches `finalY`. It stops exactly where it lands.
    */
-  spinTo(target: [SlotSymbol, SlotSymbol, SlotSymbol], duration: number, delay: number): Promise<void> {
+  spinTo(target: [SlotSymbol, SlotSymbol, SlotSymbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
     this.stopWinGlow();
     if (this.visibleCells.length === 0) {
       // Nothing on screen yet (first render) — seed with a static frame to continue from.
@@ -152,16 +153,19 @@ export class Reel {
       let rafId = 0;
       const timeoutId = window.setTimeout(() => {
         const start = performance.now();
+        const land = reelLanding(startY, finalY, onLand);
         const tick = (now: number) => {
           // Clamped to >=0 — see WinCelebration.tsx for why requestAnimationFrame's
           // timestamp can otherwise come in marginally before `start`.
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = 1 - Math.pow(1 - t, 3);
           this.container.y = startY + (finalY - startY) * eased;
+          land(this.container.y);
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.container.y = finalY;
+            land(finalY);
             this.keepOnly(targetCells);
             resolve();
           }

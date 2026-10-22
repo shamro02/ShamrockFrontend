@@ -24,12 +24,12 @@ const THEME: InfoTheme = {
 
 /** Raw art has a baked-in white card, so it's always shown on a white tile. */
 const SYMBOL_IMAGES: Record<TopDollarSymbol, string> = {
-  SEVEN: "/symbols/dollarGame/7.png",
-  TRIPLE_BAR: "/symbols/dollarGame/TripleBar.png",
-  DOUBLE_BAR: "/symbols/dollarGame/doubleBar.png",
-  SINGLE_BAR: "/symbols/dollarGame/singleBar.png",
-  DIAMOND: "/symbols/dollarGame/daimond.png",
-  DOLLAR: "/symbols/dollarGame/dollar.png",
+  SEVEN: "/symbols/dollarGame/7.webp",
+  TRIPLE_BAR: "/symbols/dollarGame/TripleBar.webp",
+  DOUBLE_BAR: "/symbols/dollarGame/doubleBar.webp",
+  SINGLE_BAR: "/symbols/dollarGame/singleBar.webp",
+  DIAMOND: "/symbols/dollarGame/daimond.webp",
+  DOLLAR: "/symbols/dollarGame/dollar.webp",
 };
 
 const LINE_ROWS: { key: TierKey; name: string; icons: TopDollarSymbol[] }[] = [

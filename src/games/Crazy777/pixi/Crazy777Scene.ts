@@ -355,7 +355,7 @@ export class Crazy777Scene {
   ): Promise<void> {
     const speed = turbo ? 0.4 : 1;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], (900 + i * 350) * speed, 0, i === emptyReelIndex).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], (900 + i * 350) * speed, 0, i === emptyReelIndex, 0, () => onReelLand?.(i))
     );
     if (isRespin) {
       await Promise.all(spins);
@@ -366,8 +366,7 @@ export class Crazy777Scene {
     // Same scroll speed for the extra time: proportionally more symbols to scroll past.
     const extraFiller = suspense ? Math.round((FILLER_COUNT * SUSPENSE_EXTRA_MS) / baseMs) : 0;
     const specialSpin = this.specialReel
-      .spinTo(specialResult, (baseMs + extraMs) * speed, 0, specialIsHalfStop, extraFiller)
-      .then(() => onReelLand?.(REEL_COUNT));
+      .spinTo(specialResult, (baseMs + extraMs) * speed, 0, specialIsHalfStop, extraFiller, () => onReelLand?.(REEL_COUNT));
     // The same background glow a reel-4 hit gets, while it keeps everyone waiting.
     if (suspense) void spins[REEL_COUNT - 1].then(() => this.startSpecialAreaGlow());
     await Promise.all([...spins, specialSpin]);

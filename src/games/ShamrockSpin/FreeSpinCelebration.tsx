@@ -6,6 +6,8 @@ interface FreeSpinCelebrationProps {
   onDismiss: () => void;
   /** Set true when the player presses the control bar's SPIN button — plays the same exit as a tap on the banner. */
   startRequested?: boolean;
+  /** Called the moment the player starts the round by tapping the banner (before its exit animation). */
+  onStart?: () => void;
   /** What's being awarded, singular / plural (default "FREE SPIN" / "FREE SPINS"). */
   unit?: { one: string; many: string };
   /** The banner's theme colours (default: Shamrock Spin's greens). The gold lettering stays. */
@@ -49,6 +51,7 @@ export function FreeSpinCelebration({
   count,
   onDismiss,
   startRequested = false,
+  onStart,
   unit = DEFAULT_UNIT,
   palette = SHAMROCK_PALETTE,
 }: FreeSpinCelebrationProps) {
@@ -68,6 +71,7 @@ export function FreeSpinCelebration({
   function handleStart() {
     if (!dismissing) {
       setDismissing(true);
+      onStart?.();
     }
   }
 

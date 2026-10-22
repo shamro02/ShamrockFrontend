@@ -268,7 +268,8 @@ export function Crazy777Game() {
           result.specialReel,
           result.emptyReelIndex,
           result.specialIsHalfStop,
-          () => sound.playReelStop(),
+          // 3 line reels, plus the special reel on a paid spin (a respin doesn't spin it).
+          sound.reelStopSounds(isRespin ? 3 : 4),
           turbo,
           isRespin,
           // Reels 1-3 won → reel 4 spins on a little longer, glowing, for suspense.

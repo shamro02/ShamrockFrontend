@@ -163,12 +163,11 @@ export class RubberDuckScene {
           }, startAt)
         );
       }
-      return reel.spinTo(reels[i], duration, 0, extraFiller, boost).then(() => {
+      return reel.spinTo(reels[i], duration, 0, extraFiller, boost, () => onReelLand?.(i)).then(() => {
         if (suspense[i]) {
           this.stopSuspenseFrame(i);
           stopSounds.get(i)?.();
         }
-        onReelLand?.(i);
       });
     });
     await Promise.all(spins);

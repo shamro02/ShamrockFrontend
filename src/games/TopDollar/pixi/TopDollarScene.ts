@@ -1,7 +1,6 @@
 import { Application, BlurFilter, Container, FillGradient, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { ReelResult } from "../api";
-import { loadSymbolTextures, loadBottomScreenImage, loadTopScreenImage, loadNoteBundleTexture } from "./symbols";
-import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
+import { loadSymbolTextures, loadNoteBundleTexture, preloadBackgrounds } from "./symbols";
 import { Reel, SYMBOL_ICON_SCALE, SYMBOL_PADDING, WIN_PULSE_PEAK } from "./Reel";
 
 const REEL_COUNT = 3;
@@ -12,6 +11,29 @@ const COLUMN_GAP = 30;
 // Buffalo 777 uses for its own background art.
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
+
+/** A region of the 1920x1080 design screen, in design px. */
+export interface ViewRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The canvas only ever covers what Pixi actually draws on the screen being shown — the
+ * background art is two plain <img>s behind it (see TopDollarGame), and a smaller canvas means
+ * proportionally smaller GPU drawing buffers. The scene keeps laying out in full design
+ * coordinates; its root is just shifted by -left/-top (see setView).
+ *  - BASE: the reel window, payline and BET/WIN readouts (bottom screen);
+ *  - BONUS: the 10 note bundles at their biggest — wobble scale, rotation, glow pad + blur
+ *    padding (top screen);
+ *  - SCROLL: full height while the camera moves between the two, so nothing gets cut off at the
+ *    canvas edge mid-scroll (only for the 2s of each scroll). */
+const BASE_VIEW: ViewRect = { left: 354, top: 77, width: 1202, height: 560 };
+const BONUS_VIEW: ViewRect = { left: 260, top: 126, width: 1400, height: 838 };
+const SCROLL_VIEW: ViewRect = { left: 260, top: 0, width: 1400, height: CANVAS_HEIGHT };
+/** The scene starts on the top screen (see the intro in TopDollarGame) — init the app at this. */
+export const INITIAL_VIEW = BONUS_VIEW;
 
 // Fractional position of the reel window within bottomScreen.png (the 3 white glass panes) —
 // first-pass estimate from the art; tune by eye as needed.
@@ -152,8 +174,8 @@ export class TopDollarScene {
   private reels: Reel[] = [];
   /** Scrolls between showing the bottom screen (y = -CANVAS_HEIGHT) and the top screen
    * (y = 0) — both screens are full canvas-height containers stacked vertically inside this,
-   * and the app's own canvas (fixed at CANVAS_WIDTH x CANVAS_HEIGHT) naturally clips whichever
-   * one isn't currently in view, no mask needed. */
+   * and the canvas (never taller than the 1080 design screen — see setView) naturally clips
+   * whichever one isn't currently in view, no mask needed. */
   private camera: Container;
   private bundleTexts: Text[] = [];
   /** The whole note+patch+text group per bundle spot, in BUNDLE_SPOTS order — animated as one
@@ -172,31 +194,27 @@ export class TopDollarScene {
   private activeWobbleCancels: Map<number, () => void> = new Map();
   private betValueText!: Text;
   private winValueText!: Text;
-  /** Both background screens keep their decoded image so setBackgroundResolution can rebuild
-   * their textures at the canvas's current backing resolution. */
-  private backgrounds: { sprite: Sprite; image: HTMLImageElement; scale: number }[];
+  /** Holds the camera, shifted by -view.left/-view.top so design coordinates land in the
+   * cropped canvas (see setView). */
+  private root: Container;
+  private view: ViewRect = INITIAL_VIEW;
+  /** Called with camera.y on every scroll frame, so TopDollarGame can move the HTML background
+   * art with it (in the same frame as the canvas render — the scroll runs on app.ticker). */
+  onCameraMove: ((y: number) => void) | null = null;
 
   private constructor(
-    app: Application,
-    bottomImage: HTMLImageElement,
-    topImage: HTMLImageElement,
+    private app: Application,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
     noteTexture: Texture
   ) {
+    this.root = new Container();
+    app.stage.addChild(this.root);
     this.camera = new Container();
-    app.stage.addChild(this.camera);
-
-    const bottomBg = new Sprite(Texture.EMPTY);
-    const topBg = new Sprite(Texture.EMPTY);
-    this.backgrounds = [
-      { sprite: bottomBg, image: bottomImage, scale: 0 },
-      { sprite: topBg, image: topImage, scale: 0 },
-    ];
-    this.setBackgroundResolution(app.renderer.resolution);
+    this.root.addChild(this.camera);
+    this.setView(INITIAL_VIEW);
 
     const bottomScreen = new Container();
     bottomScreen.y = CANVAS_HEIGHT;
-    bottomScreen.addChild(bottomBg);
 
     const windowLeft = WINDOW_LEFT_FRAC * CANVAS_WIDTH;
     const windowTop = WINDOW_TOP_FRAC * CANVAS_HEIGHT;
@@ -228,7 +246,6 @@ export class TopDollarScene {
 
     const topScreen = new Container();
     topScreen.y = 0;
-    topScreen.addChild(topBg);
 
     this.buildBonusBundles(topScreen, noteTexture);
 
@@ -591,20 +608,24 @@ export class TopDollarScene {
     }
   }
 
-  /** (Re)builds both background textures at the canvas's backing resolution — at a backing
-   * resolution below the art's own size, a full-size texture is mostly wasted GPU memory. Call
-   * after changing the renderer's resolution. */
-  setBackgroundResolution(resolution: number): void {
-    for (const bg of this.backgrounds) {
-      const scale = Math.min(1, (resolution * CANVAS_WIDTH) / bg.image.naturalWidth);
-      if (Math.abs(scale - bg.scale) < 0.01) continue;
-      bg.scale = scale;
-      const old = bg.sprite.texture;
-      bg.sprite.texture = makeScaledTexture(bg.image, scale);
-      bg.sprite.width = CANVAS_WIDTH;
-      bg.sprite.height = CANVAS_HEIGHT;
-      if (old && old !== Texture.EMPTY) old.destroy(true);
+  /** Crops the canvas to `rect` of the design screen: resizes its drawing buffers, pins it there
+   * (CSS, inside TopDollarGame's 1920x1080 host) and shifts the scene to match. Renders at once,
+   * so the freshly cleared buffer is never shown blank. */
+  private setView(rect: ViewRect): void {
+    this.view = rect;
+    const renderer = this.app.renderer;
+    if (renderer.width !== rect.width || renderer.height !== rect.height) {
+      renderer.resize(rect.width, rect.height, renderer.resolution);
     }
+    this.root.position.set(-rect.left, -rect.top);
+    Object.assign(this.app.canvas.style, { position: "absolute", left: `${rect.left}px`, top: `${rect.top}px` });
+    this.app.render();
+  }
+
+  /** Changes the canvas's backing resolution (keeping its current view). */
+  setResolution(resolution: number): void {
+    this.app.renderer.resize(this.view.width, this.view.height, resolution);
+    this.app.render();
   }
 
   static async create(app: Application): Promise<TopDollarScene> {
@@ -613,16 +634,15 @@ export class TopDollarScene {
     // win-highlight pulse peak.
     const symbolFit = Math.min(CELL_WIDTH - SYMBOL_PADDING * 2, CELL_HEIGHT - SYMBOL_PADDING * 2);
     const symbolDrawnPx = symbolFit * SYMBOL_ICON_SCALE * WIN_PULSE_PEAK;
-    const [bottomImage, topImage, textures, noteTexture] = await Promise.all([
-      loadBottomScreenImage(),
-      loadTopScreenImage(),
+    const [, textures, noteTexture] = await Promise.all([
+      preloadBackgrounds(),
       loadSymbolTextures(artScale(symbolDrawnPx, SYMBOL_ART_SIZE, resolution)),
       loadNoteBundleTexture(artScale(NOTE_WIDTH * BUNDLE_MAX_SCALE, NOTE_ART_WIDTH, resolution)),
       // Make sure Digital-7 is actually loaded before the BET/WIN Text objects are created —
       // otherwise the first paint can briefly fall back to the default font.
       document.fonts.load(`${READOUT_FONT_SIZE}px Digital-7`),
     ]);
-    return new TopDollarScene(app, bottomImage, topImage, textures, noteTexture);
+    return new TopDollarScene(app, textures, noteTexture);
   }
 
   /** Spins all 3 reels and lands on the given result. Resolves once every reel has stopped.
@@ -634,7 +654,7 @@ export class TopDollarScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i].symbols, 900 + i * 350, i === emptyReelIndex).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i].symbols, 900 + i * 350, i === emptyReelIndex, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }
@@ -653,26 +673,38 @@ export class TopDollarScene {
     this.reels.forEach((reel) => reel.stopWinHighlight());
   }
 
+  private setCameraY(y: number): void {
+    this.camera.y = y;
+    this.onCameraMove?.(y);
+  }
+
+  /** Runs on app.ticker (not a separate rAF) so each frame's camera move, the HTML background's
+   * matching move (onCameraMove) and the canvas render all land in the same frame — otherwise
+   * the reels/bundles could lag the background art by a frame mid-scroll. */
   private animateCameraTo(targetY: number, duration: number): Promise<void> {
     this.scrollFrameCancel?.();
     const startY = this.camera.y;
+    this.setView(SCROLL_VIEW);
     return new Promise((resolve) => {
       const start = performance.now();
-      let rafId = 0;
-      const tick = (now: number) => {
-        const t = Math.min(Math.max((now - start) / duration, 0), 1);
+      const ticker = this.app.ticker;
+      const stop = () => {
+        ticker.remove(tick);
+        this.scrollFrameCancel = null;
+      };
+      const tick = () => {
+        const t = Math.min(Math.max((performance.now() - start) / duration, 0), 1);
         const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-        this.camera.y = startY + (targetY - startY) * eased;
-        if (t < 1) {
-          rafId = requestAnimationFrame(tick);
-        } else {
-          this.camera.y = targetY;
-          this.scrollFrameCancel = null;
+        this.setCameraY(startY + (targetY - startY) * eased);
+        if (t >= 1) {
+          stop();
+          this.setCameraY(targetY);
+          this.setView(targetY === 0 ? BONUS_VIEW : BASE_VIEW);
           resolve();
         }
       };
-      rafId = requestAnimationFrame(tick);
-      this.scrollFrameCancel = () => cancelAnimationFrame(rafId);
+      ticker.add(tick);
+      this.scrollFrameCancel = stop;
     });
   }
 

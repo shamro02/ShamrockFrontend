@@ -30,25 +30,27 @@ const TIER_LABELS: Record<TierKey, string> = {
   any3SevenSevenBar: "Any 3 (7 / 7-BAR mixed)",
   threeX: "3x 3X PAY",
   tenX: "3x 10X PAY",
+  anyWild: "10X / 3X on the line (pay × its multiplier)",
 };
 
 /** Reel symbol art (as in games/Mega10XPay/pixi/symbols.ts) for each outcome. */
 const MX = (f: string) => `/symbols/mega10x/${f}`;
 const TIER_IMAGES: Record<TierKey, string[]> = {
   loss: [],
-  oneCherry: [MX("cherry.png")],
-  twoCherry: [MX("cherry.png"), MX("cherry.png")],
-  cherry: [MX("cherry.png"), MX("cherry.png"), MX("cherry.png")],
-  singleBar: [MX("singleBar.png")],
-  doubleBar: [MX("doubleBar.png")],
-  tripleBar: [MX("TripleBar.png")],
-  sevenBar: [MX("7Bar.png")],
-  seven: [MX("7.png")],
-  any3BarFamilyMix: [MX("singleBar.png"), MX("doubleBar.png"), MX("TripleBar.png")],
-  any3SingleBarSevenBar: [MX("singleBar.png"), MX("7Bar.png")],
-  any3SevenSevenBar: [MX("7.png"), MX("7Bar.png")],
-  threeX: [MX("3x.png")],
-  tenX: [MX("10x.png")],
+  oneCherry: [MX("cherry.webp")],
+  twoCherry: [MX("cherry.webp"), MX("cherry.webp")],
+  cherry: [MX("cherry.webp"), MX("cherry.webp"), MX("cherry.webp")],
+  singleBar: [MX("singleBar.webp")],
+  doubleBar: [MX("doubleBar.webp")],
+  tripleBar: [MX("TripleBar.webp")],
+  sevenBar: [MX("7Bar.webp")],
+  seven: [MX("7.webp")],
+  any3BarFamilyMix: [MX("singleBar.webp"), MX("doubleBar.webp"), MX("TripleBar.webp")],
+  any3SingleBarSevenBar: [MX("singleBar.webp"), MX("7Bar.webp")],
+  any3SevenSevenBar: [MX("7.webp"), MX("7Bar.webp")],
+  threeX: [MX("3x.webp")],
+  tenX: [MX("10x.webp")],
+  anyWild: [MX("10x.webp"), MX("3x.webp")],
 };
 
 function inputClass(invalid = false): string {

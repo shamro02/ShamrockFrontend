@@ -468,7 +468,7 @@ export function TheFinerThingGame() {
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
-        await sceneRef.current.spin(result.grid, false, () => sound.playReelStop());
+        await sceneRef.current.spin(result.grid, false, sound.reelStopSounds(5));
         sound.stopReelSpinLoop();
         if (result.freeSpinsAwarded) sound.playFreeSpinsJingle();
         else if (result.winAmount > 0) sound.playWinChime();

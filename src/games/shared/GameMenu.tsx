@@ -1,7 +1,8 @@
-import { CSSProperties, ReactNode } from "react";
+import { CSSProperties, ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { House, Info, Volume2, VolumeX } from "lucide-react";
 import { GAME_EXIT_PATH } from "./gameExit";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "./SoundSettings";
 
 /** Colours for one game's menu, so it matches that game's own art. */
 export interface GameMenuTheme {
@@ -43,6 +44,8 @@ export const FRUITY_MENU_THEME: GameMenuTheme = {
 
 interface GameMenuProps {
   theme: GameMenuTheme;
+  /** No longer used — the sound button opens the shared sound settings popup (see
+   * SoundSettings.tsx) and its icon follows those settings. Kept so existing callers still compile. */
   muted: boolean;
   onToggleSound: () => void;
   onInfo: () => void;
@@ -51,11 +54,14 @@ interface GameMenuProps {
   style: CSSProperties;
 }
 
-/** Pop-up menu opened from a game's menu button: Home, sound on/off and game info, stacked in a
+/** Pop-up menu opened from a game's menu button: Home, sound settings and game info, stacked in a
  * tall pill. Tapping anywhere outside it closes it. Render it inside the game's scaled card. */
-export function GameMenu({ theme, muted, onToggleSound, onInfo, onClose, style }: GameMenuProps) {
+export function GameMenu({ theme, onInfo, onClose, style }: GameMenuProps) {
+  const muted = isSilent(useSoundSettings());
+  const [soundOpen, setSoundOpen] = useState(false);
   return (
     <>
+      {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
       <div className="absolute inset-0 z-20" onClick={onClose} aria-hidden />
       <div
         className="absolute z-30 flex flex-col items-center gap-5 rounded-full border-[3px] px-3 py-5"
@@ -77,7 +83,7 @@ export function GameMenu({ theme, muted, onToggleSound, onInfo, onClose, style }
           </MenuFace>
         </Link>
 
-        <button type="button" onClick={onToggleSound} aria-label={muted ? "Sound on" : "Sound off"} role="menuitem">
+        <button type="button" onClick={() => setSoundOpen(true)} aria-label="Sound settings" role="menuitem">
           <MenuFace theme={theme} face={theme.faces.sound} dimmed={muted}>
             {muted ? <VolumeX size={34} strokeWidth={2.6} /> : <Volume2 size={34} strokeWidth={2.6} />}
           </MenuFace>

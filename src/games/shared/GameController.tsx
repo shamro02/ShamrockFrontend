@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "./SoundSettings";
 import { useBalanceCountUp } from "./useCountUp";
 
 /**
@@ -69,7 +70,9 @@ export interface GameControllerProps {
   /** True when the bet is already at the top level — MAX BET then shows as active (bright) and can't
    * be pressed again; below max it shows as inactive (dim) and can be pressed. */
   maxBetDisabled?: boolean;
-  /** Sound state + toggle for the Sound key stacked under Info. Omit onToggleMute to show Info alone. */
+  /** Pass to show the Sound key — pressing it opens the shared sound settings popup (see
+   * SoundSettings.tsx), and its icon follows those settings. `muted` and the callback itself are no
+   * longer used; kept so existing callers still compile. */
   muted?: boolean;
   onToggleMute?: () => void;
   className?: string;
@@ -162,10 +165,11 @@ function InfoButton({ onClick }: { onClick?: () => void }) {
   );
 }
 
-/** Sound on/off — same square key as Info: speaker with waves when on, speaker with an ✕ when muted. */
+/** Sound key (opens the sound settings popup) — same square key as Info: speaker with waves when
+ * on, speaker with an ✕ when nothing can be heard. */
 function SoundButton({ muted, onToggle }: { muted: boolean; onToggle?: () => void }) {
   return (
-    <SquareKey ariaLabel={muted ? "Unmute" : "Mute"} ariaPressed={muted} onClick={onToggle}>
+    <SquareKey ariaLabel="Sound settings" onClick={onToggle}>
       <svg viewBox="0 0 48 48" className="relative h-[34px] w-[34px] group-hover:brightness-110" aria-hidden>
         <defs>
           <linearGradient id="gcSoundGrad" x1="0" y1="0" x2="0" y2="1">
@@ -707,10 +711,12 @@ export default function GameController({
   onInfo,
   onMaxBet,
   maxBetDisabled,
-  muted = false,
   onToggleMute,
   className = "",
 }: GameControllerProps) {
+  const soundSettings = useSoundSettings();
+  const [soundOpen, setSoundOpen] = useState(false);
+
   /* ---------- responsive scaling ---------- */
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -768,10 +774,11 @@ export default function GameController({
     <div ref={wrapRef} className={`relative w-full select-none ${className}`} style={{ height: DESIGN_H * scale }}>
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: DESIGN_W, height: DESIGN_H, transform: `scale(${scale})` }}>
         <BarBackground />
+        {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
 
         <div className="absolute flex flex-col gap-[12px]" style={{ left: 78, top: BAR_TOP + 14 }}>
           <InfoButton onClick={onInfo} />
-          {onToggleMute && <SoundButton muted={muted} onToggle={onToggleMute} />}
+          {onToggleMute && <SoundButton muted={isSilent(soundSettings)} onToggle={() => setSoundOpen(true)} />}
         </div>
         <div className="absolute" style={{ left: 194, top: BAR_TOP + 14 }}>
           <StepButton kind="minus" disabled={spinDisabled || betDecreaseDisabled} spinning={darkRing} onClick={onBetDecrease} />

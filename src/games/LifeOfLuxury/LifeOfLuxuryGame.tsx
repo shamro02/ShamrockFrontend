@@ -487,7 +487,7 @@ export function LifeOfLuxuryGame() {
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
-        await sceneRef.current.spin(result.grid, fast, () => sound.playReelStop());
+        await sceneRef.current.spin(result.grid, fast, sound.reelStopSounds(5));
         sound.stopReelSpinLoop();
         if (result.freeSpinsAwarded) sound.playFreeSpinsJingle();
         else if (result.winAmount > 0) sound.playWinChime();

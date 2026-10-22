@@ -202,7 +202,7 @@ export function ShamrockSpinGame() {
         const result = await spinRequest(stake, freeSpin, balanceBefore, guaranteeShortfallX);
         spinResolved = true;
         sound.startReelSpinLoop();
-        await sceneRef.current.spin(result.reels, () => sound.playReelStop());
+        await sceneRef.current.spin(result.reels, sound.reelStopSounds(3));
         sound.stopReelSpinLoop();
         // A base spin that triggers free spins starts the round total with its own win — held,
         // like every free-spin win, until the round's card is tapped away.
@@ -274,6 +274,14 @@ export function ShamrockSpinGame() {
     return () => window.clearTimeout(id);
   }, [inFreeSpins, spinning, ready, freeSpinCelebration, showInfo, runSpin, freeSpinsRemaining]);
 
+  // Free spins just won: an alarm loops (after the award jingle) for as long as the banner waits
+  // for the player — it stops the moment they start the round (SPIN, or tapping the banner).
+  const alarmWaiting = freeSpinCelebration !== null && !freeSpinStartRequested;
+  useEffect(() => {
+    if (!alarmWaiting) return;
+    return sound.startFreeSpinAlarm(700);
+  }, [alarmWaiting]);
+
   // Green reel-background overlay for the whole free-spin bonus round — on the instant free
   // spins are awarded (freeSpinsRemaining becomes > 0), off when the round ends.
   useEffect(() => {
@@ -291,6 +299,8 @@ export function ShamrockSpinGame() {
     pendingCreditRef.current = total;
     setWinAmount(total);
     setFreeSpinsDoneWon(total);
+    // The "Free Spins Complete" card's own fanfare, as it appears.
+    sound.playFreeSpinsWin();
     // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
     setAutoplay(false);
     freeSpinsTotalAwardedRef.current = 0;
@@ -358,7 +368,7 @@ export function ShamrockSpinGame() {
           </div>
         )}
         {/* Free-spin counter, sitting inside the top panel of bg_freespin.webp (its inner box is
-            x 250–1049, y 57–181 on the 1300×929 canvas — centred, like the canvas itself). */}
+            799×124 at y 57, horizontally centred on the canvas, like the machine art). */}
         {inFreeSpins && !freeSpinCelebration && (
           <div
             className="pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 items-center justify-center gap-8 whitespace-nowrap"
@@ -505,6 +515,7 @@ export function ShamrockSpinGame() {
         <FreeSpinCelebration
           count={freeSpinCelebration.count}
           startRequested={freeSpinStartRequested}
+          onStart={() => setFreeSpinStartRequested(true)}
           onDismiss={() => {
             setFreeSpinCelebration(null);
             setFreeSpinStartRequested(false);
@@ -539,6 +550,8 @@ export function ShamrockSpinGame() {
             }
             runSpin(false);
           }}
+          // free spins just won: the key reads START while the banner waits for the player
+          spinLabel={freeSpinCelebration ? "START" : undefined}
           // ShamrockSpin's reels can't be cut short once a spin starts
           allowQuickStop={false}
           auto={autoplay}

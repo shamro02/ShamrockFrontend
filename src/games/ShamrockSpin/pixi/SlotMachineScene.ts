@@ -12,14 +12,18 @@ const VISIBLE_ROWS = 3;
 const SPIN_DURATION_MS = 900;
 const REEL_STOP_STAGGER_MS = 300;
 
-const BG_ASPECT = 1484 / 1060;
+/** bg.webp is 1920x1060: the original 1484x1060 machine art centred, with 218px of scenery
+ * added on each side. The canvas keeps the machine's old 929px height and widens to match. */
+const BG_ASPECT = 1920 / 1060;
 
-export const CANVAS_WIDTH = 1300;
-export const CANVAS_HEIGHT = Math.round(CANVAS_WIDTH / BG_ASPECT); // 929
+export const CANVAS_HEIGHT = 929;
+export const CANVAS_WIDTH = Math.round(CANVAS_HEIGHT * BG_ASPECT); // 1683
+/** Where the machine (formerly the whole 1300px-wide canvas) starts horizontally. */
+export const MACHINE_OFFSET_X = Math.round((218 * CANVAS_HEIGHT) / 1060); // 191
 
 /**
- * Pixel-perfect reel window metrics mapped from the master 1484x1060 art (bg.webp)
- * scaled to the 1300x929 canvas:
+ * Pixel-perfect reel window metrics mapped from the machine art, given relative to the
+ * machine (1300x929) and shifted by MACHINE_OFFSET_X:
  * - Reel 0: x = 268, width = 236
  * - Divider 0-1: x = 504..531 (fully preserved chrome divider with vertical green neon line)
  * - Reel 1: x = 531, width = 237
@@ -32,9 +36,9 @@ interface ReelGeometry {
 }
 
 const REEL_WINDOWS: ReelGeometry[] = [
-  { x: 268, width: 236 }, // Reel 0 (left)
-  { x: 531, width: 237 }, // Reel 1 (center)
-  { x: 794, width: 237 }, // Reel 2 (right)
+  { x: MACHINE_OFFSET_X + 268, width: 236 }, // Reel 0 (left)
+  { x: MACHINE_OFFSET_X + 531, width: 237 }, // Reel 1 (center)
+  { x: MACHINE_OFFSET_X + 794, width: 237 }, // Reel 2 (right)
 ];
 
 const REEL_WINDOW_TOP = 229;
@@ -144,7 +148,7 @@ export class SlotMachineScene {
   async spin(reelsResult: [SlotSymbol, SlotSymbol, SlotSymbol][], onReelLand?: (index: number) => void): Promise<void> {
     await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS, 0).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS, 0, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

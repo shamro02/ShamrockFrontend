@@ -46,15 +46,17 @@ interface Particle {
   swaySpeed: number;
 }
 
-// Canvas coordinates (1300×929, see SlotMachineScene).
+// Machine coordinates (1300×929), shifted by M onto the wider canvas (see SlotMachineScene).
+// Kept local rather than imported, since SlotMachineScene imports this file.
+const M = Math.round((218 * 929) / 1060); // = MACHINE_OFFSET_X
 
 /** The green side panels outside the chrome pillars, and the bottom strip under the reel frame —
  * white → yellow → orange → red → dark red. */
 export const SIDE_FIRE: FireConfig = {
   emitters: [
-    { x: 0, y: 929, width: 140, rate: 70, height: 520, size: 120 },
-    { x: 1160, y: 929, width: 140, rate: 70, height: 520, size: 120 },
-    { x: 140, y: 929, width: 1020, rate: 90, height: 120, size: 90 },
+    { x: M + 0, y: 929, width: 140, rate: 70, height: 520, size: 120 },
+    { x: M + 1160, y: 929, width: 140, rate: 70, height: 520, size: 120 },
+    { x: M + 140, y: 929, width: 1020, rate: 90, height: 120, size: 90 },
   ],
   sparkRate: 14,
   poolSize: 420,
@@ -64,11 +66,11 @@ export const SIDE_FIRE: FireConfig = {
 /** Inside the top panel of bg_freespin.webp (inner box x 250–1049, y 57–181), behind the free-spin
  * counter — a red fire: bright orange-red core → red → deep crimson. */
 export const PANEL_FIRE: FireConfig = {
-  emitters: [{ x: 250, y: 185, width: 799, rate: 110, height: 115, size: 80 }],
+  emitters: [{ x: M + 250, y: 185, width: 799, rate: 110, height: 115, size: 80 }],
   sparkRate: 0,
   poolSize: 200,
   colors: [0xffb08a, 0xff4a1c, 0xe0140a, 0xa00008, 0x3a0004],
-  clip: [250, 57, 799, 124],
+  clip: [M + 250, 57, 799, 124],
 };
 
 function lerpColor(a: number, b: number, t: number): number {
