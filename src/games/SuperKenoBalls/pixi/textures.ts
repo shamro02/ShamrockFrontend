@@ -40,7 +40,8 @@ export function backgroundTexture(w: number, h: number): Texture {
       ctx.restore();
     },
     0,
-    1
+    // Soft full-screen gradient: half density is indistinguishable and a quarter the GPU memory.
+    0.5
   );
 }
 

@@ -11,8 +11,10 @@ export type Side = "top" | "bottom" | "left" | "right";
 /** An inset bevel band, like a CSS `inset` box-shadow with no blur: [side, thickness, color]. */
 export type Band = [Side, number, string];
 
-/** Texture pixel density — 2x so pieces stay crisp when the canvas is fit-scaled up. */
-const RES = 2;
+/** Texture pixel density. 1 matches the keno canvases' backing resolution (capped below 1 by
+ * their GPU-memory budget — see budgetResolution in appOptions.ts), so more would only be
+ * downsampled away while costing 4x the GPU memory. */
+const RES = 1;
 
 /**
  * Paints a w x h texture with Canvas2D. `pad` adds a transparent margin on every side (for
@@ -22,7 +24,9 @@ export function paint(w: number, h: number, draw: (ctx: Ctx) => void, pad = 0, r
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil((w + pad * 2) * res);
   canvas.height = Math.ceil((h + pad * 2) * res);
-  const ctx = canvas.getContext("2d");
+  // willReadFrequently keeps the canvas in CPU memory, so the art isn't held on the GPU twice
+  // (once as the accelerated canvas, once as the Pixi texture).
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("Canvas 2D is unavailable");
   ctx.scale(res, res);
   ctx.translate(pad, pad);

@@ -20,8 +20,8 @@ import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 import { topDollarMeta } from "./TopDollar/meta";
 // import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
-// import { hexaKenoMeta } from "./HexaKeno/meta";
-// import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
+import { hexaKenoMeta } from "./HexaKeno/meta";
+import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 // import { fishGameMeta } from "./FishGame/meta";
 // import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
@@ -204,26 +204,26 @@ export const gameRegistry: GameRegistryEntry[] = [
   //     import("./GemsDeluxe/GemsDeluxeGame").then((m) => ({ default: m.GemsDeluxeGame }))
   //   ),
   // },
-  // {
-  //   slug: hexaKenoMeta.slug,
-  //   name: hexaKenoMeta.name,
-  //   description: hexaKenoMeta.description,
-  //   category: "keno",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./HexaKeno/HexaKenoGame").then((m) => ({ default: m.HexaKenoGame }))
-  //   ),
-  // },
-  // {
-  //   slug: superKenoBallsMeta.slug,
-  //   name: superKenoBallsMeta.name,
-  //   description: superKenoBallsMeta.description,
-  //   category: "keno",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
-  //   ),
-  // },
+  {
+    slug: hexaKenoMeta.slug,
+    name: hexaKenoMeta.name,
+    description: hexaKenoMeta.description,
+    category: "keno",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./HexaKeno/HexaKenoGame").then((m) => ({ default: m.HexaKenoGame }))
+    ),
+  },
+  {
+    slug: superKenoBallsMeta.slug,
+    name: superKenoBallsMeta.name,
+    description: superKenoBallsMeta.description,
+    category: "keno",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
+    ),
+  },
   // {
   //   slug: fishGameMeta.slug,
   //   name: fishGameMeta.name,

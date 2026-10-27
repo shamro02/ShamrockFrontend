@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { getSuperKenoBallsConfig, spinSuperKenoBalls, SuperKenoBallsConfigResponse } from "./api";
@@ -10,6 +10,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { KenoInfoPopup } from "../shared/KenoInfoPopup";
+import { GameMenu, SUPER_KENO_MENU_THEME } from "../shared/GameMenu";
 import { logKenoDraw, syncKenoRtpConfigFromServer } from "../shared/keno";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import {
@@ -29,6 +30,8 @@ const INFO_THEME: InfoTheme = {
   buttonEdge: "#0c4a6e",
 };
 
+const BG_MUSIC_URL = "/Sound/echobrainz-casino-96-bitrates.mp3";
+
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const DEFAULT_POOL_SIZE = 80;
 const DEFAULT_DRAWN_COUNT = 20;
@@ -40,6 +43,11 @@ const REVEAL_STAGGER_MS = 180;
 const CREDIT_COUNT_MS = 1200;
 /** Spot count used by the "Quick pick" shortcut — a reasonable default, not a hard rule. */
 const QUICK_PICK_COUNT = 10;
+
+/** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
+ * see budgetResolution). ~0.8 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
+ * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
+const MAX_BACKING_PIXELS = 800_000;
 
 export function SuperKenoBallsGame() {
   const navigate = useNavigate();
@@ -54,6 +62,8 @@ export function SuperKenoBallsGame() {
   const appRef = useRef<Application | null>(null);
   const sceneRef = useRef<SuperKenoBallsScene | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [config, setConfig] = useState<SuperKenoBallsConfigResponse | null>(null);
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -75,6 +85,7 @@ export function SuperKenoBallsGame() {
   const [lastWin, setLastWin] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   /** What the CASH box shows while a draw plays out — the balance with only the bet taken off,
    * then counting up as a win is added. null = show the real balance. The real balance itself is
    * updated straight away, so leaving mid-draw never loses a win. */
@@ -149,6 +160,7 @@ export function SuperKenoBallsGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: budgetResolution(fitScaleRef.current, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS),
         autoDensity: true,
         background: 0x000000,
       })
@@ -183,6 +195,7 @@ export function SuperKenoBallsGame() {
 
     return () => {
       cancelled = true;
+      sound.stopBackgroundMusic();
       sceneRef.current?.destroy();
       sceneRef.current = null;
       if (appRef.current) {
@@ -192,6 +205,20 @@ export function SuperKenoBallsGame() {
       releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size (it's CSS-scaled by
+  // fitScale), within the GPU-memory budget. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!sceneReady) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = budgetResolution(fitScale, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, sceneReady]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -213,20 +240,21 @@ export function SuperKenoBallsGame() {
 
   // Compact hits/pays list for the rail — base payout only (the bonus-ball
   // multiplier is a surprise applied after the draw, not baked into the
-  // preview). Drops the "0 matches" row and collapses consecutive
-  // equal-payout rows into one.
+  // preview). Payouts are rounded to cents, the same as the win a draw actually
+  // pays (shared/keno.ts). Drops the "0 matches" row and collapses the streak of
+  // zero-pay rows at the low end into one; equal non-zero pays stay separate.
   const displayPaytableRows = useMemo(() => {
     if (picks.length === 0) return [];
     const row = paytable[picks.length] ?? [];
     const rows = row
-      .map((multiplier, matches) => ({ matches, payout: Math.round(multiplier * bet) }))
+      .map((multiplier, matches) => ({ matches, payout: Math.round(multiplier * bet * 100) / 100 }))
       .filter((r) => r.matches !== 0);
 
     const collapsed: { matches: number; payout: number }[] = [];
     let i = 0;
     while (i < rows.length) {
       let j = i;
-      while (j + 1 < rows.length && rows[j + 1].payout === rows[i].payout) j++;
+      while (rows[i].payout === 0 && j + 1 < rows.length && rows[j + 1].payout === 0) j++;
 
       if (i === j) {
         collapsed.push(rows[i]);
@@ -256,7 +284,8 @@ export function SuperKenoBallsGame() {
   }
 
   function handleHelp() {
-    setShowInfo(true);
+    sound.resumeAudio();
+    setShowMenu((v) => !v);
   }
 
   function handleWipeCard() {
@@ -423,6 +452,19 @@ export function SuperKenoBallsGame() {
 
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
+          {showMenu && (
+            <GameMenu
+              theme={SUPER_KENO_MENU_THEME}
+              muted={false}
+              onToggleSound={() => {}}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              hideHome
+              // Just under the HELP button on the right-hand rail, in design pixels.
+              style={{ left: 1462, top: 105 }}
+            />
+          )}
+
           {initError && (
             <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-6 bg-black/90 text-center text-white">
               <p className="text-3xl font-bold">{initError}</p>
@@ -454,7 +496,7 @@ export function SuperKenoBallsGame() {
             ["Quik Pick", "Picks a random set of numbers for you."],
             ["Wipe Card", "Removes all your picks."],
             ["Bet ▲ / ▼", "Raise or lower your bet."],
-            ["Help", "Opens this screen."],
+            ["Help", "Opens the menu: sound settings and these rules."],
             ["Exit", "Back to the lobby."],
           ]}
           onClose={() => setShowInfo(false)}
@@ -463,7 +505,14 @@ export function SuperKenoBallsGame() {
 
 
       {showLoadingScreen && !initError && (
-        <LoadingScreen title="Super Keno Balls" ready={ready && rtpReady} onDone={() => setShowLoadingScreen(false)} />
+        <LoadingScreen
+          title="Super Keno Balls"
+          ready={ready && rtpReady}
+          onDone={() => {
+            setShowLoadingScreen(false);
+            sound.startStreamingMusic(BG_MUSIC_URL);
+          }}
+        />
       )}
     </>
   );

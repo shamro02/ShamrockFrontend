@@ -42,6 +42,32 @@ export const FRUITY_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Hexa Keno — its felt-green table with the cabinet's orange trim and purple rules screen. */
+export const HEXA_KENO_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(33,107,17,0.96) 0%, rgba(9,56,9,0.97) 55%, rgba(0,20,0,0.98) 100%)",
+  panelBorder: "rgba(255,191,71,0.8)",
+  faceBorder: "rgba(255,241,194,0.9)",
+  iconShadow: "rgba(10,30,0,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #ffe0b8 0%, #ff9f1c 30%, #e06a00 65%, #7a3200 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #ecfccb 0%, #84cc16 30%, #3f8a0c 65%, #1a3d05 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ede9fe 0%, #8b5cf6 30%, #5b21b6 65%, #1a1035 100%)",
+  },
+};
+
+/** Super Keno Balls — dark gold metal cabinet with its sky-blue accents. */
+export const SUPER_KENO_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(60,45,10,0.97) 0%, rgba(36,26,0,0.97) 45%, rgba(10,8,0,0.98) 100%)",
+  panelBorder: "rgba(253,224,71,0.8)",
+  faceBorder: "rgba(254,249,195,0.9)",
+  iconShadow: "rgba(5,10,18,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fef9c3 0%, #fde047 30%, #f59e0b 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #e0f2fe 0%, #38bdf8 30%, #0369a1 65%, #0c2a4a 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fecaca 0%, #f87171 30%, #b91c1c 65%, #450a0a 100%)",
+  },
+};
+
 interface GameMenuProps {
   theme: GameMenuTheme;
   /** No longer used — the sound button opens the shared sound settings popup (see
@@ -52,11 +78,13 @@ interface GameMenuProps {
   onClose: () => void;
   /** Position of the menu panel, in the game's design pixels. */
   style: CSSProperties;
+  /** Hide the Home button — for games that already have their own EXIT button. */
+  hideHome?: boolean;
 }
 
 /** Pop-up menu opened from a game's menu button: Home, sound settings and game info, stacked in a
  * tall pill. Tapping anywhere outside it closes it. Render it inside the game's scaled card. */
-export function GameMenu({ theme, onInfo, onClose, style }: GameMenuProps) {
+export function GameMenu({ theme, onInfo, onClose, style, hideHome = false }: GameMenuProps) {
   const muted = isSilent(useSoundSettings());
   const [soundOpen, setSoundOpen] = useState(false);
   return (
@@ -77,11 +105,13 @@ export function GameMenu({ theme, onInfo, onClose, style }: GameMenuProps) {
       >
         <style>{`@keyframes gameMenuIn { from { transform: scale(0.6) translateY(30px); opacity: 0 } to { transform: none; opacity: 1 } }`}</style>
 
-        <Link to={GAME_EXIT_PATH} aria-label="Home" role="menuitem">
-          <MenuFace theme={theme} face={theme.faces.home}>
-            <House size={34} strokeWidth={2.6} />
-          </MenuFace>
-        </Link>
+        {!hideHome && (
+          <Link to={GAME_EXIT_PATH} aria-label="Home" role="menuitem">
+            <MenuFace theme={theme} face={theme.faces.home}>
+              <House size={34} strokeWidth={2.6} />
+            </MenuFace>
+          </Link>
+        )}
 
         <button type="button" onClick={() => setSoundOpen(true)} aria-label="Sound settings" role="menuitem">
           <MenuFace theme={theme} face={theme.faces.sound} dimmed={muted}>
