@@ -2,6 +2,7 @@ import { Application, Container, Texture } from "pixi.js";
 import { FiveXSymbol } from "../api";
 import { loadSymbolTextures } from "./symbols";
 import { Reel } from "./Reel";
+import { BgAnimation } from "./BgAnimation";
 
 const REEL_COUNT = 3;
 
@@ -25,9 +26,14 @@ export class FiveXRewindScene {
   private reels: Reel[] = [];
   private root: Container;
 
-  private constructor(app: Application, textures: Record<FiveXSymbol, Texture>) {
+  private constructor(
+    app: Application,
+    textures: Record<FiveXSymbol, Texture>,
+    private readonly background: BgAnimation | null
+  ) {
     this.root = new Container();
     app.stage.addChild(this.root);
+    if (background) this.root.addChild(background.sprite);
 
     const areaLeft = REEL_LEFT_FRAC * app.screen.width;
     const areaTop = REEL_TOP_FRAC * app.screen.height;
@@ -42,15 +48,36 @@ export class FiveXRewindScene {
     }
   }
 
-  static async create(app: Application): Promise<FiveXRewindScene> {
-    const textures = await loadSymbolTextures();
-    return new FiveXRewindScene(app, textures);
+  /** `backgroundUrl`: the animated bg.webp, played inside the canvas when the browser can
+   * (see BgAnimation) — check `hasCanvasBackground` and show it as an <img> otherwise. */
+  static async create(app: Application, backgroundUrl: string): Promise<FiveXRewindScene> {
+    const [textures, background] = await Promise.all([
+      loadSymbolTextures(),
+      BgAnimation.create(app, backgroundUrl, CANVAS_WIDTH, CANVAS_HEIGHT).catch((err) => {
+        console.warn("5x Rewind: in-canvas background unavailable, using <img>", err);
+        return null;
+      }),
+    ]);
+    return new FiveXRewindScene(app, textures, background);
   }
 
-  async spin(reelsResult: [FiveXSymbol, FiveXSymbol, FiveXSymbol], onReelLand?: (index: number) => void, turbo = false): Promise<void> {
+  /** True when the background animation is drawn in the canvas (no <img> needed behind it). */
+  get hasCanvasBackground(): boolean {
+    return this.background !== null;
+  }
+
+  /** Spins all reels and lands on the given result. Reels flagged in `halfStopReels` stop
+   * between two symbols, leaving their payline spot empty (losses only — see the api's
+   * pickLossHalfStops); every other reel lands its symbol squarely on the payline. */
+  async spin(
+    reelsResult: [FiveXSymbol, FiveXSymbol, FiveXSymbol],
+    halfStopReels: readonly boolean[],
+    onReelLand?: (index: number) => void,
+    turbo = false
+  ): Promise<void> {
     const speed = turbo ? 0.9 : 1;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], (1050 + i * 250) * speed, 0).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], (1050 + i * 250) * speed, 0, halfStopReels[i]).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }
@@ -61,6 +88,7 @@ export class FiveXRewindScene {
 
   destroy(): void {
     this.reels.forEach((r) => r.destroy());
+    this.background?.destroy();
     this.root.destroy({ children: true });
   }
 }

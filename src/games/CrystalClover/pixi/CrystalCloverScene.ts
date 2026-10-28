@@ -1,6 +1,7 @@
-import { Application, BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { Reel, nominalRowCenterY } from "./Reel";
 import { loadSymbolTextures, loadFrameTexture } from "./symbols";
+import { makeGlowRingTexture } from "../../shared/pixi/softGlow";
 import { Grid, CrystalCloverSymbol, LineWin } from "../api";
 
 /** Matches frame.png/bg.png's native resolution exactly — no aspect-ratio distortion between
@@ -20,7 +21,9 @@ const REEL_GAP_FRAC = 0.028;
 
 const PAYLINE_COLOR = 0xff2222;
 const GLOW_PULSE_PERIOD_MS = 520;
-const GLOW_MARGIN = 0;
+/** Win frame glow: the blurred ring's line width and blur radius, in design px. */
+const FRAME_GLOW_WIDTH = 46;
+const FRAME_GLOW_BLUR = 26;
 /** Vertical inset (px) between the frame border/glow (which stays at the full reel area) and
  * where each reel's own symbol content actually starts/stops — a small buffer band top and
  * bottom so symbols read as scrolling into view from just inside the frame rather than being
@@ -78,7 +81,9 @@ export class CrystalCloverScene {
    * alongside the payline traces on a win (see showWinHighlights) — a soft blurred backdrop
    * plus a crisp pulsing stroke per reel, same two-layer technique Buffalo777's
    * Reel.startWinGlow uses per-symbol. */
-  private frameGlowBackdrops: Graphics[] = [];
+  private frameGlowBackdrops: Sprite[] = [];
+  /** The one pre-blurred glow ring all 3 reels share (they're the same size). */
+  private readonly frameGlowTexture: Texture;
   private frameGlowBorders: Graphics[] = [];
   private frameGlowBounds: Array<{ left: number; top: number; right: number; bottom: number }> = [];
   private frameGlowRafId: number | null = null;
@@ -118,12 +123,16 @@ export class CrystalCloverScene {
     // one box around the whole group) so it reads as those exact borders lighting up. Added
     // right after the backdrop (before the payline connectors and the reels) so it renders
     // *behind* the payline trace and the symbols, never on top of them.
+    // A real blur, baked once into a small texture (see makeGlowRingTexture) and only faded in and
+    // out — the same soft look the old BlurFilter gave, with no filter render targets in GPU memory.
+    const ring = makeGlowRingTexture(cellWidth, areaBottom - areaTop, FRAME_GLOW_WIDTH, FRAME_GLOW_BLUR, "#ffb300");
+    this.frameGlowTexture = ring.texture;
     for (let i = 0; i < REEL_COUNT; i++) {
       const left = areaLeft + i * (cellWidth + gap);
       this.frameGlowBounds.push({ left, top: areaTop, right: left + cellWidth, bottom: areaBottom });
 
-      const glowBackdrop = new Graphics();
-      glowBackdrop.filters = [new BlurFilter({ strength: 25 })];
+      const glowBackdrop = new Sprite(ring.texture);
+      glowBackdrop.position.set(left - ring.pad, areaTop - ring.pad);
       glowBackdrop.visible = false;
       this.root.addChild(glowBackdrop);
       this.frameGlowBackdrops.push(glowBackdrop);
@@ -322,13 +331,9 @@ export class CrystalCloverScene {
       for (let i = 0; i < REEL_COUNT; i++) {
         const backdrop = this.frameGlowBackdrops[i];
         if (!backdrop.visible) continue;
-        const { left, top, right, bottom } = this.frameGlowBounds[i];
-        // Stroke-only (not filled), square corners, centered right on frame.png's own gold
-        // border line so this reads as that exact border's glow pulsing, not a separate
-        // rounded ring floating outside it.
-        backdrop.clear();
-        backdrop.rect(left - GLOW_MARGIN, top - GLOW_MARGIN, right - left + GLOW_MARGIN * 2, bottom - top + GLOW_MARGIN * 2);
-        backdrop.stroke({ color: 0xffb300, width: 50 + pulse * 16, alpha: 0.55 + pulse * 0.25 });
+        // The glow is centred on frame.webp's own gold border line, so it reads as that exact
+        // border lighting up; it just breathes in brightness with the pulse.
+        backdrop.alpha = 0.6 + pulse * 0.4;
       }
 
       this.frameGlowRafId = requestAnimationFrame(animate);
@@ -361,5 +366,6 @@ export class CrystalCloverScene {
     this.clearWinHighlights();
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });
+    this.frameGlowTexture.destroy(true);
   }
 }

@@ -1,12 +1,14 @@
-import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { FiveXSymbol } from "../api";
 
 const FILLER_COUNT = 20;
-const SYMBOL_PADDING = 90;
+const SYMBOL_PADDING = 50;
 const GLOW_PULSE_PERIOD_MS = 520;
 const BORDER_RADIUS = 30;
 const IDLE_BORDER_WIDTH = 9;
 const WIN_BORDER_COLOR = 0xff2020;
+/** Layers in the win glow's soft edge (see the constructor). */
+const GLOW_STEPS = 5;
 
 /** Vertical hue-shift stops matching the reference frame art: magenta at the top, through
  * red/maroon in the middle, down to orange/yellow/green at the bottom. */
@@ -92,13 +94,16 @@ export class Reel {
     symbolWindow.addChild(this.strip);
     this.view.addChild(symbolWindow);
 
-    // Stroke-only (not filled) so the blur reads as a glow hugging the border, not a wash
-    // across the whole reel — the stroke sits centered on the rounded-rect path, so most of
-    // its blurred spread stays outside the frame with only a thin band bleeding inward.
+    // Stroke-only (not filled) so it reads as a glow hugging the border, not a wash across the
+    // whole reel. The soft edge comes from stacked translucent strokes, widest/faintest first,
+    // instead of a BlurFilter — whose render targets would stay in GPU memory and cost an extra
+    // pass every frame on all 3 reels.
     this.glowBackdrop = new Graphics();
-    this.glowBackdrop.roundRect(-8, -8, cellWidth + 16, cellHeight + 16, BORDER_RADIUS + 6);
-    this.glowBackdrop.stroke({ color: WIN_BORDER_COLOR, width: 22, alpha: 1 });
-    this.glowBackdrop.filters = [new BlurFilter({ strength: 10 })];
+    for (let i = 0; i < GLOW_STEPS; i++) {
+      const width = 22 + 20 * (1 - i / (GLOW_STEPS - 1));
+      this.glowBackdrop.roundRect(-8, -8, cellWidth + 16, cellHeight + 16, BORDER_RADIUS + 6);
+      this.glowBackdrop.stroke({ color: WIN_BORDER_COLOR, width, alpha: 1 / GLOW_STEPS + 0.05 });
+    }
     this.glowBackdrop.alpha = 0;
     this.view.addChild(this.glowBackdrop);
 
@@ -174,23 +179,32 @@ export class Reel {
 
   /** Spins and lands exactly on `target` — scrolls top-to-bottom (new symbols enter above
    * the visible window and travel down, old ones exit at the bottom), matching Crazy777's
-   * Reel. Continues from whatever's currently displayed so there's no jump at the start. */
-  spinTo(target: FiveXSymbol, duration: number, delay: number): Promise<void> {
+   * Reel. Continues from whatever's currently displayed so there's no jump at the start.
+   *
+   * `halfStop`: lands half a symbol short, so `target`'s lower half peeks in at the top of the
+   * window, the next symbol's upper half at the bottom, and the payline runs through the empty
+   * gap between them — how Mega 10X Pay shows a loss. Only ever passed on a losing spin. */
+  spinTo(target: FiveXSymbol, duration: number, delay: number, halfStop = false): Promise<void> {
     this.stopWinGlow();
     if (this.strip.children.length === 0) {
       this.buildCellAt(this.randomSymbol(), 0);
     }
 
     const startY = this.strip.y;
+    // Top edge of what's on screen now: 0 after a normal landing, -cellHeight/2 after a
+    // half-stop. New cells stack above it, so they never overlap the cells already showing.
+    const top = Math.min(...this.strip.children.map((c) => c.y));
     const filler: FiveXSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
     const total = filler.length + 1;
 
-    // Filler cells fill the slots closest to y=0 (arrive soonest); the target cell takes the
-    // topmost (most negative) slot, so it's the last to arrive and lands exactly in view.
-    filler.forEach((sym, i) => this.buildCellAt(sym, -(i + 1) * this.cellHeight));
-    const targetCell = this.buildCellAt(target, -total * this.cellHeight);
+    // Filler cells fill the slots closest to the top (arrive soonest); the target cell takes
+    // the topmost (most negative) slot, so it's the last to arrive and lands exactly in view.
+    const fillerCells = filler.map((sym, i) => this.buildCellAt(sym, top - (i + 1) * this.cellHeight));
+    const targetCell = this.buildCellAt(target, top - total * this.cellHeight);
+    // The symbol right below the target — its top half shows under the payline on a half-stop.
+    const belowTargetCell = fillerCells[fillerCells.length - 1];
 
-    const finalY = startY + total * this.cellHeight;
+    const finalY = startY - top + (halfStop ? total - 0.5 : total) * this.cellHeight;
 
     return new Promise((resolve) => {
       let rafId = 0;
@@ -204,7 +218,11 @@ export class Reel {
             rafId = requestAnimationFrame(tick);
           } else {
             this.strip.y = finalY;
-            this.keepOnly(targetCell);
+            if (halfStop) {
+              this.keepOnlyHalfStop(targetCell, belowTargetCell);
+            } else {
+              this.keepOnly(targetCell);
+            }
             resolve();
           }
         };
@@ -223,6 +241,20 @@ export class Reel {
       c.destroy({ children: true });
     });
     keep.y = 0;
+    this.strip.y = 0;
+  }
+
+  /** keepOnly for a half-stop landing: keeps the two half-visible cells (target above the
+   * payline, the next symbol below it) and rebases the strip to y=0 without moving them. */
+  private keepOnlyHalfStop(target: Container, below: Container): void {
+    const toRemove = this.strip.children.filter((c) => c !== target && c !== below);
+    toRemove.forEach((c) => {
+      this.strip.removeChild(c);
+      c.destroy({ children: true });
+    });
+    const offset = this.strip.y;
+    target.y += offset;
+    below.y += offset;
     this.strip.y = 0;
   }
 

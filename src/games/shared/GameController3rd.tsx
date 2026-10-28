@@ -50,6 +50,9 @@ export interface GameController3rdProps {
   /** hold time that turns SPIN into AUTO (reference: 1000ms) */
   holdMs?: number;
   onInfo?: () => void;
+  /** Icon on the Help key: "help" (default) shows "?"; "menu" shows ☰ for games where that key
+   * opens their pop-up GameMenu instead of the rules directly (like 777 Fruity's Menu key). */
+  helpIcon?: "help" | "menu";
   /** Pass to show the Sound key — pressing it opens the shared sound settings popup (see
    * SoundSettings.tsx), and its icon follows those settings. `muted` and the callback itself are no
    * longer used; kept so existing callers still compile. Omit it to show the sound key dimmed. */
@@ -418,6 +421,7 @@ export default function GameController3rd({
   autoDisabled,
   holdMs = 1000,
   onInfo,
+  helpIcon = "help",
   onToggleMute,
   className = "",
 }: GameController3rdProps) {
@@ -536,8 +540,16 @@ export default function GameController3rd({
 
         {/* ---------- keys ---------- */}
         {/* ? and sound — stacked in the reference's ? slot, smaller keys, same UI */}
-        <Key label="Help" x={20} y={20} w={64} h={56} r={14} url={url} holdMs={holdMs} dim={!onInfo} onUp={onInfo}>
-          <FitText box={[23, 13, 18, 30]} anchor="c" weight={700} fill={G}>?</FitText>
+        <Key label={helpIcon === "menu" ? "Menu" : "Help"} x={20} y={20} w={64} h={56} r={14} url={url} holdMs={holdMs} dim={!onInfo} onUp={onInfo}>
+          {helpIcon === "menu" ? (
+            <>
+              <rect x={18} y={15.5} width={28} height={5} rx={2.5} fill={G} />
+              <rect x={18} y={25.5} width={28} height={5} rx={2.5} fill={G} />
+              <rect x={18} y={35.5} width={28} height={5} rx={2.5} fill={G} />
+            </>
+          ) : (
+            <FitText box={[23, 13, 18, 30]} anchor="c" weight={700} fill={G}>?</FitText>
+          )}
         </Key>
         <Key
           label="Sound settings"

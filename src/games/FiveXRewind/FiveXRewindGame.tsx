@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { FiveXRewindScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FiveXRewindScene";
-import { getFiveXRewindConfig, spinRequest, logSpinResult, FiveXRewindConfigResponse, syncFiveXRtpConfigFromServer } from "./api";
+import { getFiveXRewindConfig, spinRequest, logSpinResult, syncFiveXRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController3rd below
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, FIVE_X_MENU_THEME } from "../shared/GameMenu";
+import { InfoScreen } from "./InfoScreen";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -23,10 +24,17 @@ const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 /** Pixi redraw cap while the reels are idle; lifted to the display's full rate while a spin runs. */
 const IDLE_MAX_FPS = 30;
 const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
-// Background loop as hardware-decoded video (bg.gif was 24.5 MB and decoded every frame on the
-// CPU — on phones that delayed touch handling). Same frames; bg.gif kept on disk.
-const BG_VIDEO_URL = "/symbols/5xRewind/bg.mp4";
-const BG_POSTER_URL = "/symbols/5xRewind/bg-poster.jpg";
+// Background loop: an animated WebP assembled from the frames in bg/ (33 frames, each with its
+// own delay from its file name, ~1.1s per loop) — ~1 MB, vs the 24.5 MB bg.gif it replaces.
+// Built at 960x540 and played inside the Pixi canvas (see pixi/BgAnimation), so only one small
+// decoded frame is on the GPU — an animated <img> is re-rastered at screen size every frame. The
+// <img> below is just the fallback for browsers without the WebCodecs ImageDecoder.
+const BG_ANIM_URL = "/symbols/5xRewind/bg.webp";
+
+/** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
+ * see budgetResolution). ~0.5 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
+ * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
+const MAX_BACKING_PIXELS = 500_000;
 // const CELEBRATION_GIF_URL = "/symbols/5xRewind/celebration.gif";
 
 export function FiveXRewindGame() {
@@ -41,15 +49,19 @@ export function FiveXRewindGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
+  /** Show bg.webp as an <img> behind the canvas — only when the scene couldn't play it in-canvas. */
+  const [imgBackground, setImgBackground] = useState(false);
 
   const [ready, setReady] = useState(false);
-  const [config, setConfig] = useState<FiveXRewindConfigResponse | null>(null);
   const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
   const [betIndex, setBetIndex] = useState(1);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [showPaytable, setShowPaytable] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
@@ -82,7 +94,6 @@ export function FiveXRewindGame() {
     if (!rtpReady) return;
     getFiveXRewindConfig()
       .then((c) => {
-        setConfig(c);
         setBetLevels(c.betLevels);
       })
       .catch(() => {
@@ -100,6 +111,7 @@ export function FiveXRewindGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: budgetResolution(fitScaleRef.current, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS),
         autoDensity: true,
         backgroundAlpha: 0,
       })
@@ -112,12 +124,13 @@ export function FiveXRewindGame() {
         app.ticker.maxFPS = IDLE_MAX_FPS; // full speed only while spinning — see the effect below
         canvasHostRef.current.appendChild(app.canvas);
         try {
-          const scene = await FiveXRewindScene.create(app);
+          const scene = await FiveXRewindScene.create(app, BG_ANIM_URL);
           if (cancelled) {
             scene.destroy();
             return;
           }
           sceneRef.current = scene;
+          setImgBackground(!scene.hasCanvasBackground);
           setReady(true);
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
@@ -157,6 +170,20 @@ export function FiveXRewindGame() {
     const app = appRef.current;
     if (app) app.ticker.maxFPS = spinning ? 0 : IDLE_MAX_FPS;
   }, [spinning, ready]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size (it's CSS-scaled by
+  // fitScale), within the GPU-memory budget. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = budgetResolution(fitScale, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -198,7 +225,7 @@ export function FiveXRewindGame() {
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
       sound.startReelSpinLoop();
-      await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
+      await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);
@@ -272,29 +299,23 @@ export function FiveXRewindGame() {
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="5x-rewind" />
 
-      <video
-        src={BG_VIDEO_URL}
-        poster={BG_POSTER_URL}
-        autoPlay
-        loop
-        muted
-        playsInline
-        preload="auto"
-        disablePictureInPicture
-        aria-hidden
-        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-        style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
-      />
+      {imgBackground && (
+        <img
+          src={BG_ANIM_URL}
+          alt=""
+          aria-hidden
+          decoding="async"
+          draggable={false}
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
+          style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, willChange: "transform" }}
+        />
+      )}
 
       {/* <CelebrationGifOverlay
         active={celebrationGifActive}
         src={CELEBRATION_GIF_URL}
         onDone={() => setCelebrationGifActive(false)}
       /> */}
-
-      <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
-        <GameHomeButton size={81} />
-      </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
         <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
@@ -335,7 +356,7 @@ export function FiveXRewindGame() {
             sound.resumeAudio();
             setMuted(sound.toggleMuted());
           }}
-          onInfo={() => setShowPaytable((v) => !v)}
+          onInfo={() => setShowInfo(true)}
         />
         */}
         {/* placeholder of the bar's exact size while its chunk loads, so the layout doesn't jump */}
@@ -358,7 +379,11 @@ export function FiveXRewindGame() {
               sound.resumeAudio();
               setAutoplay((v) => !v);
             }}
-            onInfo={() => setShowPaytable((v) => !v)}
+            onInfo={() => {
+              sound.resumeAudio();
+              setShowMenu((v) => !v);
+            }}
+            helpIcon="menu"
             muted={muted}
             onToggleMute={() => {
               sound.resumeAudio();
@@ -367,10 +392,22 @@ export function FiveXRewindGame() {
           />
         </Suspense>
       </div>
+
+      {showMenu && (
+        <GameMenu
+          theme={FIVE_X_MENU_THEME}
+          muted={muted}
+          onToggleSound={() => {}}
+          onInfo={() => setShowInfo(true)}
+          onClose={() => setShowMenu(false)}
+          // Just above the Menu key at the bar's left end, in design pixels.
+          style={{ left: 14, bottom: 158 }}
+        />
+      )}
     </div>
     </div>
 
-    {showPaytable && config && <PaytableModal config={config} onClose={() => setShowPaytable(false)} />}
+    {showInfo && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
 
 
     {showLoadingScreen && (
@@ -388,52 +425,3 @@ export function FiveXRewindGame() {
     </>
   );
 }
-
-function PaytableModal({ config, onClose }: { config: FiveXRewindConfigResponse; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-amber-950 to-black p-4 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-bold text-amber-400">How to win</div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-lg text-white/80 hover:bg-black/50"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-        <p className="text-sm text-white/90">
-          One line, straight across the middle of all 3 reels. Multiplier coins (2X/3X/4X/5X) substitute for a
-          matching symbol and stack their values together — landing 2 or 3 coins on their own still pays out, using
-          just their stacked value.
-        </p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="text-xs text-white/50">
-              <th className="text-left font-normal">Combo</th>
-              <th className="text-right font-normal">Pays</th>
-            </tr>
-          </thead>
-          <tbody>
-            {config.paytable.map((row) => (
-              <tr key={row.label}>
-                <td className="py-1">{row.label}</td>
-                <td className="py-1 text-right font-semibold text-lime-300">{row.payout > 0 ? `x${row.payout}` : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-

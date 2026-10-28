@@ -1,15 +1,23 @@
 import { Texture } from "pixi.js";
 import { GemsDeluxeSymbol } from "../api";
+import { makeFittedTexture } from "../../shared/pixi/scaledTexture";
 
 const ASSET_BASE = "/symbols/gemsDeluxe";
 
+/** GPU-memory knobs: longest side (px) each texture is shrunk to on load. Symbols draw at ~300
+ * design px and gems at ~190, and the canvas renders at ~0.55x (see MAX_BACKING_PIXELS in
+ * GemsDeluxeGame), so the 500px art / 1672px backgrounds were mostly pixels never shown. */
+const SYMBOL_TEXTURE_SIZE = 256;
+const GEM_TEXTURE_SIZE = 256;
+const SCREEN_TEXTURE_SIZE = 1040;
+
 const SYMBOL_FILES: Record<GemsDeluxeSymbol, string> = {
-  SEVEN: "7.png",
-  TRIPLE_BAR: "TripleBar.png",
-  DOUBLE_BAR: "doubleBar.png",
-  SINGLE_BAR: "singleBar.png",
-  DIAMOND: "daimond.png",
-  DOLLAR: "dollar.png",
+  SEVEN: "7.webp",
+  TRIPLE_BAR: "TripleBar.webp",
+  DOUBLE_BAR: "doubleBar.webp",
+  SINGLE_BAR: "singleBar.webp",
+  DIAMOND: "daimond.webp",
+  DOLLAR: "dollar.webp",
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -28,7 +36,9 @@ async function loadChromaKeyedTexture(url: string): Promise<Texture> {
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
-  const ctx = canvas.getContext("2d")!;
+  // willReadFrequently: a CPU canvas (it's read back below and only ever a source for the
+  // smaller texture), so it never takes GPU memory of its own.
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
 
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -38,7 +48,7 @@ async function loadChromaKeyedTexture(url: string): Promise<Texture> {
   }
   ctx.putImageData(imageData, 0, 0);
 
-  return Texture.from(canvas);
+  return makeFittedTexture(canvas, SYMBOL_TEXTURE_SIZE);
 }
 
 export async function loadSymbolTextures(): Promise<Record<GemsDeluxeSymbol, Texture>> {
@@ -51,17 +61,17 @@ export async function loadSymbolTextures(): Promise<Record<GemsDeluxeSymbol, Tex
 }
 
 export async function loadBottomScreenTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/bottomScreen.png`);
-  return Texture.from(img);
+  const img = await loadImage(`${ASSET_BASE}/bottomScreen.webp`);
+  return makeFittedTexture(img, SCREEN_TEXTURE_SIZE);
 }
 
 export async function loadTopScreenTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/topScreen.png`);
-  return Texture.from(img);
+  const img = await loadImage(`${ASSET_BASE}/topScreen.webp`);
+  return makeFittedTexture(img, SCREEN_TEXTURE_SIZE);
 }
 
 /** Fixes the RGB of every fully-transparent pixel to match its nearest opaque neighbor (a few
- * passes of 4-connected flood fill), leaving alpha untouched. gem.png's transparent pixels are
+ * passes of 4-connected flood fill), leaving alpha untouched. gem.webp's transparent pixels are
  * stored as plain black (0,0,0,0) — harmless at native size, but this sprite gets scaled well
  * down for the bonus-board grid, and the GPU's linear/mipmap filtering blends neighboring texels
  * together when minifying, pulling that black into the gem's outermost ring and reading as a
@@ -101,16 +111,17 @@ function extendEdgeColorIntoTransparency(imageData: ImageData, passes: number): 
  * real alpha transparency outside its circular silhouette — no chroma-key needed — but see
  * extendEdgeColorIntoTransparency above for the edge-bleed fix it does need. */
 export async function loadGemTexture(): Promise<Texture> {
-  const img = await loadImage(`${ASSET_BASE}/gem.png`);
+  const img = await loadImage(`${ASSET_BASE}/gem.webp`);
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
 
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   extendEdgeColorIntoTransparency(imageData, 14);
   ctx.putImageData(imageData, 0, 0);
 
-  return Texture.from(canvas);
+  // Shrunk after the edge fix, so the downscale blends in the recoloured margin, not black.
+  return makeFittedTexture(canvas, GEM_TEXTURE_SIZE);
 }

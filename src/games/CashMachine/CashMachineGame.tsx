@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CashMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CashMachineScene";
@@ -10,8 +10,8 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
 // import GameController from "../shared/GameController"; // footer swapped for GameController3rd below
-import { GameHomeButton } from "../shared/GameHomeButton";
 import { InfoScreen } from "./InfoScreen";
+import { GameMenu, CASH_MACHINE_MENU_THEME } from "../shared/GameMenu";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 
@@ -21,6 +21,11 @@ const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 const DEFAULT_BET_LEVELS = [0.1, 0.5, 0.9, 1, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/mondamusic-retro-arcade-game-music-512837.mp3";
+
+/** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
+ * see budgetResolution). ~0.8 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
+ * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
+const MAX_BACKING_PIXELS = 800_000;
 
 /** Mirrors the backend's BET_TIERS mapping (bet -> reels in play) — used purely to dim
  * the not-in-play reels immediately when the bet changes, before the next spin. */
@@ -42,6 +47,8 @@ export function CashMachineGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<CashMachineConfigResponse | null>(null);
@@ -51,6 +58,7 @@ export function CashMachineGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
@@ -99,6 +107,7 @@ export function CashMachineGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: budgetResolution(fitScaleRef.current, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS),
         autoDensity: true,
       })
       .then(async () => {
@@ -241,6 +250,22 @@ export function CashMachineGame() {
 
   // Dim the not-in-play reels the instant the bet changes, rather than waiting for the
   // next spin to resolve and only then reflecting the new reel count.
+  // Keep the canvas's backing resolution matched to its on-screen size (it's CSS-scaled by
+  // fitScale), within the GPU-memory budget. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = budgetResolution(fitScale, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+      // The render loop is paused while idle, so draw the resized canvas once.
+      sceneRef.current?.renderNow();
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
+
   useEffect(() => {
     if (!ready || !sceneRef.current) return;
     sceneRef.current.setActiveReelsPreview(getActiveReelsForBet(betAmount));
@@ -271,10 +296,6 @@ export function CashMachineGame() {
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="cash-machine" />
-
-      <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-        <GameHomeButton size={61} />
-      </div>
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
         <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
@@ -374,10 +395,26 @@ export function CashMachineGame() {
               sound.resumeAudio();
               setMuted(sound.toggleMuted());
             }}
-            onInfo={() => setShowInfo(true)}
+            onInfo={() => {
+              sound.resumeAudio();
+              setShowMenu((v) => !v);
+            }}
+            helpIcon="menu"
           />
         </Suspense>
       </div>
+
+      {showMenu && (
+        <GameMenu
+          theme={CASH_MACHINE_MENU_THEME}
+          muted={muted}
+          onToggleSound={() => {}}
+          onInfo={() => setShowInfo(true)}
+          onClose={() => setShowMenu(false)}
+          // Just above the Menu key at the bar's left end, in design pixels.
+          style={{ left: 10, bottom: 122 }}
+        />
+      )}
     </div>
     </div>
 

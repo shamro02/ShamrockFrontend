@@ -24,12 +24,12 @@ const THEME: InfoTheme = {
 };
 
 const SYMBOL_FILES: Record<CashSymbol, string> = {
-  null: "null.png",
-  "0": "0.png",
-  "1": "1.png",
-  "2": "2.png",
-  "5": "5.png",
-  "10": "10.png",
+  null: "null.webp",
+  "0": "0.webp",
+  "1": "1.webp",
+  "2": "2.webp",
+  "5": "5.webp",
+  "10": "10.webp",
 };
 const img = (s: CashSymbol) => `${ASSET_BASE}/${SYMBOL_FILES[s]}`;
 

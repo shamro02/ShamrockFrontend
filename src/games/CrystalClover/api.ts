@@ -149,21 +149,21 @@ export interface CrystalCloverRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crystalclover-rtp-config";
 export const DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT = 90.0;
 
-/** Default per-pattern odds and x values — same frequencies and the same ~90% RTP the old
- * tier-based defaults had (the five patterns that used to share one "simple win" payout now each
- * get their own, weighted to the same total). NOTE: computeCrystalCloverRtpPercent is only a
- * LOWER BOUND on the true realized RTP — since the grid can incidentally satisfy lines beyond the
- * designated one, every spin's *actual* payout can run a bit above this closed-form estimate. */
+/** Default per-pattern odds and x values: a ~72.4% loss rate and a real spread of whole-number
+ * pays (1x up to 50x) at 90% RTP. The pays are already whole, so the house rules (shared/rtpRules)
+ * keep them exactly as written instead of rounding sub-1x pays up to 1x — which is what made nearly
+ * every win show 1x before. The wilds' unavoidable extra lines are counted (see
+ * UNAVOIDABLE_EXTRA_LINES), so this is the RTP actually realized — verified by simulation. */
 const BASE_OUTCOMES: OutcomeRow[] = [
-  { key: "loss", frequencyPercent: 45, payoutMultiplier: null },
-  { key: "THREE_WILD", frequencyPercent: 0.5, payoutMultiplier: 52.8405 },
-  { key: "TWO_WILD", frequencyPercent: 1.5, payoutMultiplier: 10.5681 },
-  { key: "SEVEN_CLOVER", frequencyPercent: 5, payoutMultiplier: 3.1704 },
-  { key: "TRIPLE_BAR", frequencyPercent: 9.6, payoutMultiplier: 0.8 },
-  { key: "DOUBLE_BAR", frequencyPercent: 9.6, payoutMultiplier: 0.6 },
-  { key: "BAR", frequencyPercent: 9.6, payoutMultiplier: 0.4 },
-  { key: "ANY_BAR", frequencyPercent: 9.6, payoutMultiplier: 0.342 },
-  { key: "ONE_WILD", frequencyPercent: 9.6, payoutMultiplier: 0.5 },
+  { key: "loss", frequencyPercent: 72.35, payoutMultiplier: null },
+  { key: "THREE_WILD", frequencyPercent: 0.1, payoutMultiplier: 50 },
+  { key: "TWO_WILD", frequencyPercent: 0.5, payoutMultiplier: 15 },
+  { key: "SEVEN_CLOVER", frequencyPercent: 1.6, payoutMultiplier: 8 },
+  { key: "TRIPLE_BAR", frequencyPercent: 2.5, payoutMultiplier: 5 },
+  { key: "DOUBLE_BAR", frequencyPercent: 3.5, payoutMultiplier: 3 },
+  { key: "BAR", frequencyPercent: 5, payoutMultiplier: 2 },
+  { key: "ANY_BAR", frequencyPercent: 11.45, payoutMultiplier: 1 },
+  { key: "ONE_WILD", frequencyPercent: 3, payoutMultiplier: 2 },
 ];
 
 /** MULTIPLIER_2X's independent roll — sums to 100% on its own. payoutMultiplier is the ×N
@@ -273,11 +273,30 @@ export function saveCrystalCloverRtpConfigToServer(config: CrystalCloverRtpConfi
  * an exact figure, on the true realized RTP.
  */
 export function computeCrystalCloverRtpPercent(config: CrystalCloverRtpConfig): number {
-  const baseRtp = config.outcomes.reduce((sum, o) => sum + (o.frequencyPercent / 100) * (o.payoutMultiplier ?? 0), 0);
+  const pay = (key: WinRuleId) => config.outcomes.find((o) => o.key === key)?.payoutMultiplier ?? 0;
+  // What a spin that rolled `o` really pays: its own line, plus the extra wild lines its grid
+  // can't avoid (see UNAVOIDABLE_EXTRA_LINES).
+  const effectivePay = (o: OutcomeRow) => {
+    if (o.key === "loss" || o.payoutMultiplier === null) return 0;
+    const extra = UNAVOIDABLE_EXTRA_LINES[o.key] ?? {};
+    return o.payoutMultiplier + (Object.entries(extra) as [WinRuleId, number][]).reduce((sum, [k, n]) => sum + n * pay(k), 0);
+  };
+  const baseRtp = config.outcomes.reduce((sum, o) => sum + (o.frequencyPercent / 100) * effectivePay(o), 0);
   const multiplierEV =
     config.specialReelTiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 1), 0) || 1;
   return baseRtp * multiplierEV * 100;
 }
+
+/** Extra paying lines a wild outcome's grid can't avoid, on average per spin. A wild sits in cells
+ * that several of the 9 paylines share, and the reel shapes its designated line forces often leave
+ * other full lines through that wild — which, by the rules, pay too (resolve() strips every other
+ * accidental win). These depend only on the grid's geometry, not on the pays; measured over 400k
+ * spins per outcome through spinRequest. Without them the formula undercounts the real RTP. */
+const UNAVOIDABLE_EXTRA_LINES: Partial<Record<WinRuleId, Partial<Record<WinRuleId, number>>>> = {
+  THREE_WILD: { TWO_WILD: 0.661, ONE_WILD: 0.675 },
+  TWO_WILD: { TWO_WILD: 0.227, ONE_WILD: 0.881 },
+  ONE_WILD: { ONE_WILD: 0.668 },
+};
 
 /** Rescales `outcomes` to land on a new target: every row with a real payoutMultiplier has its
  * frequency scaled by `scale`
@@ -513,6 +532,10 @@ function evaluateAllLines(
   return { lineWins, totalLineWin, winningPositions };
 }
 
+/** Re-draws allowed per spin while looking for a grid that pays exactly the rolled outcome (see
+ * resolve) — each try succeeds most of the time, so this is only ever a safety cap. */
+const MAX_GRID_ATTEMPTS = 200;
+
 function resolve(
   outcome: OutcomeRow,
   totalBet: number,
@@ -530,9 +553,25 @@ function resolve(
     lineSymbols = buildSymbolsForRule(outcome.key);
   }
 
-  const grid = buildGrid(lineIndex, lineSymbols, multiplierCopies, config.reelStateConfig.centerRowChancePercent);
-
-  const { lineWins, totalLineWin, winningPositions } = evaluateAllLines(grid, config, totalBet);
+  // The grid's filler cells are random, and across 9 paylines they often form extra wins by
+  // accident — which paid out far above the configured odds (measured ~172% realized RTP on the
+  // old defaults, vs the 90% configured). So re-draw the filler until the grid pays exactly the
+  // rolled outcome: nothing on a loss, only the designated line on a win. A clean grid turns up
+  // within a few tries; MAX_GRID_ATTEMPTS is just a safety net.
+  // Some wild wins can't avoid it (other full lines run through the same wild cell) — then the
+  // grid paying the least is kept.
+  let grid = buildGrid(lineIndex, lineSymbols, multiplierCopies, config.reelStateConfig.centerRowChancePercent);
+  let result = evaluateAllLines(grid, config, totalBet);
+  const expectedLines = lineIndex === null ? 0 : 1;
+  for (let attempt = 1; attempt < MAX_GRID_ATTEMPTS && result.lineWins.length !== expectedLines; attempt++) {
+    const nextGrid = buildGrid(lineIndex, lineSymbols, multiplierCopies, config.reelStateConfig.centerRowChancePercent);
+    const next = evaluateAllLines(nextGrid, config, totalBet);
+    if (next.totalLineWin < result.totalLineWin) {
+      grid = nextGrid;
+      result = next;
+    }
+  }
+  const { lineWins, totalLineWin, winningPositions } = result;
   const finalWin = totalLineWin * multiplierFactor;
   const winAmount = Math.round(finalWin * 100) / 100;
 

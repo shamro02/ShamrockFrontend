@@ -23,12 +23,12 @@ const THEME: InfoTheme = {
 };
 
 const SYMBOL_IMAGES: Record<CrystalCloverSymbol, string> = {
-  SEVEN_CLOVER: "/symbols/crystalClover/7clover.png",
-  TRIPLE_BAR: "/symbols/crystalClover/trippleBar.png",
-  DOUBLE_BAR: "/symbols/crystalClover/doubleBar.png",
-  BAR: "/symbols/crystalClover/bar.png",
-  WILD: "/symbols/crystalClover/wild.png",
-  MULTIPLIER_2X: "/symbols/crystalClover/2X.png",
+  SEVEN_CLOVER: "/symbols/crystalClover/7clover.webp",
+  TRIPLE_BAR: "/symbols/crystalClover/trippleBar.webp",
+  DOUBLE_BAR: "/symbols/crystalClover/doubleBar.webp",
+  BAR: "/symbols/crystalClover/bar.webp",
+  WILD: "/symbols/crystalClover/wild.webp",
+  MULTIPLIER_2X: "/symbols/crystalClover/2X.webp",
 };
 
 const SYMBOL_NAMES: Partial<Record<CrystalCloverSymbol, string>> = {

@@ -42,6 +42,45 @@ export const FRUITY_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Cash Machine — its control bar's deep maroon with pink-gold trim, plus the reels' money green. */
+export const CASH_MACHINE_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(110,10,48,0.97) 0%, rgba(65,1,23,0.97) 50%, rgba(30,0,10,0.98) 100%)",
+  panelBorder: "rgba(255,210,234,0.8)",
+  faceBorder: "rgba(255,226,240,0.9)",
+  iconShadow: "rgba(40,0,15,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #d1fae5 0%, #34d399 30%, #059669 65%, #064e3b 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd2ea 0%, #f472b6 30%, #be185d 65%, #500724 100%)",
+  },
+};
+
+/** 5x Rewind — the reels' magenta-to-gold frame colours on the control bar's deep maroon. */
+export const FIVE_X_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(110,15,70,0.97) 0%, rgba(65,1,23,0.97) 50%, rgba(25,0,10,0.98) 100%)",
+  panelBorder: "rgba(252,211,77,0.8)",
+  faceBorder: "rgba(255,226,240,0.9)",
+  iconShadow: "rgba(40,0,15,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1c2 0%, #fcd34d 30%, #ea580c 65%, #7c2d12 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #fce7f3 0%, #f472b6 30%, #be185d 65%, #500724 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ede9fe 0%, #a78bfa 30%, #7c3aed 65%, #2e1065 100%)",
+  },
+};
+
+/** 7 Crystal Clover — the cabinet's emerald glass and gold frame trim. */
+export const CRYSTAL_CLOVER_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(6,78,59,0.97) 0%, rgba(2,44,34,0.97) 50%, rgba(1,20,15,0.98) 100%)",
+  panelBorder: "rgba(252,211,77,0.8)",
+  faceBorder: "rgba(236,253,245,0.9)",
+  iconShadow: "rgba(2,30,20,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #fcd34d 30%, #d97706 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #d1fae5 0%, #34d399 30%, #059669 65%, #064e3b 100%)",
+    info: "radial-gradient(circle at 50% 28%, #cffafe 0%, #22d3ee 30%, #0891b2 65%, #123c4a 100%)",
+  },
+};
+
 /** Hexa Keno — its felt-green table with the cabinet's orange trim and purple rules screen. */
 export const HEXA_KENO_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(33,107,17,0.96) 0%, rgba(9,56,9,0.97) 55%, rgba(0,20,0,0.98) 100%)",

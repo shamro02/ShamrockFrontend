@@ -1,9 +1,12 @@
-import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { getGlowDotTexture } from "../../shared/pixi/softGlow";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { CrystalCloverSymbol } from "../api";
 
 const ROW_COUNT = 3;
 const FILLER_COUNT = 18;
 const SYMBOL_PADDING = 0;
+/** How far (design px) the 2X glow's soft edge reaches past its circle. */
+const MULTIPLIER_GLOW_SOFTNESS = 34;
 const GLOW_PULSE_PERIOD_MS = 980;
 /** Full rainbow hue cycle + a separate faster pulse for the MULTIPLIER_2X build-up glow (see
  * startMultiplierGlow) — the "multicolor glow circle" teasing a 2x-symbol combo in progress. */
@@ -146,7 +149,7 @@ export class Reel {
   private readonly multiplierGlowLayer: Container;
   private multiplierGlowRafId: number | null = null;
   private multiplierGlowRows = new Set<number>();
-  private multiplierGlowGraphics = new Map<number, Graphics>();
+  private multiplierGlowGraphics = new Map<number, Sprite>();
   private textures: Record<CrystalCloverSymbol, Texture>;
   private fillerPool: CrystalCloverSymbol[];
   private pendingTimeouts: number[] = [];
@@ -373,8 +376,11 @@ export class Reel {
     rows.forEach((row) => {
       this.multiplierGlowRows.add(row);
       if (!this.multiplierGlowGraphics.has(row)) {
-        const circle = new Graphics();
-        circle.filters = [new BlurFilter({ strength: 20 })];
+        // A pre-blurred soft dot (shared texture), tinted and sized each frame — the old blurred
+        // circle's look without a BlurFilter.
+        const circle = new Sprite(getGlowDotTexture());
+        circle.anchor.set(0.5);
+        circle.alpha = 0.6;
         this.multiplierGlowLayer.addChild(circle);
         this.multiplierGlowGraphics.set(row, circle);
       }
@@ -392,9 +398,10 @@ export class Reel {
       for (const row of this.multiplierGlowRows) {
         const circle = this.multiplierGlowGraphics.get(row);
         if (!circle) continue;
-        circle.clear();
-        circle.circle(this.cellWidth / 2, this.cellY(row) + this.cellHeight / 2 + this.restOffset, radius);
-        circle.fill({ color, alpha: 0.55 });
+        circle.tint = color;
+        circle.position.set(this.cellWidth / 2, this.cellY(row) + this.cellHeight / 2 + this.restOffset);
+        // The dot fades out at its rim, so make it larger than the circle it stands in for.
+        circle.width = circle.height = (radius + MULTIPLIER_GLOW_SOFTNESS) * 2;
       }
       this.multiplierGlowRafId = requestAnimationFrame(animate);
     };
