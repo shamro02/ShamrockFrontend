@@ -166,9 +166,9 @@ export const DEFAULT_MEGA10X_TARGET_RTP_PERCENT = 90.0;
 const BASE_TIERS: Mega10xTierRow[] = [
   { key: "loss", frequencyPercent: 87.4381, payoutMultiplier: null },
   { key: "oneCherry", frequencyPercent: 1.5, payoutMultiplier: 10 },
-  { key: "twoCherry", frequencyPercent: 2.5, payoutMultiplier: 2 },
+  { key: "twoCherry", frequencyPercent: 34.0, payoutMultiplier: 2 },
   { key: "cherry", frequencyPercent: 0.125, payoutMultiplier: 64 },
-  { key: "singleBar", frequencyPercent: 2.5, payoutMultiplier: 4 },
+  { key: "singleBar", frequencyPercent: 6.0, payoutMultiplier: 4 },
   { key: "doubleBar", frequencyPercent: 1.333, payoutMultiplier: 6 },
   { key: "tripleBar", frequencyPercent: 0.75, payoutMultiplier: 8 },
   { key: "sevenBar", frequencyPercent: 0.5, payoutMultiplier: 10 },
@@ -178,7 +178,7 @@ const BASE_TIERS: Mega10xTierRow[] = [
   { key: "any3SevenSevenBar", frequencyPercent: 0.5, payoutMultiplier: 8 },
   { key: "threeX", frequencyPercent: 0.003, payoutMultiplier: 2000 },
   { key: "tenX", frequencyPercent: 0.0012, payoutMultiplier: 5000 },
-  { key: "anyWild", frequencyPercent: 1.0, payoutMultiplier: 1 },
+  { key: "anyWild", frequencyPercent: 3.0, payoutMultiplier: 1 },
 ];
 
 export function getMega10xDefaultConfig(): Mega10xPayRtpConfig {

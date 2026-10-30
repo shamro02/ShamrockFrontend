@@ -362,14 +362,14 @@ export const DEFAULT_FIVEX_TARGET_RTP_PERCENT = 90.0;
  * this game shipped with. Frequencies found via numeric search to land close to the 90% target. */
 const BASE_TIERS: LineTierRow[] = [
   { key: "loss", frequencyPercent: 89.0, payoutMultiplier: null },
-  { key: "whiteBar", frequencyPercent: 2.0, payoutMultiplier: 1 },
+  { key: "whiteBar", frequencyPercent: 6.0, payoutMultiplier: 1 },
   { key: "redBar", frequencyPercent: 1.2, payoutMultiplier: 5 },
   { key: "purpleBar", frequencyPercent: 0.8, payoutMultiplier: 6 },
   { key: "sevenBar", frequencyPercent: 0.3, payoutMultiplier: 10 },
   { key: "red7", frequencyPercent: 0.08, payoutMultiplier: 20 },
   { key: "purple7", frequencyPercent: 0.15, payoutMultiplier: 15 },
   { key: "blue7", frequencyPercent: 0.25, payoutMultiplier: 12 },
-  { key: "any3BarOnly", frequencyPercent: 3.5, payoutMultiplier: 2 },
+  { key: "any3BarOnly", frequencyPercent: 5.0, payoutMultiplier: 2 },
   { key: "any3BarWithSevenBar", frequencyPercent: 1.5, payoutMultiplier: 4 },
   { key: "any3Sevens", frequencyPercent: 1.22, payoutMultiplier: 8 },
 ];

@@ -50,35 +50,37 @@ export const minWinningHits = (picks: number): number => MIN_WINNING_HITS[picks]
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 
-/** The paytables the games shipped with on the backend (backEnd/src/games/<game>/config.ts),
- * balanced to the 90% default with whole-number pays (balanceAllRows). 1 and 2 picks can't land
- * exactly on 90% with whole pays, so they sit at the closest value below it. */
+/** Default paytables, 90% RTP per pick count with whole-number pays (balanceAllRows). Each row's
+ * fewest paying hits is set so its loss rate sits as close to 75-80% as that pick count allows —
+ * keno's odds only offer a few loss rates per pick count (e.g. 2 picks loses 56% or 94%), noted
+ * per row. 1 and 2 picks can't land exactly on 90% with whole pays, so they sit at the closest
+ * value below it. */
 const DEFAULT_PAYTABLES: Record<KenoGameId, number[][]> = {
   "hexa-keno": [
     [],
-    [0, 3],
-    [0, 1, 8],
-    [0, 1, 1, 24],
-    [0, 0, 2, 5, 84],
-    [0, 1, 1, 1, 5, 123],
-    [0, 0, 1, 1, 4, 64, 1158],
-    [0, 0, 1, 1, 1, 9, 225, 4245],
-    [0, 0, 0, 1, 3, 9, 49, 820, 6566],
-    [0, 0, 0, 1, 2, 4, 25, 150, 1783, 7181],
-    [0, 0, 0, 0, 2, 5, 17, 66, 309, 772, 2059],
+    [0, 3], // loss 75.0%
+    [0, 0, 15], // loss 94.0%
+    [0, 0, 2, 45], // loss 84.7%
+    [0, 0, 2, 5, 84], // loss 74.1%
+    [0, 0, 0, 4, 20, 500], // loss 90.3%
+    [0, 0, 0, 2, 4, 96, 1772], // loss 83.8%
+    [0, 0, 0, 1, 3, 14, 389, 6665], // loss 76.3%
+    [0, 0, 0, 1, 3, 9, 49, 820, 6565], // loss 68.3%
+    [0, 0, 0, 0, 3, 5, 32, 210, 2455, 9887], // loss 84.7%
+    [0, 0, 0, 0, 2, 5, 17, 66, 309, 772, 2059], // loss 78.8%
   ],
   "super-keno-balls": [
     [],
-    [0, 3],
-    [0, 0, 11],
-    [0, 0, 1, 36],
-    [0, 0, 1, 4, 76],
-    [0, 0, 0, 1, 8, 552],
-    [0, 0, 0, 1, 2, 62, 1160],
-    [0, 0, 0, 0, 2, 12, 232, 4580],
-    [0, 0, 0, 0, 1, 7, 47, 816, 6875],
-    [0, 0, 0, 0, 1, 2, 26, 146, 1828, 7378],
-    [0, 0, 0, 0, 1, 4, 8, 25, 131, 526, 1003],
+    [0, 3], // loss 75.0%
+    [0, 0, 11], // loss 94.0%
+    [0, 0, 1, 36], // loss 84.7%
+    [0, 0, 1, 4, 76], // loss 74.1%
+    [0, 0, 0, 1, 8, 552], // loss 90.3%
+    [0, 0, 0, 1, 2, 62, 1160], // loss 83.8%
+    [0, 0, 0, 1, 1, 9, 178, 3572], // loss 76.3%
+    [0, 0, 0, 1, 1, 2, 35, 578, 4852], // loss 68.3%
+    [0, 0, 0, 0, 1, 2, 26, 146, 1828, 7378], // loss 84.7%
+    [0, 0, 0, 0, 1, 4, 8, 25, 131, 526, 1003], // loss 78.8%
   ],
 };
 

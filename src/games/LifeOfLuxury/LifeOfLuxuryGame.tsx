@@ -630,11 +630,6 @@ export function LifeOfLuxuryGame() {
   //   sceneRef.current.setAllPaylinesVisible(next, PAYLINES, LINE_DOT_COLORS);
   // };
 
-  // The header's balance pill and "Lines" (paylines) button are commented out in the JSX below for
-  // now; these stay so they can be switched back on — referenced here only so the unused-variable
-  // check (noUnusedLocals) doesn't fail the build. Remove this line when the JSX is restored.
-  void [LINE_COUNT, balance, togglePaylines];
-
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
   // While the free-spins banner is up SPIN is live again — pressing it starts the round.

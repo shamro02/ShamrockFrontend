@@ -114,8 +114,8 @@ type TierRow = Buffalo777TierRow;
  * edited directly rather than always re-derived from this table. */
 const BASE_TIERS: TierRow[] = [
   { key: "loss", frequencyPercent: 72.6187, payoutMultiplier: null },
-  { key: "ten", frequencyPercent: 10.0904, payoutMultiplier: 1 },
-  { key: "jack", frequencyPercent: 6.7269, payoutMultiplier: 2 },
+  { key: "ten", frequencyPercent: 5.0, payoutMultiplier: 1 },
+  { key: "jack", frequencyPercent: 6.0, payoutMultiplier: 2 },
   { key: "queen", frequencyPercent: 4.4846, payoutMultiplier: 3 },
   { key: "king", frequencyPercent: 2.8029, payoutMultiplier: 4 },
   { key: "ace", frequencyPercent: 1.5696, payoutMultiplier: 5 },
@@ -138,7 +138,7 @@ const BASE_TIERS: TierRow[] = [
 // saved; BASE_TIERS below is only ever used to build the very first default.
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-buffalo777-rtp-config";
-export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = 60;
+export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = 90;
 
 /** Sum of (frequencyPercent/100 * payoutMultiplier) across every tier, as a percent — the
  * same formula AdminRtpPage.tsx's computeRtpPercent uses for every other game. */
@@ -162,7 +162,7 @@ export function rescaleBuffaloTiers(tiers: TierRow[], scale: number): TierRow[] 
   return scaled.map((t) => (t.key === "loss" ? { ...t, frequencyPercent: Math.max(0, 100 - nonLossSum) } : t));
 }
 
-/** The fresh, first-time-ever default config — BASE_TIERS' shape rescaled to the 60% default
+/** The fresh, first-time-ever default config — BASE_TIERS' shape rescaled to the 90% default
  * target. Used both as the fallback when nothing's saved yet and by the admin page's "Reset to
  * default" action. */
 export function getBuffaloDefaultConfig(): Buffalo777RtpConfig {

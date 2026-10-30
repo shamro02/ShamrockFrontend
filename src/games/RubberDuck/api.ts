@@ -143,12 +143,12 @@ const DEFAULT_PAYOUTS: Record<PayingSymbol, number> = {
   TOOL: 400,
   SHAMPOO: 250,
   TOWEL: 100,
-  BRUSH: 75,
-  SAFEGUARD: 50,
-  CAP: 25,
-  POT: 20,
-  SOAP: 10,
-  SPONGE: 5,
+  BRUSH: 20,
+  SAFEGUARD: 10,
+  CAP: 5,
+  POT: 3,
+  SOAP: 2,
+  SPONGE: 1,
 };
 
 const REFERENCE_PAYTABLE: PayoutRow[] = PAYING_SYMBOLS.map((symbol) => ({
@@ -156,9 +156,10 @@ const REFERENCE_PAYTABLE: PayoutRow[] = PAYING_SYMBOLS.map((symbol) => ({
   payout: DEFAULT_PAYOUTS[symbol],
 }));
 
-/** Default reel-strip weights (percent, one row per symbol, summing to 100 across all 21) —
- * solved so perReelEV × 5 reels ≈ 78% base RTP, plus the free-spins feature's own contribution
- * landing at ≈ 7%, for a total default RTP of ≈ 85%. */
+/** Default reel-strip weights (percent, one row per symbol, summing to 100 across all 21). The
+ * common symbols pay little (Sponge 1x … Brush 20x) so ~22% of spins win (~78% lose); the house
+ * rules then scale the paying rows so the default lands on its 90% target (verified by simulation,
+ * free spins included). */
 const DEFAULT_WEIGHTS: Record<RubberDuckSymbol, number> = {
   TRIPLE_7: 0.00001767,
   DOUBLE_7: 0.00003534,
@@ -168,12 +169,12 @@ const DEFAULT_WEIGHTS: Record<RubberDuckSymbol, number> = {
   TOOL: 0.00206174,
   SHAMPOO: 0.00412348,
   TOWEL: 0.01178137,
-  BRUSH: 0.01767205,
-  SAFEGUARD: 0.02945341,
-  CAP: 0.06479751,
-  POT: 0.09425092,
-  SOAP: 0.20617389,
-  SPONGE: 0.4712546,
+  BRUSH: 0.04,
+  SAFEGUARD: 0.1,
+  CAP: 0.25,
+  POT: 0.5,
+  SOAP: 1.0,
+  SPONGE: 2.0,
   BONUS: 5.985059,
   AVOCADO: 15.518585,
   BANANA: 15.518585,
@@ -198,7 +199,7 @@ export interface RubberDuckRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-rubberduck-rtp-config";
-export const DEFAULT_RUBBERDUCK_TARGET_RTP_PERCENT = 85.0;
+export const DEFAULT_RUBBERDUCK_TARGET_RTP_PERCENT = 90.0;
 
 const ALL_SYMBOL_KEYS = Object.keys(DEFAULT_WEIGHTS) as RubberDuckSymbol[];
 
