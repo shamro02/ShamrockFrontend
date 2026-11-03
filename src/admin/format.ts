@@ -16,6 +16,17 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+/** Date and time with the year, for records someone may look back on later. */
+export function formatFullDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function formatRelativeTime(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const diffSec = Math.round(diffMs / 1000);

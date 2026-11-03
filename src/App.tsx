@@ -29,6 +29,9 @@ const AdminUsersPage = lazy(() => import("./admin/AdminUsersPage").then((m) => (
 const AdminPlayerDetailPage = lazy(() =>
   import("./admin/AdminPlayerDetailPage").then((m) => ({ default: m.AdminPlayerDetailPage }))
 );
+const AdminBalanceReportPage = lazy(() =>
+  import("./admin/AdminBalanceReportPage").then((m) => ({ default: m.AdminBalanceReportPage }))
+);
 const AdminJackpotPage = lazy(() => import("./admin/AdminJackpotPage").then((m) => ({ default: m.AdminJackpotPage })));
 const AdminLobbyGamesPage = lazy(() =>
   import("./admin/AdminLobbyGamesPage").then((m) => ({ default: m.AdminLobbyGamesPage }))
@@ -245,6 +248,14 @@ function AppShell() {
               element={
                 <Suspense fallback={<AdminFallback />}>
                   <AdminPlayerDetailPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="balance-report"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminBalanceReportPage />
                 </Suspense>
               }
             />
