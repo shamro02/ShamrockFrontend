@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CrystalCloverScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CrystalCloverScene";
@@ -9,7 +9,8 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, CRYSTAL_CLOVER_MENU_THEME } from "../shared/GameMenu";
+import { SlotConsole, SlotConsoleTheme } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -17,6 +18,36 @@ const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 const REEL_SPIN_SOUND_URL = "/Sound/freesound_community-spinning-reel-27903.mp3";
 const REEL_SPIN_SOUND_TRIM_SECONDS = 0.4;
+
+/** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
+ * see budgetResolution). ~0.4 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
+ * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
+const MAX_BACKING_PIXELS = 400_000;
+
+/** The soft green backdrop behind the whole game (960x540, scaled to cover the screen). */
+const BACKDROP_URL = "/symbols/crystalClover/bg.webp";
+
+/** The console in Crystal Clover's own colours: an emerald-glass deck with the frame's gold trim,
+ * emerald / teal / gold keys and a green SPIN (the cabinet's clover green). */
+const CONSOLE_THEME: SlotConsoleTheme = {
+  deck: ["#13573a", "#0a3a26", "#03180f"],
+  deckEdge: "#010a06",
+  trim: "rgba(252,211,77,.75)",
+  deckFront: ["#06291a", "#010a06"],
+  lcdRing: "#0b2a1c",
+  lcd: { credit: "#6ee7b7", bet: "#fcd34d", win: "#bef264" },
+  keys: {
+    menu: { hi: "#d1fae5", mid: "#10b981", lo: "#065f46", ledge: "#022c22", glow: "rgba(52,211,153,.75)", led: "#6ee7b7" },
+    fast: { hi: "#ccfbf1", mid: "#14b8a6", lo: "#0f766e", ledge: "#134e4a", glow: "rgba(45,212,191,.8)", led: "#5eead4" },
+    auto: { hi: "#fef3c7", mid: "#f59e0b", lo: "#b45309", ledge: "#5b2c06", glow: "rgba(251,191,36,.8)", led: "#fde68a" },
+    spin: { hi: "#ecfccb", mid: "#22c55e", lo: "#15803d", ledge: "#0b3d1d", glow: "rgba(74,222,128,.8)", led: "#bbf7d0" },
+  },
+  spinLabelShadow: "#14532d",
+  // A softer gloss and a dark outline, so FAST's bolt / AUTO's arrows / SPIN stay crisp on the
+  // bright teal, gold and green keys instead of fading into the white shine.
+  gloss: 0.28,
+  iconOutline: true,
+};
 
 export function CrystalCloverGame() {
   const { user, setBalance } = useAuth();
@@ -30,6 +61,8 @@ export function CrystalCloverGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<CrystalCloverConfigResponse | null>(null);
@@ -39,6 +72,7 @@ export function CrystalCloverGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
@@ -106,10 +140,11 @@ export function CrystalCloverGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: budgetResolution(fitScaleRef.current, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS),
         autoDensity: true,
         // frame.png's own margins (outside the gold-bordered reel windows) are transparent —
         // without this, Pixi's default opaque black clear color fills them instead of letting
-        // the page-level bg.png backdrop (see the fixed <img> below) show through.
+        // the page-level backdrop (see BACKDROP_URL below) show through.
         backgroundAlpha: 0,
       })
       .then(async () => {
@@ -159,6 +194,20 @@ export function CrystalCloverGame() {
       releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size (it's CSS-scaled by
+  // fitScale), within the GPU-memory budget. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = budgetResolution(fitScale, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -247,18 +296,28 @@ export function CrystalCloverGame() {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
   };
 
+  // Full-viewport backdrop, painted as the background of GamePage's full-screen wrapper (the
+  // card's ancestor) rather than as a position:fixed <img>: a fixed full-screen element gets its
+  // own screen-sized GPU layer (~8 MB+), while the wrapper is part of the page's base layer that
+  // exists anyway, so this costs only the small decoded image. It shows through the canvas's
+  // transparent margins (backgroundAlpha: 0) and frame.webp's own transparent areas.
+  useEffect(() => {
+    const wrapper = gameCardRef.current?.closest<HTMLElement>(".force-landscape-wrapper");
+    if (!wrapper) return;
+    const previous = wrapper.style.cssText;
+    wrapper.style.backgroundImage = `url(${BACKDROP_URL})`;
+    wrapper.style.backgroundSize = "cover";
+    wrapper.style.backgroundPosition = "center";
+    return () => {
+      wrapper.style.cssText = previous;
+    };
+  }, []);
+
   const scaledWidth = naturalSize.width * fitScale;
   const scaledHeight = naturalSize.height * fitScale;
 
   return (
     <>
-      {/* True full-viewport backdrop — position:fixed so it covers the whole browser window
-       * (escaping GamePage.tsx's flex-centered, bg-black wrapper) regardless of how the scaled
-       * card below is sized, and shows through the Pixi canvas's transparent margins (see
-       * app.init's backgroundAlpha:0 below) and frame.png's own transparent margins outside
-       * its gold-bordered windows, instead of flat black. */}
-      <img src="/symbols/crystalClover/bg.png" alt="" className="fixed inset-0 h-full w-full object-cover" />
-
       <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
         <div
           ref={gameCardRef}
@@ -273,12 +332,7 @@ export function CrystalCloverGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="crystal-clover" />
 
-          {/* Row 1: home button */}
-          <div className="z-10 w-full flex items-center justify-start px-4 py-3">
-            <GameHomeButton size={85} />
-          </div>
-
-          {/* Row 2: canvas (reels) */}
+          {/* Row 1: canvas (reels) */}
           <div className="relative overflow-hidden rounded-lg">
             <div ref={canvasHostRef} className="mx-auto bg-transparent" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
             {!ready && (
@@ -293,94 +347,51 @@ export function CrystalCloverGame() {
             )}
           </div>
 
-          {/* Row 3: controller — dark glass panel with a glowing gold hairline echoing
-           * frame.png's own gold trim, tying the control bar into the rest of the cabinet
-           * instead of reading as a generic flat bar bolted on underneath. */}
-          <div className="relative z-10 flex w-full items-center justify-between gap-3 border-t-2 border-amber-400/50 bg-black/75 px-5 py-4 shadow-[0_-6px_24px_rgba(0,0,0,0.55)] backdrop-blur-md">
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/90 to-transparent" />
+          {/* Row 2: 3D control console — the same shared one 777 Fruity uses (see shared/SlotConsole). */}
+          <SlotConsole
+            className="relative z-10 py-3"
+            theme={CONSOLE_THEME}
+            // Flat (no 3D tilt) so the console doesn't need a GPU layer of its own — see SlotConsole.
+            flat
+            credit={user?.balance ?? 0}
+            bet={betAmount}
+            win={winAmount}
+            onBetDecrease={() => changeBet(-1)}
+            onBetIncrease={() => changeBet(1)}
+            betDecreaseDisabled={betIndex === 0}
+            betIncreaseDisabled={betIndex === betLevels.length - 1}
+            fast={{ on: turbo, onToggle: () => setTurbo((v) => !v) }}
+            auto={{
+              on: autoplay,
+              onToggle: () => {
+                sound.resumeAudio();
+                setAutoplay((v) => !v);
+              },
+            }}
+            spinning={spinning}
+            spinDisabled={!ready || spinning}
+            onSpin={() => runSpin()}
+            menuOpen={showMenu}
+            onToggleMenu={() => {
+              sound.resumeAudio();
+              setShowMenu((v) => !v);
+            }}
+          />
 
-            <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 backdrop-blur-sm">
-              <div className="flex flex-col gap-1.5">
-                <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-9 w-9">
-                  <InfoIcon />
-                </CtrlButton>
-                <CtrlButton
-                  onClick={() => {
-                    sound.resumeAudio();
-                    setMuted(sound.toggleMuted());
-                  }}
-                  active={muted}
-                  ariaLabel={muted ? "Unmute" : "Mute"}
-                  className="h-9 w-9"
-                >
-                  <SoundIcon muted={muted} />
-                </CtrlButton>
-              </div>
-              <div className="flex flex-col leading-tight">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-amber-200/70">Credit</span>
-                <span className="text-2xl font-bold tabular-nums text-white">{(user?.balance ?? 0).toFixed(2)}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.04] px-2 py-2 backdrop-blur-sm">
-              <CtrlButton onClick={() => changeBet(-1)} disabled={betIndex === 0} ariaLabel="Decrease bet" className="h-9 w-9">
-                <TriangleIcon direction="left" />
-              </CtrlButton>
-              <div className="flex flex-col items-center px-2 leading-tight">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-300/80">Bet</span>
-                <span className="text-2xl font-bold tabular-nums text-white">{betAmount.toFixed(2)}</span>
-              </div>
-              <CtrlButton
-                onClick={() => changeBet(1)}
-                disabled={betIndex === betLevels.length - 1}
-                ariaLabel="Increase bet"
-                className="h-9 w-9"
-              >
-                <TriangleIcon direction="right" />
-              </CtrlButton>
-            </div>
-
-            <div className="flex min-w-[220px] max-w-sm flex-1 items-center justify-center gap-2 rounded-2xl border border-emerald-400/30 bg-black/60 py-2.5 shadow-[0_0_18px_rgba(16,185,129,0.15),inset_0_2px_6px_rgba(0,0,0,0.6)] backdrop-blur-sm">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-white/60">Win</span>
-              <span className="text-3xl font-black tabular-nums text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.6)]">
-                {winAmount.toFixed(2)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <CtrlButton onClick={() => setTurbo((v) => !v)} active={turbo} ariaLabel="Turbo spin" className="h-[68px] w-[68px]">
-                <TurboIcon size={34} />
-              </CtrlButton>
-
-              <button
-                onClick={() => {
-                  sound.resumeAudio();
-                  setAutoplay((v) => !v);
-                }}
-                aria-label="Autoplay"
-                className={`relative flex h-[68px] w-[92px] items-center justify-center rounded-2xl border text-lg font-black tracking-wide backdrop-blur-sm transition-all duration-150 ease-out active:translate-y-[2px] ${
-                  autoplay
-                    ? "border-emerald-300/80 bg-emerald-500/25 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.55),inset_0_1px_1px_rgba(255,255,255,0.15)]"
-                    : "border-white/15 bg-white/[0.06] text-white/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] hover:border-amber-300/40 hover:bg-white/[0.1]"
-                }`}
-              >
-                AUTO
-              </button>
-
-              <button
-                onClick={() => runSpin()}
-                disabled={!ready || spinning}
-                className="relative flex h-[76px] w-[210px] items-center justify-center rounded-3xl border-2 border-amber-300/70 bg-gradient-to-b from-lime-300 via-emerald-500 to-green-700 text-4xl font-black italic tracking-wide text-white transition-transform duration-100 ease-out active:translate-y-[3px] disabled:opacity-50 disabled:active:translate-y-0"
-                style={{
-                  boxShadow:
-                    "0 5px 0 #14532d, 0 0 26px rgba(52,211,153,0.45), 0 9px 14px rgba(0,0,0,0.55), inset 0 2px 2px rgba(255,255,255,0.6), inset 0 -5px 8px rgba(0,0,0,0.3)",
-                }}
-              >
-                <span className="pointer-events-none absolute inset-x-[12%] top-[10%] h-[30%] rounded-full bg-white/40" style={{ filter: "blur(3px)" }} />
-                {spinning ? "..." : "SPIN"}
-              </button>
-            </div>
-          </div>
+          {showMenu && (
+            <GameMenu
+              theme={CRYSTAL_CLOVER_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {
+                sound.resumeAudio();
+                setMuted(sound.toggleMuted());
+              }}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the console's Menu key, in design pixels.
+              style={{ left: 38, bottom: 178 }}
+            />
+          )}
         </div>
       </div>
 
@@ -400,79 +411,5 @@ export function CrystalCloverGame() {
         />
       )}
     </>
-  );
-}
-
-function CtrlButton({
-  onClick,
-  active = false,
-  disabled = false,
-  ariaLabel,
-  className = "",
-  children,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  ariaLabel: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-full border backdrop-blur-sm transition-all duration-150 ease-out active:translate-y-[2px] disabled:pointer-events-none disabled:opacity-35 disabled:active:translate-y-0 ${
-        active
-          ? "border-emerald-300/80 bg-emerald-500/25 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.55),inset_0_1px_1px_rgba(255,255,255,0.15)]"
-          : "border-white/15 bg-white/[0.06] text-amber-100/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] hover:border-amber-300/40 hover:bg-white/[0.1]"
-      } ${className}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function TriangleIcon({ direction }: { direction: "left" | "right" }) {
-  const points = direction === "left" ? "15,4 6,12 15,20" : "9,4 18,12 9,20";
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24">
-      <polygon points={points} fill="currentColor" />
-    </svg>
-  );
-}
-
-function InfoIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function TurboIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-      <polygon points="13,2 3,14 11,14 9,22 21,9 13,9" />
-    </svg>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="currentColor" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
   );
 }

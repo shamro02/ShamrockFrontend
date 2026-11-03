@@ -151,7 +151,7 @@ export function AdminUsersPage() {
   const purge = async (user: AdminUser) => {
     const confirm = await Swal.fire({
       title: `Permanently purge ${user.username}?`,
-      text: "This removes all their data and cannot be undone.",
+      text: "This removes their account and spin history and cannot be undone. Their balance records stay in the Balance Report.",
       icon: "error",
       showCancelButton: true,
       confirmButtonText: "Purge",

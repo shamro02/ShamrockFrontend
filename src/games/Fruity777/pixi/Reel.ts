@@ -1,4 +1,5 @@
 import gsap from "gsap";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { Container, Sprite, Texture } from "pixi.js";
 import { Flipbook } from "./flipbook";
 import { FruitySymbol } from "../api";
@@ -244,7 +245,9 @@ export class Reel {
     /** Suspense speed-up: steady speed until `atMs`, then over `rampMs` it accelerates to
      * `factor`x that speed, then eases out to land at `duration`. Without it the reel just
      * decelerates (ease-out) over the whole spin. */
-    boost?: { atMs: number; rampMs: number; factor: number }
+    boost?: { atMs: number; rampMs: number; factor: number },
+    /** Called the moment the reel visually lands (for the reel-stop sound) — see reelLanding. */
+    onLand?: () => void
   ): Promise<void> {
     this.stopWinEffect();
     if (this.visibleCells.length === 0) {
@@ -269,14 +272,17 @@ export class Reel {
       let rafId = 0;
       const timeoutId = window.setTimeout(() => {
         const start = performance.now();
+        const land = reelLanding(startY, finalY, onLand);
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = boost ? boostedProgress(now - start, duration, boost) : 1 - Math.pow(1 - t, 3);
           this.container.y = startY + (finalY - startY) * eased;
+          land(this.container.y);
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.container.y = finalY;
+            land(finalY);
             this.keepOnly(targetCells);
             resolve();
           }

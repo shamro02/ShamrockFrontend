@@ -13,6 +13,7 @@ import {
   getKenoDefaultConfig,
   getKenoRtpConfig,
   matchProbability,
+  minWinningHits,
   roundPay,
   rowRtpPercent,
   rowTolerancePercent,
@@ -38,7 +39,7 @@ function parseBetLevels(text: string): number[] | null {
 }
 
 /** Keno RTP is exact (no simulation), so rows are held to ±0.5% like the other exact pages —
- * a little wider only where one-decimal pays can't physically get that close (see
+ * wider only where whole-number pays can't physically get that close (see
  * rowTolerancePercent). */
 function rowOnTarget(s: KenoGameSettings, picks: number): boolean {
   return Math.abs(rowRtpPercent(s, picks) - s.targetRtpPercent) <= rowTolerancePercent(s, picks);
@@ -48,8 +49,8 @@ function rowsOffTarget(s: KenoGameSettings): number[] {
   return PICK_COUNTS.filter((p) => !rowOnTarget(s, p));
 }
 
-/** Pays are kept to one decimal place (e.g. 3.8x). */
-const hasOneDecimal = (v: number) => Math.abs(roundPay(v) - v) < 1e-9;
+/** Pays are whole numbers (e.g. 4x). */
+const isWhole = (v: number) => Number.isInteger(v);
 
 /**
  * Hexa Keno and Super Keno Balls run fully client-side (draws resolved in the browser by
@@ -95,7 +96,9 @@ export function AdminKenoRtpPage() {
       s.targetRtpPercent > 0 &&
       betValid(id) &&
       (s.bonusMultiplier === null || s.bonusMultiplier >= 1) &&
-      s.paytable.every((row) => row.every((v) => Number.isFinite(v) && v >= 0 && hasOneDecimal(v))) &&
+      s.paytable.every((row, picks) =>
+        row.every((v, m) => Number.isFinite(v) && v >= 0 && isWhole(v) && (m >= minWinningHits(picks) || v === 0))
+      ) &&
       rowsOffTarget(s).length === 0
     );
   });
@@ -173,7 +176,7 @@ export function AdminKenoRtpPage() {
                   <label className="block text-xs text-slate-500">Target RTP %</label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="1"
                     value={s.targetRtpPercent}
                     onChange={(e) => setTarget(id, Number(e.target.value))}
                     className={`${inputClass(!(s.targetRtpPercent > 0))} mt-1`}
@@ -218,9 +221,9 @@ export function AdminKenoRtpPage() {
                   {off.length} row{off.length > 1 ? "s" : ""} (picks {off.join(", ")}) not at the target (±0.5%) — click
                   "Balance" on the row or "Balance all rows to target".
                 </p>
-              ) : s.paytable.some((row) => row.some((v) => !hasOneDecimal(v))) ? (
+              ) : s.paytable.some((row) => row.some((v) => !isWhole(v))) ? (
                 <p className="mt-3 text-sm text-rose-600">
-                  Some pays have more than one decimal place — click "Balance all rows to target" to round them.
+                  Some pays have decimals — click "Balance all rows to target" to round them to whole numbers.
                 </p>
               ) : (
                 <p className="mt-3 text-sm font-medium text-emerald-600">Every pick count pays back the target RTP ✓</p>
@@ -252,12 +255,17 @@ export function AdminKenoRtpPage() {
                               {m <= picks ? (
                                 <input
                                   type="number"
-                                  step="0.1"
+                                  step="1"
                                   min={0}
                                   value={s.paytable[picks][m]}
-                                  title={`Chance: ${(matchProbability(picks, m) * 100).toPrecision(3)}%`}
+                                  disabled={m < minWinningHits(picks)}
+                                  title={
+                                    m < minWinningHits(picks)
+                                      ? `${picks} picks needs at least ${minWinningHits(picks)} hits to win`
+                                      : `Chance: ${(matchProbability(picks, m) * 100).toPrecision(3)}%`
+                                  }
                                   onChange={(e) => setPay(id, picks, m, roundPay(Number(e.target.value)))}
-                                  className={inputClass(!(s.paytable[picks][m] >= 0), "w-[72px]")}
+                                  className={`${inputClass(!(s.paytable[picks][m] >= 0), "w-[72px]")} disabled:bg-slate-100 disabled:text-slate-400`}
                                 />
                               ) : null}
                             </td>
@@ -286,9 +294,10 @@ export function AdminKenoRtpPage() {
                 </table>
               </div>
               <p className="mt-2 text-[11px] text-slate-500">
-                Pays are x bet for that many hits, with at most one decimal place (e.g. 3.8). Hover a pay to see how often it
-                hits. Balancing scales a row's pays up or down together, then fine-tunes them by 0.1 steps to land on the
-                target.
+                Pays are x bet for that many hits, in whole numbers only (e.g. 4). Hover a pay to see how often it hits.
+                10 picks needs at least {minWinningHits(10)} hits to win. Balancing scales a row's pays up or down together,
+                then fine-tunes them in whole steps to land on the target — rows with very few pays (1–2 picks) can't hit
+                it exactly, so they settle on the closest value below it.
                 {s.bonusMultiplier !== null &&
                   " RTP includes the bonus ball: when it's one of the player's hits, that draw pays the bonus multiplier times the row's pay."}
               </p>

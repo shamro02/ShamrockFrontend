@@ -1,4 +1,4 @@
-import { Application, BlurFilter, Container, Graphics, Rectangle, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { Application, Container, Graphics, Rectangle, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { ReelResult } from "../api";
 import { loadSymbolTextures, loadBottomScreenTexture, loadTopScreenTexture, loadGemTexture } from "./symbols";
 import { Reel } from "./Reel";
@@ -12,7 +12,7 @@ const COLUMN_GAP = 30;
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
-// Fractional position of the reel window within bottomScreen.png (the 3 white glass panes) —
+// Fractional position of the reel window within bottomScreen.webp (the 3 white glass panes) —
 // first-pass estimate from the art; tune by eye as needed.
 const WINDOW_LEFT_FRAC = 0.195;
 const WINDOW_RIGHT_FRAC = 0.80;
@@ -26,8 +26,9 @@ export const CELL_HEIGHT = WINDOW_HEIGHT / VISIBLE_ROWS;
 
 const PAYLINE_COLOR_IDLE = 0xFF0000;
 const PAYLINE_TRIANGLE_SIZE = 40;
+const PAYLINE_GLOW_STEPS = 4;
 
-// The dark gold-bordered readout box baked into bottomScreen.png, directly below the reel
+// The dark gold-bordered readout box baked into bottomScreen.webp, directly below the reel
 // window — first-pass estimate from the art; tune by eye as needed. This is where BET/WIN
 // render (per user request), not the separate HTML control bar further down.
 const READOUT_BOX_LEFT_FRAC = WINDOW_LEFT_FRAC;
@@ -53,8 +54,8 @@ const READOUT_LABEL_STYLE = new TextStyle({
 });
 
 /** The 8-gem mystery-pick grid on the bonus board — 4 columns x 2 rows (per user request),
- * centered inside topScreen.png's plain interior panel (below the "GEMS DELUXE" title banner).
- * All 8 cells use the same gem.png sprite (per user request — "all identical") until the player
+ * centered inside topScreen.webp's plain interior panel (below the "GEMS DELUXE" title banner).
+ * All 8 cells use the same gem.webp sprite (per user request — "all identical") until the player
  * taps one; unlike the old note-bundle board, nothing is pre-assigned a value, so there's no
  * board-matching logic needed (see playGemPick). */
 const GEM_COLS = 4;
@@ -72,14 +73,15 @@ const SCROLL_DURATION_MS = 3000;
 
 /** How many pixels of the bottom screen's own top edge peek up into view underneath the top
  * screen at rest — see the constructor's camera.y. Small enough to stay well within
- * bottomScreen.png's top border art (above WINDOW_TOP_FRAC, i.e. above the reel window itself),
+ * bottomScreen.webp's top border art (above WINDOW_TOP_FRAC, i.e. above the reel window itself),
  * so no actual gameplay content shows early. */
 const INITIAL_BOTTOM_PEEK = 100;
 
 /** The idle glow is a blurred halo sitting behind each gem sprite (padded out past its edges,
  * heavily blurred) — reads like a CSS box-shadow glow, lit up once a gem is picked (see
  * playGemPick). Same technique the old note-bundle board used for its own selection glow. */
-const GEM_GLOW_BLUR_STRENGTH = 20;
+/** How far (px) the picked gem's halo fades out past its edge — stands in for the old blur strength. */
+const GEM_GLOW_FEATHER = 20;
 const GEM_GLOW_COLOR = 0x6ee7b7;
 
 const REVEAL_TEXT_STYLE = new TextStyle({
@@ -198,10 +200,14 @@ export class GemsDeluxeScene {
   /** Draws the neon payline: a glowing horizontal line from `left` to `right` at `y`, with an
    * outlined (not filled) triangle at each end pointing inward — same look as Crazy 777's. */
   private drawPayline(parent: Container, left: number, right: number, y: number): void {
+    // Soft glow from stacked translucent strokes, widest/faintest first — filter-free, so no
+    // BlurFilter render targets held in GPU memory or extra pass every frame.
     const glow = new Graphics();
-    glow.moveTo(left, y).lineTo(right, y);
-    glow.stroke({ color: PAYLINE_COLOR_IDLE, width: 16, alpha: 0.55 });
-    glow.filters = [new BlurFilter({ strength: 6 })];
+    for (let i = 0; i < PAYLINE_GLOW_STEPS; i++) {
+      const width = 16 + 12 * (1 - i / (PAYLINE_GLOW_STEPS - 1));
+      glow.moveTo(left, y).lineTo(right, y);
+      glow.stroke({ color: PAYLINE_COLOR_IDLE, width, alpha: 0.55 / PAYLINE_GLOW_STEPS + 0.03, cap: "round" });
+    }
     parent.addChild(glow);
 
     const line = new Graphics();
@@ -222,7 +228,7 @@ export class GemsDeluxeScene {
     parent.addChild(rightTriangle);
   }
 
-  /** BET/WIN readout box baked into bottomScreen.png, directly below the reel window — each
+  /** BET/WIN readout box baked into bottomScreen.webp, directly below the reel window — each
    * is a label + a ghost/value text pair right-anchored at the same x, so the bright value
    * always lands exactly over the matching rightmost digits of the dim ghost pattern
    * regardless of how many integer digits the real value has (both always end in ".XX" — see
@@ -234,7 +240,7 @@ export class GemsDeluxeScene {
     const centerY = ((READOUT_BOX_TOP_FRAC + READOUT_BOX_BOTTOM_FRAC) / 2) * CANVAS_HEIGHT;
 
     // Solid black backing plates behind each label+digits group, for legibility against
-    // bottomScreen.png's own busy dark-navy art — drawn first so everything else sits on top.
+    // bottomScreen.webp's own busy dark-navy art — drawn first so everything else sits on top.
     const plateHeight = READOUT_FONT_SIZE + 24;
     const betPlate = new Graphics();
     betPlate.roundRect(boxLeft + boxWidth * 0.04, centerY - plateHeight / 2, boxWidth * 0.46, plateHeight, 8);
@@ -293,7 +299,7 @@ export class GemsDeluxeScene {
   }
 
   /** Builds the 8-gem grid (4 cols x 2 rows) on the bonus board — every cell uses the same
-   * gem.png sprite (per user request), in paint order: a blurred box-shadow-style glow halo
+   * gem.webp sprite (per user request), in paint order: a blurred box-shadow-style glow halo
    * (alpha 0 at rest, lit up by playGemPick once that gem is chosen) sitting behind the gem
    * sprite itself. Each cell starts fully interactive (tappable) — see showGemPicker, which
    * resets that state at the start of every bonus round. */
@@ -311,9 +317,16 @@ export class GemsDeluxeScene {
         container.y = GEM_GRID_TOP_FRAC * CANVAS_HEIGHT + cellHeight * (row + 0.5);
         container.hitArea = new Rectangle(-gemSize / 2, -gemSize / 2, gemSize, gemSize);
 
+        // Filter-free soft halo: stacked translucent circles shrinking inward, so the core is
+        // solid and the edge fades over GEM_GLOW_FEATHER px (in place of a BlurFilter).
         const glow = new Graphics();
-        glow.circle(0, 0, gemSize * 0.62).fill({ color: GEM_GLOW_COLOR });
-        glow.filters = [new BlurFilter({ strength: GEM_GLOW_BLUR_STRENGTH })];
+        const glowRadius = gemSize * 0.62;
+        const steps = 8;
+        const stepAlpha = 1 - Math.pow(0.15, 1 / steps);
+        for (let i = 0; i < steps; i++) {
+          const grow = GEM_GLOW_FEATHER - (i * GEM_GLOW_FEATHER * 2) / steps;
+          glow.circle(0, 0, glowRadius + grow).fill({ color: GEM_GLOW_COLOR, alpha: stepAlpha });
+        }
         glow.alpha = 0;
         container.addChild(glow);
         this.gemGlows.push(glow);

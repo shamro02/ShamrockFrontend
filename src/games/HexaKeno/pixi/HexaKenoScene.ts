@@ -1,6 +1,5 @@
 import {
   Application,
-  Assets,
   ColorMatrixFilter,
   Container,
   Graphics,
@@ -11,6 +10,7 @@ import {
   Texture,
 } from "pixi.js";
 import { fixPointerMappingWhenRotated } from "../../shared/pixi/rotatedPointer";
+import { makeFittedTexture } from "../../shared/pixi/scaledTexture";
 import { createValuePulse } from "../../shared/pixi/valuePulse";
 import { easeOutCubic, keyframes, tween } from "../../shared/pixi/tween";
 import {
@@ -334,8 +334,12 @@ export class HexaKenoScene {
   private readonly playBtn: Button;
 
   static async create(app: Application, handlers: () => HexaKenoHandlers): Promise<HexaKenoScene> {
-    const port = await Assets.load<Texture>(PORT_URL);
-    return new HexaKenoScene(app, handlers, port);
+    // The port art is 997x1577 but only ever drawn PORT_W x PORT_H, so upload just that size
+    // (~0.4 MB of GPU memory instead of ~6.3 MB at full size).
+    const img = new Image();
+    img.src = PORT_URL;
+    await img.decode();
+    return new HexaKenoScene(app, handlers, makeFittedTexture(img, Math.ceil(PORT_H)));
   }
 
   private constructor(
@@ -362,7 +366,7 @@ export class HexaKenoScene {
     stage.addChild(new Sprite(own(backgroundTexture(CANVAS_WIDTH, CANVAS_HEIGHT))));
 
     // ---- Left: draw feed port ----
-    const port = new Sprite(portTexture);
+    const port = new Sprite(own(portTexture));
     port.position.set(LEFT_X, PORT_Y);
     port.width = PORT_W;
     port.height = PORT_H;

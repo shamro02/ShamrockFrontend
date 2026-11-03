@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { VegasHitsSymbol } from "../api";
 
 const ROW_COUNT = 3;
@@ -258,7 +259,13 @@ export class Reel {
    * comment), 2 decorative edge-peek symbols are prepended into the *same* symbol list as the
    * real target and every filler cell — so they fall into place as part of the one continuous
    * scroll/bounce like everything else, instead of popping in fresh right as the reel stops. */
-  spinTo(target: [VegasHitsSymbol | null, VegasHitsSymbol | null, VegasHitsSymbol | null], duration: number, delay: number): Promise<void> {
+  spinTo(
+    target: [VegasHitsSymbol | null, VegasHitsSymbol | null, VegasHitsSymbol | null],
+    duration: number,
+    delay: number,
+    /** Called the moment the reel visually lands (for the reel-stop sound) — see reelLanding. */
+    onLand?: () => void
+  ): Promise<void> {
     this.clearGlow();
     if (this.strip.children.length === 0) this.showStatic(target);
 
@@ -289,14 +296,17 @@ export class Reel {
       let rafId = 0;
       const timeoutId = window.setTimeout(() => {
         const start = performance.now();
+        const land = reelLanding(startY, finalY, onLand);
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = easeOutBack(t);
           this.strip.y = startY + (finalY - startY) * eased;
+          land(this.strip.y);
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.strip.y = finalY;
+            land(finalY);
             const peeks = showPeeks ? [{ cell: abovePeekCell!, idx: -1 }, { cell: belowPeekCell!, idx: ROW_COUNT }] : [];
             this.keepOnly(targetCells, peeks);
             resolve();

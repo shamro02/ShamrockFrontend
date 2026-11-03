@@ -165,30 +165,29 @@ export function getMixedPays(config: SizzlingRtpConfig): { anyBar: number; anySe
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-sizzling7s-rtp-config";
 
-/** Default weights/payouts — 90% RTP: Loss 81.4% of paid spins with the cheapest reel weights
- * these pays allow. Used both as the fallback when nothing's saved yet and by the admin page's
+/** Default weights/payouts — 90% RTP: Loss ~77.8% of paid spins. Used both as the fallback when nothing's saved yet and by the admin page's
  * "Reset to default" action. */
 export function getSizzlingDefaultConfig(): SizzlingRtpConfig {
   return {
     targetRtpPercent: 90.0,
     // Pays are stored in line units (each winning line pays pay x bet / LINE_COST, LINE_COST = 30),
-    // i.e. x bet x 30: Bar 3x, Double Bar 3x, Triple Bar 5x, Blue 7 10x, Red 7 25x, Bonus 6x,
-    // 3-Wild 4x. The weights below are the lowest-RTP shape for these pays (found by simulation).
+    // i.e. x bet x 30: Bar 2x, Double Bar 2x, Triple Bar 3x, Blue 7 3x, Red 7 10x, Bonus 6x,
+    // 3-Wild 4x. Pays are kept small so ~22% of spins can win at 90% RTP.
     tiers: [
-      { key: "BAR", frequencyPercent: 29.38, payoutMultiplier: 90 },
-      { key: "DOUBLE_BAR", frequencyPercent: 21.71, payoutMultiplier: 90 },
-      { key: "TRIPLE_BAR", frequencyPercent: 13.81, payoutMultiplier: 150 },
-      { key: "BLUE_7", frequencyPercent: 20.29, payoutMultiplier: 300 },
-      { key: "RED_7", frequencyPercent: 12.74, payoutMultiplier: 750 },
+      { key: "BAR", frequencyPercent: 29.38, payoutMultiplier: 60 },
+      { key: "DOUBLE_BAR", frequencyPercent: 21.71, payoutMultiplier: 60 },
+      { key: "TRIPLE_BAR", frequencyPercent: 13.81, payoutMultiplier: 90 },
+      { key: "BLUE_7", frequencyPercent: 20.29, payoutMultiplier: 90 },
+      { key: "RED_7", frequencyPercent: 12.74, payoutMultiplier: 300 },
       { key: "BONUS", frequencyPercent: 2.05, payoutMultiplier: 180 },
       { key: "WILD_2X", frequencyPercent: 0.02, payoutMultiplier: 120 },
     ],
     // Any 3 Bars 2x, Any 3 Sevens 1x.
     mixedPays: { anyBar: 60, anySeven: 30 },
-    // 81.71% of paid spins lose → 90% RTP (natural RTP of these weights/pays ≈ 255.5%, measured
+    // 77.83% of paid spins lose → 90% RTP (natural RTP of these weights/pays ≈ 210.8%, measured
     // by computeSizzlingStats). The natural loss rate (~48.08%) is saved so the forcing chance is
     // known before the admin page has measured anything.
-    lossPercent: 81.71,
+    lossPercent: 77.83,
     naturalLossPercent: 48.08,
   };
 }

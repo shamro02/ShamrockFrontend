@@ -1,4 +1,5 @@
 import { AnimatedSprite, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { AnimatedGIF } from "@pixi/gif";
 import { Cell, SizzlingSymbol } from "../api";
 import { getWinFrameAnimationSpeed } from "./symbols";
@@ -441,7 +442,7 @@ export class Reel {
    * computed once, before the clean-vs-offset choice is applied to anything, and the offset
    * only nudges strip.y — it never touches k or which cell object each row reads. No-ops
    * (resolves with whatever was last reported) if this reel isn't currently mid-spin. */
-  stopAndSettle(landClean = true): Promise<Column> {
+  stopAndSettle(landClean = true, /** fires the moment the reel visually lands — see reelLanding */ onLand?: () => void): Promise<Column> {
     const readSymbols = () => this.visibleCells.map(cellSymbol) as Column;
     if (this.mode !== "spinning") return Promise.resolve(readSymbols());
 
@@ -460,16 +461,19 @@ export class Reel {
     return new Promise((resolve) => {
       const start = performance.now();
       let rafId = 0;
+      const land = reelLanding(startY, finalY, onLand);
       const tick = (now: number) => {
         const t = Math.min(Math.max((now - start) / ADVANCE_DURATION_MS, 0), 1);
         const eased = easeOutBack(t);
         this.strip.y = startY + (finalY - startY) * eased;
+        land(this.strip.y);
         if (t < 1) {
           rafId = requestAnimationFrame(tick);
           return;
         }
 
         this.strip.y = finalY;
+        land(finalY);
         this.pruneBehind();
 
         const cellsByIndex = new Map(this.stripCells.map((s) => [s.index, s.cell]));

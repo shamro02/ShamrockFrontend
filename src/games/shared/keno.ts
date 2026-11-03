@@ -41,37 +41,46 @@ export interface KenoGameSettings {
 export type KenoRtpConfig = Record<KenoGameId, KenoGameSettings>;
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-keno-rtp-config";
-export const DEFAULT_KENO_TARGET_RTP_PERCENT = 95;
+export const DEFAULT_KENO_TARGET_RTP_PERCENT = 90;
+
+/** Fewest hits that can win for a pick count — fewer always pays nothing. 10 picks needs at
+ * least 4 hits; every other pick count can win from any hit the paytable pays. */
+const MIN_WINNING_HITS: Partial<Record<number, number>> = { 10: 4 };
+export const minWinningHits = (picks: number): number => MIN_WINNING_HITS[picks] ?? 0;
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 
-/** The paytables the games shipped with on the backend (backEnd/src/games/<game>/config.ts). */
+/** Default paytables, 90% RTP per pick count with whole-number pays (balanceAllRows). Each row's
+ * fewest paying hits is set so its loss rate sits as close to 75-80% as that pick count allows —
+ * keno's odds only offer a few loss rates per pick count (e.g. 2 picks loses 56% or 94%), noted
+ * per row. 1 and 2 picks can't land exactly on 90% with whole pays, so they sit at the closest
+ * value below it. */
 const DEFAULT_PAYTABLES: Record<KenoGameId, number[][]> = {
   "hexa-keno": [
     [],
-    [0, 3.8],
-    [0, 1, 16],
-    [0, 1, 1.8, 51],
-    [0, 1, 1.4, 6, 129],
-    [1, 1, 1, 1.5, 2, 150],
-    [0, 1, 1, 1.3, 5.2, 117, 2085],
-    [0, 1, 1, 1.5, 2.2, 24, 437, 8736],
-    [0, 1, 1, 1, 2.1, 12.8, 96, 1600, 12800],
-    [0, 1, 1, 1, 2, 6, 53, 303, 3600, 14500],
-    [0, 1, 1, 1, 2, 5, 15, 65, 300, 750, 2000],
+    [0, 3], // loss 75.0%
+    [0, 0, 15], // loss 94.0%
+    [0, 0, 2, 45], // loss 84.7%
+    [0, 0, 2, 5, 84], // loss 74.1%
+    [0, 0, 0, 4, 20, 500], // loss 90.3%
+    [0, 0, 0, 2, 4, 96, 1772], // loss 83.8%
+    [0, 0, 0, 1, 3, 14, 389, 6665], // loss 76.3%
+    [0, 0, 0, 1, 3, 9, 49, 820, 6565], // loss 68.3%
+    [0, 0, 0, 0, 3, 5, 32, 210, 2455, 9887], // loss 84.7%
+    [0, 0, 0, 0, 2, 5, 17, 66, 309, 772, 2059], // loss 78.8%
   ],
   "super-keno-balls": [
     [],
-    [0, 3.3],
-    [0, 0, 12],
-    [0, 0, 1.3, 36],
-    [0, 0, 1, 4.1, 88],
-    [0, 0, 0, 1.1, 8.7, 575],
-    [0, 0, 0, 0.8, 3, 68, 1220],
-    [0, 0, 0, 0.3, 1.2, 13, 240, 4830],
-    [0, 0, 0, 0, 1.1, 6.9, 52, 860, 6890],
-    [0, 0, 0, 0, 0.6, 3.2, 28, 160, 1910, 7710],
-    [0, 1, 1, 1, 1, 4, 8, 25, 125, 500, 1000],
+    [0, 3], // loss 75.0%
+    [0, 0, 11], // loss 94.0%
+    [0, 0, 1, 36], // loss 84.7%
+    [0, 0, 1, 4, 76], // loss 74.1%
+    [0, 0, 0, 1, 8, 552], // loss 90.3%
+    [0, 0, 0, 1, 2, 62, 1160], // loss 83.8%
+    [0, 0, 0, 1, 1, 9, 178, 3572], // loss 76.3%
+    [0, 0, 0, 1, 1, 2, 35, 578, 4852], // loss 68.3%
+    [0, 0, 0, 0, 1, 2, 26, 146, 1828, 7378], // loss 84.7%
+    [0, 0, 0, 0, 1, 4, 8, 25, 131, 526, 1003], // loss 78.8%
   ],
 };
 
@@ -104,39 +113,48 @@ export function rowRtpPercent(settings: KenoGameSettings, picks: number): number
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
-/** Pays are kept to one decimal place (e.g. 3.8x). */
-export const roundPay = (x: number) => Math.round(x * 10) / 10;
-/** Steps the fine-tune below may nudge a pay by. A 0.1 step on a frequent pay can move a row's
- * RTP by ~3%, but the same step on a rare top pay barely moves it — so mixing steps across pays
- * gets one-decimal pays close to the target. */
-const NUDGES = [0.1, 1, 10, 100];
+/** Pays are whole numbers (e.g. 4x) — no decimal rewards. */
+export const roundPay = (x: number) => Math.round(x);
+
+/** True when pays never drop as hits go up (the 0-hit pay, if any, is left out). */
+function isNonDecreasing(row: number[]): boolean {
+  for (let m = 2; m < row.length; m++) if (row[m] < row[m - 1]) return false;
+  return true;
+}
 
 /**
- * Scales one row's pays so it returns the target RTP, keeping their proportions, rounded to one
- * decimal place. Rounding alone can leave a row a few percent off, so it then fine-tunes greedily:
- * each pass applies the single ±nudge (to a pay that isn't zero) that brings the row closest to
- * the target, until nothing improves or it's within 0.05%.
+ * Scales one row's pays so it returns the target RTP, keeping their proportions, rounded to whole
+ * numbers. Rounding alone can leave a row a few percent off, so it then fine-tunes greedily: each
+ * pass applies the single nudge (±1, or ±5% of the pay for big pays) that brings the row closest
+ * to the target while pays still rise with hits, until nothing improves or it's within 0.05%.
+ * Landing over the target counts double, so a row that can't be exact settles just below it
+ * rather than above. Small pays may drop to 0 — whole numbers can't go between 0 and 1x.
  */
 export function balanceRow(settings: KenoGameSettings, picks: number): number[] {
-  const row = settings.paytable[picks];
-  const rtp = rowRtpPercent(settings, picks);
+  const minHits = minWinningHits(picks);
+  const row = settings.paytable[picks].map((v, m) => (m < minHits ? 0 : v));
+  const withRow = (r: number[]) => ({ ...settings, paytable: settings.paytable.map((x, p) => (p === picks ? r : x)) });
+  const rtp = rowRtpPercent(withRow(row), picks);
   if (!(rtp > 0)) return row;
   const scale = settings.targetRtpPercent / rtp;
   let best = row.map((v) => roundPay(v * scale));
-  const errorOf = (r: number[]) =>
-    Math.abs(rowRtpPercent({ ...settings, paytable: settings.paytable.map((x, p) => (p === picks ? r : x)) }, picks) - settings.targetRtpPercent);
+  const errorOf = (r: number[]) => {
+    const diff = rowRtpPercent(withRow(r), picks) - settings.targetRtpPercent;
+    return diff > 0 ? 2 * diff : -diff;
+  };
   let bestErr = errorOf(best);
 
-  for (let pass = 0; pass < 200 && bestErr > 0.05; pass++) {
+  for (let pass = 0; pass < 2000 && bestErr > 0.05; pass++) {
     let moved = false;
     let candidate = best;
     let candidateErr = bestErr;
     best.forEach((v, m) => {
       if (row[m] === 0) return; // keep pays the admin set to nothing at nothing
-      for (const step of NUDGES) {
-        for (const next of [roundPay(v + step), roundPay(v - step)]) {
-          if (next < 0.1) continue;
+      for (const step of new Set([1, Math.max(1, Math.round(v * 0.05))])) {
+        for (const next of [v + step, v - step]) {
+          if (next < 0) continue;
           const trial = best.map((x, k) => (k === m ? next : x));
+          if (!isNonDecreasing(trial)) continue;
           const err = errorOf(trial);
           if (err < candidateErr - 1e-9) {
             candidate = trial;
@@ -154,19 +172,19 @@ export function balanceRow(settings: KenoGameSettings, picks: number): number[] 
 }
 
 /**
- * How far from the target a row may land and still count as balanced: ±0.5%, or half the
- * smallest RTP step a 0.1 change to one of its pays can make, if that's bigger. Only matters for
- * rows with very few pays — e.g. Super Keno Balls with 1 pick, where 0.1 on its single pay moves
- * RTP by ~2.9%, so one-decimal pays can't get closer than ~1.4%.
+ * How far from the target a row may land and still count as balanced: ±0.5%, or the smallest
+ * RTP step a 1x change to one of its pays can make, if that's bigger. Only matters for rows with
+ * very few pays — e.g. 1 pick, where 1x on its single pay moves RTP by 25%, so whole-number pays
+ * can only land on 75% or 100%.
  */
 export function rowTolerancePercent(settings: KenoGameSettings, picks: number): number {
   const row = settings.paytable[picks] ?? [];
   let smallestStep = Infinity;
   for (let m = 0; m <= picks; m++) {
     if (!(row[m] > 0)) continue;
-    smallestStep = Math.min(smallestStep, matchProbability(picks, m) * bonusFactor(settings, m) * 0.1 * 100);
+    smallestStep = Math.min(smallestStep, matchProbability(picks, m) * bonusFactor(settings, m) * 100);
   }
-  return Math.max(0.5, Number.isFinite(smallestStep) ? smallestStep / 2 : 0.5);
+  return Math.max(0.5, Number.isFinite(smallestStep) ? smallestStep : 0.5);
 }
 
 /** Every row scaled to the target — each pick count is a separate bet the player chooses, so
@@ -194,7 +212,7 @@ export function getKenoDefaultConfig(): KenoRtpConfig {
   };
 }
 
-const isNonNeg = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const isWholePay = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
 function isValidSettings(v: unknown, hasBonus: boolean): v is KenoGameSettings {
   if (!v || typeof v !== "object") return false;
@@ -205,7 +223,9 @@ function isValidSettings(v: unknown, hasBonus: boolean): v is KenoGameSettings {
     typeof s.targetRtpPercent === "number" &&
     Array.isArray(table) &&
     table.length === MAX_PICKS + 1 &&
-    table.every((row, picks) => picks === 0 || (Array.isArray(row) && row.length === picks + 1 && row.every(isNonNeg))) &&
+    table.every((row, picks) => picks === 0 || (Array.isArray(row) &&
+          row.length === picks + 1 &&
+          row.every((v, m) => isWholePay(v) && (m >= minWinningHits(picks) || v === 0)))) &&
     Array.isArray(bets) &&
     bets.length > 0 &&
     bets.every((b) => typeof b === "number" && b > 0) &&
@@ -214,7 +234,8 @@ function isValidSettings(v: unknown, hasBonus: boolean): v is KenoGameSettings {
 }
 
 /** Reads the admin's saved keno settings — falls back to the defaults if nothing's been saved,
- * the stored value is malformed, or localStorage is unavailable. */
+ * the stored value is malformed (including older saves with decimal pays, or 10-pick pays under
+ * 4 hits), or localStorage is unavailable. */
 export function getKenoRtpConfig(): KenoRtpConfig {
   try {
     const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);

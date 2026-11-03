@@ -1,9 +1,9 @@
-import { Application, Container, Graphics, Sprite } from "pixi.js";
+import { Application, Container, Sprite } from "pixi.js";
 import { CashSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadForegroundTexture } from "./symbols";
 import { CashReel } from "./CashReel";
 
-// Fractional positions of the 3 reel windows within bg.png (1564x1006 source art) — two
+// Fractional positions of the 3 reel windows within bg.webp (1564x1006 original art) — two
 // oval windows flanking a shield-shaped center window, unevenly spaced/sized, so each
 // gets its own fractions rather than one evenly-spaced formula. Eyeballed from the art;
 // expect to tune these empirically against real renders, same as ShamrockSpin's did.
@@ -24,9 +24,13 @@ export class CashMachineScene {
   private reels: CashReel[] = [];
   private root: Container;
   private activeReelCount = 3;
+  /** Spins in flight + whether the win glow is pulsing — the ticker only runs while either is. */
+  private spinsInFlight = 0;
+  private glowing = false;
+  private destroyed = false;
 
   private constructor(
-    app: Application,
+    private readonly app: Application,
     background: Sprite,
     foreground: Sprite,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>
@@ -42,15 +46,12 @@ export class CashMachineScene {
       const left = win.leftFrac * app.screen.width;
       const width = (win.rightFrac - win.leftFrac) * app.screen.width;
 
+      // No mask: the foreground frame added below is fully opaque above and below every
+      // window, so it already hides the reel strip outside it — a mask would only add a
+      // stencil pass per reel every frame without changing a pixel.
       const reelWindow = new Container();
       reelWindow.x = left;
       reelWindow.y = windowTop;
-
-      const mask = new Graphics();
-      mask.rect(0, 0, width, windowHeight);
-      mask.fill({ color: 0xffffff });
-      reelWindow.addChild(mask);
-      reelWindow.mask = mask;
 
       const reel = new CashReel(textures, width, windowHeight);
       reelWindow.addChild(reel.container);
@@ -60,11 +61,32 @@ export class CashMachineScene {
       this.reels.push(reel);
     }
 
-    // On top of every reel: bg2.png's transparent oval/shield cutouts let the reel
+    // On top of every reel: bg2.webp's transparent oval/shield cutouts let the reel
     // content show through in the frame's exact curve, while its opaque ornate border
     // occludes any symbol/glow overflow past that curve — bg.png underneath still
     // supplies the silver window fill since both share the same composition.
     this.root.addChild(foreground);
+
+    // Nothing moves until the first spin, so don't redraw 60 times a second while idle: draw
+    // this one frame, then run the ticker only during spins and the win glow (see updateTicker).
+    app.ticker.stop();
+    app.render();
+  }
+
+  /** Runs the render loop only while something animates; otherwise draws one final frame and stops. */
+  private updateTicker(): void {
+    if (this.destroyed) return;
+    if (this.spinsInFlight > 0 || this.glowing) {
+      if (!this.app.ticker.started) this.app.ticker.start();
+    } else if (this.app.ticker.started) {
+      this.app.ticker.stop();
+      this.app.render();
+    }
+  }
+
+  /** Redraws once — for changes made while the ticker is stopped (e.g. after a canvas resize). */
+  renderNow(): void {
+    if (!this.destroyed && !this.app.ticker.started) this.app.render();
   }
 
   static async create(app: Application): Promise<CashMachineScene> {
@@ -97,6 +119,22 @@ export class CashMachineScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     this.activeReelCount = activeReels;
+    this.spinsInFlight++;
+    this.updateTicker();
+    try {
+      await this.runSpin(symbols, activeReels, respunIndexes, onReelLand);
+    } finally {
+      this.spinsInFlight--;
+      this.updateTicker();
+    }
+  }
+
+  private async runSpin(
+    symbols: CashSymbol[],
+    activeReels: number,
+    respunIndexes: number[],
+    onReelLand?: (index: number) => void
+  ): Promise<void> {
     const respunSet = new Set(respunIndexes);
     const firstPass = this.reels.map((reel, i) => {
       if (i >= activeReels) {
@@ -125,6 +163,7 @@ export class CashMachineScene {
   setActiveReelsPreview(activeReels: number): void {
     this.activeReelCount = activeReels;
     this.reels.forEach((reel, i) => reel.setDimmed(i >= activeReels));
+    this.renderNow();
   }
 
   setWinGlow(active: boolean): void {
@@ -132,9 +171,12 @@ export class CashMachineScene {
       if (i >= this.activeReelCount) return; // never glow a dimmed, not-in-play reel
       active ? reel.startWinGlow() : reel.stopWinGlow();
     });
+    this.glowing = active;
+    this.updateTicker();
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });
   }

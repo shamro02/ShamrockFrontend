@@ -42,23 +42,23 @@ const COIN_TIER_LABELS: Record<CoinTierKey, string> = {
 const FX = (f: string) => `/symbols/5xRewind/${f}`;
 const LINE_TIER_IMAGES: Record<LineTierKey, string[]> = {
   loss: [],
-  whiteBar: [FX("WHITE-BAR.png")],
-  sevenBar: [FX("7-BAR.png")],
-  redBar: [FX("RED-BAR.png")],
-  purpleBar: [FX("PURPLE-BAR.png")],
-  red7: [FX("RED-7.png")],
-  purple7: [FX("PURPLE-7.png")],
-  blue7: [FX("BLUE-7.png")],
-  any3BarOnly: [FX("WHITE-BAR.png"), FX("RED-BAR.png"), FX("PURPLE-BAR.png")],
-  any3BarWithSevenBar: [FX("7-BAR.png"), FX("WHITE-BAR.png"), FX("RED-BAR.png")],
-  any3Sevens: [FX("RED-7.png"), FX("PURPLE-7.png"), FX("BLUE-7.png")],
+  whiteBar: [FX("WHITE-BAR.webp")],
+  sevenBar: [FX("7-BAR.webp")],
+  redBar: [FX("RED-BAR.webp")],
+  purpleBar: [FX("PURPLE-BAR.webp")],
+  red7: [FX("RED-7.webp")],
+  purple7: [FX("PURPLE-7.webp")],
+  blue7: [FX("BLUE-7.webp")],
+  any3BarOnly: [FX("WHITE-BAR.webp"), FX("RED-BAR.webp"), FX("PURPLE-BAR.webp")],
+  any3BarWithSevenBar: [FX("7-BAR.webp"), FX("WHITE-BAR.webp"), FX("RED-BAR.webp")],
+  any3Sevens: [FX("RED-7.webp"), FX("PURPLE-7.webp"), FX("BLUE-7.webp")],
 };
 const COIN_TIER_IMAGES: Record<CoinTierKey, string[]> = {
   noCoin: [],
-  coin2x: [FX("2X-coin.png")],
-  coin3x: [FX("3X-coin.png")],
-  coin4x: [FX("4X-coin.png")],
-  coin5x: [FX("5X-coin.png")],
+  coin2x: [FX("2X-coin.webp")],
+  coin3x: [FX("3X-coin.webp")],
+  coin4x: [FX("4X-coin.webp")],
+  coin5x: [FX("5X-coin.webp")],
 };
 
 function inputClass(invalid = false): string {

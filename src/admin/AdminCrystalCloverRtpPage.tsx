@@ -39,14 +39,14 @@ const OUTCOME_LABELS: Record<OutcomeKey, string> = {
 };
 
 const RULE_IMAGES: Record<WinRuleId, string> = {
-  SEVEN_CLOVER: "/symbols/crystalClover/7clover.png",
-  TRIPLE_BAR: "/symbols/crystalClover/trippleBar.png",
-  DOUBLE_BAR: "/symbols/crystalClover/doubleBar.png",
-  BAR: "/symbols/crystalClover/bar.png",
-  ANY_BAR: "/symbols/crystalClover/bar.png",
-  ONE_WILD: "/symbols/crystalClover/wild.png",
-  TWO_WILD: "/symbols/crystalClover/wild.png",
-  THREE_WILD: "/symbols/crystalClover/wild.png",
+  SEVEN_CLOVER: "/symbols/crystalClover/7clover.webp",
+  TRIPLE_BAR: "/symbols/crystalClover/trippleBar.webp",
+  DOUBLE_BAR: "/symbols/crystalClover/doubleBar.webp",
+  BAR: "/symbols/crystalClover/bar.webp",
+  ANY_BAR: "/symbols/crystalClover/bar.webp",
+  ONE_WILD: "/symbols/crystalClover/wild.webp",
+  TWO_WILD: "/symbols/crystalClover/wild.webp",
+  THREE_WILD: "/symbols/crystalClover/wild.webp",
 };
 
 function outcomeImages(key: OutcomeKey): string[] {
@@ -268,7 +268,7 @@ export function AdminCrystalCloverRtpPage() {
               <tbody className="bg-white">
                 {config.specialReelTiers.map((tier) => (
                   <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={tier.key === "specialEmpty" ? [] : ["/symbols/crystalClover/2X.png"]}>{SPECIAL_TIER_LABELS[tier.key]}</SymbolLabel></td>
+                    <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={tier.key === "specialEmpty" ? [] : ["/symbols/crystalClover/2X.webp"]}>{SPECIAL_TIER_LABELS[tier.key]}</SymbolLabel></td>
                     <td className="px-3 py-2">
                       <input
                         type="number"

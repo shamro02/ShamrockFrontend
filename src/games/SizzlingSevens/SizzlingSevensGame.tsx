@@ -50,6 +50,12 @@ const FREE_SPIN_AUTO_STOP_MS = 1400;
 const FREE_SPIN_GAP_MS = 900;
 /** Longest a win waits for its symbol animation to load before WIN is shown anyway. */
 const MAX_HIGHLIGHT_WAIT_MS = 400;
+/** The reels just landed (all together): the spin sound stops and the stop "drum" hits — at the
+ * landing itself, not after the settle bounce finishes (see reelLanding). */
+const onReelsLanded = () => {
+  sound.stopReelSpinLoop();
+  sound.playDrumBeat();
+};
 /** Testing aid — true lands a BONUS on every reel of every paid spin (3 scatters), so Free Games
  * trigger every time. Never applied to the free spins themselves, so a round still ends.
  * false = normal play. */
@@ -218,6 +224,7 @@ export function SizzlingSevensGame() {
     return () => {
       cancelled = true;
       sound.stopBackgroundMusic();
+      sound.stopReelSpinLoop();
       sceneRef.current?.destroy();
       sceneRef.current = null;
       if (appRef.current) {
@@ -362,6 +369,7 @@ export function SizzlingSevensGame() {
     setSpinning(true);
     setWinAmount(0);
     sceneRef.current.startSpin();
+    sound.startReelSpinLoop();
     setAwaitingStop(true);
   }, [spinning, totalBet, user, setBalance]);
 
@@ -372,8 +380,7 @@ export function SizzlingSevensGame() {
     setAwaitingStop(false);
     // Admin Loss %: on this share of paid spins a would-be win lands as a loss instead.
     const forceLoss = Math.random() < getForcedLossChance(getSizzlingRtpConfig()) ? { isLosing: isLosingSizzlingGrid } : undefined;
-    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES, forceLoss);
-    sound.playDrumBeat();
+    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES, forceLoss, undefined, onReelsLanded);
 
     const balanceBefore = spinBalanceBeforeRef.current;
     let spinResolved = false;
@@ -419,6 +426,7 @@ export function SizzlingSevensGame() {
     setSpinning(true);
     setWinAmount(roundWinRef.current);
     sceneRef.current.startSpin();
+    sound.startReelSpinLoop();
 
     try {
       await new Promise((r) => window.setTimeout(r, FREE_SPIN_AUTO_STOP_MS));
@@ -434,8 +442,7 @@ export function SizzlingSevensGame() {
         multiplier !== undefined && need > 0
           ? { pick: (natural: Grid, draw: () => Grid) => pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need) }
           : undefined;
-      const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin);
-      sound.playDrumBeat();
+      const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin, onReelsLanded);
 
       const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
 

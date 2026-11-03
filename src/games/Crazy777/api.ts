@@ -136,32 +136,33 @@ export interface Crazy777RtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
 export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 90;
 
-/** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["crazy-777"] — the actual live odds
- * this game shipped with. Reels 1-3 win on an exact 3-of-a-kind OR a mixed-family combo
- * (anySeven/anyBar/anyGlobal — confirmed against a reference build). */
+/** Default line odds: a ~78% loss rate at 90% RTP (verified by simulating the real spinRequest,
+ * respin rounds included). Pays are small because reel 4 multiplies or adds to every line win.
+ * Reels 1-3 win on an exact 3-of-a-kind OR a mixed-family combo (anySeven/anyBar/anyGlobal —
+ * confirmed against a reference build). */
 const BASE_TIERS: LineTierRow[] = [
-  { key: "loss", frequencyPercent: 90, payoutMultiplier: null },
-  { key: "singleBar", frequencyPercent: 2, payoutMultiplier: 15 },
-  { key: "doubleBar", frequencyPercent: 1, payoutMultiplier: 30 },
-  { key: "sevenLow", frequencyPercent: 0.5, payoutMultiplier: 40 },
-  { key: "sevenMid", frequencyPercent: 0.2, payoutMultiplier: 80 },
-  { key: "sevenHigh", frequencyPercent: 0.05, payoutMultiplier: 200 },
-  { key: "anySeven", frequencyPercent: 1, payoutMultiplier: 8 },
-  { key: "anyBar", frequencyPercent: 3, payoutMultiplier: 5 },
-  { key: "anyGlobal", frequencyPercent: 2.25, payoutMultiplier: 2 },
+  { key: "loss", frequencyPercent: 78.2, payoutMultiplier: null },
+  { key: "singleBar", frequencyPercent: 1.966, payoutMultiplier: 2 },
+  { key: "doubleBar", frequencyPercent: 1.092, payoutMultiplier: 3 },
+  { key: "sevenLow", frequencyPercent: 0.546, payoutMultiplier: 5 },
+  { key: "sevenMid", frequencyPercent: 0.218, payoutMultiplier: 10 },
+  { key: "sevenHigh", frequencyPercent: 0.066, payoutMultiplier: 25 },
+  { key: "anySeven", frequencyPercent: 2.622, payoutMultiplier: 2 },
+  { key: "anyBar", frequencyPercent: 5.462, payoutMultiplier: 1 },
+  { key: "anyGlobal", frequencyPercent: 9.828, payoutMultiplier: 1 },
 ];
 
 /** Reel 4's own, fully independent weighted table (sums to 100% on its own, separate from
  * `tiers`' 100% sum) — payoutMultiplier here is the ×N actually credited for multiplier2x/5x/10x,
  * and the bet-multiplier bonus added on top of baseWin for dollarPlus/doubleDollarPlus. */
 const BASE_SPECIAL_TIERS: SpecialTierRow[] = [
-  { key: "multiplier2x", frequencyPercent: 35, payoutMultiplier: 2 },
-  { key: "multiplier5x", frequencyPercent: 12, payoutMultiplier: 5 },
-  { key: "multiplier10x", frequencyPercent: 3, payoutMultiplier: 10 },
-  { key: "dollarPlus", frequencyPercent: 15, payoutMultiplier: 3 },
-  { key: "doubleDollarPlus", frequencyPercent: 6, payoutMultiplier: 8 },
-  { key: "respin", frequencyPercent: 7, payoutMultiplier: null },
-  { key: "specialEmpty", frequencyPercent: 22, payoutMultiplier: null },
+  { key: "multiplier2x", frequencyPercent: 45, payoutMultiplier: 2 },
+  { key: "multiplier5x", frequencyPercent: 6, payoutMultiplier: 5 },
+  { key: "multiplier10x", frequencyPercent: 1, payoutMultiplier: 10 },
+  { key: "dollarPlus", frequencyPercent: 12, payoutMultiplier: 3 },
+  { key: "doubleDollarPlus", frequencyPercent: 2, payoutMultiplier: 8 },
+  { key: "respin", frequencyPercent: 6, payoutMultiplier: null },
+  { key: "specialEmpty", frequencyPercent: 28, payoutMultiplier: null },
 ];
 
 const BASE_RESPIN_RANGE = { min: 1, max: 5 };
@@ -333,7 +334,10 @@ export function computeCrazy777RtpPercent(config: Crazy777RtpConfig): number {
       : 0;
   const pRespin = pRespinDirect + pRespinViaReveal;
   const avgRespins = (config.respinRange.min + config.respinRange.max) / 2;
-  const extraRtp = pLineWin * pRespin * avgRespins * jointEV;
+  // A respin keeps reel 4 frozen on RESPIN (see resolveSpin), so it pays only the plain line win
+  // — no multiplier, bonus or retrigger — not another full spin's jointEV.
+  const lineEV = config.tiers.reduce((sum, t) => (t.key === "loss" ? sum : sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 0)), 0);
+  const extraRtp = pLineWin * pRespin * avgRespins * lineEV;
 
   // Respin round minimum: a round whose respins all lost has its last respin land the cheapest
   // line that covers RESPIN_ROUND_MIN_WIN_X (see guaranteedLineTierFor). Rounds award a uniform

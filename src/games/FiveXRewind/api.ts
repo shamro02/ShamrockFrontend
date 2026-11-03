@@ -54,6 +54,9 @@ export interface WinResult {
 
 export interface SpinResponse {
   reels: [FiveXSymbol, FiveXSymbol, FiveXSymbol];
+  /** Reels that stop between two symbols, leaving their spot on the payline empty — losses only
+   * (see pickLossHalfStops). Purely visual: the payout is already decided from `reels`. */
+  halfStopReels: [boolean, boolean, boolean];
   winResult: WinResult;
   winAmount: number;
   balance: number;
@@ -359,14 +362,14 @@ export const DEFAULT_FIVEX_TARGET_RTP_PERCENT = 90.0;
  * this game shipped with. Frequencies found via numeric search to land close to the 90% target. */
 const BASE_TIERS: LineTierRow[] = [
   { key: "loss", frequencyPercent: 89.0, payoutMultiplier: null },
-  { key: "whiteBar", frequencyPercent: 2.0, payoutMultiplier: 1 },
+  { key: "whiteBar", frequencyPercent: 6.0, payoutMultiplier: 1 },
   { key: "redBar", frequencyPercent: 1.2, payoutMultiplier: 5 },
   { key: "purpleBar", frequencyPercent: 0.8, payoutMultiplier: 6 },
   { key: "sevenBar", frequencyPercent: 0.3, payoutMultiplier: 10 },
   { key: "red7", frequencyPercent: 0.08, payoutMultiplier: 20 },
   { key: "purple7", frequencyPercent: 0.15, payoutMultiplier: 15 },
   { key: "blue7", frequencyPercent: 0.25, payoutMultiplier: 12 },
-  { key: "any3BarOnly", frequencyPercent: 3.5, payoutMultiplier: 2 },
+  { key: "any3BarOnly", frequencyPercent: 5.0, payoutMultiplier: 2 },
   { key: "any3BarWithSevenBar", frequencyPercent: 1.5, payoutMultiplier: 4 },
   { key: "any3Sevens", frequencyPercent: 1.22, payoutMultiplier: 8 },
 ];
@@ -635,6 +638,32 @@ function buildLineSymbols(tierKey: LineTierKey): [FiveXSymbol, FiveXSymbol, Five
   }
 }
 
+/** How a loss can show on the reels, like Mega 10X Pay: how many reels stop between two
+ * symbols (their payline spot left empty), as a percent of losing spins. A loss here never has a
+ * coin on the line (any coin pays — see calculateWin's multiplier-only win), so an empty spot next
+ * to the other plain symbols can never look like a win. Count 0 = all three land squarely. */
+const LOSS_HALF_STOP_ODDS: { count: number; percent: number }[] = [
+  { count: 0, percent: 40 },
+  { count: 1, percent: 35 },
+  { count: 2, percent: 18 },
+  { count: 3, percent: 7 },
+];
+
+/** Picks which reels half-stop on a losing spin (see LOSS_HALF_STOP_ODDS). */
+function pickLossHalfStops(): [boolean, boolean, boolean] {
+  let roll = Math.random() * 100;
+  let count = 0;
+  for (const o of LOSS_HALF_STOP_ODDS) {
+    roll -= o.percent;
+    if (roll < 0) {
+      count = o.count;
+      break;
+    }
+  }
+  const order = [0, 1, 2].sort(() => Math.random() - 0.5);
+  return [0, 1, 2].map((i) => order.indexOf(i) < count) as [boolean, boolean, boolean];
+}
+
 /** Rolls the coin-overlay table once for a single reel — null means "no coin, keep the line
  * symbol"; a coin symbol means it replaces that reel's line symbol entirely. */
 function rollCoinForReel(coinTiers: CoinTierRow[]): FiveXSymbol | null {
@@ -674,11 +703,13 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   };
 
   const winResult = calculateWin(reels, betAmount, baseTiers, comboMultipliers);
+  const halfStopReels: [boolean, boolean, boolean] = winResult.isWin ? [false, false, false] : pickLossHalfStops();
 
   const balance = Math.round((currentBalance - betAmount + winResult.payout) * 100) / 100;
 
   return {
     reels,
+    halfStopReels,
     winResult,
     winAmount: winResult.payout,
     balance,

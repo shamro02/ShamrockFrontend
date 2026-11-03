@@ -19,7 +19,6 @@ const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
-const REEL_SPIN_SOUND_URL = "/Sound/mixkit-arcade-slot-machine-wheel-1933.wav";
 const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
@@ -254,8 +253,8 @@ export function VegasHitsGame() {
       try {
         const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore, FORCE_FREE_GAMES && !isFreeSpin);
         spinResolved = true;
-        sound.startReelSpinLoop(REEL_SPIN_SOUND_URL);
-        await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
+        sound.startReelSpinLoop();
+        await sceneRef.current.spin(result.grid, sound.reelStopSounds(3), turbo);
         sound.stopReelSpinLoop();
 
         setWinAmount(result.winAmount);

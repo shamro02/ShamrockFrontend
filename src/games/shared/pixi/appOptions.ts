@@ -38,3 +38,12 @@ export function fitResolution(fitScale: number, upscale = 1): number {
   const cap = gameRendererOptions(upscale).resolution;
   return Math.max(MIN_RESOLUTION, Math.min(cap, dpr * fitScale));
 }
+
+/**
+ * fitResolution, further capped so the canvas's backing buffer holds at most `maxPixels` pixels.
+ * Each backing pixel costs ~12 bytes of GPU memory (color + depth/stencil + the compositor's
+ * copy), so this puts a hard ceiling on the canvas's share of a game's GPU memory on big screens.
+ */
+export function budgetResolution(fitScale: number, width: number, height: number, maxPixels: number): number {
+  return Math.min(fitResolution(fitScale), Math.sqrt(maxPixels / (width * height)));
+}

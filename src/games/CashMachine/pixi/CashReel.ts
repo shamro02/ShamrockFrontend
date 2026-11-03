@@ -171,7 +171,7 @@ export class CashReel {
   /**
    * Background-only color pulse — the number itself never moves or scales, only the
    * fill behind it cycles between dark and bright green. Drawn as a plain full-cell
-   * rect: bg2.png's opaque frame art sits above this in the scene's z-order and crops
+   * rect: bg2.webp's opaque frame art sits above this in the scene's z-order and crops
    * it to the window's true oval/shield shape, so it doesn't need to be hand-shaped.
    */
   startWinGlow(): void {
@@ -179,7 +179,11 @@ export class CashReel {
     const cell = this.visibleCell;
     if (!cell) return;
 
+    // Built once as a white rect; each frame only its tint and alpha change (same colours as
+    // redrawing a filled rect, without rebuilding the geometry every frame).
     const backdrop = new Graphics();
+    backdrop.rect(0, 0, this.cellWidth, this.cellHeight);
+    backdrop.fill({ color: 0xffffff });
     cell.addChildAt(backdrop, 0);
     this.glowGraphics = backdrop;
 
@@ -188,9 +192,8 @@ export class CashReel {
       const elapsed = performance.now() - start;
       const pulse = 0.5 + 0.5 * Math.sin((elapsed / GLOW_PULSE_PERIOD_MS) * Math.PI * 2);
 
-      backdrop.clear();
-      backdrop.rect(0, 0, this.cellWidth, this.cellHeight);
-      backdrop.fill({ color: lerpColor(0x004d22, 0x39ff14, pulse), alpha: 0.55 + pulse * 0.45 });
+      backdrop.tint = lerpColor(0x004d22, 0x39ff14, pulse);
+      backdrop.alpha = 0.55 + pulse * 0.45;
 
       this.glowRafId = requestAnimationFrame(animate);
     };

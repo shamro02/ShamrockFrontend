@@ -3,7 +3,8 @@ import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { TopDollarScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/TopDollarScene";
+import { TopDollarScene, CANVAS_WIDTH, CANVAS_HEIGHT, INITIAL_VIEW } from "./pixi/TopDollarScene";
+import { BOTTOM_SCREEN_URL, TOP_SCREEN_URL } from "./pixi/symbols";
 import {
   getTopDollarConfig,
   spinRequest,
@@ -20,6 +21,7 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GameHomeButton } from "../shared/GameHomeButton";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundSettings";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
@@ -37,6 +39,14 @@ const BG_MUSIC_TRIM_END_SECONDS = 270;
 const DEFAULT_BET_LEVELS = [10, 25, 50, 100];
 
 const OFFER_LABELS = ["First Offer", "Second Offer", "Third Offer", "Last Offer"];
+
+/** The last offer is auto-accepted (no real choice left by then) — it stays on screen, with its
+ * spoken line, for at least MIN and at most MAX ms before it's credited and the screen scrolls
+ * back down (MAX caps it in case the browser's speech never reports finishing). */
+const LAST_OFFER_MIN_HOLD_MS = 2000;
+const LAST_OFFER_MAX_HOLD_MS = 6000;
+
+const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 /** What gets spoken (see soundEngine's speak) each time an offer is revealed — the last offer
  * auto-accepts with no real choice, so it gets its own line instead of asking a question the
@@ -84,6 +94,9 @@ export function TopDollarGame() {
   balanceRef.current = user?.balance ?? 0;
   const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  /** Both background screens stacked (top screen, then bottom screen) — moved with the scene's
+   * camera (see onCameraMove), since the art is HTML behind the cropped canvas. */
+  const bgStripRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<TopDollarScene | null>(null);
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
@@ -104,7 +117,10 @@ export function TopDollarGame() {
   // from `error` above, which is for in-game spin failures after the game has already loaded.
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
-  const [muted, setMuted] = useState(false);
+  // The Sound key opens the shared sound settings popup (same as every other game's control bar);
+  // its icon shows muted when nothing can be heard.
+  const soundMuted = isSilent(useSoundSettings());
+  const [showSound, setShowSound] = useState(false);
   const [bonus, setBonus] = useState<BonusUiState | null>(null);
   const [bonusBusy, setBonusBusy] = useState(false);
   // True from the moment the camera starts scrolling up to the bonus board until it's fully
@@ -158,11 +174,14 @@ export function TopDollarGame() {
 
     app
       .init({
-        width: CANVAS_WIDTH,
-        height: CANVAS_HEIGHT,
+        // Only the part of the screen Pixi draws on (see the VIEW rects in TopDollarScene, which
+        // resizes it per screen) — the background art is plain <img>s.
+        width: INITIAL_VIEW.width,
+        height: INITIAL_VIEW.height,
         ...gameRendererOptions(),
         resolution: fitResolution(fitScaleRef.current),
         autoDensity: true,
+        backgroundAlpha: 0,
       })
       .then(async () => {
         if (cancelled || !canvasHostRef.current) {
@@ -177,6 +196,11 @@ export function TopDollarGame() {
             scene.destroy();
             return;
           }
+          scene.onCameraMove = (y) => {
+            if (bgStripRef.current) bgStripRef.current.style.transform = `translateY(${y}px)`;
+          };
+          // A fresh scene starts on the top screen — line the art up with it (matters on a retry).
+          scene.onCameraMove(0);
           sceneRef.current = scene;
           setReady(true);
         } catch (err) {
@@ -224,8 +248,7 @@ export function TopDollarGame() {
       if (!app) return;
       const resolution = fitResolution(fitScale);
       if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
-      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
-      sceneRef.current?.setBackgroundResolution(resolution);
+      sceneRef.current?.setResolution(resolution);
     }, 200);
     return () => window.clearTimeout(id);
   }, [fitScale, ready]);
@@ -281,7 +304,7 @@ export function TopDollarGame() {
       spinResolved = true;
       sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
-      await sceneRef.current.spin(result.reels, emptyReelIndex);
+      await sceneRef.current.spin(result.reels, emptyReelIndex, sound.reelStopSounds(3));
       sound.stopReelSpinLoop();
       setBalance(result.balance);
 
@@ -338,14 +361,14 @@ export function TopDollarGame() {
     }
   }, [betAmount, spinning, bonus, introDone, user, setBalance]);
 
-  const handleTakeIt = useCallback(async () => {
-    if (!bonus || bonusBusy) return;
-    // The offer line may still be talking (or this may be the last offer's auto-accept firing
-    // mid-sentence) — stop it immediately rather than let it keep going over the resolve/scroll.
-    sound.cancelSpeech();
-    setBonusBusy(true);
-    try {
-      const res = await bonusResolveRequest(bonus.bonusId, user?.balance ?? 0);
+  /** Credits `state`'s current offer and scrolls back down to the base game. Takes the bonus
+   * explicitly (not from a render's closure) so the last offer's auto-accept, which runs right
+   * after setBonus, always resolves the offer that's actually showing. Throws on failure. */
+  const resolveBonus = useCallback(
+    async (state: BonusUiState) => {
+      // The offer line may still be talking — stop it rather than let it run over the scroll.
+      sound.cancelSpeech();
+      const res = await bonusResolveRequest(state.bonusId, balanceRef.current);
       setBalance(res.balance);
       setWinAmount(res.winAmount);
       // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
@@ -353,21 +376,41 @@ export function TopDollarGame() {
       logSpinResult({
         betAmount: 0,
         winAmount: res.winAmount,
-        reelSymbols: bonus.reelSymbols,
+        reelSymbols: state.reelSymbols,
         balanceAfter: res.balance,
       }).catch(() => {});
-      // Hide the offer buttons immediately, before the scroll even starts — otherwise they stay
-      // mounted (fixed on screen) for the whole ~900ms scroll while the bonus board slides away
-      // underneath them, which reads as the buttons themselves sliding down with it.
+      // Hide the offer panel immediately, before the scroll even starts — otherwise it stays
+      // mounted (fixed on screen) for the whole scroll while the bonus board slides away
+      // underneath it, which reads as the panel itself sliding down with it.
       setBonus(null);
       await sceneRef.current?.scrollToBase();
       setBonusViewActive(false);
+    },
+    [setBalance]
+  );
+
+  /** The last offer is auto-accepted (confirmed with user: no real choice left by then): it's
+   * shown with its amount while its line is spoken, then credited, then the screen scrolls down. */
+  const lockInLastOffer = useCallback(
+    async (state: BonusUiState) => {
+      const speech = sound.speak(buildOfferSpeech(state.offerNumber, true, state.currentOffer));
+      await Promise.race([Promise.all([speech, delay(LAST_OFFER_MIN_HOLD_MS)]), delay(LAST_OFFER_MAX_HOLD_MS)]);
+      await resolveBonus(state);
+    },
+    [resolveBonus]
+  );
+
+  const handleTakeIt = useCallback(async () => {
+    if (!bonus || bonusBusy) return;
+    setBonusBusy(true);
+    try {
+      await resolveBonus(bonus);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not resolve bonus");
     } finally {
       setBonusBusy(false);
     }
-  }, [bonus, bonusBusy, setBalance, user]);
+  }, [bonus, bonusBusy, resolveBonus]);
 
   const handleTryAgain = useCallback(async () => {
     if (!bonus || bonusBusy || bonus.isLastOffer) return;
@@ -377,25 +420,19 @@ export function TopDollarGame() {
     try {
       const res = await bonusAdvanceRequest(bonus.bonusId);
       await sceneRef.current?.playBundleSelection(res.currentOffer);
-      setBonus((prev) => (prev ? { ...prev, ...res } : prev));
-      sound.speak(buildOfferSpeech(res.offerNumber, res.isLastOffer, res.currentOffer));
+      const next = { ...bonus, ...res };
+      setBonus(next);
+      if (next.isLastOffer) {
+        await lockInLastOffer(next);
+      } else {
+        sound.speak(buildOfferSpeech(res.offerNumber, false, res.currentOffer));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not advance bonus");
     } finally {
       setBonusBusy(false);
     }
-  }, [bonus, bonusBusy]);
-
-  // The last offer is auto-accepted (confirmed with user: no real choice left by then) — give
-  // the player a moment to see the number before it resolves on its own.
-  useEffect(() => {
-    if (!bonus?.isLastOffer) return;
-    const id = window.setTimeout(() => {
-      handleTakeIt();
-    }, 1600);
-    return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bonus?.isLastOffer, bonus?.bonusId]);
+  }, [bonus, bonusBusy, lockInLastOffer]);
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
@@ -420,7 +457,13 @@ export function TopDollarGame() {
           </div>
 
           <div className="relative overflow-hidden" style={{ height: CANVAS_HEIGHT }}>
-            <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+            {/* The cropped canvas is pinned inside this host by TopDollarScene (see setView). */}
+            <div ref={canvasHostRef} className="relative mx-auto overflow-hidden" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}>
+              <div ref={bgStripRef} className="pointer-events-none absolute left-0 top-0 w-full" style={{ height: CANVAS_HEIGHT * 2 }}>
+                <img src={TOP_SCREEN_URL} alt="" draggable={false} className="block w-full select-none" style={{ height: CANVAS_HEIGHT }} />
+                <img src={BOTTOM_SCREEN_URL} alt="" draggable={false} className="block w-full select-none" style={{ height: CANVAS_HEIGHT }} />
+              </div>
+            </div>
             {!ready && (
               <div className="absolute inset-0 flex items-center justify-center bg-blue-950 text-amber-300/70">
                 Loading reels...
@@ -432,11 +475,11 @@ export function TopDollarGame() {
                 {!bonus.isLastOffer ? (
                   <div className="z-10 flex w-[70%] items-between justify-between gap-6">
                     <button
-                      onClick={handleTakeIt}
+                      onClick={handleTryAgain}
                       disabled={bonusBusy}
-                      className="rounded-2xl border-2 border-green-950 bg-gradient-to-b from-lime-300 via-green-500 to-green-700 px-8 py-3 text-2xl font-black italic text-white shadow-lg disabled:opacity-50"
+                      className="rounded-2xl border-2 border-red-950 bg-gradient-to-b from-orange-300 via-red-500 to-red-700 px-8 py-3 text-2xl font-black italic text-white shadow-lg disabled:opacity-50"
                     >
-                      TAKE IT
+                      TRY AGAIN
                     </button>
                     <div className="gap-10 rounded-xl border-2 border-amber-400 bg-black/70 px-8 py-3 text-center">
                       <div className="text-lg font-bold uppercase tracking-wide text-amber-300">
@@ -445,15 +488,33 @@ export function TopDollarGame() {
                       <div className="text-5xl font-black text-white">${bonus.currentOffer.toFixed(2)}</div>
                     </div>
                     <button
-                      onClick={handleTryAgain}
+                      onClick={handleTakeIt}
                       disabled={bonusBusy}
-                      className="rounded-2xl border-2 border-red-950 bg-gradient-to-b from-orange-300 via-red-500 to-red-700 px-8 py-3 text-2xl font-black italic text-white shadow-lg disabled:opacity-50"
+                      className="rounded-2xl border-2 border-green-950 bg-gradient-to-b from-lime-300 via-green-500 to-green-700 px-8 py-3 text-2xl font-black italic text-white shadow-lg disabled:opacity-50"
                     >
-                      TRY AGAIN
+                      TAKE IT
                     </button>
                   </div>
                 ) : (
-                  <div className="text-lg font-bold uppercase tracking-wide text-white/80">Locking in this offer...</div>
+                  // The last offer: shown with its amount while it's auto-accepted (see
+                  // lockInLastOffer). TAKE IT only appears if that failed, so the round can't stall.
+                  <div className="z-10 flex flex-col items-center gap-4">
+                    <div className="rounded-xl border-2 border-amber-400 bg-black/70 px-10 py-3 text-center">
+                      <div className="text-lg font-bold uppercase tracking-wide text-amber-300">
+                        {OFFER_LABELS[bonus.offerNumber - 1] ?? `Offer ${bonus.offerNumber}`}
+                      </div>
+                      <div className="text-5xl font-black text-white">${bonus.currentOffer.toFixed(2)}</div>
+                      <div className="mt-1 text-lg font-bold uppercase tracking-wide text-lime-300">Locked in!</div>
+                    </div>
+                    {!bonusBusy && (
+                      <button
+                        onClick={handleTakeIt}
+                        className="rounded-2xl border-2 border-green-950 bg-gradient-to-b from-lime-300 via-green-500 to-green-700 px-8 py-3 text-2xl font-black italic text-white shadow-lg"
+                      >
+                        TAKE IT
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -479,16 +540,8 @@ export function TopDollarGame() {
                 <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-20 w-20">
                   <InfoIcon />
                 </CtrlButton>
-                <CtrlButton
-                  onClick={() => {
-                    sound.resumeAudio();
-                    setMuted(sound.toggleMuted());
-                  }}
-                  active={muted}
-                  ariaLabel={muted ? "Unmute" : "Mute"}
-                  className="h-20 w-20"
-                >
-                  <SoundIcon muted={muted} />
+                <CtrlButton onClick={() => setShowSound(true)} active={showSound} ariaLabel="Sound settings" className="h-20 w-20">
+                  <SoundIcon muted={soundMuted} />
                 </CtrlButton>
               </div>
               <div>
@@ -513,7 +566,10 @@ export function TopDollarGame() {
         </div>
       </div>
 
-      {showInfo && config && <InfoScreen bet={betAmount} offerCount={config.offerCount} onClose={() => setShowInfo(false)} />}
+      {showInfo && (
+        <InfoScreen bet={betAmount} offerCount={config?.offerCount ?? OFFER_LABELS.length} onClose={() => setShowInfo(false)} />
+      )}
+      {showSound && <SoundSettingsPopup onClose={() => setShowSound(false)} />}
 
       {showLoadingScreen && (
         <LoadingScreen

@@ -1,7 +1,9 @@
 import { Application, BlurFilter, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { Mega10xSymbol } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture } from "./symbols";
+import { loadSymbolTextures, loadBackgroundImage } from "./symbols";
+import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
 import { Reel } from "./Reel";
+import { CoinShower, MultiplierStamp } from "./WinEffects";
 
 /** Slow "breathing" glow pulse (per user request) — same period as Reel.ts's own symbol
  * backdrop glow, so the two read as one coordinated effect rather than two clashing speeds. */
@@ -10,14 +12,22 @@ const FRAME_GLOW_PULSE_PERIOD_MS = 1200;
  * one knob to turn to make the glow's corners rounder/sharper. */
 const FRAME_GLOW_RADIUS = 0;
 
+/** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen
+ * pixel size (see Mega10XPayGame's fitResolution use), and every texture — background and
+ * symbols — is sized to match. 1 = pixel-exact; lower = less GPU memory, slightly softer art. */
+export const RENDER_QUALITY = 0.85;
+/** Longest side of each symbol texture: Reel draws the payline symbol at 210px and its win
+ * pulse grows it by up to 9%, times RENDER_QUALITY. */
+const SYMBOL_TEXTURE_SIZE = Math.round(210 * 1.09 * RENDER_QUALITY);
+
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
 
-// Matches bg.png's native resolution exactly — no aspect-ratio distortion.
+// Matches bg.webp's native resolution exactly — no aspect-ratio distortion.
 export const CANVAS_WIDTH = 1322;
 export const CANVAS_HEIGHT = 605;
 
-// Reel window + payline bounds, measured directly from bg.png's own orange-bordered reel
+// Reel window + payline bounds, measured directly from bg.webp's own orange-bordered reel
 // windows and the black payline baked into the art (not eyeballed) — see plan/scratch working
 // this session. First-pass estimate; tune by eye against the rendered art if needed.
 const WINDOW_LEFT_FRAC = 258 / CANVAS_WIDTH;
@@ -33,7 +43,7 @@ export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_
 // oversized dominant symbol per reel.
 export const CELL_HEIGHT = (480 - 95) / VISIBLE_ROWS;
 
-// The dark rounded readout box baked into bg.png, directly below the reels — measured off
+// The dark rounded readout box baked into bg.webp, directly below the reels — measured off
 // its own bright metallic border highlight (not eyeballed). This is where BET/WIN render,
 // not the separate HTML control bar underneath (per user request).
 const READOUT_BOX_LEFT_FRAC = 187 / CANVAS_WIDTH;
@@ -61,6 +71,10 @@ const LABEL_STYLE = new TextStyle({
 export class Mega10XPayScene {
   private reels: Reel[] = [];
   private root: Container;
+  private background: Sprite;
+  private backgroundImage: HTMLImageElement;
+  /** Scale (of the art's own size) the background texture was last built at. */
+  private backgroundResolution = 0;
   private betGhostText!: Text;
   private betValueText!: Text;
   private winGhostText!: Text;
@@ -72,11 +86,18 @@ export class Mega10XPayScene {
   private frameGlowBorders: Graphics[] = [];
   private frameGlowBounds: Array<{ left: number; top: number; right: number; bottom: number }> = [];
   private frameGlowRafId: number | null = null;
+  /** Which reels the frame glow lights (only those whose payline symbol is part of the win). */
+  private frameGlowReels: boolean[] = [];
+  private stamp: MultiplierStamp;
+  private coinShower: CoinShower;
 
-  private constructor(app: Application, background: Sprite, textures: Record<Mega10xSymbol, Texture>) {
+  private constructor(app: Application, backgroundImage: HTMLImageElement, textures: Record<Mega10xSymbol, Texture>) {
     this.root = new Container();
     app.stage.addChild(this.root);
-    this.root.addChild(background);
+    this.backgroundImage = backgroundImage;
+    this.background = new Sprite(Texture.EMPTY);
+    this.root.addChild(this.background);
+    this.setBackgroundResolution(app.renderer.resolution);
 
     const windowLeft = WINDOW_LEFT_FRAC * app.screen.width;
     const paylineY = PAYLINE_FRAC * app.screen.height;
@@ -126,7 +147,7 @@ export class Mega10XPayScene {
     }
 
     // A thin black payline, guaranteed to line up with the payline math above regardless of
-    // exactly how well the reel windows land on bg.png's own baked-in line — per user request
+    // exactly how well the reel windows land on bg.webp's own baked-in line — per user request
     // ("draw a center black line so every user can see the pattern line").
     const payline = new Graphics();
     payline.moveTo(windowLeft, paylineY).lineTo(windowLeft + WINDOW_WIDTH, paylineY);
@@ -134,6 +155,22 @@ export class Mega10XPayScene {
     this.root.addChild(payline);
 
     this.buildReadouts(app);
+
+    // Win celebrations, on top of everything.
+    this.stamp = new MultiplierStamp(windowLeft + WINDOW_WIDTH / 2, paylineY);
+    this.root.addChild(this.stamp.view);
+    this.coinShower = new CoinShower(app, CANVAS_WIDTH, READOUT_BOX_TOP_FRAC * CANVAS_HEIGHT);
+    this.root.addChild(this.coinShower.view);
+  }
+
+  /** Slams the 10X / 3X wild multiplier over the reels — see MultiplierStamp.play. */
+  playMultiplierStamp(multiplier: number): { landed: Promise<void>; done: Promise<void> } {
+    return this.stamp.play(multiplier);
+  }
+
+  /** Big-win coin shower; resolves when the last coin is gone. */
+  playCoinShower(count: number): Promise<void> {
+    return this.coinShower.play(count);
   }
 
   /** BET/WIN — rendered directly into the baked-in dark box below the reels, not the separate
@@ -193,48 +230,68 @@ export class Mega10XPayScene {
     this.winValueText.text = winAmount.toFixed(2);
   }
 
+  /** (Re)builds the background texture at the canvas's backing resolution — at a backing
+   * resolution below the art's own size, a full-size texture is mostly wasted GPU memory.
+   * Call after changing the renderer's resolution. */
+  setBackgroundResolution(resolution: number): void {
+    const image = this.backgroundImage;
+    const scale = Math.min(1, (resolution * CANVAS_WIDTH) / image.naturalWidth);
+    if (Math.abs(scale - this.backgroundResolution) < 0.01) return;
+    this.backgroundResolution = scale;
+    const old = this.background.texture;
+    this.background.texture = makeScaledTexture(image, scale);
+    this.background.width = CANVAS_WIDTH;
+    this.background.height = CANVAS_HEIGHT;
+    if (old && old !== Texture.EMPTY) old.destroy(true);
+  }
+
   static async create(app: Application): Promise<Mega10XPayScene> {
-    const [background, textures] = await Promise.all([
-      loadBackgroundTexture(),
-      loadSymbolTextures(),
+    const [backgroundImage, textures] = await Promise.all([
+      loadBackgroundImage(),
+      loadSymbolTextures(SYMBOL_TEXTURE_SIZE),
       // Make sure Digital-7 is actually loaded before the BET/WIN Text objects are created —
       // otherwise the first paint can briefly fall back to the default font.
       document.fonts.load("30px Digital-7"),
     ]);
-    const bgSprite = new Sprite(background);
-    bgSprite.width = app.screen.width;
-    bgSprite.height = app.screen.height;
-    return new Mega10XPayScene(app, bgSprite, textures);
+    return new Mega10XPayScene(app, backgroundImage, textures);
   }
 
-  /** Spins all reels and lands on the given result. `winningReel` (0/1/2, or null for a
-   * total loss) is the only reel allowed to land cleanly on-grid when there's no win at all —
-   * on an actual win every reel lands clean (see spin()'s halfStop argument, always false
-   * there); on a loss every reel half-stops (see Reel.spinTo's halfStop doc comment). */
+  /** Spins all reels and lands on the given result. Reels flagged in `halfStopReels` stop
+   * between two symbols, leaving their payline spot empty (only ever on a loss — see the api's
+   * buildLoss); every other reel lands its symbol squarely on the payline. */
   async spin(
     reelsResult: [Mega10xSymbol, Mega10xSymbol, Mega10xSymbol][],
-    isWin: boolean,
+    halfStopReels: readonly boolean[],
     onReelLand?: (index: number) => void
   ): Promise<void> {
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], 900 + i * 350, 0, !isWin).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], 900 + i * 350, 0, halfStopReels[i]).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }
 
-  setWinGlow(active: boolean): void {
-    this.reels.forEach((reel) => (active ? reel.startWinGlow() : reel.stopWinGlow()));
-    if (active) this.startFrameGlow();
-    else this.stopFrameGlow();
+  /** Glow + pulse on the winning payline symbols only (`winningReels`, default all), and their
+   * reels' frames. Turning it off also clears a multiplier stamp still showing. */
+  setWinGlow(active: boolean, winningReels: readonly boolean[] = [true, true, true]): void {
+    this.reels.forEach((reel, i) => (active && winningReels[i] ? reel.startWinGlow() : reel.stopWinGlow()));
+    if (active) {
+      this.frameGlowReels = [...winningReels];
+      this.startFrameGlow();
+    } else {
+      this.stopFrameGlow();
+      this.stamp.clear();
+    }
   }
 
-  /** Lights up all 3 reels' own borders individually (not a border around the symbol — see
+  /** Lights up the winning reels' own borders individually (not a border around the symbol — see
    * Reel.ts) with a soft blurred backdrop plus a crisp pulsing stroke, looping until
    * stopFrameGlow() is called. */
   private startFrameGlow(): void {
     for (let i = 0; i < REEL_COUNT; i++) {
-      this.frameGlowBackdrops[i].visible = true;
-      this.frameGlowBorders[i].visible = true;
+      const lit = this.frameGlowReels[i] ?? true;
+      this.frameGlowBackdrops[i].visible = lit;
+      this.frameGlowBorders[i].visible = lit;
+      if (!lit) continue;
       const { left, top, right, bottom } = this.frameGlowBounds[i];
       const border = this.frameGlowBorders[i];
       border.clear();
@@ -272,6 +329,8 @@ export class Mega10XPayScene {
 
   destroy(): void {
     this.stopFrameGlow();
+    this.stamp.destroy();
+    this.coinShower.destroy();
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });
   }

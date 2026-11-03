@@ -181,17 +181,18 @@ const RTP_CONFIG_STORAGE_KEY = "texas-slots-thefinerthing-rtp-config";
 /** Default reel-strip weights (9 symbols + WILD), summing to 100 — same shape as Life of
  * Luxury's (this game is its replica). */
 const BASE_TIERS: { key: TheFinerThingSymbol; frequencyPercent: number }[] = [
-  // Solved (solveTheFinerThingWeights) so the whole-number default pays return the 90% default target.
-  { key: "AEROPLANE", frequencyPercent: 2.2844 },
-  { key: "BOAT", frequencyPercent: 4.0842 },
-  { key: "CAR", frequencyPercent: 6.0795 },
-  { key: "RING", frequencyPercent: 9.9619 },
-  { key: "MONEY", frequencyPercent: 11.0087 },
-  { key: "WATCH", frequencyPercent: 13.1048 },
-  { key: "GOLD_BAR", frequencyPercent: 13.6283 },
-  { key: "SILVER_BAR", frequencyPercent: 16.2526 },
-  { key: "BRONZE_BAR", frequencyPercent: 18.0917 },
-  { key: "WILD", frequencyPercent: 5.5039 },
+  // Spread fairly evenly (few Wilds) so ~76% of spins lose, with the Coin chance below set so
+  // the default pays return the 90% target — measured by simulation.
+  { key: "AEROPLANE", frequencyPercent: 4.1451 },
+  { key: "BOAT", frequencyPercent: 6.2176 },
+  { key: "CAR", frequencyPercent: 9.3264 },
+  { key: "RING", frequencyPercent: 11.399 },
+  { key: "MONEY", frequencyPercent: 12.4352 },
+  { key: "WATCH", frequencyPercent: 12.4352 },
+  { key: "GOLD_BAR", frequencyPercent: 13.4715 },
+  { key: "SILVER_BAR", frequencyPercent: 13.4715 },
+  { key: "BRONZE_BAR", frequencyPercent: 13.4716 },
+  { key: "WILD", frequencyPercent: 3.6269 },
 ];
 
 /** Ported verbatim from backEnd/src/games/TheFinerThing/config.ts's DEFAULT_SYMBOL_PAYOUTS —
@@ -209,7 +210,7 @@ const DEFAULT_SYMBOL_PAYOUTS: Record<RegularSymbol, { x3: number; x4: number; x5
   BRONZE_BAR: { x3: 1, x4: 1, x5: 5 },
 };
 
-const DEFAULT_SCATTER_RULES = { chancePercent: 2.48, x3: 1, x4: 3, x5: 19, freeSpinsAwarded: 10 };
+const DEFAULT_SCATTER_RULES = { chancePercent: 3.9, x3: 1, x4: 3, x5: 19, freeSpinsAwarded: 10 };
 
 export function getTheFinerThingDefaultConfig(): TheFinerThingRtpConfig {
   return {

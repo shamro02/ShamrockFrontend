@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { RubberDuckSymbol } from "../api";
 
 /** How many filler cells scroll past on every spin — a flat count, same approach VegasHits'
@@ -228,7 +229,9 @@ export class Reel {
      * genuinely spins longer (suspense) instead of just slowing down. */
     extraFiller = 0,
     /** Suspense: steady speed until `atMs`, then a speed-up, then an ease-out to land. */
-    boost?: { atMs: number; rampMs: number; factor: number }
+    boost?: { atMs: number; rampMs: number; factor: number },
+    /** Called the moment the reel visually lands (for the reel-stop sound) — see reelLanding. */
+    onLand?: () => void
   ): Promise<void> {
     this.setWin(false);
     this.clearBonusFrame();
@@ -244,15 +247,18 @@ export class Reel {
       let rafId = 0;
       const timeoutId = window.setTimeout(() => {
         const start = performance.now();
+        const land = reelLanding(startY, finalY, onLand);
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = boost ? boostedProgress(now - start, duration, boost) : easeOutBack(t);
           this.stripContainer.y = startY + (finalY - startY) * eased;
+          land(this.stripContainer.y);
 
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.stripContainer.y = finalY;
+            land(finalY);
             this.keepOnly(targetCell);
             resolve();
           }

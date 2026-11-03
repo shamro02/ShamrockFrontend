@@ -42,17 +42,17 @@ const BONUS_POOL_LABELS: Record<BonusPoolKey, string> = {
 const GD = (f: string) => `/symbols/gemsDeluxe/${f}`;
 const TIER_IMAGES: Record<TierKey, string[]> = {
   loss: [],
-  seven: [GD("7.png")],
-  tripleBar: [GD("TripleBar.png")],
-  doubleBar: [GD("doubleBar.png")],
-  singleBar: [GD("singleBar.png")],
-  anyBar: [GD("singleBar.png"), GD("doubleBar.png"), GD("TripleBar.png")],
-  diamondOne: [GD("daimond.png")],
-  diamondTwo: [GD("daimond.png"), GD("daimond.png")],
-  diamondThree: [GD("daimond.png"), GD("daimond.png"), GD("daimond.png")],
-  dollarBonus: [GD("dollar.png")],
+  seven: [GD("7.webp")],
+  tripleBar: [GD("TripleBar.webp")],
+  doubleBar: [GD("doubleBar.webp")],
+  singleBar: [GD("singleBar.webp")],
+  anyBar: [GD("singleBar.webp"), GD("doubleBar.webp"), GD("TripleBar.webp")],
+  diamondOne: [GD("daimond.webp")],
+  diamondTwo: [GD("daimond.webp"), GD("daimond.webp")],
+  diamondThree: [GD("daimond.webp"), GD("daimond.webp"), GD("daimond.webp")],
+  dollarBonus: [GD("dollar.webp")],
 };
-const BONUS_POOL_IMAGE = [GD("dollar.png")];
+const BONUS_POOL_IMAGE = [GD("dollar.webp")];
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${

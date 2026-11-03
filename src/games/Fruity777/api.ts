@@ -154,8 +154,8 @@ export const DEFAULT_FRUITY_TARGET_RTP_PERCENT = 90;
 const BASE_TIERS: FruityTierRow[] = [
   { key: "loss", frequencyPercent: 72.5898, payoutMultiplier: null, freeSpinPayoutMultiplier: null },
   { key: "freeSpin", frequencyPercent: 0.03, payoutMultiplier: null, freeSpinPayoutMultiplier: null },
-  { key: "apple", frequencyPercent: 10.0904, payoutMultiplier: 1, freeSpinPayoutMultiplier: 1 },
-  { key: "lemon", frequencyPercent: 6.7269, payoutMultiplier: 2, freeSpinPayoutMultiplier: 2 },
+  { key: "apple", frequencyPercent: 5.0, payoutMultiplier: 1, freeSpinPayoutMultiplier: 1 },
+  { key: "lemon", frequencyPercent: 6.0, payoutMultiplier: 2, freeSpinPayoutMultiplier: 2 },
   { key: "orange", frequencyPercent: 4.4846, payoutMultiplier: 3, freeSpinPayoutMultiplier: 3 },
   { key: "peach", frequencyPercent: 2.8029, payoutMultiplier: 4, freeSpinPayoutMultiplier: 4 },
   { key: "pineapple", frequencyPercent: 1.5696, payoutMultiplier: 5, freeSpinPayoutMultiplier: 5 },

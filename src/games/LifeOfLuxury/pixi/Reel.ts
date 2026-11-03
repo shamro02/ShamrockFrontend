@@ -1,4 +1,5 @@
 import { Container, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { LifeOfLuxurySymbol } from "../api";
 
 const FILLER_COUNT = 78;
@@ -93,7 +94,7 @@ export class Reel {
    * duration/easing as before, just starting from the nudged position instead of directly from
    * rest. `delay` gates the *whole* nudge+spin sequence, not just the main spin, so each reel's
    * nudge fires at its own staggered moment too, not all at once. */
-  spinTo(target: [LifeOfLuxurySymbol, LifeOfLuxurySymbol, LifeOfLuxurySymbol], duration: number, delay: number): Promise<void> {
+  spinTo(target: [LifeOfLuxurySymbol, LifeOfLuxurySymbol, LifeOfLuxurySymbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
     if (this.visibleCells.length === 0) {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
@@ -114,14 +115,17 @@ export class Reel {
         // spin's own duration/easing shape is otherwise identical to before.
         const mainStartY = this.container.y;
         const start = performance.now();
+        const land = reelLanding(mainStartY, finalY, onLand);
         const tick = (now: number) => {
           const t = Math.min(Math.max((now - start) / duration, 0), 1);
           const eased = 1 - Math.pow(1 - t, 3);
           this.container.y = mainStartY + (finalY - mainStartY) * eased;
+          land(this.container.y);
           if (t < 1) {
             rafId = requestAnimationFrame(tick);
           } else {
             this.container.y = finalY;
+            land(finalY);
             this.keepOnly(targetCells);
             resolve();
           }

@@ -7,21 +7,21 @@ import {
   type LucideIcon } from "lucide-react";
 import { shamrockSpinMeta } from "./ShamrockSpin/meta";
 // import { cashMachineMeta } from "./CashMachine/meta";
-// import { buffalo777Meta } from "./Buffalo777/meta";
+import { buffalo777Meta } from "./Buffalo777/meta";
 import { crazy777Meta } from "./Crazy777/meta";
-// import { fiveXRewindMeta } from "./FiveXRewind/meta";
+import { fiveXRewindMeta } from "./FiveXRewind/meta";
 import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
 // import { crystalCloverMeta } from "./CrystalClover/meta";
 import { fruity777Meta } from "./Fruity777/meta";
-// import { mega10xPayMeta } from "./Mega10XPay/meta";
-import { vegasHitsMeta } from "./VegasHits/meta";
+import { mega10xPayMeta } from "./Mega10XPay/meta";
+// import { vegasHitsMeta } from "./VegasHits/meta";
 import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
 import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
-// import { topDollarMeta } from "./TopDollar/meta";
+import { topDollarMeta } from "./TopDollar/meta";
 // import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
-// import { hexaKenoMeta } from "./HexaKeno/meta";
-// import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
+import { hexaKenoMeta } from "./HexaKeno/meta";
+import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 // import { fishGameMeta } from "./FishGame/meta";
 // import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
@@ -85,15 +85,15 @@ export const gameRegistry: GameRegistryEntry[] = [
   //     import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
   //   ),
   // },
-  // {
-  //   slug: buffalo777Meta.slug,
-  //   name: buffalo777Meta.name,
-  //   description: buffalo777Meta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
-  //   ),
-  // },
+  {
+    slug: buffalo777Meta.slug,
+    name: buffalo777Meta.name,
+    description: buffalo777Meta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
+    ),
+  },
   {
     slug: crazy777Meta.slug,
     name: crazy777Meta.name,
@@ -103,15 +103,15 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./Crazy777/Crazy777Game").then((m) => ({ default: m.Crazy777Game }))
     ),
   },
-  // {
-  //   slug: fiveXRewindMeta.slug,
-  //   name: fiveXRewindMeta.name,
-  //   description: fiveXRewindMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./FiveXRewind/FiveXRewindGame").then((m) => ({ default: m.FiveXRewindGame }))
-  //   ),
-  // },
+  {
+    slug: fiveXRewindMeta.slug,
+    name: fiveXRewindMeta.name,
+    description: fiveXRewindMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./FiveXRewind/FiveXRewindGame").then((m) => ({ default: m.FiveXRewindGame }))
+    ),
+  },
   {
     slug: sizzlingSevensMeta.slug,
     name: sizzlingSevensMeta.name,
@@ -139,24 +139,24 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./Fruity777/Fruity777Game").then((m) => ({ default: m.Fruity777Game }))
     ),
   },
-  // {
-  //   slug: mega10xPayMeta.slug,
-  //   name: mega10xPayMeta.name,
-  //   description: mega10xPayMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
-  //   ),
-  // },
   {
-    slug: vegasHitsMeta.slug,
-    name: vegasHitsMeta.name,
-    description: vegasHitsMeta.description,
+    slug: mega10xPayMeta.slug,
+    name: mega10xPayMeta.name,
+    description: mega10xPayMeta.description,
     category: "slots",
     component: lazy(() =>
-      import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
+      import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
     ),
   },
+  // {
+  //   slug: vegasHitsMeta.slug,
+  //   name: vegasHitsMeta.name,
+  //   description: vegasHitsMeta.description,
+  //   category: "slots",
+  //   component: lazy(() =>
+  //     import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
+  //   ),
+  // },
   {
     slug: lifeOfLuxuryMeta.slug,
     name: lifeOfLuxuryMeta.name,
@@ -184,16 +184,16 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./RubberDuck/RubberDuckGame").then((m) => ({ default: m.RubberDuckGame }))
     ),
   },
-  // {
-  //   slug: topDollarMeta.slug,
-  //   name: topDollarMeta.name,
-  //   description: topDollarMeta.description,
-  //   category: "slots",
-  //   tag: "HOT",
-  //   component: lazy(() =>
-  //     import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
-  //   ),
-  // },
+  {
+    slug: topDollarMeta.slug,
+    name: topDollarMeta.name,
+    description: topDollarMeta.description,
+    category: "slots",
+    tag: "HOT",
+    component: lazy(() =>
+      import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
+    ),
+  },
   // {
   //   slug: gemsDeluxeMeta.slug,
   //   name: gemsDeluxeMeta.name,
@@ -204,26 +204,26 @@ export const gameRegistry: GameRegistryEntry[] = [
   //     import("./GemsDeluxe/GemsDeluxeGame").then((m) => ({ default: m.GemsDeluxeGame }))
   //   ),
   // },
-  // {
-  //   slug: hexaKenoMeta.slug,
-  //   name: hexaKenoMeta.name,
-  //   description: hexaKenoMeta.description,
-  //   category: "keno",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./HexaKeno/HexaKenoGame").then((m) => ({ default: m.HexaKenoGame }))
-  //   ),
-  // },
-  // {
-  //   slug: superKenoBallsMeta.slug,
-  //   name: superKenoBallsMeta.name,
-  //   description: superKenoBallsMeta.description,
-  //   category: "keno",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
-  //   ),
-  // },
+  {
+    slug: hexaKenoMeta.slug,
+    name: hexaKenoMeta.name,
+    description: hexaKenoMeta.description,
+    category: "keno",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./HexaKeno/HexaKenoGame").then((m) => ({ default: m.HexaKenoGame }))
+    ),
+  },
+  {
+    slug: superKenoBallsMeta.slug,
+    name: superKenoBallsMeta.name,
+    description: superKenoBallsMeta.description,
+    category: "keno",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
+    ),
+  },
   // {
   //   slug: fishGameMeta.slug,
   //   name: fishGameMeta.name,

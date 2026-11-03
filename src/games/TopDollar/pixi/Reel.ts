@@ -1,4 +1,5 @@
 import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { reelLanding } from "../../shared/pixi/reelLanding";
 import { TopDollarSymbol } from "../api";
 
 const FILLER_COUNT = 28;
@@ -167,7 +168,13 @@ export class Reel {
    * a half-step-shifted view of the strip; `target` still supplies the 3 symbols nearest the
    * payline, but none of them lands cleanly on any row.
    */
-  spinTo(target: [TopDollarSymbol, TopDollarSymbol, TopDollarSymbol], duration: number, halfStop = false): Promise<void> {
+  spinTo(
+    target: [TopDollarSymbol, TopDollarSymbol, TopDollarSymbol],
+    duration: number,
+    halfStop = false,
+    /** Called the moment the reel visually lands (for the reel-stop sound) — see reelLanding. */
+    onLand?: () => void
+  ): Promise<void> {
     this.stopWinHighlight();
     const startY = this.container.y;
     const filler: TopDollarSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
@@ -194,14 +201,17 @@ export class Reel {
     return new Promise((resolve) => {
       let rafId = 0;
       const start = performance.now();
+      const land = reelLanding(startY, finalY, onLand);
       const tick = (now: number) => {
         const t = Math.min(Math.max((now - start) / duration, 0), 1);
         const eased = easeOutBack(t);
         this.container.y = startY + (finalY - startY) * eased;
+        land(this.container.y);
         if (t < 1) {
           rafId = requestAnimationFrame(tick);
         } else {
           this.container.y = finalY;
+          land(finalY);
           if (halfStop) {
             this.keepOnlyHalfStop(targetCells, lastFillerCell);
           } else {

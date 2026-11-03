@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBalanceCountUp } from "./useCountUp";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "./SoundSettings";
 
 /**
  * SlotControlBar — the shared 3D key-cap slot-machine control bar (info / mute / CREDIT / BET
@@ -44,6 +45,8 @@ export interface SlotControlBarProps {
   /** Omit to hide the max-bet key — only some games offer a one-tap "jump to the highest bet". */
   onMaxBet?: () => void;
   maxBetDisabled?: boolean;
+  /** No longer used — the Sound key opens the shared sound settings popup (see SoundSettings.tsx)
+   * and its icon follows those settings. Kept so existing callers still compile. */
   muted: boolean;
   onToggleMute: () => void;
   onInfo: () => void;
@@ -311,11 +314,12 @@ export default function SlotControlBar({
   autoDisabled,
   onMaxBet,
   maxBetDisabled,
-  muted,
-  onToggleMute,
   onInfo,
 }: SlotControlBarProps) {
   const shownCredit = useBalanceCountUp(credit);
+  const soundSettings = useSoundSettings();
+  const soundSilent = isSilent(soundSettings);
+  const [soundOpen, setSoundOpen] = useState(false);
   /* ---------- responsive scaling ---------- */
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -355,12 +359,13 @@ export default function SlotControlBar({
                 height={25}
                 depth={6}
                
-                ariaLabel={muted ? "Unmute" : "Mute"}
+                ariaLabel="Sound settings"
                
-                onClick={onToggleMute}
+                onClick={() => setSoundOpen(true)}
               >
-                <SoundIcon muted={muted} />
+                <SoundIcon muted={soundSilent} />
               </Key>
+              {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
             </div>
 
             {/* credit + bet */}

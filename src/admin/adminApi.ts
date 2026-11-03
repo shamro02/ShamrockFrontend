@@ -25,7 +25,45 @@ export interface BalanceAdjustmentEntry {
   newBalance: number;
   delta: number;
   createdBy: string;
+  /** null on rows saved before types were recorded. */
+  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | null;
+  createdByUsername: string | null;
   createdAt: string;
+}
+
+export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits";
+
+export interface BalanceReportFilters {
+  type: BalanceReportType;
+  player?: string;
+  adminId?: string;
+  /** ISO timestamps. */
+  from?: string;
+  to?: string;
+}
+
+export interface BalanceReportRow {
+  _id: string;
+  userId: string;
+  username: string;
+  fullName: string | null;
+  /** False once the account has been purged — its record stays, but there's no page to link to. */
+  playerExists: boolean;
+  typeLabel: string;
+  delta: number;
+  previousBalance: number;
+  newBalance: number;
+  changedBy: string;
+  createdAt: string;
+}
+
+export interface BalanceReportResponse {
+  rows: BalanceReportRow[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totals: { added: number; removed: number; net: number };
+  admins: { _id: string; username: string }[];
 }
 
 export interface SpinEntry {
@@ -1404,8 +1442,14 @@ export const adminApi = {
     await apiClient.delete(`/api/admin/users/${id}/purge`);
   },
 
-  setBalance: async (id: string, balance: number): Promise<AdminUser> =>
-    (await apiClient.patch(`/api/admin/users/${id}/balance`, { balance })).data.user,
+  adjustBalance: async (id: string, action: "add" | "remove", amount: number): Promise<AdminUser> =>
+    (await apiClient.post(`/api/admin/users/${id}/balance-adjustments`, { action, amount })).data.user,
+
+  getBalanceReport: async (filters: BalanceReportFilters, page: number): Promise<BalanceReportResponse> =>
+    (await apiClient.get("/api/admin/balance-report", { params: { ...filters, page } })).data,
+
+  exportBalanceReport: async (filters: BalanceReportFilters): Promise<Blob> =>
+    (await apiClient.get("/api/admin/balance-report/export", { params: filters, responseType: "blob" })).data,
 
   createForcedOutcome: async (userId: string, gameId: string, targetTier: string): Promise<ForcedOutcomeEntry> =>
     (await apiClient.post("/api/admin/forced-outcomes", { userId, gameId, targetTier })).data.forcedOutcome,

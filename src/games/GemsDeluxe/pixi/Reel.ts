@@ -1,4 +1,5 @@
-import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { drawSoftRect } from "../../shared/pixi/softGlow";
 import { GemsDeluxeSymbol } from "../api";
 
 const FILLER_COUNT = 28;
@@ -7,7 +8,8 @@ const SYMBOL_PADDING = 5;
  * technique as the bonus board's selected-bundle glow — see GemsDeluxeScene's GLOW_PAD/
  * GLOW_BLUR_STRENGTH), plus a scale pulse on the symbol sprite itself. */
 const WIN_GLOW_PAD = 16;
-const WIN_GLOW_BLUR_STRENGTH = 10;
+/** How far (px) the win glow fades out past its box — stands in for the old blur strength. */
+const WIN_GLOW_FEATHER = 10;
 const WIN_GLOW_COLOR = 0xff9500;
 /** Skew applied to the above/below rows (radians) so they read as curving away around a
  * cylindrical wheel — the middle/payline row stays perfectly flat/front-facing. Same technique
@@ -113,11 +115,18 @@ export class Reel {
       if (!cell || !sprite) continue;
       const baseScale = sprite.scale.x;
 
-      const glow = new Graphics();
-      glow
-        .roundRect(-WIN_GLOW_PAD, -WIN_GLOW_PAD, this.cellWidth + WIN_GLOW_PAD * 2, this.cellHeight + WIN_GLOW_PAD * 2, 18)
-        .fill({ color: WIN_GLOW_COLOR });
-      glow.filters = [new BlurFilter({ strength: WIN_GLOW_BLUR_STRENGTH })];
+      // Filter-free soft edge (see shared/pixi/softGlow) — a BlurFilter's render targets would
+      // stay in GPU memory after every win.
+      const glow = drawSoftRect(
+        new Graphics(),
+        -WIN_GLOW_PAD,
+        -WIN_GLOW_PAD,
+        this.cellWidth + WIN_GLOW_PAD * 2,
+        this.cellHeight + WIN_GLOW_PAD * 2,
+        WIN_GLOW_COLOR,
+        WIN_GLOW_FEATHER,
+        18
+      );
       cell.addChildAt(glow, 0);
 
       const start = performance.now();

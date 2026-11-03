@@ -42,17 +42,17 @@ const BONUS_POOL_LABELS: Record<BonusPoolKey, string> = {
 const TD = (f: string) => `/symbols/dollarGame/${f}`;
 const TIER_IMAGES: Record<TierKey, string[]> = {
   loss: [],
-  seven: [TD("7.png")],
-  tripleBar: [TD("TripleBar.png")],
-  doubleBar: [TD("doubleBar.png")],
-  singleBar: [TD("singleBar.png")],
-  anyBar: [TD("singleBar.png"), TD("doubleBar.png"), TD("TripleBar.png")],
-  diamondOne: [TD("daimond.png")],
-  diamondTwo: [TD("daimond.png"), TD("daimond.png")],
-  diamondThree: [TD("daimond.png"), TD("daimond.png"), TD("daimond.png")],
-  dollarBonus: [TD("dollar.png")],
+  seven: [TD("7.webp")],
+  tripleBar: [TD("TripleBar.webp")],
+  doubleBar: [TD("doubleBar.webp")],
+  singleBar: [TD("singleBar.webp")],
+  anyBar: [TD("singleBar.webp"), TD("doubleBar.webp"), TD("TripleBar.webp")],
+  diamondOne: [TD("daimond.webp")],
+  diamondTwo: [TD("daimond.webp"), TD("daimond.webp")],
+  diamondThree: [TD("daimond.webp"), TD("daimond.webp"), TD("daimond.webp")],
+  dollarBonus: [TD("dollar.webp")],
 };
-const BONUS_POOL_IMAGE = [TD("dollar.png")];
+const BONUS_POOL_IMAGE = [TD("dollar.webp")];
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${

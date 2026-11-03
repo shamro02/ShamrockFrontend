@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SoundSettingsPopup, isSilent, useSoundSettings } from "./SoundSettings";
 import { useBalanceCountUp } from "./useCountUp";
 
 /**
@@ -50,6 +51,9 @@ export interface GameController2Props {
   /** Blocks *starting* a spin (not loaded yet, mid bonus round, …). STOP still works. */
   spinDisabled?: boolean;
   onSpin: () => void;
+  /** Replaces the idle SPIN lettering (and hides HOLD FOR AUTOSPIN), e.g. "START" while a
+   * free-spin banner waits for the player. Letters: S P I N T O A R. */
+  spinLabel?: string;
   auto: boolean;
   onToggleAuto: () => void;
   autoDisabled?: boolean;
@@ -62,6 +66,9 @@ export interface GameController2Props {
   /** How long SPIN must be held to start autospin (ms). */
   holdMs?: number;
   onInfo?: () => void;
+  /** Pass to show the Sound key — pressing it opens the shared sound settings popup (see
+   * SoundSettings.tsx), and its icon follows those settings. `muted` and the callback itself are no
+   * longer used; kept so existing callers still compile. */
   muted?: boolean;
   onToggleMute?: () => void;
   /** Space bar = tap SPIN, like the reference. */
@@ -155,6 +162,9 @@ const GLYPHS_W: Record<string, [number, (w: number) => string]> = {
   N: [94, (w) => `M0,100 L0,0 L${w - R},0 Q${w},0 ${w},${R} L${w},100`],
   T: [66, (w) => `M0,0 L0,${100 - R} Q0,100 ${R},100 L${w},100 M0,34 L${w},34`],
   O: [106, (w) => box(w, R)],
+  // A / R: additions in the same style, for START (the reference has neither).
+  A: [100, (w) => `M0,100 L0,${R} Q0,0 ${R},0 L${w - R},0 Q${w},0 ${w},${R} L${w},100 M0,56 L${w},56`],
+  R: [100, (w) => `M0,100 L0,0 L${w - R},0 Q${w},0 ${w},${R} L${w},${54 - R} Q${w},54 ${w - R},54 L0,54 M${w * 0.5},54 L${w},100`],
 };
 const FACE_W: Face = {
   g: Object.fromEntries(Object.entries(GLYPHS_W).map(([k, [w, fn]]) => [k, { w, d: fn(w) }])),
@@ -533,10 +543,13 @@ function SpinKey({
   ending,
   pressed,
   dimmed,
+  label,
   buttonProps,
 }: {
   left: number;
   top: number;
+  /** custom idle lettering in place of SPIN + HOLD FOR AUTOSPIN */
+  label?: string;
   /** reels spinning → STOP look */
   stop: boolean;
   /** end-of-spin: STOP dips slightly while it crossfades back into SPIN */
@@ -549,7 +562,7 @@ function SpinKey({
   return (
     <button
       type="button"
-      aria-label={stop ? "Stop" : "Spin"}
+      aria-label={stop ? "Stop" : label ?? "Spin"}
       {...buttonProps}
       className={`absolute box-border cursor-pointer appearance-none rounded-[13px] border-0 p-0 shadow-[0_0_0_1px_#0a246080,0_2px_5px_#0008] outline-none [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] bg-[linear-gradient(#0d1530,#101a36_60%,#0a1024)] transition-[filter] duration-200 ease-out ${
         dimmed ? "brightness-[.72] saturate-[.85]" : ""
@@ -561,8 +574,14 @@ function SpinKey({
         <span className="absolute inset-[3px] rounded-[7px] bg-[#0a1c04]" />
       </span>
       <SpinLayer face={SPIN_FACE_LIT} shown={!stop}>
-        <VText text="SPIN" st={VSTYLES.spinLit} x={160} y={18} align="center" />
-        <VText text="HOLD FOR AUTOSPIN" st={VSTYLES.holdLit} x={159} y={75} align="center" />
+        {label ? (
+          <VText text={label} st={VSTYLES.spinLit} x={159} y={31} align="center" />
+        ) : (
+          <>
+            <VText text="SPIN" st={VSTYLES.spinLit} x={160} y={18} align="center" />
+            <VText text="HOLD FOR AUTOSPIN" st={VSTYLES.holdLit} x={159} y={75} align="center" />
+          </>
+        )}
       </SpinLayer>
       <SpinLayer face={SPIN_FACE_STOP} shown={stop}>
         <VText text="STOP" st={VSTYLES.stop} x={159} y={31} align="center" />
@@ -721,6 +740,7 @@ export default function GameController2({
   spinning,
   spinDisabled,
   onSpin,
+  spinLabel,
   auto,
   onToggleAuto,
   autoDisabled,
@@ -730,11 +750,12 @@ export default function GameController2({
   onToggleTurbo,
   holdMs = 700,
   onInfo,
-  muted = false,
   onToggleMute,
   spaceToSpin = true,
   className = "",
 }: GameController2Props) {
+  const soundSettings = useSoundSettings();
+  const [soundOpen, setSoundOpen] = useState(false);
   /* ---------- scaling to container ---------- */
   const hostRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -822,6 +843,8 @@ export default function GameController2({
       if (e.code !== "Space" || e.repeat) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      // Space on a popup's control (e.g. the sound settings On/Off switch) presses that control, not SPIN.
+      if (t?.closest('[role="dialog"]')) return;
       e.preventDefault();
       tapSpin();
     };
@@ -881,18 +904,18 @@ export default function GameController2({
             />
             {onToggleMute && (
               <SteelKey
-                ariaLabel={muted ? "Unmute" : "Mute"}
-                ariaPressed={muted}
+                ariaLabel="Sound settings"
                 left={12}
                 top={68}
                 width={68}
                 height={46}
                 faceClass={purpleFace}
-                onClick={onToggleMute}
+                onClick={() => setSoundOpen(true)}
               >
-                <SoundIcon muted={muted} />
+                <SoundIcon muted={isSilent(soundSettings)} />
               </SteelKey>
             )}
+            {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
           </>
         )}
 
@@ -1005,6 +1028,7 @@ export default function GameController2({
           ending={spinEnding}
           pressed={spinPressed}
           dimmed={!busy && !!spinDisabled}
+          label={spinLabel}
           buttonProps={{
             onPointerDown: spinPointerDown,
             onPointerUp: spinPointerUp,

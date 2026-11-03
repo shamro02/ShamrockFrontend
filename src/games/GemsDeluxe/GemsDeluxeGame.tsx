@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, ReactNode } from "react";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { GemsDeluxeScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/GemsDeluxeScene";
@@ -52,12 +52,12 @@ const PAYOUT_LABELS: Record<PayoutRow["key"], string> = {
  * for the reels (that module chroma-keys them for canvas use; here the plain white-card PNG is
  * shown directly, which reads fine since it matches the reel window's own white-glass look). */
 const SYMBOL_ICON_SRC: Record<GemsDeluxeSymbol, string> = {
-  SEVEN: "/symbols/gemsDeluxe/7.png",
-  TRIPLE_BAR: "/symbols/gemsDeluxe/TripleBar.png",
-  DOUBLE_BAR: "/symbols/gemsDeluxe/doubleBar.png",
-  SINGLE_BAR: "/symbols/gemsDeluxe/singleBar.png",
-  DIAMOND: "/symbols/gemsDeluxe/daimond.png",
-  DOLLAR: "/symbols/gemsDeluxe/dollar.png",
+  SEVEN: "/symbols/gemsDeluxe/7.webp",
+  TRIPLE_BAR: "/symbols/gemsDeluxe/TripleBar.webp",
+  DOUBLE_BAR: "/symbols/gemsDeluxe/doubleBar.webp",
+  SINGLE_BAR: "/symbols/gemsDeluxe/singleBar.webp",
+  DIAMOND: "/symbols/gemsDeluxe/daimond.webp",
+  DOLLAR: "/symbols/gemsDeluxe/dollar.webp",
 };
 
 /** Which symbols (and how many) illustrate each paytable row. */
@@ -118,6 +118,11 @@ interface BonusUiState {
   reelSymbols: GemsDeluxeSymbol[][];
 }
 
+/** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
+ * see budgetResolution). ~0.6 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
+ * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
+const MAX_BACKING_PIXELS = 600_000;
+
 export function GemsDeluxeGame() {
   const { user, setBalance } = useAuth();
   // Latest balance (runSpin reads it instead of a possibly stale closure) + an in-flight lock so
@@ -130,6 +135,8 @@ export function GemsDeluxeGame() {
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<GemsDeluxeConfigResponse | null>(null);
@@ -201,6 +208,7 @@ export function GemsDeluxeGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: budgetResolution(fitScaleRef.current, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS),
         autoDensity: true,
       })
       .then(async () => {
@@ -252,6 +260,20 @@ export function GemsDeluxeGame() {
       sound.stopBackgroundMusic();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size (it's CSS-scaled by
+  // fitScale), within the GPU-memory budget. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = budgetResolution(fitScale, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, ready]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -449,7 +471,7 @@ export function GemsDeluxeGame() {
           )}
 
           {/* Sits directly on the cabinet's own glossy control-deck panel (baked into
-              bottomScreen.png, right below the reel window) instead of a separate opaque bar —
+              bottomScreen.webp, right below the reel window) instead of a separate opaque bar —
               first-pass placement (top/bottom fractions), tune by eye as needed. Hidden during
               the bonus round: these buttons are positioned to sit on the BOTTOM screen's control
               deck, which scrolls out of view once the bonus board (top screen) is showing —
@@ -457,19 +479,20 @@ export function GemsDeluxeGame() {
               float over the bonus board art instead, which already has its own Take-It/Try-Again
               controls. */}
           {!bonusViewActive && introDone && (
-            // The cabinet's control-deck panel (baked into bottomScreen.png) has real painted
+            // The cabinet's control-deck panel (baked into bottomScreen.webp) has real painted
             // perspective — it curves/recedes rather than sitting flat-on — so the previously
             // flat HTML button row read as a 2D sticker pasted over a 3D surface (confirmed with
             // user). perspective+rotateX here tilts the whole row back as one rigid plane (top
             // edge receding toward the reels, bottom edge advancing toward the player) so it
             // reads as mounted into that same deck instead of floating flat on top of it.
-            <div className="absolute inset-x-0 top-[51%] bottom-[5%]" style={{ perspective: "900px" }}>
+            <div className="absolute inset-x-0 top-[46%] bottom-[5%]" style={{ perspective: "900px" }}>
               <div
-                className="flex h-full items-center justify-between gap-3 pl-[180px] pr-[220px]"
+                className="flex h-full items-center justify-between gap-8 pl-[180px] pr-[220px]"
                 style={{ transform: "rotateX(24deg)", transformOrigin: "50% 100%" }}
               >
-                <div className="flex items-center gap-3">
-                  <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-20 w-20">
+                {/* Utility keys: rules + sound. */}
+                <div className="flex items-center gap-[14px]">
+                  <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-24 w-24 rounded-full">
                     <InfoIcon />
                   </CtrlButton>
                   <CtrlButton
@@ -477,28 +500,29 @@ export function GemsDeluxeGame() {
                       sound.resumeAudio();
                       setMuted(sound.toggleMuted());
                     }}
-                    active={muted}
                     ariaLabel={muted ? "Unmute" : "Mute"}
-                    className="h-20 w-20"
+                    className="h-24 w-24 rounded-full"
                   >
                     <SoundIcon muted={muted} />
                   </CtrlButton>
                 </div>
-                <div>
-                  <CreditScreen balance={user?.balance ?? 0} />
-                </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  {betLevels.map((level, i) => (
-                    <BetButton
-                      key={level}
-                      value={level}
-                      active={i === betIndex}
-                      disabled={spinning}
-                      onClick={() => setBetIndex(i)}
-                    />
-                  ))}
-                </div>
+                <CreditScreen balance={user?.balance ?? 0} />
+
+                {/* Bet picker — same framed-glass panel as CREDIT, one chip per level in a row. */}
+                <DeckPanel label="Bet">
+                  <div className="flex items-center gap-[10px]">
+                    {betLevels.map((level, i) => (
+                      <BetButton
+                        key={level}
+                        value={level}
+                        active={i === betIndex}
+                        disabled={spinning}
+                        onClick={() => setBetIndex(i)}
+                      />
+                    ))}
+                  </div>
+                </DeckPanel>
 
                 <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone} spinning={spinning} />
               </div>
@@ -631,8 +655,8 @@ function PaytableModal({ config, onClose }: { config: GemsDeluxeConfigResponse; 
 
 function SoundIcon({ muted }: { muted: boolean }) {
   return (
-    <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
+    <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="currentColor" />
       {muted ? (
         <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
       ) : (
@@ -645,10 +669,12 @@ function SoundIcon({ muted }: { muted: boolean }) {
   );
 }
 
-/** A physical cabinet button: a chrome/ivory face ringed in gold (matching bottomScreen.png's
- * gold trim), sitting on a drop-shadow "ledge" that collapses on press for a real pushbutton
- * feel — same technique Buffalo 777's CtrlButton uses, reskinned with a gold bezel to match
- * this cabinet's own gold accents instead of a plain flat web button. */
+/** Shared look for the deck's keys: dark emerald glass in a gold bezel (the cabinet's own gold
+ * trim), with a gloss highlight and a drop-shadow ledge that collapses on press. `active` lights
+ * the key up in gold — used for the selected bet. */
+const KEY_SHADOW = "0 4px 0 #3a2a06, 0 0 10px 1px rgba(251,191,36,0.35), 0 7px 10px rgba(0,0,0,0.55), inset 0 1px 1px rgba(255,255,255,0.35), inset 0 -4px 6px rgba(0,0,0,0.45)";
+const KEY_SHADOW_ACTIVE = "0 4px 0 #5b3a06, 0 0 16px 3px rgba(251,191,36,0.75), 0 7px 10px rgba(0,0,0,0.55), inset 0 2px 1px rgba(255,255,255,0.8), inset 0 -4px 6px rgba(120,53,15,0.45)";
+
 function CtrlButton({
   onClick,
   active = false,
@@ -664,41 +690,40 @@ function CtrlButton({
   className?: string;
   children: ReactNode;
 }) {
-  const ledge = active ? "#1e3a8a" : "#3a2a06";
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
-      className={`relative flex items-center justify-center rounded-xl border-[3px] bg-gradient-to-b p-[3px] transition-transform duration-100 ease-out hover:brightness-105 active:translate-y-[3px] disabled:opacity-40 disabled:active:translate-y-0 disabled:pointer-events-none ${
+      aria-pressed={active}
+      className={`relative flex items-center justify-center overflow-hidden border-[3px] transition duration-100 ease-out hover:brightness-110 active:translate-y-[3px] disabled:pointer-events-none disabled:opacity-40 ${
         active
-          ? "border-amber-300 from-green-400 via-green-600 to-green-800"
-          : "border-amber-400 from-white via-neutral-100 to-neutral-300"
+          ? "border-amber-200 bg-gradient-to-b from-yellow-200 via-amber-400 to-amber-600 text-emerald-950"
+          : "border-amber-400 bg-gradient-to-b from-emerald-700 via-emerald-900 to-emerald-950 text-amber-100"
       } ${className}`}
-      style={{
-        boxShadow: `0 4px 0 ${ledge}, 0 0 10px 1px rgba(251,191,36,0.5), 0 7px 10px rgba(0,0,0,0.5), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`,
-      }}
-      onMouseDown={(e) => {
-        e.currentTarget.style.boxShadow = `0 0px 0 ${ledge}, 0 0 6px 1px rgba(251,191,36,0.5), 0 1px 2px rgba(0,0,0,0.4), inset 0 3px 6px rgba(0,0,0,0.4)`;
-      }}
-      onMouseUp={(e) => {
-        e.currentTarget.style.boxShadow = `0 4px 0 ${ledge}, 0 0 10px 1px rgba(251,191,36,0.5), 0 7px 10px rgba(0,0,0,0.5), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow = `0 4px 0 ${ledge}, 0 0 10px 1px rgba(251,191,36,0.5), 0 7px 10px rgba(0,0,0,0.5), inset 0 2px 1px rgba(255,255,255,0.95), inset 0 -4px 5px rgba(0,0,0,0.22)`;
-      }}
+      style={{ boxShadow: active ? KEY_SHADOW_ACTIVE : KEY_SHADOW }}
     >
-      <span
-        className="pointer-events-none absolute inset-x-[10%] top-[8%] h-[32%] rounded-md bg-white/55"
-        style={{ filter: "blur(2px)" }}
-      />
-      {children}
+      <span className="pointer-events-none absolute inset-x-[12%] top-[6%] h-[34%] rounded-full bg-gradient-to-b from-white/40 to-white/0" />
+      <span className="relative drop-shadow-[0_2px_1px_rgba(0,0,0,0.6)]">{children}</span>
     </button>
   );
 }
 
-/** Square 3D bet-selection button — same pressable gold-bezel mechanic as CtrlButton, sized
- * for a text label instead of an icon, with an "active" (currently selected) highlight. */
+/** Framed dark-glass panel with a small gold caption on top — CREDIT and BET share it, so the
+ * deck reads as one matched set of instruments. */
+function DeckPanel({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div
+      className={`flex h-[132px] flex-col items-center justify-center gap-2 rounded-xl border-2 border-amber-400/80 bg-gradient-to-b from-black/85 to-emerald-950/85 px-5 ${className}`}
+      style={{ boxShadow: "0 0 10px 1px rgba(251,191,36,0.35), inset 0 3px 8px rgba(0,0,0,0.9)" }}
+    >
+      <span className="text-xl font-bold uppercase leading-none tracking-[0.25em] text-amber-300">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** One bet chip in the BET panel — the selected level lights up gold. */
 function BetButton({
   value,
   active,
@@ -711,76 +736,52 @@ function BetButton({
   onClick: () => void;
 }) {
   return (
-    <CtrlButton onClick={onClick} active={active} disabled={disabled} ariaLabel={`Bet ${value}`} className="h-14 w-28">
-      <span className="text-4xl font-black text-black">${value}</span>
+    <CtrlButton onClick={onClick} active={active} disabled={disabled} ariaLabel={`Bet ${value}`} className="h-[72px] w-[116px] rounded-lg">
+      <span className="text-4xl font-black">${value}</span>
     </CtrlButton>
   );
 }
 
-/** The big illuminated SPIN button real cabinets center their whole panel on — a domed gold/
- * red button (not a rectangular web button) with a thick metallic bezel, a glossy highlight
- * arc, and the same pressable drop-shadow-ledge mechanic as CtrlButton, scaled up. */
+/** The big illuminated SPIN button the panel is built around — emerald face in a thick gold
+ * bezel, glossy highlight, and a drop-shadow ledge that collapses on press. */
 function SpinButton({ onClick, disabled, spinning }: { onClick: () => void; disabled: boolean; spinning: boolean }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       aria-label="Spin"
-      className="relative flex h-[120px] w-[280px] shrink-0 items-center justify-center rounded-2xl border-[6px] border-amber-300 bg-gradient-to-b from-yellow-200 via-amber-400 to-amber-600 p-0 transition-transform duration-100 ease-out active:translate-y-[4px] disabled:opacity-50 disabled:active:translate-y-0"
+      className="relative flex h-[132px] w-[300px] shrink-0 items-center justify-center overflow-hidden rounded-full border-[6px] border-amber-300 bg-gradient-to-b from-emerald-400 via-emerald-600 to-emerald-800 transition duration-100 ease-out hover:brightness-110 active:translate-y-[4px] disabled:opacity-50 disabled:active:translate-y-0"
       style={{
         boxShadow:
-          "0 8px 0 #5b1a0e, 0 0 22px 4px rgba(251,191,36,0.55), 0 14px 20px rgba(0,0,0,0.6), inset 0 3px 3px rgba(255,255,255,0.7), inset 0 -8px 12px rgba(0,0,0,0.35)",
-      }}
-      onMouseDown={(e) => {
-        e.currentTarget.style.boxShadow =
-          "0 0px 0 #5b1a0e, 0 0 12px 2px rgba(251,191,36,0.5), 0 3px 6px rgba(0,0,0,0.5), inset 0 5px 10px rgba(0,0,0,0.45)";
-      }}
-      onMouseUp={(e) => {
-        e.currentTarget.style.boxShadow =
-          "0 8px 0 #5b1a0e, 0 0 22px 4px rgba(251,191,36,0.55), 0 14px 20px rgba(0,0,0,0.6), inset 0 3px 3px rgba(255,255,255,0.7), inset 0 -8px 12px rgba(0,0,0,0.35)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.boxShadow =
-          "0 8px 0 #5b1a0e, 0 0 22px 4px rgba(251,191,36,0.55), 0 14px 20px rgba(0,0,0,0.6), inset 0 3px 3px rgba(255,255,255,0.7), inset 0 -8px 12px rgba(0,0,0,0.35)";
+          "0 7px 0 #3a2a06, 0 0 24px 5px rgba(251,191,36,0.5), 0 14px 20px rgba(0,0,0,0.6), inset 0 3px 3px rgba(255,255,255,0.6), inset 0 -10px 14px rgba(0,0,0,0.35)",
       }}
     >
-      <span className="absolute inset-1 rounded-2xl bg-gradient-to-b from-green-500 via-green-600 to-green-800" />
-      <span
-        className="pointer-events-none absolute inset-x-[8%] top-[8%] h-[32%] rounded-2xl bg-white/45"
-        style={{ filter: "blur(4px)" }}
-      />
-      <span className="relative text-7xl font-black italic tracking-wide text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)]">
+      <span className="pointer-events-none absolute inset-x-[10%] top-[6%] h-[36%] rounded-full bg-gradient-to-b from-white/50 to-white/0" />
+      <span className="relative text-7xl font-black italic tracking-wider text-white drop-shadow-[0_3px_2px_rgba(0,0,0,0.75)]">
         {spinning ? "..." : "SPIN"}
       </span>
     </button>
   );
 }
 
-/** The credit meter as a proper backlit LCD screen — dark glass, gold-lit bezel, Digital-7
- * digits — instead of plain text floating on the cabinet art. Same font Mega 10X Pay/Crazy 777
- * use for their own LCD-style readouts (see GemsDeluxeScene's buildReadouts). */
+/** The credit meter as a backlit LCD in the shared deck panel — Digital-7 digits, same font the
+ * in-canvas BET/WIN readouts use (see GemsDeluxeScene's buildReadouts). */
 function CreditScreen({ balance }: { balance: number }) {
   return (
-    <div
-      className="flex flex-col items-center rounded-lg border-2 border-amber-400/80 bg-gradient-to-b from-neutral-950 to-black px-5 py-1.5"
-      style={{
-        boxShadow: "0 0 8px 1px rgba(251,191,36,0.45), inset 0 3px 8px rgba(0,0,0,0.9), inset 0 0 12px rgba(0,0,0,0.6)",
-      }}
-    >
-      <span className="text-md font-bold uppercase tracking-widest text-amber-400/90">Credit</span>
-      <span className="text-5xl font-bold text-lime-300" style={{ fontFamily: "Digital-7, monospace" }}>
+    <DeckPanel label="Credit" className="w-[380px]">
+      <span className="text-7xl leading-none text-lime-300" style={{ fontFamily: "Digital-7, monospace", textShadow: "0 0 10px rgba(190,242,100,0.45)" }}>
         {balance.toFixed(2)}
       </span>
-    </div>
+    </DeckPanel>
   );
 }
 
 function InfoIcon() {
   return (
-    <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
+    <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
       <circle cx="12" cy="12" r="9.5" />
       <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
+      <circle cx="12" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
     </svg>
   );
 }

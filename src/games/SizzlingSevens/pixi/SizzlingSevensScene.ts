@@ -245,7 +245,9 @@ export class SizzlingSevensScene {
     /** A Free Games round's guaranteed last spin (see api.ts's pickCoveringGrid): given what the
      * reels would land on and a way to draw fresh landings (same blank layout, same reel
      * weights), returns the board to land instead. */
-    forceWin?: { pick: (natural: Grid, draw: () => Grid) => Grid }
+    forceWin?: { pick: (natural: Grid, draw: () => Grid) => Grid },
+    /** Fires once, the moment the reels visually land (they all stop together) — for the stop sound. */
+    onLanded?: () => void
   ): Promise<Grid> {
     // Testing aid: one BONUS per reel = 3 scatters = guaranteed Free Games trigger.
     if (forceBonus) this.reels.forEach((reel) => reel.forceLandingSymbol(BONUS));
@@ -278,7 +280,13 @@ export class SizzlingSevensScene {
     // showWinHighlights can play them the moment the reels stop (decoding is async — see
     // symbols.ts's loadImage — so this doesn't stall the landing animation).
     if (landClean) this.winFrames.ensure(winners).catch(() => {});
-    return Promise.all(this.reels.map((reel) => reel.stopAndSettle(landClean)));
+    let landed = false;
+    const onReelLand = () => {
+      if (landed) return;
+      landed = true;
+      onLanded?.();
+    };
+    return Promise.all(this.reels.map((reel) => reel.stopAndSettle(landClean, onReelLand)));
   }
 
   /** Dims the *whole* reel area under one shared overlay, then lifts each winning symbol's own

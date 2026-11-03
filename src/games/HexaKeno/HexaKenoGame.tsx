@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Application } from "pixi.js";
-import { gameRendererOptions } from "../shared/pixi/appOptions";
+import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { getHexaKenoConfig, spinHexaKeno, HexaKenoConfigResponse } from "./api";
@@ -10,6 +10,7 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { KenoInfoPopup } from "../shared/KenoInfoPopup";
+import { GameMenu, HEXA_KENO_MENU_THEME } from "../shared/GameMenu";
 import { logKenoDraw, syncKenoRtpConfigFromServer } from "../shared/keno";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import { HexaKenoScene, CANVAS_WIDTH, CANVAS_HEIGHT, type HexaKenoHandlers, type HexaKenoView } from "./pixi/HexaKenoScene";
@@ -23,6 +24,8 @@ const INFO_THEME: InfoTheme = {
   buttonEdge: "#14532d",
 };
 
+const BG_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
+
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
 const DEFAULT_POOL_SIZE = 80;
 const DEFAULT_DRAWN_COUNT = 20;
@@ -34,6 +37,11 @@ const REVEAL_STAGGER_MS = 180;
 const CREDIT_COUNT_MS = 1200;
 /** Spot count used by the "Quick pick" shortcut — a reasonable default, not a hard rule. */
 const QUICK_PICK_COUNT = 10;
+
+/** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
+ * see budgetResolution). ~0.8 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
+ * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
+const MAX_BACKING_PIXELS = 800_000;
 
 export function HexaKenoGame() {
   const navigate = useNavigate();
@@ -48,6 +56,8 @@ export function HexaKenoGame() {
   const appRef = useRef<Application | null>(null);
   const sceneRef = useRef<HexaKenoScene | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
 
   const [config, setConfig] = useState<HexaKenoConfigResponse | null>(null);
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -68,6 +78,7 @@ export function HexaKenoGame() {
   const [lastWin, setLastWin] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   /** What the CREDIT box shows while a draw plays out — the balance with only the bet taken off,
    * then counting up as a win is added. null = show the real balance. The real balance itself is
    * updated straight away, so leaving mid-draw never loses a win. */
@@ -142,6 +153,7 @@ export function HexaKenoGame() {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         ...gameRendererOptions(),
+        resolution: budgetResolution(fitScaleRef.current, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS),
         autoDensity: true,
         background: 0x000000,
       })
@@ -176,6 +188,7 @@ export function HexaKenoGame() {
 
     return () => {
       cancelled = true;
+      sound.stopBackgroundMusic();
       sceneRef.current?.destroy();
       sceneRef.current = null;
       if (appRef.current) {
@@ -185,6 +198,20 @@ export function HexaKenoGame() {
       releaseTextures();
     };
   }, [initRetryKey]);
+
+  // Keep the canvas's backing resolution matched to its on-screen size (it's CSS-scaled by
+  // fitScale), within the GPU-memory budget. Debounced so a window drag doesn't reallocate every frame.
+  useEffect(() => {
+    if (!sceneReady) return;
+    const id = window.setTimeout(() => {
+      const app = appRef.current;
+      if (!app) return;
+      const resolution = budgetResolution(fitScale, CANVAS_WIDTH, CANVAS_HEIGHT, MAX_BACKING_PIXELS);
+      if (Math.abs(resolution - app.renderer.resolution) < 0.02) return;
+      app.renderer.resize(CANVAS_WIDTH, CANVAS_HEIGHT, resolution);
+    }, 200);
+    return () => window.clearTimeout(id);
+  }, [fitScale, sceneReady]);
 
   const retryInit = useCallback(() => {
     setInitError(null);
@@ -209,12 +236,15 @@ export function HexaKenoGame() {
   const paytableRows = useMemo(() => {
     if (picks.length === 0) return [];
     const row = paytable[picks.length] ?? [];
-    return row.map((multiplier, matches) => ({ matches, multiplier, payout: Math.round(multiplier * bet) }));
+    // Rounded to cents, the same as the win a draw actually pays (shared/keno.ts) — not to whole
+    // credits, which turned e.g. 24x at a 0.1 bet into 2 instead of 2.4.
+    return row.map((multiplier, matches) => ({ matches, multiplier, payout: Math.round(multiplier * bet * 100) / 100 }));
   }, [paytable, picks.length, bet]);
 
-  // Drops the "0 matches" row (never informative) and collapses any run of
-  // consecutive equal-payout rows (almost always a streak of zeros at the
-  // low end) into a single row, so the list doesn't repeat "0" five times.
+  // Drops the "0 matches" row (never informative) and collapses the streak of
+  // zero-pay rows at the low end into a single row, so the list doesn't repeat
+  // "0" five times. Equal non-zero pays stay separate rows, so every hit count
+  // that wins is listed with its own pay.
   const displayPaytableRows = useMemo(() => {
     const rows = paytableRows.filter((row) => row.matches !== 0);
     const collapsed: { matches: number; payout: number }[] = [];
@@ -222,7 +252,7 @@ export function HexaKenoGame() {
     let i = 0;
     while (i < rows.length) {
       let j = i;
-      while (j + 1 < rows.length && rows[j + 1].payout === rows[i].payout) j++;
+      while (rows[i].payout === 0 && j + 1 < rows.length && rows[j + 1].payout === 0) j++;
 
       if (i === j) {
         collapsed.push(rows[i]);
@@ -253,7 +283,8 @@ export function HexaKenoGame() {
   }
 
   function handleHelp() {
-    setShowInfo(true);
+    sound.resumeAudio();
+    setShowMenu((v) => !v);
   }
 
   function handleClear() {
@@ -420,6 +451,19 @@ export function HexaKenoGame() {
 
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
+          {showMenu && (
+            <GameMenu
+              theme={HEXA_KENO_MENU_THEME}
+              muted={false}
+              onToggleSound={() => {}}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              hideHome
+              // Just under the HELP button on the right-hand rail, in design pixels.
+              style={{ left: 1439, top: 185 }}
+            />
+          )}
+
           {initError && (
             <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-6 bg-black/90 text-center text-white">
               <p className="text-3xl font-bold">{initError}</p>
@@ -451,7 +495,7 @@ export function HexaKenoGame() {
             ["Clear Card", "Removes all your picks."],
             ["− / +", "Lower or raise your bet."],
             ["Max Bet", "Jump straight to the highest bet."],
-            ["Help", "Opens this screen."],
+            ["Help", "Opens the menu: sound settings and these rules."],
             ["Exit", "Back to the lobby."],
           ]}
           onClose={() => setShowInfo(false)}
@@ -460,7 +504,14 @@ export function HexaKenoGame() {
 
 
       {showLoadingScreen && !initError && (
-        <LoadingScreen title="Hexa Keno" ready={ready && rtpReady} onDone={() => setShowLoadingScreen(false)} />
+        <LoadingScreen
+          title="Hexa Keno"
+          ready={ready && rtpReady}
+          onDone={() => {
+            setShowLoadingScreen(false);
+            sound.startStreamingMusic(BG_MUSIC_URL);
+          }}
+        />
       )}
     </>
   );

@@ -30,38 +30,92 @@ export interface SlotConsoleProps {
   onToggleMenu: () => void;
   /** Extra classes on the wrapper — e.g. the z-index, raised above a banner that SPIN can start. */
   className?: string;
+  /** Recolours the console to match a game's art. Omit for the default (777 Fruity's purple deck). */
+  theme?: SlotConsoleTheme;
+  /** Draws the deck flat instead of tilted back in 3D. A 3D transform always gets its own GPU
+   * layer; flat, the console is painted into the page's base layer — for games on a tight
+   * GPU-memory budget. */
+  flat?: boolean;
+}
+
+/** One key colour: radial face (hi → mid → lo), the ledge under it, and its "on" glow / LED. */
+export interface KeyToneColors {
+  hi: string;
+  mid: string;
+  lo: string;
+  ledge: string;
+  glow: string;
+  led: string;
+}
+
+/** A game's console colours. Every field is optional — anything left out keeps the default look. */
+export interface SlotConsoleTheme {
+  /** Deck body gradient, top → middle → bottom. */
+  deck?: [string, string, string];
+  /** Deck outline. */
+  deckEdge?: string;
+  /** The thin lit trim along the deck's top edge. */
+  trim?: string;
+  /** The deck's front lip gradient, top → bottom. */
+  deckFront?: [string, string];
+  /** Ring around each LCD readout. */
+  lcdRing?: string;
+  /** Digit colours of the three readouts. */
+  lcd?: { credit?: string; bet?: string; win?: string };
+  /** Key colours: menu, bet −/+ ("chrome"), FAST, AUTO and SPIN. */
+  keys?: Partial<Record<"menu" | "chrome" | "fast" | "auto" | "spin", KeyToneColors>>;
+  /** Text shadow colour under the SPIN label. */
+  spinLabelShadow?: string;
+  /** Strength (0-1) of the white gloss on the keys' top half — default .7. Lower it on bright
+   * key colours, where a strong gloss washes out the icons. */
+  gloss?: number;
+  /** Dark outline behind the keys' icons and labels so they read on any key colour — default none. */
+  iconOutline?: boolean;
 }
 
 export function SlotConsole(props: SlotConsoleProps) {
-  const { fast, auto } = props;
+  const { fast, auto, theme } = props;
   const shownCredit = useBalanceCountUp(props.credit);
+  const keys = theme?.keys ?? {};
+  // Theme colours reach the CSS below as variables; each var() there falls back to the default look.
+  const themeVars = {
+    ...(theme?.deck && { "--c-deck-top": theme.deck[0], "--c-deck-mid": theme.deck[1], "--c-deck-bot": theme.deck[2] }),
+    ...(theme?.deckEdge && { "--c-deck-edge": theme.deckEdge }),
+    ...(theme?.trim && { "--c-trim": theme.trim }),
+    ...(theme?.deckFront && { "--c-front-top": theme.deckFront[0], "--c-front-bot": theme.deckFront[1] }),
+    ...(theme?.lcdRing && { "--c-lcd-ring": theme.lcdRing }),
+    ...(theme?.gloss !== undefined && { "--c-gloss": theme.gloss, "--c-gloss-rim": theme.gloss * 0.85 }),
+    ...(theme?.iconOutline && {
+      "--c-icon-filter": "drop-shadow(0 2px 1px rgba(0,0,0,.75)) drop-shadow(0 0 3px rgba(0,0,0,.5))",
+    }),
+  } as CSSProperties;
   return (
-    <div className={`f7-console-wrap w-full px-5 ${props.className ?? ""}`}>
+    <div className={`f7-console-wrap w-full px-5 ${props.className ?? ""}`} style={themeVars} data-flat={props.flat ? "true" : undefined}>
       <style>{CONSOLE_CSS}</style>
       <div className="f7-deck">
         <div className="flex h-full items-center gap-5 px-7">
           {/* Opens the menu: Home, sound on/off, game info. */}
-          <ConsoleKey tone="blue" size={78} on={props.menuOpen} ariaLabel="Menu" onClick={props.onToggleMenu}>
+          <ConsoleKey tone="blue" colors={keys.menu} size={78} on={props.menuOpen} ariaLabel="Menu" onClick={props.onToggleMenu}>
             <Menu size={42} strokeWidth={3} className="text-white" style={{ filter: "drop-shadow(0 2px 1px rgba(0,0,0,.9))" }} />
           </ConsoleKey>
 
-          <LcdDisplay label="Credit" value={shownCredit.toFixed(2)} color="#7dd3fc" className="w-[270px]" />
+          <LcdDisplay label="Credit" value={shownCredit.toFixed(2)} color={theme?.lcd?.credit ?? "#7dd3fc"} className="w-[270px]" />
 
           <div className="flex items-center gap-3">
-            <ConsoleKey tone="chrome" size={66} onClick={props.onBetDecrease} disabled={props.betDecreaseDisabled} ariaLabel="Decrease bet">
+            <ConsoleKey tone="chrome" colors={keys.chrome} size={66} onClick={props.onBetDecrease} disabled={props.betDecreaseDisabled} ariaLabel="Decrease bet">
               <MinusPlusIcon plus={false} />
             </ConsoleKey>
-            <LcdDisplay label="Bet" value={props.bet.toFixed(2)} color="#fcd34d" className="w-[190px]" />
-            <ConsoleKey tone="chrome" size={66} onClick={props.onBetIncrease} disabled={props.betIncreaseDisabled} ariaLabel="Increase bet">
+            <LcdDisplay label="Bet" value={props.bet.toFixed(2)} color={theme?.lcd?.bet ?? "#fcd34d"} className="w-[190px]" />
+            <ConsoleKey tone="chrome" colors={keys.chrome} size={66} onClick={props.onBetIncrease} disabled={props.betIncreaseDisabled} ariaLabel="Increase bet">
               <MinusPlusIcon plus />
             </ConsoleKey>
           </div>
 
-          <LcdDisplay label="Win" value={props.win.toFixed(2)} color="#bef264" big className="min-w-[260px] flex-1" />
+          <LcdDisplay label="Win" value={props.win.toFixed(2)} color={theme?.lcd?.win ?? "#bef264"} big className="min-w-[260px] flex-1" />
 
           <div className="flex items-center gap-4">
             {fast && (
-              <ConsoleKey tone="cyan" size={92} on={fast.on} ariaLabel={fast.on ? "Fast spin on" : "Fast spin off"} onClick={fast.onToggle}>
+              <ConsoleKey tone="cyan" colors={keys.fast} size={92} on={fast.on} ariaLabel={fast.on ? "Fast spin on" : "Fast spin off"} onClick={fast.onToggle}>
                 <div className="flex flex-col items-center leading-none text-white" style={{ textShadow: "0 2px 2px rgba(0,0,0,.45)" }}>
                   <BoltIcon />
                   <span className="mt-0.5 text-[17px] font-black tracking-wider">FAST</span>
@@ -70,6 +124,7 @@ export function SlotConsole(props: SlotConsoleProps) {
             )}
             <ConsoleKey
               tone="violet"
+              colors={keys.auto}
               size={92}
               on={auto.on}
               disabled={auto.disabled}
@@ -84,13 +139,13 @@ export function SlotConsole(props: SlotConsoleProps) {
           </div>
 
           <div className="f7-spin-socket">
-            <ConsoleKey tone="spin" size={156} depth={9} disabled={props.spinDisabled} ariaLabel="Spin" onClick={props.onSpin}>
+            <ConsoleKey tone="spin" colors={keys.spin} size={156} depth={9} disabled={props.spinDisabled} ariaLabel="Spin" onClick={props.onSpin}>
               {props.spinning ? (
                 <span className="f7-spin-icon">
                   <AutoIcon spinning size={70} />
                 </span>
               ) : (
-                <span className="text-[46px] font-black italic tracking-wide text-white" style={{ textShadow: "0 3px 0 #9a3412, 0 5px 8px rgba(0,0,0,.5)" }}>
+                <span className="text-[46px] font-black italic tracking-wide text-white" style={{ textShadow: `0 3px 0 ${theme?.spinLabelShadow ?? "#9a3412"}, 0 5px 8px rgba(0,0,0,.5)` }}>
                   {props.spinLabel ?? "SPIN"}
                 </span>
               )}
@@ -110,6 +165,8 @@ export function SlotConsole(props: SlotConsoleProps) {
 
 export const CONSOLE_CSS = `
 .f7-console-wrap { perspective: 1400px; perspective-origin: 50% 0%; }
+.f7-console-wrap[data-flat="true"] { perspective: none; }
+.f7-console-wrap[data-flat="true"] .f7-deck { transform: none; }
 .f7-deck {
   position: relative;
   height: 150px;
@@ -119,23 +176,23 @@ export const CONSOLE_CSS = `
   background:
     linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 35%),
     repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 2px, rgba(0,0,0,0) 2px 5px),
-    linear-gradient(180deg, #3a2f52 0%, #241b38 45%, #140e22 100%);
-  border: 2px solid #0b0713;
+    linear-gradient(180deg, var(--c-deck-top, #3a2f52) 0%, var(--c-deck-mid, #241b38) 45%, var(--c-deck-bot, #140e22) 100%);
+  border: 2px solid var(--c-deck-edge, #0b0713);
   box-shadow:
     0 -14px 40px rgba(0,0,0,.55),
-    inset 0 3px 0 rgba(255,214,120,.55),
+    inset 0 3px 0 var(--c-trim, rgba(255,214,120,.55)),
     inset 0 -10px 18px rgba(0,0,0,.6),
     inset 0 0 0 4px rgba(255,255,255,.03);
 }
 .f7-deck::before {
   content: ""; position: absolute; left: 22px; right: 22px; top: 7px; height: 2px; border-radius: 2px;
-  background: linear-gradient(90deg, transparent, rgba(255,214,120,.8), transparent);
+  background: linear-gradient(90deg, transparent, var(--c-trim, rgba(255,214,120,.8)), transparent);
   pointer-events: none;
 }
 .f7-deck-front {
   height: 16px; margin: 0 6px;
   border-radius: 0 0 14px 14px;
-  background: linear-gradient(180deg, #120c1d 0%, #07040c 100%);
+  background: linear-gradient(180deg, var(--c-front-top, #120c1d) 0%, var(--c-front-bot, #07040c) 100%);
   box-shadow: inset 0 2px 0 rgba(255,255,255,.06), 0 6px 10px rgba(0,0,0,.7);
 }
 .f7-bezel {
@@ -153,17 +210,17 @@ export const CONSOLE_CSS = `
   box-shadow:
     0 var(--depth) 0 var(--ledge),
     0 calc(var(--depth) + 5px) 12px rgba(0,0,0,.7),
-    inset 0 3px 2px rgba(255,255,255,.6),
+    inset 0 3px 2px rgb(255 255 255 / var(--c-gloss-rim, .6)),
     inset 0 -6px 10px rgba(0,0,0,.35);
   transition: transform .07s ease-out, box-shadow .07s ease-out, filter .15s;
   cursor: pointer;
 }
 .f7-key::after {
   content: ""; position: absolute; left: 17%; right: 17%; top: 6%; height: 40%; border-radius: 50%;
-  background: linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,0));
+  background: linear-gradient(180deg, rgb(255 255 255 / var(--c-gloss, .7)), rgba(255,255,255,0));
   pointer-events: none;
 }
-.f7-key > * { position: relative; z-index: 1; }
+.f7-key > * { position: relative; z-index: 1; filter: var(--c-icon-filter, none); }
 .f7-key:hover:not(:disabled) { filter: brightness(1.08); }
 .f7-key:active:not(:disabled) {
   transform: translateY(calc(var(--depth) - 1px));
@@ -181,7 +238,7 @@ export const CONSOLE_CSS = `
   position: relative; border-radius: 14px; padding: 6px 18px 8px; overflow: hidden;
   background: linear-gradient(180deg, #04050a 0%, #0d1220 100%);
   border: 2px solid #000;
-  box-shadow: inset 0 5px 12px rgba(0,0,0,.95), inset 0 -1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(255,255,255,.14), 0 0 0 3px #1c1628;
+  box-shadow: inset 0 5px 12px rgba(0,0,0,.95), inset 0 -1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(255,255,255,.14), 0 0 0 3px var(--c-lcd-ring, #1c1628);
 }
 .f7-lcd::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -206,6 +263,7 @@ const TONES: Record<KeyTone, { hi: string; mid: string; lo: string; ledge: strin
 
 function ConsoleKey({
   tone,
+  colors,
   size,
   depth = 6,
   on,
@@ -215,6 +273,8 @@ function ConsoleKey({
   children,
 }: {
   tone: KeyTone;
+  /** Overrides the tone's colours (from a SlotConsoleTheme). */
+  colors?: KeyToneColors;
   size: number;
   depth?: number;
   /** Toggle state — undefined for plain push buttons (no LED shown). */
@@ -224,7 +284,7 @@ function ConsoleKey({
   onClick: () => void;
   children: ReactNode;
 }) {
-  const t = TONES[tone];
+  const t = colors ?? TONES[tone];
   const ring = Math.round(size * 0.075);
   const vars = {
     "--hi": t.hi,

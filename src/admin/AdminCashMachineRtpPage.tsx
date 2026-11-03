@@ -39,14 +39,14 @@ function tierLabel(key: TierKey, t: CashRtpConfig["amountThresholds"]): string {
  * the reels' digit symbols spell out the prize within each tier's amount range — so they show
  * the digits; loss shows the blank and Zero Respin the 0 that triggers it. */
 const CM = (f: string) => `/symbols/moneyMachine/${f}`;
-const DIGITS = [CM("1.png"), CM("2.png"), CM("5.png"), CM("10.png")];
+const DIGITS = [CM("1.webp"), CM("2.webp"), CM("5.webp"), CM("10.webp")];
 const TIER_IMAGES: Record<TierKey, string[]> = {
-  loss: [CM("null.png")],
+  loss: [CM("null.webp")],
   simpleWin: DIGITS,
   bigWin: DIGITS,
   megaWin: DIGITS,
   jackpot: DIGITS,
-  zeroRespin: [CM("0.png")],
+  zeroRespin: [CM("0.webp")],
 };
 
 function inputClass(invalid = false): string {

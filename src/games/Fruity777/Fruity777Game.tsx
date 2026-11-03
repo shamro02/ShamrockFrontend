@@ -289,7 +289,7 @@ export function Fruity777Game() {
         const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore, guaranteeShortfallX);
         spinResolved = true;
         // Reels 1 and 2 matching on the payline → reel 3 spins on with a drum roll (see FruityScene.spin).
-        await sceneRef.current.spin(result.reels, () => sound.playReelStop(), fastSpin, (ms) => sound.startDrumRoll(ms));
+        await sceneRef.current.spin(result.reels, sound.reelStopSounds(3), fastSpin, (ms) => sound.startDrumRoll(ms));
         sound.stopReelSpinLoop();
 
         let balanceAfter = result.balance;

@@ -436,13 +436,17 @@ function computeRtpFromOutcomes(outcomes: ShamrockOutcomeRow[], freeSpinsGranted
   };
 
   // Rounds start from the Free Spin trigger or from a wild line win (one spin per wild's number).
+  // The round's total starts from that triggering spin's own win (ShamrockSpinGame's roundWinRef),
+  // so when it already pays the minimum the guarantee never fires and every spin is just `perSpin`.
+  const valueFrom = (o: ShamrockOutcomeRow, k: number) =>
+    linePay(o, false) >= freeSpinMinWin - 1e-9 ? k * perSpin : roundValue(k);
   let roundsRtp = 0;
   for (const o of outcomes) {
     const p = o.frequencyPercent / base.total;
-    if (o.key === "freeSpin") roundsRtp += p * roundValue(freeSpinsGranted);
+    if (o.key === "freeSpin") roundsRtp += p * valueFrom(o, freeSpinsGranted);
     const wilds = o.key === "loss" || o.key === "freeSpin" ? 0 : RULE_WILD_COUNT[o.key] ?? 0;
     if (wilds > 0) {
-      for (const [k, pk] of wildSpinsDistribution(wilds)) roundsRtp += p * pk * roundValue(k);
+      for (const [k, pk] of wildSpinsDistribution(wilds)) roundsRtp += p * pk * valueFrom(o, k);
     }
   }
   return (baseRtp + roundsRtp) * 100;

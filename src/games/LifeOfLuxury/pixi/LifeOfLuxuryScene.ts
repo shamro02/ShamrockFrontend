@@ -152,9 +152,9 @@ export class LifeOfLuxuryScene {
         .spinTo(
           grid[i] as [LifeOfLuxurySymbol, LifeOfLuxurySymbol, LifeOfLuxurySymbol],
           SPIN_DURATION_MS * speed,
-          i * REEL_START_STAGGER_MS * speed
+          i * REEL_START_STAGGER_MS * speed,
+          () => onReelLand?.(i)
         )
-        .then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

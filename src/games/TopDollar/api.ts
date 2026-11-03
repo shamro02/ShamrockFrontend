@@ -200,7 +200,7 @@ const BASE_TIERS: TopDollarTierRow[] = [
   { key: "anyBar", frequencyPercent: 1.0, payoutMultiplier: 10 },
   { key: "diamondThree", frequencyPercent: 0.5, payoutMultiplier: 20 },
   { key: "diamondTwo", frequencyPercent: 1.0, payoutMultiplier: 10 },
-  { key: "diamondOne", frequencyPercent: 2.5, payoutMultiplier: 4 },
+  { key: "diamondOne", frequencyPercent: 20.0, payoutMultiplier: 2 },
   { key: "dollarBonus", frequencyPercent: 20, payoutMultiplier: null },
 ];
 

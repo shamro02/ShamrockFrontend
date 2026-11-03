@@ -10,16 +10,124 @@
 // Overall volume for everything (SFX + music) — the single knob to turn the whole game up/down.
 const MASTER_VOLUME = 1;
 
+// --- Player sound settings (the Sound key's popup — see shared/SoundSettings.tsx) -----------
+// Three groups, each with its own volume (0–1) and mute:
+//   master — "All Sound/Music": everything, on top of the two below;
+//   music  — the background music;
+//   sound  — reel sounds (spin loop, reel stops) and every other effect, plus the spoken voice.
+// The graph: effects → soundGain → masterGain → speakers; music → musicGain (base level + ducking)
+// → musicUserGain → masterGain. Saved in localStorage, so a choice carries across games and reloads.
+
+export interface SoundSettings {
+  masterVolume: number;
+  masterMuted: boolean;
+  musicVolume: number;
+  musicMuted: boolean;
+  soundVolume: number;
+  soundMuted: boolean;
+}
+
+const SETTINGS_STORAGE_KEY = "texas-slots-sound-settings";
+const DEFAULT_SETTINGS: SoundSettings = {
+  masterVolume: 1,
+  masterMuted: false,
+  musicVolume: 1,
+  musicMuted: false,
+  soundVolume: 1,
+  soundMuted: false,
+};
+
+function loadSettings(): SoundSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const saved = JSON.parse(raw) as Partial<SoundSettings>;
+    const vol = (v: unknown, d: number) => (typeof v === "number" && v >= 0 && v <= 1 ? v : d);
+    const flag = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
+    return {
+      masterVolume: vol(saved.masterVolume, DEFAULT_SETTINGS.masterVolume),
+      masterMuted: flag(saved.masterMuted, DEFAULT_SETTINGS.masterMuted),
+      musicVolume: vol(saved.musicVolume, DEFAULT_SETTINGS.musicVolume),
+      musicMuted: flag(saved.musicMuted, DEFAULT_SETTINGS.musicMuted),
+      soundVolume: vol(saved.soundVolume, DEFAULT_SETTINGS.soundVolume),
+      soundMuted: flag(saved.soundMuted, DEFAULT_SETTINGS.soundMuted),
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+let settings: SoundSettings = loadSettings();
+const settingsListeners = new Set<() => void>();
+
+const masterLevel = () => (settings.masterMuted ? 0 : settings.masterVolume * MASTER_VOLUME);
+const musicLevel = () => (settings.musicMuted ? 0 : settings.musicVolume);
+const soundLevel = () => (settings.soundMuted ? 0 : settings.soundVolume);
+/** Effects can't be heard at all — skip building them (and the spoken voice) entirely. */
+const effectsSilent = () => masterLevel() === 0 || soundLevel() === 0;
+
+/** Current sound settings (a stable object until the next change — safe for useSyncExternalStore). */
+export function getSoundSettings(): SoundSettings {
+  return settings;
+}
+
+/** Calls `listener` after every settings change; returns the unsubscribe function. */
+export function subscribeSoundSettings(listener: () => void): () => void {
+  settingsListeners.add(listener);
+  return () => {
+    settingsListeners.delete(listener);
+  };
+}
+
+/** Changes some of the sound settings — applied to the playing audio at once and saved. */
+export function updateSoundSettings(patch: Partial<SoundSettings>): void {
+  settings = { ...settings, ...patch };
+  applyLevels();
+  if (effectsSilent()) {
+    // Loops already playing would otherwise keep going (at zero volume) and the voice keeps talking.
+    stopReelSpinLoop();
+    stopBonusAlarmLoop();
+    stopActiveAlarm?.();
+    cancelSpeech();
+  }
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    /* private browsing / storage disabled — the setting just won't persist */
+  }
+  settingsListeners.forEach((listener) => listener());
+}
+
+/** Pushes the current settings onto the gain nodes (short glide, so a slider drag doesn't click). */
+function applyLevels(): void {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  masterGain?.gain.setTargetAtTime(masterLevel(), now, 0.02);
+  soundGain?.gain.setTargetAtTime(soundLevel(), now, 0.02);
+  musicUserGain?.gain.setTargetAtTime(musicLevel(), now, 0.02);
+}
+
 let audioCtx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
-let muted = false;
+/** Every effect (reels included) goes through here — the "Sound" group's volume. */
+let soundGain: GainNode | null = null;
+/** The player's "Music" volume, after musicGain's own base level and ducking. */
+let musicUserGain: GainNode | null = null;
 
 function getContext(): AudioContext {
   if (!audioCtx) {
     audioCtx = new AudioContext();
     masterGain = audioCtx.createGain();
-    masterGain.gain.value = MASTER_VOLUME;
+    masterGain.gain.value = masterLevel();
     masterGain.connect(audioCtx.destination);
+    soundGain = audioCtx.createGain();
+    soundGain.gain.value = soundLevel();
+    soundGain.connect(masterGain);
+    musicUserGain = audioCtx.createGain();
+    musicUserGain.gain.value = musicLevel();
+    musicUserGain.connect(masterGain);
+    // Fetch + decode the default spin sound now, so the very first spin doesn't start silent.
+    loadReelSpinBuffer(audioCtx, DEFAULT_REEL_SPIN_SOUND_URL, DEFAULT_REEL_SPIN_SLICE).catch(() => {});
   }
   // Stays paused while the tab is in the background (see the visibilitychange handler below),
   // even if something tries to play a sound meanwhile.
@@ -52,22 +160,20 @@ export function resumeAudio(): void {
   if (streamingMusic?.paused) streamingMusic.play().catch(() => {});
 }
 
+/** "All Sound/Music" muted — the old single mute, kept for callers that still use it. */
 export function isMuted(): boolean {
-  return muted;
+  return settings.masterMuted;
 }
 
 export function setMuted(value: boolean): void {
-  muted = value;
-  if (masterGain) masterGain.gain.value = muted ? 0 : MASTER_VOLUME;
   // Speech doesn't route through masterGain (it's a separate browser subsystem, not part of
-  // this WebAudio graph) — mute has to reach it explicitly or a muted player would still hear
-  // an offer announced mid-sentence.
-  if (muted) cancelSpeech();
+  // this WebAudio graph) — updateSoundSettings cancels it explicitly when everything goes silent.
+  updateSoundSettings({ masterMuted: value });
 }
 
 export function toggleMuted(): boolean {
-  setMuted(!muted);
-  return muted;
+  setMuted(!settings.masterMuted);
+  return settings.masterMuted;
 }
 
 /** A single synthesized note with a short attack and exponential decay. */
@@ -81,13 +187,13 @@ function tone(freq: number, startTime: number, duration: number, type: Oscillato
   gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
   osc.connect(gain);
-  gain.connect(masterGain!);
+  gain.connect(soundGain!);
   osc.start(startTime);
   osc.stop(startTime + duration + 0.03);
 }
 
 function playSequence(notes: number[], gap: number, duration: number, type: OscillatorType, peakGain: number): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   notes.forEach((freq, i) => tone(freq, t + i * gap, duration, type, peakGain));
@@ -96,10 +202,21 @@ function playSequence(notes: number[], gap: number, duration: number, type: Osci
 // --- Reel spin loop (recorded sample, used only while reels are spinning) --
 // Each game can pass its own track (and an optional trim so only a short lead-in segment of a
 // longer recording loops, e.g. Crystal Clover uses just the first 0.4s of its sample) — same
-// per-URL caching pattern as background music below, keyed by url+trim so the same file can be
-// cached both trimmed and untrimmed if different games ever want different slices of it.
+// per-URL caching pattern as background music below, keyed by url+slice so the same file can be
+// cached with different slices if different games ever want different parts of it.
 
-const DEFAULT_REEL_SPIN_SOUND_URL = "/Sound/mixkit-arcade-slot-machine-wheel-1933.wav";
+/** The default spin sound: a recorded spinning slot reel (96 kbps, like every file in /Sound). */
+const DEFAULT_REEL_SPIN_SOUND_URL = "/Sound/freesound_community-spinning-reel-27903.mp3";
+/** The recording holds several takes separated by silence — this is its steadiest, fullest take
+ * (seconds). Tune these two numbers to loop a different part of it. */
+const DEFAULT_REEL_SPIN_SLICE: [number, number] = [18.0, 23.25];
+/** Loop seam: the last this-many seconds of the slice are crossfaded into its start, so the loop
+ * point has no click or jump. */
+const REEL_SPIN_LOOP_CROSSFADE = 0.08;
+/** The spin loop's own level, and how long it fades out when the reels stop (seconds). */
+const REEL_SPIN_GAIN = 0.5;
+const REEL_SPIN_FADE_OUT = 0.12;
+
 const reelSpinBufferCache = new Map<string, AudioBuffer>();
 const reelSpinBufferPromiseCache = new Map<string, Promise<AudioBuffer>>();
 
@@ -114,19 +231,53 @@ function trimBuffer(ctx: AudioContext, buffer: AudioBuffer, endSeconds: number):
   return trimmed;
 }
 
-function loadReelSpinBuffer(ctx: AudioContext, url: string, trimEndSeconds?: number): Promise<AudioBuffer> {
-  const cacheKey = trimEndSeconds ? `${url}#${trimEndSeconds}` : url;
+/** Makes `buffer` loop seamlessly: its last `fadeSeconds` are blended into its first, and that
+ * tail is dropped — so the end of each pass flows into the start of the next with no click. */
+function crossfadeLoop(ctx: AudioContext, buffer: AudioBuffer, fadeSeconds: number): AudioBuffer {
+  const fade = Math.min(Math.floor(fadeSeconds * buffer.sampleRate), Math.floor(buffer.length / 2));
+  if (fade < 2) return buffer;
+  const length = buffer.length - fade;
+  const looped = ctx.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const src = buffer.getChannelData(channel);
+    const out = looped.getChannelData(channel);
+    out.set(src.subarray(0, length));
+    for (let i = 0; i < fade; i++) {
+      const k = i / fade;
+      out[i] = src[i] * k + src[length + i] * (1 - k);
+    }
+  }
+  return looped;
+}
+
+/** `cut` is either a trim (loop the first N seconds) or a [start, end] slice. */
+function loadReelSpinBuffer(ctx: AudioContext, url: string, cut?: number | [number, number]): Promise<AudioBuffer> {
+  const cacheKey = cut === undefined ? url : `${url}#${Array.isArray(cut) ? cut.join("-") : cut}`;
   const cached = reelSpinBufferCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
   let promise = reelSpinBufferPromiseCache.get(cacheKey);
   if (!promise) {
     promise = fetch(url)
-      .then((res) => res.arrayBuffer())
+      .then((res) => {
+        if (!res.ok) throw new Error(`Spin sound failed to load (${res.status}): ${url}`);
+        return res.arrayBuffer();
+      })
       .then((data) => ctx.decodeAudioData(data))
-      .then((buffer) => (trimEndSeconds ? trimBuffer(ctx, buffer, trimEndSeconds) : buffer))
+      .then((buffer) =>
+        Array.isArray(cut)
+          ? crossfadeLoop(ctx, sliceBuffer(ctx, buffer, cut[0], cut[1]), REEL_SPIN_LOOP_CROSSFADE)
+          : cut
+            ? trimBuffer(ctx, buffer, cut)
+            : buffer
+      )
       .then((buffer) => {
         reelSpinBufferCache.set(cacheKey, buffer);
         return buffer;
+      })
+      .catch((err) => {
+        // Don't remember a failure — the next spin tries again instead of staying silent for good.
+        reelSpinBufferPromiseCache.delete(cacheKey);
+        throw err;
       });
     reelSpinBufferPromiseCache.set(cacheKey, promise);
   }
@@ -134,45 +285,75 @@ function loadReelSpinBuffer(ctx: AudioContext, url: string, trimEndSeconds?: num
 }
 
 let spinLoopSource: AudioBufferSourceNode | null = null;
+let spinLoopGain: GainNode | null = null;
 // Bumped on every start/stop so a slow-to-decode load from a previous call
 // can't start playback after a newer stop (or a newer start superseded it).
 let spinLoopToken = 0;
 
-/** `trimEndSeconds`, if given, loops only the first N seconds of `url` instead of the whole
- * file — pass a short lead-in slice of a longer recording for a tighter, more rhythmic loop. */
-export function startReelSpinLoop(url: string = DEFAULT_REEL_SPIN_SOUND_URL, trimEndSeconds?: number): void {
+/** Starts the looping spin sound — by default the recorded spinning reel above. A game can pass
+ * its own `url`; `trimEndSeconds`, if given, loops only the first N seconds of it. */
+export function startReelSpinLoop(url?: string, trimEndSeconds?: number): void {
   stopReelSpinLoop();
   const token = ++spinLoopToken;
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
+  const cut = url === undefined ? DEFAULT_REEL_SPIN_SLICE : trimEndSeconds;
 
-  loadReelSpinBuffer(ctx, url, trimEndSeconds).then((buffer) => {
-    if (token !== spinLoopToken || muted) return;
+  loadReelSpinBuffer(ctx, url ?? DEFAULT_REEL_SPIN_SOUND_URL, cut)
+    .then((buffer) => {
+      if (token !== spinLoopToken || effectsSilent()) return;
 
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
 
-    const gain = ctx.createGain();
-    gain.gain.value = 0.5;
+      const gain = ctx.createGain();
+      gain.gain.value = REEL_SPIN_GAIN;
 
-    source.connect(gain);
-    gain.connect(masterGain!);
-    source.start();
-    spinLoopSource = source;
-  });
+      source.connect(gain);
+      gain.connect(soundGain!);
+      source.start();
+      spinLoopSource = source;
+      spinLoopGain = gain;
+    })
+    .catch(() => {
+      /* missing/undecodable file — spin silently; the next spin retries the load */
+    });
 }
 
+/** Reel-landing handler for a spin of `reelCount` reels: each call plays the reel-stop clunk, and
+ * the call for the last reel also stops the spin sound — so it ends as the last reel lands, not
+ * after that reel's settle animation finishes. (Games still call stopReelSpinLoop after the spin
+ * too, as a fallback.) */
+export function reelStopSounds(reelCount: number): () => void {
+  let landed = 0;
+  return () => {
+    playReelStop();
+    if (++landed >= reelCount) stopReelSpinLoop();
+  };
+}
+
+/** Stops the spin sound with a short fade (no abrupt cut). */
 export function stopReelSpinLoop(): void {
   spinLoopToken++;
-  if (!spinLoopSource) return;
+  const source = spinLoopSource;
+  const gain = spinLoopGain;
+  spinLoopSource = null;
+  spinLoopGain = null;
+  if (!source || !gain || !audioCtx) return;
+  const now = audioCtx.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(gain.gain.value, now);
+  gain.gain.linearRampToValueAtTime(0, now + REEL_SPIN_FADE_OUT);
   try {
-    spinLoopSource.stop();
+    source.stop(now + REEL_SPIN_FADE_OUT + 0.02);
   } catch {
     /* already stopped */
   }
-  spinLoopSource.disconnect();
-  spinLoopSource = null;
+  source.onended = () => {
+    source.disconnect();
+    gain.disconnect();
+  };
 }
 
 // --- Bonus alarm loop (recorded sample — Top Dollar's DOLLAR-symbol bonus trigger) ---------
@@ -229,11 +410,11 @@ let bonusAlarmToken = 0;
 export function startBonusAlarmLoop(): void {
   stopBonusAlarmLoop();
   const token = ++bonusAlarmToken;
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
 
   loadBonusAlarmBuffer(ctx).then((buffer) => {
-    if (token !== bonusAlarmToken || muted) return;
+    if (token !== bonusAlarmToken || effectsSilent()) return;
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -243,7 +424,7 @@ export function startBonusAlarmLoop(): void {
     gain.gain.value = BONUS_ALARM_GAIN;
 
     source.connect(gain);
-    gain.connect(masterGain!);
+    gain.connect(soundGain!);
     source.start();
     bonusAlarmSource = source;
   });
@@ -315,7 +496,7 @@ export function preloadBackgroundMusic(url: string, trimEndSeconds?: number): vo
 
 /**
  * Starts (or restarts, with a different track) the looping background music. Unlike the
- * one-shot SFX, this keeps running even while muted — muting only zeroes masterGain — so
+ * one-shot SFX, this keeps running even while muted — muting only zeroes its gain — so
  * unmuting later doesn't require the track to be reloaded/restarted.
  *
  * `trimEndSeconds`, if given, loops only the first N seconds of `url` — for cutting off dead air
@@ -331,7 +512,7 @@ export function startBackgroundMusic(url: string, trimEndSeconds?: number): void
   if (!musicGain) {
     musicGain = ctx.createGain();
     musicGain.gain.value = MUSIC_VOLUME;
-    musicGain.connect(masterGain!);
+    musicGain.connect(musicUserGain!);
   }
 
   loadMusicBuffer(ctx, url, trimEndSeconds).then((buffer) => {
@@ -359,7 +540,7 @@ export function startStreamingMusic(url: string): void {
   if (!musicGain) {
     musicGain = ctx.createGain();
     musicGain.gain.value = MUSIC_VOLUME;
-    musicGain.connect(masterGain!);
+    musicGain.connect(musicUserGain!);
   }
 
   const audio = new Audio(url);
@@ -397,7 +578,7 @@ export function stopBackgroundMusic(): void {
 
 /** Short mechanical "clunk" as an individual reel lands. */
 export function playReelStop(): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   tone(140, t, 0.1, "square", 0.22);
@@ -408,7 +589,7 @@ export function playReelStop(): void {
  * already landed this spin (0 for the first) — each one rings a little higher, so a run of hits
  * climbs. */
 export function playSymbolHit(step = 0): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   const base = 1046.5 * Math.pow(2, Math.min(step, 6) / 12); // C6, up a semitone per hit
@@ -421,7 +602,7 @@ export function playSymbolHit(step = 0): void {
  * mechanical playReelStop clunk above. A sine oscillator sweeps quickly from a higher pitch down
  * to a low thump (the classic synthesized-kick technique) under a fast amplitude decay. */
 export function playDrumBeat(): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   const osc = ctx.createOscillator();
@@ -433,7 +614,7 @@ export function playDrumBeat(): void {
   gain.gain.linearRampToValueAtTime(0.7, t + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
   osc.connect(gain);
-  gain.connect(masterGain!);
+  gain.connect(soundGain!);
   osc.start(t);
   osc.stop(t + 0.25);
 }
@@ -442,11 +623,11 @@ export function playDrumBeat(): void {
  * rise in pitch toward the end. Returns a stop function — call it the moment the suspense
  * resolves (e.g. the last reel lands); the roll fades out over ~60ms. */
 export function startDrumRoll(durationMs: number): () => void {
-  if (muted) return () => {};
+  if (effectsSilent()) return () => {};
   const ctx = getContext();
   const rollGain = ctx.createGain();
   rollGain.gain.value = 1;
-  rollGain.connect(masterGain!);
+  rollGain.connect(soundGain!);
   const t0 = ctx.currentTime;
   const total = durationMs / 1000;
   let at = 0;
@@ -500,11 +681,11 @@ export function startDrumRoll(durationMs: number): () => void {
  * pitch and speed up toward the end (like an old console's "something's coming" jingle), over a
  * low pulsing bass. Layer it with startDrumRoll. Returns a stop function (fades out in ~60ms). */
 export function startChiptuneRiser(durationMs: number): () => void {
-  if (muted) return () => {};
+  if (effectsSilent()) return () => {};
   const ctx = getContext();
   const out = ctx.createGain();
   out.gain.value = CHIPTUNE_RISER_VOLUME;
-  out.connect(masterGain!);
+  out.connect(soundGain!);
   // Dip the background music while the riser plays so it cuts through; restored on stop.
   const restoreMusic = duckMusic(RISER_MUSIC_DUCK);
   const t0 = ctx.currentTime;
@@ -560,6 +741,200 @@ export function startChiptuneRiser(durationMs: number): () => void {
   };
 }
 
+// --- Free-spins round won (the "Free Spins Complete" card) -----------------------------------
+
+/** A brass-like note: two detuned sawtooths through a lowpass that opens on the attack. */
+function brassNote(ctx: AudioContext, out: AudioNode, freq: number, t: number, duration: number, peak: number): void {
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(700, t);
+  filter.frequency.linearRampToValueAtTime(3200, t + 0.06);
+  filter.frequency.exponentialRampToValueAtTime(1400, t + duration);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.linearRampToValueAtTime(peak, t + 0.03);
+  gain.gain.setValueAtTime(peak * 0.8, t + duration * 0.6);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  filter.connect(gain);
+  gain.connect(out);
+  [freq, freq * 1.006].forEach((f) => {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(f, t);
+    osc.connect(filter);
+    osc.start(t);
+    osc.stop(t + duration + 0.05);
+  });
+}
+
+/** Free-spins round complete: a triumphant fanfare (rising brass pickup into a big held major
+ * chord with a deep hit under it) topped with a shower of coin sparkles. ~2.6s. Dips the music. */
+export function playFreeSpinsWin(): void {
+  if (effectsSilent()) return;
+  const ctx = getContext();
+  const t = ctx.currentTime + 0.05;
+  const out = ctx.createGain();
+  out.gain.value = 0.5;
+  out.connect(soundGain!);
+  const restoreMusic = duckMusic(0.3);
+
+  // Pickup: G4 G4 C5 E5, then the held C major chord (C5 E5 G5 C6).
+  [392, 392, 523.25, 659.25].forEach((f, i) => brassNote(ctx, out, f, t + i * 0.13, 0.16, 0.22));
+  const chordAt = t + 4 * 0.13;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f) => brassNote(ctx, out, f, chordAt, 1.5, 0.16));
+  // Deep hit under the chord.
+  const boom = ctx.createOscillator();
+  const boomGain = ctx.createGain();
+  boom.type = "sine";
+  boom.frequency.setValueAtTime(130, chordAt);
+  boom.frequency.exponentialRampToValueAtTime(50, chordAt + 0.5);
+  boomGain.gain.setValueAtTime(0.0001, chordAt);
+  boomGain.gain.linearRampToValueAtTime(0.8, chordAt + 0.01);
+  boomGain.gain.exponentialRampToValueAtTime(0.0001, chordAt + 0.6);
+  boom.connect(boomGain);
+  boomGain.connect(out);
+  boom.start(chordAt);
+  boom.stop(chordAt + 0.65);
+
+  // Coin shower: bright blips from the C major scale, scattered over ~1.8s and thinning out.
+  const coinNotes = [2093, 2349.3, 2637, 3136, 3520];
+  for (let i = 0; i < 26; i++) {
+    const ct = chordAt + 0.05 + Math.pow(i / 26, 1.4) * 1.8 + Math.random() * 0.04;
+    const f = coinNotes[Math.floor(Math.random() * coinNotes.length)];
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, ct);
+    g.gain.linearRampToValueAtTime(0.09, ct + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, ct + 0.16);
+    g.connect(out);
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(f, ct);
+    osc.connect(g);
+    osc.start(ct);
+    osc.stop(ct + 0.18);
+  }
+
+  const totalMs = (chordAt - ctx.currentTime + 2.1) * 1000;
+  window.setTimeout(() => {
+    out.disconnect();
+    restoreMusic();
+  }, totalMs);
+}
+
+// --- Free-spins alarm (looping until the player starts the round) ----------------------------
+// A synthesized "something big is coming" alarm: each cycle is a deep boom, four fast two-tone
+// buzzer beeps, then a rising siren sweep. Scheduled a little ahead in short batches (so it never
+// stutters, and stopping cuts it off cleanly). Part of the Sound group, and dips the music.
+
+/** One alarm cycle (seconds). */
+const ALARM_CYCLE = 1.3;
+/** startFreeSpinAlarm's overall loudness. */
+const ALARM_VOLUME = 0.55;
+/** Background music level (fraction of MUSIC_VOLUME) while the alarm sounds. */
+const ALARM_MUSIC_DUCK = 0.35;
+
+let stopActiveAlarm: (() => void) | null = null;
+
+/** Schedules one alarm cycle starting at `t` into `out`. */
+function scheduleAlarmCycle(ctx: AudioContext, out: GainNode, t: number): void {
+  // Deep boom on the downbeat — the weight under the alarm.
+  const boom = ctx.createOscillator();
+  const boomGain = ctx.createGain();
+  boom.type = "sine";
+  boom.frequency.setValueAtTime(110, t);
+  boom.frequency.exponentialRampToValueAtTime(45, t + 0.35);
+  boomGain.gain.setValueAtTime(0.0001, t);
+  boomGain.gain.linearRampToValueAtTime(0.9, t + 0.01);
+  boomGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+  boom.connect(boomGain);
+  boomGain.connect(out);
+  boom.start(t);
+  boom.stop(t + 0.45);
+
+  // Four fast two-tone buzzer beeps (hi-lo-hi-lo), slightly detuned squares for a raspy buzz.
+  const beepFreqs = [880, 660, 880, 660];
+  beepFreqs.forEach((freq, i) => {
+    const bt = t + 0.04 + i * 0.13;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, bt);
+    g.gain.linearRampToValueAtTime(0.16, bt + 0.008);
+    g.gain.setValueAtTime(0.16, bt + 0.085);
+    g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.11);
+    g.connect(out);
+    [freq, freq * 1.007].forEach((f) => {
+      const osc = ctx.createOscillator();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(f, bt);
+      osc.connect(g);
+      osc.start(bt);
+      osc.stop(bt + 0.12);
+    });
+  });
+
+  // Rising siren sweep — the "here it comes" lift at the end of each cycle.
+  const st = t + 0.62;
+  const siren = ctx.createOscillator();
+  const sirenFilter = ctx.createBiquadFilter();
+  const sirenGain = ctx.createGain();
+  siren.type = "sawtooth";
+  siren.frequency.setValueAtTime(420, st);
+  siren.frequency.exponentialRampToValueAtTime(1250, st + 0.5);
+  sirenFilter.type = "lowpass";
+  sirenFilter.frequency.value = 2600;
+  sirenGain.gain.setValueAtTime(0.0001, st);
+  sirenGain.gain.linearRampToValueAtTime(0.13, st + 0.06);
+  sirenGain.gain.setValueAtTime(0.13, st + 0.42);
+  sirenGain.gain.exponentialRampToValueAtTime(0.0001, st + 0.58);
+  siren.connect(sirenFilter);
+  sirenFilter.connect(sirenGain);
+  sirenGain.connect(out);
+  siren.start(st);
+  siren.stop(st + 0.6);
+}
+
+/**
+ * Starts the looping free-spins alarm (after `delayMs`, e.g. to let the award jingle finish).
+ * Returns a stop function — call it the moment the player starts the free spins; the alarm fades
+ * out over ~150ms. Starting it again replaces any alarm already sounding.
+ */
+export function startFreeSpinAlarm(delayMs = 0): () => void {
+  stopActiveAlarm?.();
+  if (effectsSilent()) return () => {};
+  const ctx = getContext();
+  const out = ctx.createGain();
+  out.gain.value = ALARM_VOLUME;
+  out.connect(soundGain!);
+  const restoreMusic = duckMusic(ALARM_MUSIC_DUCK);
+
+  let nextCycle = ctx.currentTime + delayMs / 1000;
+  const schedule = () => {
+    // Keep ~1.5 cycles queued ahead of the clock.
+    while (nextCycle < ctx.currentTime + ALARM_CYCLE * 1.5) {
+      scheduleAlarmCycle(ctx, out, Math.max(nextCycle, ctx.currentTime));
+      nextCycle += ALARM_CYCLE;
+    }
+  };
+  schedule();
+  const timer = window.setInterval(schedule, 250);
+
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (stopActiveAlarm === stop) stopActiveAlarm = null;
+    window.clearInterval(timer);
+    const now = ctx.currentTime;
+    out.gain.cancelScheduledValues(now);
+    out.gain.setValueAtTime(out.gain.value, now);
+    out.gain.linearRampToValueAtTime(0, now + 0.15);
+    // Disconnecting silences every beep already queued ahead.
+    window.setTimeout(() => out.disconnect(), 200);
+    restoreMusic();
+  };
+  stopActiveAlarm = stop;
+  return stop;
+}
+
 /** startChiptuneRiser's overall loudness (its notes rise from ~0.1 to ~0.28 within this). */
 const CHIPTUNE_RISER_VOLUME = 1;
 /** Background music level (fraction of MUSIC_VOLUME) while the riser plays. */
@@ -609,7 +984,7 @@ function noiseBurst(startTime: number, duration: number, peakGain: number, lowpa
   gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
   noise.connect(filter);
   filter.connect(gain);
-  gain.connect(masterGain!);
+  gain.connect(soundGain!);
   noise.start(startTime);
   noise.stop(startTime + duration + 0.02);
 }
@@ -618,7 +993,7 @@ function noiseBurst(startTime: number, duration: number, peakGain: number, lowpa
  * swelling low rumble underneath for physical weight (enhanced per user request — the plain
  * click sequence alone read as thin). */
 export function playShakeRattle(): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   const clickCount = 9;
@@ -636,7 +1011,7 @@ export function playShakeRattle(): void {
   rumbleGain.gain.linearRampToValueAtTime(0.18, t + 0.3);
   rumbleGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
   rumble.connect(rumbleGain);
-  rumbleGain.connect(masterGain!);
+  rumbleGain.connect(soundGain!);
   rumble.start(t);
   rumble.stop(t + 0.6);
 }
@@ -645,7 +1020,7 @@ export function playShakeRattle(): void {
  * sparkle arpeggio right after impact (enhanced per user request — reads as light glinting off
  * shattered gem facets instead of a plain generic "boom"). */
 export function playBurst(): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   noiseBurst(t, 0.35, 0.55, 1400);
@@ -658,7 +1033,7 @@ export function playBurst(): void {
  * revealed value dropping down/away (e.g. into a credit meter), enhanced per user request so it
  * reads as coins tumbling down rather than a single plain tone sweep. */
 export function playSweepDown(): void {
-  if (muted) return;
+  if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
   const osc = ctx.createOscillator();
@@ -670,7 +1045,7 @@ export function playSweepDown(): void {
   gain.gain.linearRampToValueAtTime(0.35, t + 0.05);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
   osc.connect(gain);
-  gain.connect(masterGain!);
+  gain.connect(soundGain!);
   osc.start(t);
   osc.stop(t + 0.7);
 
@@ -704,8 +1079,8 @@ export function playCelebration(tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"): void 
 // Voices are loaded async by the browser (getVoices() often returns [] on first call, filling in
 // only once the 'voiceschanged' event fires) so callers must await ensureVoicesLoaded() before
 // picking one. This does NOT route through masterGain (it's a separate OS/browser subsystem, not
-// part of the WebAudio graph above) — see setMuted's own cancelSpeech() call for how mute reaches
-// it anyway, and see cancelSpeech's own doc comment for why every caller that can interrupt a
+// part of the WebAudio graph above) — it follows the "Sound" group by hand (see speak and
+// updateSoundSettings), and see cancelSpeech's own doc comment for why every caller that can interrupt a
 // line (Take It / Try Again) must call it explicitly too.
 
 let voicesReadyPromise: Promise<void> | null = null;
@@ -775,7 +1150,7 @@ export function cancelSpeech(): void {
  * this one is still awaiting ensureVoicesLoaded(), which speechSynthesis.cancel() alone can't
  * catch since there's no utterance to cancel yet at that point. */
 export function speak(text: string): Promise<void> {
-  if (muted || typeof speechSynthesis === "undefined") return Promise.resolve();
+  if (effectsSilent() || typeof speechSynthesis === "undefined") return Promise.resolve();
   cancelSpeech();
   const token = speechToken;
 
@@ -794,6 +1169,8 @@ export function speak(text: string): Promise<void> {
         if (voice) utterance.voice = voice;
         utterance.rate = 1.0;
         utterance.pitch = 1.05;
+        // The voice isn't part of the WebAudio graph — give it the Sound group's level by hand.
+        utterance.volume = masterLevel() * soundLevel();
         utterance.onend = () => resolve();
         utterance.onerror = () => resolve();
         speechSynthesis.speak(utterance);

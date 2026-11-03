@@ -237,11 +237,12 @@ export function RubberDuckGame() {
         // in pitch with every paying reel this spin.
         const payingReels = new Set(result.evaluation.positionWins.map((w) => w.reelIndex));
         let hits = 0;
+        const reelStop = sound.reelStopSounds(5);
         // 2 BONUS showing → the remaining reels build suspense one by one, with drums + an 8-bit riser.
         await sceneRef.current.spin(
           result.reels,
           (reelIndex) => {
-            sound.playReelStop();
+            reelStop();
             if (payingReels.has(reelIndex)) sound.playSymbolHit(hits++);
           },
           (ms) => {

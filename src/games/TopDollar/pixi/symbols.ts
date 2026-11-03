@@ -5,12 +5,12 @@ import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
 const ASSET_BASE = "/symbols/dollarGame";
 
 const SYMBOL_FILES: Record<TopDollarSymbol, string> = {
-  SEVEN: "7.png",
-  TRIPLE_BAR: "TripleBar.png",
-  DOUBLE_BAR: "doubleBar.png",
-  SINGLE_BAR: "singleBar.png",
-  DIAMOND: "daimond.png",
-  DOLLAR: "dollar.png",
+  SEVEN: "7.webp",
+  TRIPLE_BAR: "TripleBar.webp",
+  DOUBLE_BAR: "doubleBar.webp",
+  SINGLE_BAR: "singleBar.webp",
+  DIAMOND: "daimond.webp",
+  DOLLAR: "dollar.webp",
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -64,14 +64,20 @@ export async function loadSymbolTextures(scale = 1): Promise<Record<TopDollarSym
   return Object.fromEntries(entries) as Record<TopDollarSymbol, Texture>;
 }
 
-/** Background art is kept as the decoded image so TopDollarScene can rebuild its texture at
- * the canvas's backing resolution (see setBackgroundResolution) whenever the window resizes. */
-export function loadBottomScreenImage(): Promise<HTMLImageElement> {
-  return loadImage(`${ASSET_BASE}/bottomScreen.png`);
-}
+/** Background art for the two screens — shown as plain <img>s behind the canvas (see
+ * TopDollarGame), not as Pixi textures, so they cost no WebGL memory. */
+export const BOTTOM_SCREEN_URL = `${ASSET_BASE}/bottomScreen.webp`;
+export const TOP_SCREEN_URL = `${ASSET_BASE}/topScreen.webp`;
 
-export function loadTopScreenImage(): Promise<HTMLImageElement> {
-  return loadImage(`${ASSET_BASE}/topScreen.png`);
+/** Fetches + decodes both backgrounds so they're cached before the loading screen hands off —
+ * the <img>s then show them instantly instead of popping in after the game appears. */
+export async function preloadBackgrounds(): Promise<void> {
+  await Promise.all(
+    [BOTTOM_SCREEN_URL, TOP_SCREEN_URL].map(async (url) => {
+      const img = await loadImage(url);
+      await img.decode().catch(() => {});
+    })
+  );
 }
 
 /** A single stack-of-bills prop, reused (gradient-tinted per position, see TopDollarScene's
@@ -79,5 +85,5 @@ export function loadTopScreenImage(): Promise<HTMLImageElement> {
  * real alpha channel already (no chroma-key needed, unlike the symbol card art). The source is
  * 1754px wide but only ever drawn ~355px wide, so `scale` shrinks it to that. */
 export async function loadNoteBundleTexture(scale = 1): Promise<Texture> {
-  return makeScaledTexture(await loadImage(`${ASSET_BASE}/notes.png`), scale);
+  return makeScaledTexture(await loadImage(`${ASSET_BASE}/notes.webp`), scale);
 }

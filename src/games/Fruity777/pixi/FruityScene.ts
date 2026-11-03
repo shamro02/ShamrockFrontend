@@ -375,7 +375,8 @@ export class FruityScene {
           isLast ? lastMs : durationOf(i),
           0,
           isLast ? extraFiller : 0,
-          isLast && suspense ? boost : undefined
+          isLast && suspense ? boost : undefined,
+          () => onReelLand?.(i)
         )
         .then(() => {
           if (isLast && suspense) {
@@ -383,7 +384,6 @@ export class FruityScene {
             if (!SUSPENSE_FRAME_PREVIEW) this.stopSuspenseFrame();
             stopSound?.();
           }
-          onReelLand?.(i);
         });
     });
     await Promise.all(spins);
