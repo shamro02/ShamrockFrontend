@@ -11,20 +11,13 @@
  * gain one new parameter (`currentBalance`), the same shape every other already-offline game's
  * `spinRequest` uses.
  *
- * NOTE: the shipped default `dollarBonus` frequency (20%) is a deliberately TEMPORARY testing value
- * per the original backend config's own comment — "for now, bumped way up from its balanced 2.9%
- * purely so the bonus round is easy to trigger while testing", pushing real RTP well over 100%
- * (~148% at bet 10) versus the intended ~90.24% at MIN_BET. Ported as-is, unchanged, per the "don't
- * change game logic" instruction — not silently rebalanced here.
- *
- * Unlike Gems Deluxe (a near-identical sibling game), Top Dollar's bonus trigger does NOT avoid
- * Diamond on the two non-DOLLAR reels — both the payline symbol and the above/below filler for
- * every reel (including on a dollarBonus trigger) draw from the full real-symbol set including
- * DIAMOND. This is a genuine behavioral difference confirmed directly against this game's own
- * engine.ts, not a simplification — ported faithfully, not copied from Gems Deluxe's port.
+ * A Diamond only ever shows on the payline, and only on a spin that pays for it: the above/below
+ * filler and a bonus trigger's other payline symbols never use it, so the Diamonds in view are
+ * always exactly the ones being paid.
  *
  * This game's bonus round genuinely spans more than one call: when "dollarBonus" rolls, 4
- * sequential dollar offers are pre-rolled up front (see generateOffers) and only revealed one at a
+ * sequential offers (each a whole-number x of the spin's bet) are pre-rolled up front (see
+ * generateOffers) and only revealed one at a
  * time — `bonusResolveRequest` always credits whichever offer is "currently shown" for that round,
  * `bonusAdvanceRequest` moves to the next one. The old backend tracked this in a `TopDollarBonus`
  * Mongo document specifically so the full offer array was never sent to the client up front
@@ -90,7 +83,10 @@ export interface SpinResponseLine extends SpinResponseBase {
 export interface SpinResponseBonus extends SpinResponseBase {
   bonusTriggered: true;
   bonusId: string;
+  /** The offer in dollars (currentOfferX × the spin's bet) — what Take It credits. */
   currentOffer: number;
+  /** The offer as an x of the bet — what the bonus board shows. */
+  currentOfferX: number;
   offerNumber: number;
   offerCount: number;
   isLastOffer: boolean;
@@ -100,6 +96,7 @@ export type SpinResponse = SpinResponseLine | SpinResponseBonus;
 
 export interface BonusAdvanceResponse {
   currentOffer: number;
+  currentOfferX: number;
   offerNumber: number;
   offerCount: number;
   isLastOffer: boolean;
@@ -116,20 +113,20 @@ export interface BonusResolveResponse {
  * triggers the bonus round instead of paying a line amount. */
 const DOLLAR_REEL_INDEX = 2;
 
-const BET_LEVELS = [10, 25, 50, 100];
+const BET_LEVELS = [0.25, 0.5, 0.75, 1, 2, 3, 4, 5];
 
 const REFERENCE_PAYTABLE: PayoutRow[] = [
-  { key: "SEVEN", payout: 100 },
-  { key: "TRIPLE_BAR", payout: 75 },
-  { key: "DOUBLE_BAR", payout: 50 },
-  { key: "SINGLE_BAR", payout: 25 },
-  { key: "ANY_BAR", payout: 10 },
-  { key: "DIAMOND_THREE", payout: 20 },
-  { key: "DIAMOND_TWO", payout: 10 },
-  { key: "DIAMOND_ONE", payout: 4 },
+  { key: "SEVEN", payout: 50 },
+  { key: "TRIPLE_BAR", payout: 30 },
+  { key: "DOUBLE_BAR", payout: 20 },
+  { key: "SINGLE_BAR", payout: 10 },
+  { key: "ANY_BAR", payout: 5 },
+  { key: "DIAMOND_THREE", payout: 10 },
+  { key: "DIAMOND_TWO", payout: 5 },
+  { key: "DIAMOND_ONE", payout: 2 },
 ];
 
-/** The bonus round's note-bundle value pool — flat dollar amounts (never scaled by bet). */
+/** The bonus round's note-bundle value pool — each value is an x of the bet. */
 const REFERENCE_BONUS_POOL: BonusPoolRow[] = [
   { key: "dollarPoolFive", value: 5 },
   { key: "dollarPoolTen", value: 10 },
@@ -175,7 +172,7 @@ export interface TopDollarTierRow {
 export interface BonusPoolTierRow {
   key: BonusPoolKey;
   frequencyPercent: number;
-  /** Flat dollar amount, not a bet multiple. */
+  /** Whole-number x of the bet. */
   payoutMultiplier: number;
 }
 
@@ -188,20 +185,20 @@ export interface TopDollarRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-topdollar-rtp-config";
 export const DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT = 90.24;
 
-/** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["top-dollar"] — the actual live odds
- * this game shipped with, including the temporary 20%-dollarBonus testing bump (see module doc
- * comment above). */
+/** Balanced to 90% RTP with about 25% of spins winning. The bonus averages about 34x an offer, so
+ * at 1% of spins it's about 34 points of RTP; 1 Diamond (2x) is the small win that keeps losses
+ * down, at about 44 points; everything else shares about 12. */
 const BASE_TIERS: TopDollarTierRow[] = [
-  { key: "loss", frequencyPercent: 74.155, payoutMultiplier: null },
-  { key: "seven", frequencyPercent: 0.1, payoutMultiplier: 100 },
-  { key: "tripleBar", frequencyPercent: 0.135, payoutMultiplier: 75 },
-  { key: "doubleBar", frequencyPercent: 0.2, payoutMultiplier: 50 },
-  { key: "singleBar", frequencyPercent: 0.41, payoutMultiplier: 25 },
-  { key: "anyBar", frequencyPercent: 1.0, payoutMultiplier: 10 },
-  { key: "diamondThree", frequencyPercent: 0.5, payoutMultiplier: 20 },
-  { key: "diamondTwo", frequencyPercent: 1.0, payoutMultiplier: 10 },
-  { key: "diamondOne", frequencyPercent: 20.0, payoutMultiplier: 2 },
-  { key: "dollarBonus", frequencyPercent: 20, payoutMultiplier: null },
+  { key: "loss", frequencyPercent: 75.23, payoutMultiplier: null },
+  { key: "seven", frequencyPercent: 0.02, payoutMultiplier: 50 },
+  { key: "tripleBar", frequencyPercent: 0.03, payoutMultiplier: 30 },
+  { key: "doubleBar", frequencyPercent: 0.05, payoutMultiplier: 20 },
+  { key: "singleBar", frequencyPercent: 0.1, payoutMultiplier: 10 },
+  { key: "anyBar", frequencyPercent: 0.6, payoutMultiplier: 5 },
+  { key: "diamondThree", frequencyPercent: 0.05, payoutMultiplier: 10 },
+  { key: "diamondTwo", frequencyPercent: 0.92, payoutMultiplier: 5 },
+  { key: "diamondOne", frequencyPercent: 22, payoutMultiplier: 2 },
+  { key: "dollarBonus", frequencyPercent: 1, payoutMultiplier: null },
 ];
 
 const BASE_BONUS_POOL: BonusPoolTierRow[] = [
@@ -305,9 +302,8 @@ export function saveTopDollarRtpConfigToServer(config: TopDollarRtpConfig): Prom
  * Ported verbatim from paytableConfig.ts's computeTopDollarRtpPercent. Short version: a
  * fixed-horizon optional-stopping argument means E[whichever offer the player ends up accepting]
  * always equals E[a single offer], regardless of Take-It/Try-Again strategy — so the bonus round's
- * RTP contribution is just P(dollarBonus) × E[offer] / referenceBet, a flat dollar expectation
- * divided by the bet it's being expressed as a multiple of. Unlike every other tier in this game,
- * the bonus round's realized RTP genuinely varies by bet size; this reports it at MIN_BET.
+ * RTP contribution is just P(dollarBonus) × E[offer]. Offers are x of the bet, so RTP is the same
+ * at every bet level.
  */
 export function computeTopDollarRtpPercent(config: TopDollarRtpConfig): number {
   const lineEV = config.tiers.reduce(
@@ -324,31 +320,21 @@ export function computeTopDollarRtpPercent(config: TopDollarRtpConfig): number {
   const eDrawCount = drawCountTotal > 0 ? OFFER_DRAW_COUNT_WEIGHTS.reduce((sum, w) => sum + (w.weight / drawCountTotal) * w.count, 0) : 0;
   const eOffer = eDrawCount * poolMean;
 
-  const referenceBet = BET_LEVELS[0];
-  const bonusRtp = referenceBet > 0 ? (bonusProb * eOffer) / referenceBet : 0;
-
-  return (lineEV + bonusRtp) * 100;
+  return (lineEV + bonusProb * eOffer) * 100;
 }
 
-/** Rescales `tiers` to land on a new target — identical technique to the generic admin page's own
- * `rescaleLineTiers`: every tier with a real payoutMultiplier has its frequency scaled by `scale`
- * (clamped at 0), then `loss` absorbs whatever's left so frequencies still sum to exactly 100%.
- * "dollarBonus" itself is never scaled this way (its payoutMultiplier is null) — its frequency,
- * and therefore the bonus round's own RTP contribution, stays fixed across a rescale. Because of
- * that, a single pass only lands close (not exact) — the admin page calls this a few times in a
- * loop, same as Crazy 777 and Gems Deluxe. */
+/** Rescales `tiers` to land on a new target — every non-loss tier's frequency is scaled, then
+ * `loss` absorbs the rest so frequencies still sum to 100%. "dollarBonus" scales too: the bonus is
+ * most of this game's RTP now that offers are x of the bet, so holding it fixed would leave the
+ * admin unable to reach a target below the bonus's own share. `loss` can clamp at 0 on a large
+ * increase, so the admin page calls this a few times in a loop. */
 export function rescaleTopDollarTiers(tiers: TopDollarTierRow[], scale: number): TopDollarTierRow[] {
-  const scaled = tiers.map((t) =>
-    t.payoutMultiplier !== null ? { ...t, frequencyPercent: Math.max(0, t.frequencyPercent * scale) } : t
-  );
-  const nonLossSum = scaled.reduce((sum, t) => (t.key === "loss" ? sum : sum + t.frequencyPercent), 0);
-  return scaled.map((t) => (t.key === "loss" ? { ...t, frequencyPercent: Math.max(0, 100 - nonLossSum) } : t));
+  return rescaleAllWinRows(tiers, scale);
 }
 
 // --- Win-line logic — ported verbatim from backEnd/src/games/TopDollar/engine.ts ------------
 
 const NON_DIAMOND_SYMBOLS: readonly TopDollarSymbol[] = ["SEVEN", "TRIPLE_BAR", "DOUBLE_BAR", "SINGLE_BAR"];
-const ALL_REAL_SYMBOLS: readonly TopDollarSymbol[] = ["SEVEN", "TRIPLE_BAR", "DOUBLE_BAR", "SINGLE_BAR", "DIAMOND"];
 const BAR_SYMBOLS: readonly TopDollarSymbol[] = ["SINGLE_BAR", "DOUBLE_BAR", "TRIPLE_BAR"];
 
 function randomFrom<T>(pool: readonly T[]): T {
@@ -375,9 +361,7 @@ function buildLossLine(): [TopDollarSymbol, TopDollarSymbol, TopDollarSymbol] {
   return [randomFrom(NON_DIAMOND_SYMBOLS), randomFrom(NON_DIAMOND_SYMBOLS), randomFrom(NON_DIAMOND_SYMBOLS)];
 }
 
-/** Constructs the exact 3-symbol line for a given winning tier. Unlike Gems Deluxe, the
- * dollarBonus branch here draws the 2 non-DOLLAR payline symbols from the full ALL_REAL_SYMBOLS
- * pool (DIAMOND included) — this game has no Diamond-avoidance constraint on a bonus trigger. */
+/** Constructs the exact 3-symbol line for a given winning tier. */
 function buildLineForTier(tierKey: TierKey): [TopDollarSymbol, TopDollarSymbol, TopDollarSymbol] {
   if (tierKey === "seven") return ["SEVEN", "SEVEN", "SEVEN"];
   if (tierKey === "tripleBar") return ["TRIPLE_BAR", "TRIPLE_BAR", "TRIPLE_BAR"];
@@ -403,7 +387,7 @@ function buildLineForTier(tierKey: TierKey): [TopDollarSymbol, TopDollarSymbol, 
   }
 
   if (tierKey === "dollarBonus") {
-    const line: TopDollarSymbol[] = [randomFrom(ALL_REAL_SYMBOLS), randomFrom(ALL_REAL_SYMBOLS), randomFrom(ALL_REAL_SYMBOLS)];
+    const line: TopDollarSymbol[] = [randomFrom(NON_DIAMOND_SYMBOLS), randomFrom(NON_DIAMOND_SYMBOLS), randomFrom(NON_DIAMOND_SYMBOLS)];
     line[DOLLAR_REEL_INDEX] = "DOLLAR";
     return line as [TopDollarSymbol, TopDollarSymbol, TopDollarSymbol];
   }
@@ -411,15 +395,13 @@ function buildLineForTier(tierKey: TierKey): [TopDollarSymbol, TopDollarSymbol, 
   return buildLossLine();
 }
 
-/** Wraps a scored payline symbol with random above/below flavor for the 3-row reel window. Unlike
- * Gems Deluxe's port, there is no Diamond-avoidance variant here — every reel (including on a
- * dollarBonus trigger) fills above/below from the full ALL_REAL_SYMBOLS pool. */
+/** Wraps a scored payline symbol with random above/below flavor for the 3-row reel window — never
+ * a Diamond, so one can't show without being paid. */
 function buildReel(middle: TopDollarSymbol): ReelResult {
-  return { symbols: [randomFrom(ALL_REAL_SYMBOLS), middle, randomFrom(ALL_REAL_SYMBOLS)] };
+  return { symbols: [randomFrom(NON_DIAMOND_SYMBOLS), middle, randomFrom(NON_DIAMOND_SYMBOLS)] };
 }
 
-/** One weighted-random draw from the bonus note-bundle pool — payoutMultiplier here holds a FLAT
- * dollar amount, not a bet multiple. */
+/** One weighted-random draw from the bonus note-bundle pool, as an x of the bet. */
 function drawBonusPoolValue(pool: BonusPoolTierRow[]): number {
   const total = pool.reduce((sum, t) => sum + t.frequencyPercent, 0);
   let roll = Math.random() * total;
@@ -440,7 +422,7 @@ function rollDrawCount(): 1 | 2 | 3 {
   return OFFER_DRAW_COUNT_WEIGHTS[OFFER_DRAW_COUNT_WEIGHTS.length - 1].count;
 }
 
-/** One offer = sum of 1-3 independent weighted draws from the bonus pool. */
+/** One offer (x of the bet) = sum of 1-3 independent weighted draws from the bonus pool. */
 function generateOffer(pool: BonusPoolTierRow[]): number {
   const count = rollDrawCount();
   let sum = 0;
@@ -460,13 +442,20 @@ function generateOffers(pool: BonusPoolTierRow[]): [number, number, number, numb
 // --- In-memory bonus round tracking — stands in for the old TopDollarBonus Mongo doc ---------
 
 interface ActiveBonusRound {
+  /** Each offer as an x of `betAmount`. */
   offers: [number, number, number, number];
+  /** The bet of the spin that triggered this round — offers pay out against it. */
+  betAmount: number;
   currentIndex: number;
   resolved: boolean;
 }
 
 const ACTIVE_BONUS_ROUNDS = new Map<string, ActiveBonusRound>();
 let nextBonusId = 1;
+
+function offerInDollars(offerX: number, betAmount: number): number {
+  return Math.round(offerX * betAmount * 100) / 100;
+}
 
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If
@@ -492,7 +481,7 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   if (tier.key === "dollarBonus") {
     const offers = generateOffers(config.bonusPool);
     const bonusId = String(nextBonusId++);
-    ACTIVE_BONUS_ROUNDS.set(bonusId, { offers, currentIndex: 0, resolved: false });
+    ACTIVE_BONUS_ROUNDS.set(bonusId, { offers, betAmount, currentIndex: 0, resolved: false });
 
     const balance = Math.round((currentBalance - betAmount) * 100) / 100;
     return {
@@ -501,7 +490,8 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
       balance,
       bonusTriggered: true,
       bonusId,
-      currentOffer: offers[0],
+      currentOffer: offerInDollars(offers[0], betAmount),
+      currentOfferX: offers[0],
       offerNumber: 1,
       offerCount: OFFER_COUNT,
       isLastOffer: (OFFER_COUNT as number) <= 1,
@@ -528,7 +518,8 @@ export async function bonusAdvanceRequest(bonusId: string): Promise<BonusAdvance
   bonus.currentIndex += 1;
 
   return {
-    currentOffer: bonus.offers[bonus.currentIndex],
+    currentOffer: offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount),
+    currentOfferX: bonus.offers[bonus.currentIndex],
     offerNumber: bonus.currentIndex + 1,
     offerCount: bonus.offers.length,
     isLastOffer: bonus.currentIndex === bonus.offers.length - 1,
@@ -545,7 +536,7 @@ export async function bonusResolveRequest(bonusId: string, currentBalance = 0): 
     throw new Error("No pending bonus round found");
   }
 
-  const winAmount = bonus.offers[bonus.currentIndex];
+  const winAmount = offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount);
   const balance = Math.round((currentBalance + winAmount) * 100) / 100;
 
   bonus.resolved = true;

@@ -530,7 +530,9 @@ export class GemsDeluxeScene {
     glow.alpha = 1;
     await this.playBlast(picked);
 
-    const text = new Text({ text: `$${offerAmount.toFixed(0)}`, style: REVEAL_TEXT_STYLE });
+    // Whole amounts drop the cents ("$25"), others keep them ("$1.25").
+    const amountLabel = Number.isInteger(offerAmount) ? offerAmount : offerAmount.toFixed(2);
+    const text = new Text({ text: `$${amountLabel}`, style: REVEAL_TEXT_STYLE });
     text.anchor.set(0.5);
     text.x = picked.x;
     text.y = picked.y;

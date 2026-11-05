@@ -168,6 +168,8 @@ export interface HexaKenoHandlers {
   onPlay(): void;
   onExit(): void;
   onHelp(): void;
+  /** A drawn ball has just reached its slot. */
+  onBallLand(): void;
 }
 
 const hoverFilter = new ColorMatrixFilter();
@@ -617,11 +619,16 @@ export class HexaKenoScene {
   private async dropBall(ball: Container, slot: { x: number; y: number }) {
     const fromX = CHUTE.x - slot.x;
     const fromY = CHUTE.y - slot.y;
+    let landed = false;
     await tween(
       this.app.ticker,
       550,
       (t) => {
         if (ball.destroyed) return;
+        if (!landed && t >= 0.55) {
+          landed = true;
+          this.handlers().onBallLand();
+        }
         const dx = keyframes([[0, fromX], [0.55, -6], [0.75, 2], [1, 0]], t);
         const dy = keyframes([[0, fromY], [0.55, 8], [0.75, -4], [1, 0]], t);
         ball.position.set(slot.x + dx, slot.y + dy);

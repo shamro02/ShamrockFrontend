@@ -1,19 +1,22 @@
-import { Application, CanvasSource, Sprite, Texture } from "pixi.js";
+import { Application } from "pixi.js";
 
 /**
- * The animated bg.webp played inside the Pixi canvas instead of as an HTML <img> behind it. An
- * animated <img> is its own compositor layer that Chrome re-rasters at screen size on every
- * animation frame (~8 MB+ of GPU memory for a full-screen layer); here only one decoded frame at
- * the file's own size (960x540, ~2 MB) is ever on the GPU, as a single texture updated in place.
+ * The animated bg.webp played on a small canvas element of its own, which the game stretches over
+ * the whole screen behind the (transparent) Pixi canvas — so the background fills any screen shape
+ * while the reels stay at their fixed aspect ratio. An animated <img> is its own compositor layer
+ * that Chrome re-rasters at screen size on every animation frame (~8 MB+ of GPU memory for a
+ * full-screen layer); this canvas stays at the file's own size (960x540), and the browser just
+ * scales it up.
  *
  * Frames are decoded one at a time, on demand, with the WebCodecs ImageDecoder — nothing is held
  * besides the current frame. Where ImageDecoder isn't available `create` returns null and the
  * game falls back to the <img> background (see FiveXRewindGame).
  */
 export class BgAnimation {
-  readonly sprite: Sprite;
+  /** Attach this to the page to show the animation. Fills its parent, cropping rather than
+   * stretching. */
+  readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly source: CanvasSource;
   private frameIndex = 0;
   /** How long the current frame stays up, and how long it's been up (ms). */
   private frameDurationMs = 0;
@@ -26,26 +29,21 @@ export class BgAnimation {
     private readonly app: Application,
     private readonly decoder: ImageDecoder,
     private readonly frameCount: number,
-    first: VideoFrame,
-    width: number,
-    height: number
+    first: VideoFrame
   ) {
-    const canvas = document.createElement("canvas");
-    canvas.width = first.displayWidth;
-    canvas.height = first.displayHeight;
-    // CPU canvas: it's only the upload source for the texture, so it shouldn't also hold a GPU copy.
-    this.ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-    this.source = new CanvasSource({ resource: canvas });
-    this.sprite = new Sprite(new Texture({ source: this.source }));
-    this.sprite.width = width;
-    this.sprite.height = height;
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = first.displayWidth;
+    this.canvas.height = first.displayHeight;
+    Object.assign(this.canvas.style, { display: "block", width: "100%", height: "100%", objectFit: "cover" });
+    // CPU canvas: it holds a single small frame, so it shouldn't also keep a GPU copy.
+    this.ctx = this.canvas.getContext("2d", { willReadFrequently: true })!;
     this.showFrame(first);
     app.ticker.add(this.tick);
   }
 
-  /** Loads `url` and starts playing it as a `width` x `height` sprite, or resolves null when the
-   * browser can't decode it frame-by-frame (no ImageDecoder / unsupported type). */
-  static async create(app: Application, url: string, width: number, height: number): Promise<BgAnimation | null> {
+  /** Loads `url` and starts playing it, or resolves null when the browser can't decode it
+   * frame-by-frame (no ImageDecoder / unsupported type). */
+  static async create(app: Application, url: string): Promise<BgAnimation | null> {
     if (typeof ImageDecoder === "undefined" || !(await ImageDecoder.isTypeSupported("image/webp"))) return null;
     const response = await fetch(url);
     if (!response.ok || !response.body) throw new Error(`Failed to load background: ${url}`);
@@ -54,20 +52,19 @@ export class BgAnimation {
       await decoder.completed;
       const frameCount = decoder.tracks.selectedTrack?.frameCount ?? 1;
       const { image } = await decoder.decode({ frameIndex: 0 });
-      return new BgAnimation(app, decoder, frameCount, image, width, height);
+      return new BgAnimation(app, decoder, frameCount, image);
     } catch (err) {
       decoder.close();
       throw err;
     }
   }
 
-  /** Draws `frame` into the texture's canvas, re-uploads it, and frees the frame. */
+  /** Draws `frame` onto the canvas and frees it. */
   private showFrame(frame: VideoFrame): void {
     this.ctx.drawImage(frame, 0, 0);
     // VideoFrame.duration is in microseconds; fall back to ~30fps if the file doesn't say.
     this.frameDurationMs = frame.duration ? frame.duration / 1000 : 33;
     frame.close();
-    this.source.update();
   }
 
   /** Advances on the app's ticker using each frame's own delay, decoding the next frame only when
@@ -100,6 +97,6 @@ export class BgAnimation {
     this.destroyed = true;
     this.app.ticker.remove(this.tick);
     this.decoder.close();
-    this.sprite.destroy({ texture: true, textureSource: true });
+    this.canvas.remove();
   }
 }

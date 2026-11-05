@@ -135,14 +135,14 @@ const FREE_SPIN_ROUND_MIN_WIN_X = 1;
 /** The exact per-hit values — one flat number per symbol (no 3/4/5-of-a-kind tiers; a single
  * landed cell already pays this in full). */
 const DEFAULT_PAYOUTS: Record<PayingSymbol, number> = {
-  TRIPLE_7: 10810,
-  DOUBLE_7: 6095,
-  SEVEN: 3100,
-  BOAT: 1000,
-  GUN: 500,
-  TOOL: 400,
-  SHAMPOO: 250,
-  TOWEL: 100,
+  TRIPLE_7: 4500,
+  DOUBLE_7: 2500,
+  SEVEN: 1250,
+  BOAT: 400,
+  GUN: 200,
+  TOOL: 160,
+  SHAMPOO: 100,
+  TOWEL: 40,
   BRUSH: 20,
   SAFEGUARD: 10,
   CAP: 5,
@@ -157,31 +157,31 @@ const REFERENCE_PAYTABLE: PayoutRow[] = PAYING_SYMBOLS.map((symbol) => ({
 }));
 
 /** Default reel-strip weights (percent, one row per symbol, summing to 100 across all 21). The
- * common symbols pay little (Sponge 1x … Brush 20x) so ~22% of spins win (~78% lose); the house
- * rules then scale the paying rows so the default lands on its 90% target (verified by simulation,
- * free spins included). */
+ * common symbols pay little (Sponge 1x … Brush 20x) so ~35% of spins win (~65% lose), and these
+ * weights land on the 90% target as they stand: ~82.6 points from the base game (of which the
+ * Towel-and-up symbols are ~12) plus ~7.4 from free spins. */
 const DEFAULT_WEIGHTS: Record<RubberDuckSymbol, number> = {
-  TRIPLE_7: 0.00001767,
-  DOUBLE_7: 0.00003534,
-  SEVEN: 0.00010309,
-  BOAT: 0.00053016,
-  GUN: 0.00117814,
-  TOOL: 0.00206174,
-  SHAMPOO: 0.00412348,
-  TOWEL: 0.01178137,
-  BRUSH: 0.04,
-  SAFEGUARD: 0.1,
+  TRIPLE_7: 0.0000217,
+  DOUBLE_7: 0.0000435,
+  SEVEN: 0.000127,
+  BOAT: 0.000652,
+  GUN: 0.00145,
+  TOOL: 0.00254,
+  SHAMPOO: 0.00507,
+  TOWEL: 0.0145,
+  BRUSH: 0.05,
+  SAFEGUARD: 0.12,
   CAP: 0.25,
   POT: 0.5,
-  SOAP: 1.0,
-  SPONGE: 2.0,
+  SOAP: 1.83,
+  SPONGE: 5.5,
   BONUS: 5.985059,
-  AVOCADO: 15.518585,
-  BANANA: 15.518585,
-  COCONUT: 15.518585,
-  GRAPES: 15.518585,
-  LEMON: 15.518585,
-  STRAWBERRY: 15.518585,
+  AVOCADO: 14.2900895,
+  BANANA: 14.2900895,
+  COCONUT: 14.2900895,
+  GRAPES: 14.2900895,
+  LEMON: 14.2900895,
+  STRAWBERRY: 14.2900895,
 };
 
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------

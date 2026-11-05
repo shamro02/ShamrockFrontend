@@ -6,7 +6,7 @@ import { BgAnimation } from "./BgAnimation";
 
 const REEL_COUNT = 3;
 
-// No cabinet bg image to derive an aspect ratio from — bg.gif renders as a plain HTML <img>
+// No cabinet bg image to derive an aspect ratio from — the background fills the whole screen
 // behind the (transparent) canvas, see FiveXRewindGame.tsx. Clean reference resolution;
 // reel positions are first-pass estimates from the reference screenshot, hand-tuned after.
 export const CANVAS_WIDTH = 1920;
@@ -33,7 +33,6 @@ export class FiveXRewindScene {
   ) {
     this.root = new Container();
     app.stage.addChild(this.root);
-    if (background) this.root.addChild(background.sprite);
 
     const areaLeft = REEL_LEFT_FRAC * app.screen.width;
     const areaTop = REEL_TOP_FRAC * app.screen.height;
@@ -48,22 +47,22 @@ export class FiveXRewindScene {
     }
   }
 
-  /** `backgroundUrl`: the animated bg.webp, played inside the canvas when the browser can
-   * (see BgAnimation) — check `hasCanvasBackground` and show it as an <img> otherwise. */
+  /** `backgroundUrl`: the animated bg.webp, played on its own canvas when the browser can (see
+   * BgAnimation) — check `backgroundCanvas` and show it as an <img> otherwise. */
   static async create(app: Application, backgroundUrl: string): Promise<FiveXRewindScene> {
     const [textures, background] = await Promise.all([
       loadSymbolTextures(),
-      BgAnimation.create(app, backgroundUrl, CANVAS_WIDTH, CANVAS_HEIGHT).catch((err) => {
-        console.warn("5x Rewind: in-canvas background unavailable, using <img>", err);
+      BgAnimation.create(app, backgroundUrl).catch((err) => {
+        console.warn("5x Rewind: canvas background unavailable, using <img>", err);
         return null;
       }),
     ]);
     return new FiveXRewindScene(app, textures, background);
   }
 
-  /** True when the background animation is drawn in the canvas (no <img> needed behind it). */
-  get hasCanvasBackground(): boolean {
-    return this.background !== null;
+  /** The background animation's element to show behind the game, or null if it needs an <img>. */
+  get backgroundCanvas(): HTMLCanvasElement | null {
+    return this.background?.canvas ?? null;
   }
 
   /** Spins all reels and lands on the given result. Reels flagged in `halfStopReels` stop

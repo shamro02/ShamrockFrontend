@@ -76,13 +76,14 @@ const READOUT_LABEL_STYLE = new TextStyle({
 });
 
 /** One entry per note bundle on topScreen.png's bonus board — first-pass estimate from the
- * art; tune by eye as needed. `jackpot: true` marks the single fixed $1000 position (the
+ * art; tune by eye as needed. `jackpot: true` marks the single fixed 1000x position (the
  * isolated top-middle red bundle — confirmed with user: always the same position).
  * colorLight/colorDark tint that position's own note-bundle prop (see buildBonusBundles) so
  * the ladder still reads as color-coded at a glance, now that topScreen.png's background is a
- * plain frame with no baked-in colored blocks of its own. `value` is that bundle's permanently
- * displayed dollar amount — confirmed with user: the board must never reshuffle or have its
- * numbers rewritten. Two of each of $5/$10/$20/$50 plus one $100 across the 9 non-jackpot spots
+ * plain frame with no baked-in colored blocks of its own. `value` is that bundle's fixed x of the
+ * bet; the player sees it as dollars at the current bet (see setBundleBet) — confirmed with user:
+ * the board must never reshuffle, and its amounts only follow the bet. Two of each of
+ * 5x/10x/20x/50x plus one 100x across the 9 non-jackpot spots
  * (see findBoardSubsetForOffer) give exact-sum coverage for the large majority of real offers. */
 interface BundleSpot {
   xFrac: number;
@@ -94,7 +95,7 @@ interface BundleSpot {
 }
 
 const BUNDLE_SPOTS: BundleSpot[] = [
-  // Middle column, top to bottom (4) — topmost is the fixed $1000 jackpot spot (gold-to-red).
+  // Middle column, top to bottom (4) — topmost is the fixed 1000x jackpot spot (gold-to-red).
   { xFrac: 0.489, yFrac: 0.278, jackpot: true, colorLight: 0xfde68a, colorDark: 0x7f1d1d, value: 1000 },
   { xFrac: 0.489, yFrac: 0.426, colorLight: 0xfde68a, colorDark: 0xb45309, value: 50 },
   { xFrac: 0.489, yFrac: 0.574, colorLight: 0xc4b5fd, colorDark: 0x5b21b6, value: 20 },
@@ -146,6 +147,8 @@ const BAND_LEFT_FRAC = 0.26;
 const BAND_RIGHT_FRAC = 0.7;
 const BAND_TOP_FRAC = 0.12;
 const BAND_BOTTOM_FRAC = 0.98;
+/** Widest a bundle's amount may be drawn, so longer ones like "$37.50" stay on the band. */
+const BUNDLE_TEXT_MAX_WIDTH = (BAND_RIGHT_FRAC - BAND_LEFT_FRAC) * NOTE_WIDTH - 10;
 
 /** How long the vertical scroll between the base game and the bonus board takes. */
 const SCROLL_DURATION_MS = 2000;
@@ -419,7 +422,8 @@ export class TopDollarScene {
       bandPatch.roundRect(bandLeft, bandTop, bandWidth, bandHeight, 6).fill(makeGradient());
       container.addChild(bandPatch);
 
-      const text = new Text({ text: `$${spot.value}`, style: BUNDLE_TEXT_STYLE });
+      // The real amount is set by setBundleBet as soon as the scene knows the bet.
+      const text = new Text({ text: "", style: BUNDLE_TEXT_STYLE });
       text.anchor.set(0.5);
       text.x = bandLeft + bandWidth / 2;
       text.y = bandTop + bandHeight / 2;
@@ -429,6 +433,17 @@ export class TopDollarScene {
       parent.addChild(container);
       this.bundleContainers.push(container);
     }
+  }
+
+  /** Shows every bundle as its dollar amount at `betAmount` (its x × the bet) — call whenever the
+   * bet changes. Whole amounts drop the cents ("$25"), others keep them ("$1.25"). */
+  setBundleBet(betAmount: number): void {
+    this.bundleTexts.forEach((text, i) => {
+      const dollars = Math.round(BUNDLE_SPOTS[i].value * betAmount * 100) / 100;
+      text.text = `$${Number.isInteger(dollars) ? dollars : dollars.toFixed(2)}`;
+      text.scale.set(1);
+      text.scale.set(Math.min(1, BUNDLE_TEXT_MAX_WIDTH / text.width));
+    });
   }
 
   private wait(ms: number): Promise<void> {
@@ -531,21 +546,21 @@ export class TopDollarScene {
 
   /** Finds which 1-3 of the board's own fixed, never-changing bundle values (see BUNDLE_SPOTS'
    * doc comment — the jackpot spot is excluded, it can never be a real pick) sum to exactly
-   * `offerAmount`, so the chase-light can land on bundles that already display the right numbers
+   * `offerX`, so the chase-light can land on bundles that already display the right numbers
    * without ever rewriting any text. Brute-forces every combination of 1-3 of the 9 non-jackpot
    * spots (at most 129 — trivial) and returns the first exact match. Real offers are always a
    * sum of 1-3 draws from the same denominations this board uses, so an exact match exists for
    * the large majority of offers; the rare one that doesn't (e.g. an offer built from two or
-   * three $100 draws, when the board only has one $100 bundle) falls back to whichever
+   * three 100x draws, when the board only has one 100x bundle) falls back to whichever
    * combination gets closest — cosmetic only, never affects the amount actually credited. */
-  private findBoardSubsetForOffer(offerAmount: number): number[] {
+  private findBoardSubsetForOffer(offerX: number): number[] {
     const nonJackpot = BUNDLE_SPOTS.map((_, i) => i).filter((i) => !BUNDLE_SPOTS[i].jackpot);
     let best: number[] = [nonJackpot[0]];
-    let bestDiff = Math.abs(BUNDLE_SPOTS[nonJackpot[0]].value - offerAmount);
+    let bestDiff = Math.abs(BUNDLE_SPOTS[nonJackpot[0]].value - offerX);
 
     const consider = (idxs: number[]): boolean => {
       const sum = idxs.reduce((s, i) => s + BUNDLE_SPOTS[i].value, 0);
-      const diff = Math.abs(sum - offerAmount);
+      const diff = Math.abs(sum - offerX);
       if (diff < bestDiff) {
         bestDiff = diff;
         best = idxs;
@@ -584,27 +599,29 @@ export class TopDollarScene {
     return winner;
   }
 
-  /** Plays a decelerating "chase light" sweeping across all 10 bundles (including the $1000
+  /** Plays a decelerating "chase light" sweeping across all 10 bundles (including the 1000x
    * jackpot spot, which the light can pass over but can never land on and win — flashing it on
    * an ordinary offer would be a promise this game doesn't keep), landing on whichever 1-3 of
-   * the board's fixed bundle values (see findBoardSubsetForOffer) sum to exactly `offerAmount` —
+   * the board's fixed bundle values (see findBoardSubsetForOffer) sum to exactly `offerX` (the
+   * offer as an x of the bet) —
    * so "the system selected these bundles" and "here's your offer" always tell one consistent
    * story, without ever rewriting a bundle's displayed number (confirmed with user: the board's
    * numbers must stay fixed). Each pick it lands on stays scaled/wobbling/glowing continuously
    * (see startPersistentWobble) even after this resolves and the offer amount is revealed — only
    * the next playBundleSelection call (Try Again) or a return to the base game clears them. Call
    * once per offer, before revealing that offer's amount. */
-  async playBundleSelection(offerAmount: number): Promise<void> {
+  async playBundleSelection(offerX: number): Promise<void> {
     this.stopAllWobbles();
-    const winners = this.findBoardSubsetForOffer(offerAmount);
+    const winners = this.findBoardSubsetForOffer(offerX);
 
     const totalBudgetMs = 2600; // "2 or 3 sec" total, split across however many picks land
     const perPickMs = totalBudgetMs / winners.length;
 
     let cursor = Math.floor(Math.random() * BUNDLE_SPOTS.length);
-    for (const winner of winners) {
-      cursor = await this.runChaseToWinner(cursor, winner, perPickMs);
-      await this.wait(140);
+    for (let i = 0; i < winners.length; i++) {
+      cursor = await this.runChaseToWinner(cursor, winners[i], perPickMs);
+      // A beat between picks only — after the last one, the offer and its voice line come at once.
+      if (i < winners.length - 1) await this.wait(140);
     }
   }
 

@@ -19,7 +19,7 @@ import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
 import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 import { topDollarMeta } from "./TopDollar/meta";
-// import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
+import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 // import { fishGameMeta } from "./FishGame/meta";
@@ -194,16 +194,16 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
     ),
   },
-  // {
-  //   slug: gemsDeluxeMeta.slug,
-  //   name: gemsDeluxeMeta.name,
-  //   description: gemsDeluxeMeta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./GemsDeluxe/GemsDeluxeGame").then((m) => ({ default: m.GemsDeluxeGame }))
-  //   ),
-  // },
+  {
+    slug: gemsDeluxeMeta.slug,
+    name: gemsDeluxeMeta.name,
+    description: gemsDeluxeMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./GemsDeluxe/GemsDeluxeGame").then((m) => ({ default: m.GemsDeluxeGame }))
+    ),
+  },
   {
     slug: hexaKenoMeta.slug,
     name: hexaKenoMeta.name,

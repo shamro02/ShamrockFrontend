@@ -75,6 +75,13 @@ export class Reel {
     return this.symbolPool[Math.floor(Math.random() * this.symbolPool.length)];
   }
 
+  /** The filler symbol a half-stopped reel leaves in view on a loss — never a Diamond or Dollar,
+   * which would look like an unpaid win or a missed bonus. */
+  private randomRestingFiller(): TopDollarSymbol {
+    const pool = this.symbolPool.filter((s) => s !== "DIAMOND" && s !== "DOLLAR");
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
   private buildCell(symbol: TopDollarSymbol): Container {
     const cell = new Container();
     cell.label = symbol;
@@ -177,7 +184,9 @@ export class Reel {
   ): Promise<void> {
     this.stopWinHighlight();
     const startY = this.container.y;
-    const filler: TopDollarSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const filler: TopDollarSymbol[] = Array.from({ length: FILLER_COUNT }, (_, i) =>
+      i === FILLER_COUNT - 1 ? this.randomRestingFiller() : this.randomSymbol()
+    );
     const combined = [...filler, ...target];
     const total = combined.length;
 

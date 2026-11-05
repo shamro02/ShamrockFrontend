@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT } from "./pixi/RubberDuckScene";
-import { BG_URL } from "./pixi/symbols";
+import { BG_URL, GAME_FRAME_URL, LOGO_URL } from "./pixi/symbols";
 import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse, syncRubberDuckRtpConfigFromServer } from "./api";
 import { FreeSpinCelebration, type CelebrationPalette } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -31,6 +31,21 @@ const RUBBER_DUCK_BANNER_PALETTE: CelebrationPalette = {
   glow: "#38bdf8",
   blinkGlow: "rgba(56, 189, 248, 0.9)",
   blinkGlowFaint: "rgba(56, 189, 248, 0.2)",
+};
+
+/** LOGO SIZE: change this one number to resize the logo — how wide it shows, in design px (the
+ * screen is 1920 wide). It stays centered and just under the jackpot bar, growing downward over the
+ * frame's empty blue area; past about 1200 it starts covering the top of the reels. */
+const LOGO_WIDTH = 1000;
+/** Where the top of the visible logo sits (the jackpot bar ends at about y=78). */
+const LOGO_TOP = 82;
+
+// logo.webp is 1024x572 with transparent margins: its visible art is 1000 wide, starting 177px down.
+const LOGO_SCALE = LOGO_WIDTH / 1000;
+const LOGO_STYLE = {
+  left: (CANVAS_WIDTH - 1024 * LOGO_SCALE) / 2,
+  top: LOGO_TOP - 177 * LOGO_SCALE,
+  width: 1024 * LOGO_SCALE,
 };
 
 export function RubberDuckGame() {
@@ -315,6 +330,15 @@ export function RubberDuckGame() {
             lockedBetIndex: betIndex,
           });
         }
+
+        // SPIN stays off until the win display is over, then the display ends with it — so the
+        // button never comes back with an animation still playing behind it. (Free spins run on
+        // their own and the free-spins banner takes SPIN itself, so neither waits here.)
+        if (!isFreeSpin && !result.freeSpinsAwarded && result.evaluation.positionWins.length > 0) {
+          await new Promise((r) => window.setTimeout(r, WIN_GLOW_MIN_DISPLAY_MS));
+          sceneRef.current?.setWinPositions([]);
+          winEffectActiveRef.current = false;
+        }
       } catch (err) {
         // The spin request itself failed — give the bet back.
         if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
@@ -340,6 +364,9 @@ export function RubberDuckGame() {
     const total = roundWinRef.current;
     roundWinRef.current = 0;
     setFreeSpinsSummary(null);
+    // The round's last win may still be showing behind the card — SPIN is about to come back.
+    sceneRef.current?.setWinPositions([]);
+    winEffectActiveRef.current = false;
     if (total > 0) {
       sound.playWinChime();
       setBalance(Math.round((balanceRef.current + total) * 100) / 100);
@@ -402,10 +429,15 @@ export function RubberDuckGame() {
 
   return (
     <>
+      {/* Full-screen background behind the (transparent) game card — crops rather than stretches. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        <img src={BG_URL} alt="" draggable={false} className="block h-full w-full select-none object-cover" />
+      </div>
+
       <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
         <div
           ref={gameCardRef}
-          className="relative flex flex-col overflow-hidden rounded-2xl bg-black shadow-2xl"
+          className="relative flex flex-col overflow-hidden rounded-2xl"
           style={{
             width: CANVAS_WIDTH,
             transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
@@ -431,8 +463,9 @@ export function RubberDuckGame() {
 
           <div className="relative overflow-hidden">
             <div ref={canvasHostRef} className="relative mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}>
-              {/* Background art as a plain image — the Pixi canvas on top only covers the reels. */}
-              <img src={BG_URL} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
+              {/* Reel frame as a plain image — the Pixi canvas on top only covers the reels. */}
+              <img src={GAME_FRAME_URL} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
+              <img src={LOGO_URL} alt="" draggable={false} className="pointer-events-none absolute max-w-none select-none" style={LOGO_STYLE} />
             </div>
             {!ready && (
               <div className="absolute inset-0 flex items-center justify-center bg-sky-950 text-sky-300/70">

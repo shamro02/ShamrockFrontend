@@ -12,6 +12,7 @@ export const FILLER_COUNT = 40;
  * of bare background visibly passes between every symbol while spinning, which reads as
  * "symbols popping in one at a time" instead of one continuous strip. */
 const SYMBOL_PADDING = 0;
+const CELL_CORNER_RADIUS = 16;
 /** How fast the blue win border pulses (one full fade in/out cycle, ms). */
 const BLINK_PERIOD_MS = 850;
 const BORDER_COLOR = 0x2196f3;
@@ -114,7 +115,8 @@ export class Reel {
 
     this.windowContainer = new Container();
     const mask = new Graphics();
-    mask.rect(0, 0, cellWidth, cellHeight).fill({ color: 0xffffff });
+    // Rounded to match gameFrame.webp's cell corners, so symbols never paint over its black bezel.
+    mask.roundRect(0, 0, cellWidth, cellHeight, CELL_CORNER_RADIUS).fill({ color: 0xffffff });
     this.windowContainer.addChild(mask);
 
     this.stripContainer = new Container();

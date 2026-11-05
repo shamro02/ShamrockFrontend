@@ -1029,6 +1029,25 @@ export function playBurst(): void {
   sparkle.forEach((freq, i) => tone(freq, t + 0.03 + i * 0.045, 0.22, "triangle", 0.16));
 }
 
+/** A keno ball landing in its tank: a hard "clack" (a noise click over a low knock and a brighter
+ * ping) followed by two quieter bounces. The pitch varies a little per ball so a run of them
+ * doesn't sound like one sample repeating. */
+export function playBallDrop(): void {
+  if (effectsSilent()) return;
+  const t = getContext().currentTime;
+  const pitch = 0.9 + Math.random() * 0.2;
+  const hits: [delay: number, level: number][] = [
+    [0, 1],
+    [0.11, 0.45],
+    [0.19, 0.2],
+  ];
+  for (const [delay, level] of hits) {
+    noiseBurst(t + delay, 0.035, 0.3 * level, 3500);
+    tone(210 * pitch, t + delay, 0.07, "sine", 0.4 * level);
+    tone(640 * pitch, t + delay, 0.04, "triangle", 0.14 * level);
+  }
+}
+
 /** A pitch sweeping downward, layered with a quick descending "coin cascade" of blips — a
  * revealed value dropping down/away (e.g. into a credit meter), enhanced per user request so it
  * reads as coins tumbling down rather than a single plain tone sweep. */
@@ -1083,6 +1102,26 @@ export function playCelebration(tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"): void 
 // updateSoundSettings), and see cancelSpeech's own doc comment for why every caller that can interrupt a
 // line (Take It / Try Again) must call it explicitly too.
 
+// iOS Safari ignores speak() until the page has called it from inside a real tap, and the offer
+// lines all start seconds after one (reels landing, the scroll, the chase). So the first click
+// anywhere speaks a silent line to unlock speech for the rest of the session. It listens for click
+// rather than touchend because a touchend that ends a scroll doesn't count as a tap.
+if (typeof speechSynthesis !== "undefined") {
+  document.addEventListener(
+    "click",
+    () => {
+      const unlock = new SpeechSynthesisUtterance(" ");
+      unlock.volume = 0;
+      speechSynthesis.speak(unlock);
+    },
+    { once: true, capture: true }
+  );
+}
+
+/** Held while a line plays: some mobile browsers garbage-collect an utterance nothing else
+ * references, which cuts it off and loses its onend. */
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+
 let voicesReadyPromise: Promise<void> | null = null;
 
 function ensureVoicesLoaded(): Promise<void> {
@@ -1106,24 +1145,40 @@ function ensureVoicesLoaded(): Promise<void> {
   return voicesReadyPromise;
 }
 
+// Load the voices as soon as this module does, so the first offer line doesn't wait on them.
+void ensureVoicesLoaded();
+
 /** Picks the best available American-English voice — required to be en-US specifically (per
- * user request), preferring one whose name suggests a higher-quality "Natural"/neural engine
- * (Windows 11's newer online voices, Chrome/Edge's Google voices) over a generic robotic one,
- * since actual voice quality is entirely up to the player's own OS/browser and this is the only
- * lever available to bias toward the better-sounding option when more than one exists. */
+ * user request). Voices on the device come first: online ones fetch their audio over the network,
+ * so the line starts late. Among those it prefers one whose name suggests a higher-quality
+ * "Natural"/neural engine or a Google voice over a generic robotic one. */
 function pickAmericanVoice(): SpeechSynthesisVoice | undefined {
   const voices = speechSynthesis.getVoices();
   if (voices.length === 0) return undefined;
 
   const isUS = (v: SpeechSynthesisVoice) => v.lang === "en-US" || v.lang === "en_US";
-  const pool = voices.filter(isUS);
-  if (pool.length === 0) return voices.find((v) => v.lang.startsWith("en")) ?? voices[0];
+  const usVoices = voices.filter(isUS);
+  if (usVoices.length === 0) return voices.find((v) => v.lang.startsWith("en")) ?? voices[0];
+
+  const onDevice = usVoices.filter((v) => v.localService);
+  const pool = onDevice.length > 0 ? onDevice : usVoices;
 
   return (
     pool.find((v) => /natural|neural/i.test(v.name)) ??
     pool.find((v) => /google/i.test(v.name)) ??
     pool[0]
   );
+}
+
+/** A money amount as words for speak(): "25 dollars", "1 dollar 25 cents", "50 cents". */
+export function dollarsAsSpeech(amount: number): string {
+  const totalCents = Math.round(amount * 100);
+  const dollars = Math.floor(totalCents / 100);
+  const cents = totalCents % 100;
+  const parts: string[] = [];
+  if (dollars > 0) parts.push(`${dollars} dollar${dollars === 1 ? "" : "s"}`);
+  if (cents > 0) parts.push(`${cents} cent${cents === 1 ? "" : "s"}`);
+  return parts.join(" ");
 }
 
 /** Bumped by every cancelSpeech() (including the one at the top of every speak() call) — lets
@@ -1136,10 +1191,13 @@ let speechToken = 0;
 /** Stops whatever offer line is currently being spoken, if any — call this the instant the
  * player acts (Take It / Try Again), whether by their own click or an automatic Take It (the
  * last offer auto-accepts), so the voice never keeps talking over a screen transition that's
- * already moved on. Safe to call when nothing is speaking. */
+ * already moved on. Safe to call when nothing is speaking — it only calls the browser's cancel()
+ * when there's something to cancel, since Safari can drop a speak() that closely follows one. */
 export function cancelSpeech(): void {
   speechToken += 1;
-  if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+  if (typeof speechSynthesis !== "undefined" && (speechSynthesis.speaking || speechSynthesis.pending)) {
+    speechSynthesis.cancel();
+  }
 }
 
 /** Speaks `text` in American English, resolving once it finishes (or is cancelled/errors) —
@@ -1171,8 +1229,13 @@ export function speak(text: string): Promise<void> {
         utterance.pitch = 1.05;
         // The voice isn't part of the WebAudio graph — give it the Sound group's level by hand.
         utterance.volume = masterLevel() * soundLevel();
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
+        const finish = () => {
+          if (activeUtterance === utterance) activeUtterance = null;
+          resolve();
+        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        activeUtterance = utterance;
         speechSynthesis.speak(utterance);
       })
   );

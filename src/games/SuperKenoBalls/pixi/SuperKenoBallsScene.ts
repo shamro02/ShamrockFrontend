@@ -150,6 +150,8 @@ export interface SuperKenoBallsHandlers {
   onPlay(): void;
   onExit(): void;
   onHelp(): void;
+  /** A drawn ball has just reached its slot in the tank. */
+  onBallLand(): void;
 }
 
 const hoverFilter = new ColorMatrixFilter();
@@ -574,11 +576,16 @@ export class SuperKenoBallsScene {
    */
   private async flyBall(ball: Container, slot: { x: number; y: number }) {
     const startX = TITLE.x - BALL / 2;
+    let landed = false;
     await tween(
       this.app.ticker,
       FLIGHT_MS,
       (t) => {
         if (ball.destroyed) return;
+        if (!landed && t >= 0.85) {
+          landed = true;
+          this.handlers().onBallLand();
+        }
         ball.position.set(
           keyframes([[0, startX], [0.06, startX], [0.55, slot.x], [1, slot.x]], t),
           keyframes([[0, FLIGHT_Y], [0.55, FLIGHT_Y], [0.85, slot.y], [1, slot.y]], t)
