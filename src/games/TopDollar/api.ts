@@ -113,7 +113,7 @@ export interface BonusResolveResponse {
  * triggers the bonus round instead of paying a line amount. */
 const DOLLAR_REEL_INDEX = 2;
 
-const BET_LEVELS = [0.25, 0.5, 0.75, 1, 2, 3, 4, 5];
+const BET_LEVELS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 const REFERENCE_PAYTABLE: PayoutRow[] = [
   { key: "SEVEN", payout: 50 },
@@ -457,6 +457,10 @@ function offerInDollars(offerX: number, betAmount: number): number {
   return Math.round(offerX * betAmount * 100) / 100;
 }
 
+/** Testing switch — set to true to make every spin land the DOLLAR symbol and start the bonus; set
+ * back to false for normal random play. Must be false when deployed. */
+const FORCE_DOLLAR_BONUS = false;
+
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If
  * the "dollarBonus" tier rolls, a new in-memory bonus round is registered (mirroring the old
@@ -468,7 +472,7 @@ function offerInDollars(offerX: number, betAmount: number): number {
  * spinRequest(...)` unchanged. */
 export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
   const config = getTopDollarRtpConfig();
-  const tier = rollTier(config.tiers);
+  const tier = (FORCE_DOLLAR_BONUS && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
   const isLoss = tier.key === "loss";
   const lineSymbols = isLoss ? buildLossLine() : buildLineForTier(tier.key);
   const emptyReelIndex = isLoss ? Math.floor(Math.random() * 3) : null;

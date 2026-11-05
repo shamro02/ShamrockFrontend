@@ -436,6 +436,10 @@ interface ActiveBonusRound {
 const ACTIVE_BONUS_ROUNDS = new Map<string, ActiveBonusRound>();
 let nextBonusId = 1;
 
+/** Testing switch — set to true to make every spin land the DOLLAR symbol and start the bonus; set
+ * back to false for normal random play. Must be false when deployed. */
+const FORCE_DOLLAR_BONUS = false;
+
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If
  * the "dollarBonus" tier rolls, a new in-memory bonus round is registered (mirroring the old
@@ -447,7 +451,7 @@ let nextBonusId = 1;
  * spinRequest(...)` unchanged. */
 export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
   const config = getGemsDeluxeRtpConfig();
-  const tier = rollTier(config.tiers);
+  const tier = (FORCE_DOLLAR_BONUS && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
   const isLoss = tier.key === "loss";
   const lineSymbols = isLoss ? buildLossLine() : buildLineForTier(tier.key);
   const emptyReelIndex = isLoss ? Math.floor(Math.random() * 3) : null;
