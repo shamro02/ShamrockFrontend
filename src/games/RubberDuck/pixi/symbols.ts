@@ -62,8 +62,15 @@ export async function loadSymbolTextures(displayPx: number): Promise<Record<Rubb
   return Object.fromEntries(entries) as Record<RubberDuckSymbol, Texture>;
 }
 
-/** The background art — shown as a plain <img> behind the (cropped) canvas, see RubberDuckGame. */
+/** The background art — shown full screen as a plain <img> behind the game, see RubberDuckGame. */
 export const BG_URL = `${ASSET_BASE}/bg.webp`;
+
+/** The reel frame (transparent outside, 1920x1080 like the design) — a plain <img> directly behind
+ * the (cropped) canvas, see RubberDuckGame. The reel window in RubberDuckScene is measured from it. */
+export const GAME_FRAME_URL = `${ASSET_BASE}/gameFrame.webp`;
+
+/** The game's logo, shown above the reel frame — see LOGO_STYLE in RubberDuckGame. */
+export const LOGO_URL = `${ASSET_BASE}/logo.webp`;
 
 /** Ornamental frame shown around a reel's symbol whenever it lands on BONUS — see Reel.ts's
  * updateBonusFrame. */

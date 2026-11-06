@@ -42,13 +42,13 @@ const SUSPENSE_FRAME = {
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
-// Reel window bounds, measured directly from bg.png's own 5 white cell frames (pixel-scanned
-// against the raw PNG, not eyeballed — cells sit at x=[285,508]/[569,789]/[850,1071]/
-// [1131,1352]/[1413,1636], y=[365,572] on the 1920x1080 art).
+// Reel window bounds, measured from gameFrame.webp's 5 cell openings (pixel-scanned on the
+// 1920x1080 art, inside the black bezels — x=[278,516]/[562,797]/[843,1079]/[1124,1360]/[1405,1643],
+// y=[340,580]). The cells are evenly spaced to within ~1.5px, so a single gap fits all five.
 const WINDOW_LEFT = 278;
-const WINDOW_RIGHT = 1645;
+const WINDOW_RIGHT = 1644;
 const WINDOW_TOP = 340;
-const WINDOW_BOTTOM = 585;
+const WINDOW_BOTTOM = 581;
 const COLUMN_GAP = 45;
 
 const WINDOW_WIDTH = WINDOW_RIGHT - WINDOW_LEFT;
@@ -56,8 +56,8 @@ export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_
 export const CELL_HEIGHT = WINDOW_BOTTOM - WINDOW_TOP;
 
 /** The canvas only covers the reel strip plus room for the BONUS frame (drawn 1.5x a cell, so it
- * reaches ~60px past each cell) — not the whole 1920x1080 design. The background art is a plain
- * <img> behind it (see RubberDuckGame), and a smaller canvas means proportionally smaller GPU
+ * reaches ~60px past each cell) — not the whole 1920x1080 design. The background and reel frame
+ * are plain <img>s behind it (see RubberDuckGame), and a smaller canvas means proportionally smaller GPU
  * drawing buffers. The scene keeps laying out in full design coordinates; its root is just shifted
  * by -VIEW_*. */
 const VIEW_MARGIN = 70;

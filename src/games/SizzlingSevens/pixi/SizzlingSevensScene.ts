@@ -9,11 +9,13 @@ export const CANVAS_HEIGHT = 1080;
 
 const REEL_COUNT = 3;
 const ROW_COUNT = 3;
-const REEL_AREA_LEFT = 0.222;
-const REEL_AREA_RIGHT = 0.778;
+// Fitted to bg.webp's three reel windows (pixel-scanned on the 1920x1080 art: x=[431,753]/
+// [795,1123]/[1164,1491], y=[370,942]) — see REEL_GAP_FRAC for the gaps between them.
+const REEL_AREA_LEFT = 431 / CANVAS_WIDTH;
+const REEL_AREA_RIGHT = 1492 / CANVAS_WIDTH;
 /** Exported so the Free Games status bar (SizzlingSevensGame.tsx) can sit just above the reels. */
-export const REEL_AREA_TOP = 0.335;
-const REEL_AREA_BOTTOM = 0.875;
+export const REEL_AREA_TOP = 370 / CANVAS_HEIGHT;
+const REEL_AREA_BOTTOM = 943 / CANVAS_HEIGHT;
 
 /** The Pixi canvas only covers the reel area plus this margin (px) — everything else on screen
  * (background, HUD) is HTML, so a full 1920x1080 canvas was mostly transparent pixels the GPU
@@ -28,7 +30,8 @@ export const VIEW_HEIGHT = Math.ceil(CANVAS_HEIGHT * REEL_AREA_BOTTOM + VIEW_MAR
 /** GPU-memory knob: the canvas renders at this fraction of its on-screen pixel size (see
  * SizzlingSevensGame's fitResolution use). 1 = pixel-exact; lower = less memory, softer art. */
 export const RENDER_QUALITY = 0.75;
-const REEL_GAP_FRAC = 0.032;
+/** The windows' ~42px gaps, as a fraction of the reel area's width. */
+const REEL_GAP_FRAC = 0.0396;
 /** Per-reel resting-position offset (fraction of a row) — all 0 (no offset). A prior version
  * shifted reel 2 by half a row for visual variety, but that broke paylines: a "MMM" line's 3
  * symbols need to actually sit on the same horizontal line for a win to look legitimate, and a

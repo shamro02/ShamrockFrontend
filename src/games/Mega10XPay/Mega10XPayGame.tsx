@@ -9,20 +9,25 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { useBalanceCountUp, useCountUp } from "../shared/useCountUp";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, MEGA10X_MENU_THEME } from "../shared/GameMenu";
 import { InfoScreen } from "./InfoScreen";
-import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundSettings";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 /** A win at least this many times the bet gets the coin shower. */
 const COIN_SHOWER_MIN_X = 20;
+const GAME_BG_URL = "/symbols/mega10x/gameBg.webp";
 const BG_MUSIC_URL = "/Sound/what-s-next-nick-petrov-main-version-48836-02-22.mp3";
 /** Redraw cap while idle (fps) — every animation runs on its own requestAnimationFrame and only
  * *changes* sprites; the ticker does the drawing, so capping it only lowers how often the GPU
  * redraws, never an animation's timing. Lifted to the display's full rate while a spin is in flight. */
 const IDLE_MAX_FPS = 30;
+/** The bottom controller spans the reel frame's width in bg.webp (opaque x = 131..902 of its
+ * 1024px), not the full canvas — so it lines up with the frame above it. */
+const BG_ART_WIDTH = 1024;
+const CONTROLLER_LEFT = Math.round((131 / BG_ART_WIDTH) * CANVAS_WIDTH);
+const CONTROLLER_WIDTH = Math.round(((902 - 131 + 1) / BG_ART_WIDTH) * CANVAS_WIDTH);
 
 
 export function Mega10XPayGame() {
@@ -55,9 +60,8 @@ export function Mega10XPayGame() {
   // from `error` above, which is for in-game spin failures after the game has already loaded.
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
-  // The Sound key opens the shared sound settings popup; its icon shows muted when nothing can be heard.
-  const [showSound, setShowSound] = useState(false);
-  const muted = isSilent(useSoundSettings());
+  // The bottom bar's Menu key opens Home / Sound / Info.
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
@@ -102,6 +106,7 @@ export function Mega10XPayGame() {
         ...gameRendererOptions(),
         resolution: fitResolution(fitScaleRef.current) * RENDER_QUALITY,
         autoDensity: true,
+        backgroundAlpha: 0,
       })
       .then(async () => {
         if (cancelled || !canvasHostRef.current) {
@@ -298,10 +303,15 @@ export function Mega10XPayGame() {
 
   return (
     <>
-      <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight + 20 * fitScale }}>
+      {/* Full-screen backdrop behind the (transparent) game card — crops rather than stretches. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        <img src={GAME_BG_URL} alt="" draggable={false} className="block h-full w-full select-none object-cover" />
+      </div>
+
+      <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
         <div
           ref={gameCardRef}
-          className="relative flex flex-col overflow-hidden rounded-lg bg-black shadow-2xl"
+          className="relative flex flex-col overflow-hidden rounded-lg"
           style={{
             width: CANVAS_WIDTH,
             transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
@@ -310,29 +320,6 @@ export function Mega10XPayGame() {
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="mega-10x-pay" />
-
-          {/* Top bar — back pill + coin balance readout, distinct pill/LCD styling from every
-              other game's control bar (per user request for a different controller UI). */}
-          <div className="absolute top-0 z-10 flex w-full items-center justify-between px-3 py-2">
-            <GameHomeButton size={56} />
-            <div className="flex items-center gap-2">
-              <Bevel3DButton onClick={() => { sound.resumeAudio(); setShowSound(true); }} active={showSound} ariaLabel="Sound settings" size={36}>
-                <SoundIcon muted={muted} />
-              </Bevel3DButton>
-              <div
-                className={`flex items-center gap-2 rounded-full bg-slate-900/90 px-3 py-1.5 transition-shadow duration-200 ${
-                  balanceCounting
-                    ? "origin-center animate-gc2-winpop shadow-[0_0_14px_rgba(251,191,36,0.75),0_2px_4px_rgba(0,0,0,0.6)]"
-                    : "shadow-[inset_0_1px_2px_rgba(255,255,255,0.1),0_2px_4px_rgba(0,0,0,0.6)]"
-                }`}
-              >
-                <CoinIcon />
-                <span className="min-w-[70px] text-right font-mono text-lg font-bold text-amber-300">
-                  {shownBalance.toFixed(2)}
-                </span>
-              </div>
-            </div>
-          </div>
 
           <div className="relative">
             <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
@@ -353,9 +340,9 @@ export function Mega10XPayGame() {
               SPIN button. BET/WIN themselves render inside the scene's own baked-in readout
               box above (see Mega10XPayScene.buildReadouts), not here. Every button uses the
               same heavy 3D bevel (Bevel3DButton) per user request. */}
-          <div className="absolute bottom-0 z-10 flex w-full items-center gap-2.5 bg-gradient-to-b from-neutral-900 via-neutral-800 to-neutral-950 px-4 py-3" style={{ height: 73 }}>
-            <Bevel3DButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" size={52}>
-              <span className="text-2xl font-black italic text-neutral-900">i</span>
+          <div className="absolute bottom-0 z-10 flex items-center gap-2.5 rounded-xl bg-gradient-to-b from-neutral-900 via-neutral-800 to-neutral-950 px-4 py-3" style={{ height: 73, left: CONTROLLER_LEFT, width: CONTROLLER_WIDTH }}>
+            <Bevel3DButton onClick={() => setShowMenu((v) => !v)} active={showMenu} ariaLabel="Menu" size={52}>
+              <MenuIcon />
             </Bevel3DButton>
             <Bevel3DButton onClick={() => changeBet(-1)} disabled={betIndex === 0 || spinning} ariaLabel="Decrease bet" size={52}>
               <span className="flex flex-col items-center leading-[0.85] text-neutral-900">
@@ -370,13 +357,19 @@ export function Mega10XPayGame() {
               </span>
             </Bevel3DButton>
 
-            <button
-              onClick={() => setShowInfo(true)}
-              className="flex h-14 flex-1 items-center justify-center rounded-md border-2 border-amber-900/70 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-600 px-6 text-xl font-black italic tracking-wide text-red-900"
-              style={{ boxShadow: "inset 0 2px 3px rgba(255,255,255,0.85), inset 0 -3px 6px rgba(120,53,15,0.5), 0 3px 4px rgba(0,0,0,0.5)" }}
+            {/* Balance — sits in the bar where the MEGA 10X PAY pill used to be; glows while a win counts in. */}
+            <div
+              className={`flex h-14 flex-1 items-center justify-center gap-3 rounded-md border-2 border-amber-900/70 bg-gradient-to-b from-slate-800 via-slate-900 to-black px-5 transition-shadow duration-200 ${
+                balanceCounting ? "shadow-[0_0_16px_rgba(251,191,36,0.8)]" : ""
+              }`}
+              style={balanceCounting ? undefined : { boxShadow: "inset 0 2px 4px rgba(0,0,0,0.7), 0 3px 4px rgba(0,0,0,0.5)" }}
             >
-              MEGA 10X PAY
-            </button>
+              <span className="text-xs font-black uppercase tracking-widest text-amber-200/80">Balance</span>
+              <CoinIcon />
+              <span className={`min-w-[90px] text-right font-mono text-2xl font-bold text-amber-300 ${balanceCounting ? "origin-center animate-gc2-winpop" : ""}`}>
+                {shownBalance.toFixed(2)}
+              </span>
+            </div>
 
             <Bevel3DButton
               onClick={() => {
@@ -407,11 +400,24 @@ export function Mega10XPayGame() {
               <span className="text-[9px] font-semibold uppercase tracking-wide opacity-90">Hold for auto spin</span>
             </button>
           </div>
+
+          {showMenu && (
+            <GameMenu
+              theme={MEGA10X_MENU_THEME}
+              muted={false}
+              onToggleSound={() => {}}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key at the bar's left end, in design pixels.
+              style={{ left: CONTROLLER_LEFT + 8, bottom: 86 }}
+              // This canvas is 605px tall vs the usual 1080, so shrink to match the other games' menu size.
+              scale={CANVAS_HEIGHT / 1080}
+            />
+          )}
         </div>
       </div>
 
       {showInfo && config && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
-      {showSound && <SoundSettingsPopup onClose={() => setShowSound(false)} />}
 
       {showLoadingScreen && (
         <LoadingScreen
@@ -498,18 +504,10 @@ function AutoplayIcon() {
   );
 }
 
-function SoundIcon({ muted }: { muted: boolean }) {
+function MenuIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinecap="round" strokeLinejoin="round" fill="black" />
-      {muted ? (
-        <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" />
-      ) : (
-        <>
-          <path d="M16 8a5 5 0 0 1 0 8" strokeLinecap="round" />
-          <path d="M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
-        </>
-      )}
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#171717" strokeWidth="3" strokeLinecap="round">
+      <path d="M4 6h16M4 12h16M4 18h16" />
     </svg>
   );
 }

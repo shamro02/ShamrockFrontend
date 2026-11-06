@@ -298,9 +298,8 @@ export type TierKey =
   | "diamondTwo"
   | "diamondThree"
   | "dollarBonus"
-  // Top Dollar only — the bonus round's note-bundle value pool, stored in `specialReelTiers`.
-  // Each row's payoutMultiplier holds a FLAT dollar amount (not bet-scaled) instead of the usual
-  // bet-multiple — see backEnd/src/games/TopDollar/config.ts's REFERENCE_BONUS_POOL.
+  // Top Dollar and Gems Deluxe — the bonus round's note-bundle value pool, stored in
+  // `specialReelTiers`. Each row's payoutMultiplier is an x of the bet.
   | "dollarPoolFive"
   | "dollarPoolTen"
   | "dollarPoolTwenty"
@@ -1255,15 +1254,9 @@ const TOP_DOLLAR_OFFER_DRAW_COUNT_WEIGHTS = [
   { count: 3, weight: 20 },
 ];
 
-/** Top Dollar only — the lowest bet level, used as the reference bet the bonus round's flat
- * (non-bet-scaled) payouts get expressed relative to, same convention the backend's
- * computeTopDollarRtpPercent uses (see backEnd/src/services/paytableConfig.ts). */
-const TOP_DOLLAR_MIN_BET = 10;
-
 /** Mirrors the backend's computeTopDollarRtpPercent (backEnd/src/services/paytableConfig.ts) —
  * a plain line-tier EV plus the bonus round's own expected value (dollarBonus's trigger chance
- * times the bonus pool's mean offer, expressed relative to the minimum bet since bonus payouts
- * are flat dollar amounts, not bet-scaled). Without this branch, Top Dollar fell through to the
+ * times the bonus pool's mean offer, which is an x of the bet). Without this branch, Top Dollar fell through to the
  * generic `specialReelTiers` check below and got evaluated by computeCrazy777RtpPercent, whose
  * tier keys don't match Top Dollar's dollarPool* pool — silently dropping the bonus round's
  * contribution from the displayed RTP. */
@@ -1287,9 +1280,7 @@ function computeTopDollarRtpPercent(config: PaytableConfig): number {
       : 0;
   const eOffer = eDrawCount * poolMean;
 
-  const bonusRtp = TOP_DOLLAR_MIN_BET > 0 ? (bonusProb * eOffer) / TOP_DOLLAR_MIN_BET : 0;
-
-  return (lineEV + bonusRtp) * 100;
+  return (lineEV + bonusProb * eOffer) * 100;
 }
 
 /** Gems Deluxe only — a duplicate of Top Dollar under a new name/id, same mechanics. Mirrors
@@ -1300,9 +1291,6 @@ const GEMS_DELUXE_OFFER_DRAW_COUNT_WEIGHTS = [
   { count: 2, weight: 40 },
   { count: 3, weight: 20 },
 ];
-
-/** Gems Deluxe only — mirrors TOP_DOLLAR_MIN_BET above. */
-const GEMS_DELUXE_MIN_BET = 10;
 
 /** Mirrors the backend's computeGemsDeluxeRtpPercent (backEnd/src/services/paytableConfig.ts) —
  * identical formula to computeTopDollarRtpPercent above, since Gems Deluxe is a duplicate game. */
@@ -1326,9 +1314,7 @@ function computeGemsDeluxeRtpPercent(config: PaytableConfig): number {
       : 0;
   const eOffer = eDrawCount * poolMean;
 
-  const bonusRtp = GEMS_DELUXE_MIN_BET > 0 ? (bonusProb * eOffer) / GEMS_DELUXE_MIN_BET : 0;
-
-  return (lineEV + bonusRtp) * 100;
+  return (lineEV + bonusProb * eOffer) * 100;
 }
 
 /**

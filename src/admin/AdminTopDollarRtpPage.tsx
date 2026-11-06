@@ -23,19 +23,19 @@ const TIER_LABELS: Record<TierKey, string> = {
   doubleBar: "3× Double Bar",
   singleBar: "3× Single Bar",
   anyBar: "Any 3 Bars (mixed)",
-  diamondOne: "1× Diamond (anywhere)",
-  diamondTwo: "2× Diamond (anywhere)",
-  diamondThree: "3× Diamond (anywhere)",
+  diamondOne: "1× Diamond (any reel)",
+  diamondTwo: "2× Diamond (any reel)",
+  diamondThree: "3× Diamond (any reel)",
   dollarBonus: "$ Bonus Trigger",
 };
 
 const BONUS_POOL_LABELS: Record<BonusPoolKey, string> = {
-  dollarPoolFive: "Bonus pool: $5",
-  dollarPoolTen: "Bonus pool: $10",
-  dollarPoolTwenty: "Bonus pool: $20",
-  dollarPoolFifty: "Bonus pool: $50",
-  dollarPoolHundred: "Bonus pool: $100",
-  dollarPoolThousand: "Bonus pool: $1000",
+  dollarPoolFive: "Bonus pool: 5x",
+  dollarPoolTen: "Bonus pool: 10x",
+  dollarPoolTwenty: "Bonus pool: 20x",
+  dollarPoolFifty: "Bonus pool: 50x",
+  dollarPoolHundred: "Bonus pool: 100x",
+  dollarPoolThousand: "Bonus pool: 1000x",
 };
 
 /** Reel symbol art (as in games/TopDollar) for each outcome. */
@@ -62,10 +62,9 @@ function inputClass(invalid = false): string {
 
 /**
  * Top Dollar is a fully offline, client-side test game (no backend) — this tab is its own
- * separate RTP control. Unlike most other dedicated pages, "dollarBonus" (the bonus-round
- * trigger) has no payoutMultiplier of its own and is never touched by the frequency rescale, so a
- * single rescale pass only lands close to a new target RTP, not exactly on it — the same
- * iterative-refinement technique Crazy 777/Gems Deluxe's pages use applies here too. No
+ * separate RTP control. "dollarBonus" (the bonus-round trigger) has no payoutMultiplier of its own
+ * but its frequency is scaled along with every other win tier, since the bonus is most of this
+ * game's RTP. No
  * celebration map or rule-tier map exists for this game (every win tier is a flat credited
  * amount, no overlay). The saved config *is* the live odds `spinRequest` reads from (see
  * games/TopDollar/api.ts) — a change here takes effect on the very next spin.
@@ -118,8 +117,7 @@ export function AdminTopDollarRtpPage() {
   }
 
   // Same mechanism as AdminCrazy777RtpPage.tsx's setTargetRtp: rescale, then re-check and
-  // rescale again a few times, since "dollarBonus" never scales so a single pass only lands
-  // close.
+  // rescale again a few times, since "loss" clamping at 0 can stop a single pass landing exactly.
   function setTargetRtp(newTarget: number) {
     setSavedOk(false);
     const oldRtp = computeTopDollarRtpPercent(config);
@@ -183,13 +181,12 @@ export function AdminTopDollarRtpPage() {
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
-              Effective RTP (at min bet): {computedRtp.toFixed(2)}%
+              Effective RTP: {computedRtp.toFixed(2)}%
               {rtpValid ? " ✓" : ""}
             </div>
           </div>
           <p className="mt-2 text-xs text-slate-500">
-            The bonus pool pays flat dollar amounts, not bet multiples, so this game's realized RTP genuinely
-            varies by bet size — this preview reports it at the lowest bet level.
+            Every pay, including the bonus pool, is an x of the bet, so RTP is the same at every bet level.
           </p>
 
           {!frequencyValid && (
@@ -256,8 +253,8 @@ export function AdminTopDollarRtpPage() {
           <div className="text-sm font-semibold text-slate-800">Bonus pool (Take-It/Try-Again round)</div>
           <p className="mt-1 text-xs text-slate-500">
             Each of the 4 sequential offers sums 1-3 independent weighted draws from this pool (not admin-tunable —
-            40%/40%/20% for 1/2/3 draws). Values are flat dollar amounts, never scaled by bet. Frequencies here must
-            separately sum to 100%.
+            40%/40%/20% for 1/2/3 draws). Values are x of the player's bet. Frequencies here must separately sum to
+            100%.
           </p>
           <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-sm">
@@ -265,7 +262,7 @@ export function AdminTopDollarRtpPage() {
                 <tr>
                   <th className="px-3 py-2">Pool value</th>
                   <th className="px-3 py-2">Frequency %</th>
-                  <th className="px-3 py-2">Dollar amount</th>
+                  <th className="px-3 py-2">Payout (x bet)</th>
                 </tr>
               </thead>
               <tbody className="bg-white">

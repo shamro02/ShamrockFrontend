@@ -46,12 +46,12 @@ const DIAMOND_ROWS: { key: TierKey; name: string; count: number }[] = [
   { key: "diamondOne", name: "1 Diamond", count: 1 },
 ];
 
-function PayRow({ icons, name, tag, mult, bet }: { icons: TopDollarSymbol[]; name: string; tag: "Line" | "Anywhere"; mult: number; bet: number }) {
+function PayRow({ icons, name, tag, mult, bet }: { icons: TopDollarSymbol[]; name: string; tag: "Line" | "Any reel"; mult: number; bet: number }) {
   return (
     <InfoCard className="flex items-center gap-3 !px-3 !py-2">
       <span
         className={`w-[78px] flex-none rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide ${
-          tag === "Anywhere" ? "bg-violet-500/25 text-violet-200" : "bg-yellow-400/20 text-yellow-200"
+          tag === "Any reel" ? "bg-violet-500/25 text-violet-200" : "bg-yellow-400/20 text-yellow-200"
         }`}
       >
         {tag}
@@ -83,7 +83,7 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
       body: (
         <>
           <InfoLead>
-            <InfoAccent>Line</InfoAccent> wins need 3 symbols on the middle payline. <InfoAccent>Diamonds</InfoAccent> pay anywhere on the reels.
+            <InfoAccent>Line</InfoAccent> wins need 3 symbols on the middle payline. <InfoAccent>Diamonds</InfoAccent> pay on the payline on any reel.
             Amounts are for your current bet of <InfoMoney>{fmtMoney(bet)}</InfoMoney>.
           </InfoLead>
           <div className="mx-auto flex max-w-[860px] flex-col gap-2.5">
@@ -91,7 +91,7 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
               <PayRow key={r.key} icons={r.icons} name={r.name} tag="Line" mult={payout(r.key)} bet={bet} />
             ))}
             {DIAMOND_ROWS.map((r) => (
-              <PayRow key={r.key} icons={Array(r.count).fill("DIAMOND")} name={r.name} tag="Anywhere" mult={payout(r.key)} bet={bet} />
+              <PayRow key={r.key} icons={Array(r.count).fill("DIAMOND")} name={r.name} tag="Any reel" mult={payout(r.key)} bet={bet} />
             ))}
           </div>
         </>
@@ -126,7 +126,7 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
                 Line up <InfoAccent>3 matching</InfoAccent> Sevens or Bars on it to win. Any mix of Single, Double and Triple Bars also pays.
               </>,
               <>
-                <InfoAccent>Diamonds</InfoAccent> are different: they count anywhere on the reels, above, on or below the line.
+                <InfoAccent>Diamonds</InfoAccent> are different: 1, 2 or 3 of them on the line pay, on any reel.
               </>,
               <>Win = multiplier × your bet.</>,
             ]}
@@ -160,14 +160,14 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
               </>,
               <>The last offer is locked in automatically.</>,
               <>
-                Each offer is made of 1 to 3 cash prizes added together, picked from:{" "}
+                Each offer is made of 1 to 3 prizes added together, picked from:{" "}
                 {poolValues.map((v, i) => (
                   <span key={v}>
-                    <InfoMoney>{v}</InfoMoney>
+                    <InfoMoney>{v}x</InfoMoney>
                     {i < poolValues.length - 1 ? ", " : ""}
                   </span>
                 ))}
-                .
+                {" "}your bet.
               </>,
             ]}
           />
@@ -181,7 +181,8 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
         <InfoControls
           rows={[
             ["Spin", "Spin the reels at the selected bet."],
-            ["Bet buttons", "Pick your bet."],
+            ["− / +", "Lower or raise your bet."],
+            ["Max", "Jump straight to the highest bet."],
             ["i", "Opens this screen."],
             ["Sound", "Mutes or unmutes the game."],
             ["Home", "Back to the lobby."],

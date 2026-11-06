@@ -378,6 +378,7 @@ export function HexaKenoGame() {
     onPlay: () => void handlePlay(),
     onExit: () => void handleExit(),
     onHelp: handleHelp,
+    onBallLand: sound.playBallDrop,
   };
 
   const message = error

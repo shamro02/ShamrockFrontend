@@ -26,9 +26,9 @@ const IDLE_MAX_FPS = 30;
 const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
 // Background loop: an animated WebP assembled from the frames in bg/ (33 frames, each with its
 // own delay from its file name, ~1.1s per loop) — ~1 MB, vs the 24.5 MB bg.gif it replaces.
-// Built at 960x540 and played inside the Pixi canvas (see pixi/BgAnimation), so only one small
-// decoded frame is on the GPU — an animated <img> is re-rastered at screen size every frame. The
-// <img> below is just the fallback for browsers without the WebCodecs ImageDecoder.
+// Built at 960x540 and played on its own small canvas (see pixi/BgAnimation), scaled up to fill the
+// whole screen — an animated <img> is re-rastered at screen size every frame. The <img> below is
+// just the fallback for browsers without the WebCodecs ImageDecoder.
 const BG_ANIM_URL = "/symbols/5xRewind/bg.webp";
 
 /** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
@@ -51,7 +51,9 @@ export function FiveXRewindGame() {
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
   const fitScaleRef = useRef(fitScale);
   fitScaleRef.current = fitScale;
-  /** Show bg.webp as an <img> behind the canvas — only when the scene couldn't play it in-canvas. */
+  /** Full-screen layer behind the game card, holding the background animation. */
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  /** Show bg.webp as an <img> instead — only when the scene couldn't play it on a canvas. */
   const [imgBackground, setImgBackground] = useState(false);
 
   const [ready, setReady] = useState(false);
@@ -130,7 +132,8 @@ export function FiveXRewindGame() {
             return;
           }
           sceneRef.current = scene;
-          setImgBackground(!scene.hasCanvasBackground);
+          if (scene.backgroundCanvas) backdropRef.current?.appendChild(scene.backgroundCanvas);
+          setImgBackground(!scene.backgroundCanvas);
           setReady(true);
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
@@ -286,10 +289,23 @@ export function FiveXRewindGame() {
 
   return (
     <>
+    {/* Fills the whole screen, so the background has no black bars on any screen shape. Inside
+        GamePage's rotated wrapper, "fixed" follows that wrapper, so it fills there too. */}
+    <div ref={backdropRef} aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+      {imgBackground && (
+        <img
+          src={BG_ANIM_URL}
+          alt=""
+          decoding="async"
+          draggable={false}
+          className="block h-full w-full select-none object-cover"
+        />
+      )}
+    </div>
     <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
     <div
       ref={gameCardRef}
-      className="relative flex flex-col overflow-hidden rounded-2xl bg-black shadow-2xl"
+      className="relative flex flex-col overflow-hidden rounded-2xl"
       style={{
         width: CANVAS_WIDTH,
         transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
@@ -298,18 +314,6 @@ export function FiveXRewindGame() {
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="5x-rewind" />
-
-      {imgBackground && (
-        <img
-          src={BG_ANIM_URL}
-          alt=""
-          aria-hidden
-          decoding="async"
-          draggable={false}
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
-          style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, willChange: "transform" }}
-        />
-      )}
 
       {/* <CelebrationGifOverlay
         active={celebrationGifActive}

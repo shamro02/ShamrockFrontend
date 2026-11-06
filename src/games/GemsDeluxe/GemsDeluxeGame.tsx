@@ -33,7 +33,35 @@ const BG_MUSIC_URL = "/Sound/casino-vip-music-game-casino-music-5-469384.mp3";
 // cuts that dead air so the loop doesn't have an audible gap before jumping back to the start.
 const BG_MUSIC_TRIM_END_SECONDS = 270;
 
-const DEFAULT_BET_LEVELS = [10, 25, 50, 100];
+const DEFAULT_BET_LEVELS = [0.25, 0.5, 0.75, 1, 2, 3, 4, 5];
+
+const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+/** How long a bonus win shows in the WIN readout before it starts counting into Credit. */
+const WIN_HOLD_MS = 800;
+/** The gap between coin ticks while Credit counts up. */
+const COUNT_TICK_MS = 90;
+
+/** More ticks (so a longer count) for bigger bonus wins — `winX` is the win as an x of the bet. */
+function countTicksForWin(winX: number): number {
+  if (winX >= 100) return 32;
+  if (winX >= 20) return 20;
+  return 12;
+}
+
+/** Calls `onValue` every frame with a value easing from `from` to exactly `to`. */
+function countUp(from: number, to: number, ms: number, onValue: (value: number) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(Math.max((now - start) / ms, 0), 1);
+      onValue(from + (to - from) * (1 - (1 - t) ** 3));
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
 
 const PAYOUT_LABELS: Record<PayoutRow["key"], string> = {
   SEVEN: "3× 7",
@@ -87,20 +115,15 @@ function SymbolIcon({ symbol, size = 32 }: { symbol: GemsDeluxeSymbol; size?: nu
  * there's no Take It/Try Again ladder here, one gem pick is the whole bonus round, so this is
  * just an announcement, not a question. */
 function buildOfferSpeech(amount: number): string {
-  const amountText = `${amount} dollar${amount === 1 ? "" : "s"}`;
-  return `You won ${amountText}!`;
+  return `You won ${sound.dollarsAsSpeech(amount)}!`;
 }
 
 /** Figures out which symbols actually made up a line win, purely from the returned reel grid —
  * the backend doesn't send winning positions explicitly, but this game's outcome tiers are
  * mutually exclusive (see backend engine.ts's rollTier) so the pattern alone is enough to tell:
  * either the 3 payline (middle-row) symbols form the win (7s/bars, matching or mixed), or — if
- * they don't — it's a diamond-count win. Diamond only ever scores from the PAYLINE row (index
- * 1) — engine.ts's buildLineForTier places diamondOne/Two/Three's diamonds exclusively there,
- * the above/below rows are pure random filler that can coincidentally also render as DIAMOND
- * with nothing to do with the actual win, so those must never be highlighted (checking every
- * row here was the bug: a decorative DIAMOND landing off the payline in one reel lit up
- * alongside a real payline DIAMOND in another). Returns one row-index array per reel (0=above,
+ * they don't — it's a diamond-count win. Diamonds only ever show on the PAYLINE row (index 1),
+ * and only when they're being paid (see api.ts). Returns one row-index array per reel (0=above,
  * 1=middle, 2=below) for Reel.playWinHighlight. */
 function computeWinHighlightRows(reels: [ReelResult, ReelResult, ReelResult]): [number[], number[], number[]] {
   const middle = reels.map((r) => r.symbols[1]);
@@ -164,6 +187,11 @@ export function GemsDeluxeGame() {
   // see playIntroScroll) finishes — gates the HTML control bar the same way bonusViewActive
   // does, so the player can't spin while the intro is still mid-scroll.
   const [introDone, setIntroDone] = useState(false);
+  // What the Credit readout shows while a bonus win is paid in (null = the real balance). The real
+  // balance is credited at once, so leaving mid-animation can't lose the win. SPIN and the bet
+  // controls stay off while this is set.
+  const [creditDisplay, setCreditDisplay] = useState<number | null>(null);
+  const payingOut = creditDisplay !== null;
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -302,7 +330,7 @@ export function GemsDeluxeGame() {
   }, []);
 
   const runSpin = useCallback(async () => {
-    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone) return;
+    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone || payingOut) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       return;
@@ -385,7 +413,7 @@ export function GemsDeluxeGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [betAmount, spinning, bonus, introDone, user, setBalance]);
+  }, [betAmount, spinning, bonus, introDone, payingOut, user, setBalance]);
 
   const handleTakeIt = useCallback(async () => {
     if (!bonus || bonusBusy) return;
@@ -397,9 +425,10 @@ export function GemsDeluxeGame() {
       // Spin/drop the revealed amount down toward the credit meter before actually crediting it.
       sound.playSweepDown();
       await sceneRef.current?.playTakeItPayout();
-      const res = await bonusResolveRequest(bonus.bonusId, user?.balance ?? 0);
+      const creditBefore = balanceRef.current;
+      const res = await bonusResolveRequest(bonus.bonusId, creditBefore);
       setBalance(res.balance);
-      setWinAmount(res.winAmount);
+      setCreditDisplay(creditBefore);
       // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
       // stake was already logged at trigger time, this logs the credited offer, bet 0.
       logSpinResult({
@@ -414,12 +443,24 @@ export function GemsDeluxeGame() {
       setBonus(null);
       await sceneRef.current?.scrollToBase();
       setBonusViewActive(false);
+
+      // Back on the base screen: the win shows in WIN with its box glowing, then counts into Credit.
+      setWinAmount(res.winAmount);
+      sound.playWinChime();
+      sceneRef.current?.setWinGlow(true);
+      await delay(WIN_HOLD_MS);
+      const tickCount = countTicksForWin(res.winAmount / betAmount);
+      for (let i = 0; i < tickCount; i++) window.setTimeout(() => sound.playCoinTick(i), i * COUNT_TICK_MS);
+      await countUp(creditBefore, res.balance, (tickCount - 1) * COUNT_TICK_MS, setCreditDisplay);
+      sound.playCoinDing();
+      sceneRef.current?.setWinGlow(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not resolve bonus");
     } finally {
+      setCreditDisplay(null);
       setBonusBusy(false);
     }
-  }, [bonus, bonusBusy, setBalance]);
+  }, [bonus, bonusBusy, betAmount, setBalance]);
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
@@ -507,24 +548,21 @@ export function GemsDeluxeGame() {
                   </CtrlButton>
                 </div>
 
-                <CreditScreen balance={user?.balance ?? 0} />
+                <CreditScreen balance={creditDisplay ?? user?.balance ?? 0} />
 
-                {/* Bet picker — same framed-glass panel as CREDIT, one chip per level in a row. */}
-                <DeckPanel label="Bet">
-                  <div className="flex items-center gap-[10px]">
-                    {betLevels.map((level, i) => (
-                      <BetButton
-                        key={level}
-                        value={level}
-                        active={i === betIndex}
-                        disabled={spinning}
-                        onClick={() => setBetIndex(i)}
-                      />
-                    ))}
-                  </div>
-                </DeckPanel>
+                <BetControl betLevels={betLevels} betIndex={betIndex} disabled={spinning || payingOut} onChange={setBetIndex} />
 
-                <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone} spinning={spinning} />
+                <CtrlButton
+                  onClick={() => setBetIndex(betLevels.length - 1)}
+                  active={betIndex === betLevels.length - 1}
+                  disabled={spinning || payingOut}
+                  ariaLabel="Maximum bet"
+                  className="h-24 w-[116px] rounded-lg"
+                >
+                  <span className="text-4xl font-black">MAX</span>
+                </CtrlButton>
+
+                <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone || payingOut} spinning={spinning} />
               </div>
             </div>
           )}
@@ -550,7 +588,7 @@ export function GemsDeluxeGame() {
   );
 }
 
-/** Diamond payouts count anywhere on the grid (not a line match like every other row) — tagged
+/** Diamond payouts count on any reel of the payline (not a full line match like every other row) — tagged
  * distinctly so the difference reads even without the English label, per user request that this
  * card be understandable "even a non-English person." */
 function isDiamondRow(key: PayoutRow["key"]): boolean {
@@ -600,7 +638,7 @@ function PaytableModal({ config, onClose }: { config: GemsDeluxeConfigResponse; 
                       isDiamondRow(row.key) ? "bg-violet-500/25 text-violet-200" : "bg-yellow-400/20 text-yellow-200"
                     }`}
                   >
-                    {isDiamondRow(row.key) ? "Anywhere" : "Line"}
+                    {isDiamondRow(row.key) ? "Any reel" : "Line"}
                   </span>
                 </td>
                 <td className="py-3">
@@ -723,22 +761,34 @@ function DeckPanel({ label, className = "", children }: { label: string; classNa
   );
 }
 
-/** One bet chip in the BET panel — the selected level lights up gold. */
-function BetButton({
-  value,
-  active,
+/** Steps through the bet levels one at a time, in the same framed-glass panel as CREDIT. − and +
+ * grey out at their ends of the ladder. */
+function BetControl({
+  betLevels,
+  betIndex,
   disabled,
-  onClick,
+  onChange,
 }: {
-  value: number;
-  active: boolean;
+  betLevels: number[];
+  betIndex: number;
   disabled: boolean;
-  onClick: () => void;
+  onChange: (index: number) => void;
 }) {
+  const bet = betLevels[betIndex] ?? betLevels[0];
   return (
-    <CtrlButton onClick={onClick} active={active} disabled={disabled} ariaLabel={`Bet ${value}`} className="h-[72px] w-[116px] rounded-lg">
-      <span className="text-4xl font-black">${value}</span>
-    </CtrlButton>
+    <DeckPanel label="Bet">
+      <div className="flex items-center gap-[10px]">
+        <CtrlButton onClick={() => onChange(betIndex - 1)} disabled={disabled || betIndex <= 0} ariaLabel="Lower bet" className="h-[72px] w-[84px] rounded-lg">
+          <span className="text-5xl font-black leading-none">−</span>
+        </CtrlButton>
+        <span className="min-w-[120px] text-center text-6xl leading-none text-lime-300" style={{ fontFamily: "Digital-7, monospace", textShadow: "0 0 10px rgba(190,242,100,0.45)" }}>
+          {bet.toFixed(2)}
+        </span>
+        <CtrlButton onClick={() => onChange(betIndex + 1)} disabled={disabled || betIndex >= betLevels.length - 1} ariaLabel="Raise bet" className="h-[72px] w-[84px] rounded-lg">
+          <span className="text-5xl font-black leading-none">+</span>
+        </CtrlButton>
+      </div>
+    </DeckPanel>
   );
 }
 

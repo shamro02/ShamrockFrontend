@@ -35,14 +35,17 @@ import { FREE_GAMES_MIN_WIN_X } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, FIVE_X_MENU_THEME } from "../shared/GameMenu";
 import { COUNT_UP_MS } from "../shared/useCountUp";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
+/** The temple frame around the reels (transparent outside it) — drawn over the backdrop. */
 const BG_URL = "/symbols/sizzling7s/bg.webp";
+/** The night-lake scene behind everything — fills the whole screen (see the backdrop below). */
+const GAME_BG_URL = "/symbols/sizzling7s/gameBg.webp";
 const BG_MUSIC_URL = "/Sound/alex-morgan-chinese-lunar-new-year-music-548625.mp3";
 /** How long an auto-played free spin stays continuously "spinning" before it lands on its own
  * — a normal spin instead lands whenever the player clicks Stop. */
@@ -108,6 +111,8 @@ export function SizzlingSevensGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
+  /** The Menu key's pop-up (Home, sound settings, game info) — same as 777 Fruity's. */
+  const [showMenu, setShowMenu] = useState(false);
   /** Queue of full-screen banners — the first one is showing; dismissing it shows the next. A
    * spin can queue both (round total first, then a retriggered Free Spins award). Free spins wait
    * while any banner is up. */
@@ -521,10 +526,15 @@ export function SizzlingSevensGame() {
 
   return (
     <>
+      {/* Full-screen backdrop behind the (transparent) game card — crops rather than stretches. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        <img src={GAME_BG_URL} alt="" draggable={false} className="block h-full w-full select-none object-cover" />
+      </div>
+
       <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
         <div
           ref={gameCardRef}
-          className="relative flex flex-col overflow-hidden rounded-2xl bg-black shadow-2xl"
+          className="relative flex flex-col overflow-hidden rounded-2xl"
           style={{
             width: CANVAS_WIDTH,
             transform: fitScale !== 1 ? `scale(${fitScale})` : undefined,
@@ -535,10 +545,6 @@ export function SizzlingSevensGame() {
           <GameJackpotBar gameId="sizzling-7s" />
 
           <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
-
-          <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-            <GameHomeButton size={81} />
-          </div>
 
           {/* Free Games status — centered in the strip just above the reels. */}
           {inFreeGames && (
@@ -683,10 +689,28 @@ export function SizzlingSevensGame() {
                   sound.resumeAudio();
                   setMuted(sound.toggleMuted());
                 }}
-                onInfo={() => setShowPaytable((v) => !v)}
+                onInfo={() => {
+                  sound.resumeAudio();
+                  setShowMenu((v) => !v);
+                }}
+                helpIcon="menu"
               />
             </Suspense>
           </div>
+
+          {showMenu && (
+            <GameMenu
+              theme={FIVE_X_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {}}
+              onInfo={() => setShowPaytable(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key at the bar's left end, in design pixels.
+              style={{ left: 14, bottom: 158 }}
+              // The control bar has its own sound key.
+              hideSound
+            />
+          )}
         </div>
       </div>
 

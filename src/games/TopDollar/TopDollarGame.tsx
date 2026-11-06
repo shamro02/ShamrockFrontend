@@ -36,7 +36,7 @@ const BG_MUSIC_URL = "/Sound/casino-vip-music-game-casino-music-5-469384.mp3";
 // cuts that dead air so the loop doesn't have an audible gap before jumping back to the start.
 const BG_MUSIC_TRIM_END_SECONDS = 270;
 
-const DEFAULT_BET_LEVELS = [10, 25, 50, 100];
+const DEFAULT_BET_LEVELS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 const OFFER_LABELS = ["First Offer", "Second Offer", "Third Offer", "Last Offer"];
 
@@ -48,12 +48,38 @@ const LAST_OFFER_MAX_HOLD_MS = 6000;
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
+/** How long a bonus win shows in the WIN readout before it starts counting into Credit. */
+const WIN_HOLD_MS = 800;
+/** The gap between coin ticks while Credit counts up. */
+const COUNT_TICK_MS = 90;
+
+/** More ticks (so a longer count) for bigger bonus wins — `winX` is the win as an x of the bet. */
+function countTicksForWin(winX: number): number {
+  if (winX >= 100) return 32;
+  if (winX >= 20) return 20;
+  return 12;
+}
+
+/** Calls `onValue` every frame with a value easing from `from` to exactly `to`. */
+function countUp(from: number, to: number, ms: number, onValue: (value: number) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(Math.max((now - start) / ms, 0), 1);
+      onValue(from + (to - from) * (1 - (1 - t) ** 3));
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 /** What gets spoken (see soundEngine's speak) each time an offer is revealed — the last offer
  * auto-accepts with no real choice, so it gets its own line instead of asking a question the
  * player can't actually act on. */
 function buildOfferSpeech(offerNumber: number, isLastOffer: boolean, amount: number): string {
   const label = OFFER_LABELS[offerNumber - 1] ?? `Offer ${offerNumber}`;
-  const amountText = `${amount} dollar${amount === 1 ? "" : "s"}`;
+  const amountText = sound.dollarsAsSpeech(amount);
   return isLastOffer ? `${label}: ${amountText}. This one's locked in.` : `${label}: ${amountText}. Take it, or try again?`;
 }
 
@@ -61,7 +87,7 @@ function buildOfferSpeech(offerNumber: number, isLastOffer: boolean, amount: num
  * the backend doesn't send winning positions explicitly, but this game's outcome tiers are
  * mutually exclusive (see backend engine.ts's rollTier) so the pattern alone is enough to tell:
  * either the 3 payline (middle-row) symbols form the win (7s/bars, matching or mixed), or — if
- * they don't — it's a diamond-count win, scored from every DIAMOND showing anywhere on the grid.
+ * they don't — it's a diamond-count win. A DIAMOND only ever shows when it's being paid (see api.ts).
  * Returns one row-index array per reel (0=above, 1=middle, 2=below) for Reel.playWinHighlight. */
 function computeWinHighlightRows(reels: [ReelResult, ReelResult, ReelResult]): [number[], number[], number[]] {
   const middle = reels.map((r) => r.symbols[1]);
@@ -133,6 +159,11 @@ export function TopDollarGame() {
   // see playIntroScroll) finishes — gates the HTML control bar the same way bonusViewActive
   // does, so the player can't spin while the intro is still mid-scroll.
   const [introDone, setIntroDone] = useState(false);
+  // What the Credit readout shows while a bonus win is paid in (null = the real balance). The real
+  // balance is credited at once, so leaving mid-animation can't lose the win. SPIN and the bet
+  // controls stay off while this is set.
+  const [creditDisplay, setCreditDisplay] = useState<number | null>(null);
+  const payingOut = creditDisplay !== null;
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -266,6 +297,12 @@ export function TopDollarGame() {
     sceneRef.current?.updateReadouts(betAmount, winAmount);
   }, [ready, betAmount, winAmount]);
 
+  // The bonus board's bundles show dollars at the current bet.
+  useEffect(() => {
+    if (!ready) return;
+    sceneRef.current?.setBundleBet(betAmount);
+  }, [ready, betAmount]);
+
   // Plays once, right as the loading screen hands off — holds briefly on the top (bonus board)
   // screen so the player sees it, then scrolls down to the base game before any control becomes
   // usable (confirmed with user: see the top screen first, then scroll down, then can play).
@@ -280,7 +317,7 @@ export function TopDollarGame() {
   }, []);
 
   const runSpin = useCallback(async () => {
-    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone) return;
+    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone || payingOut) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       return;
@@ -333,7 +370,7 @@ export function TopDollarGame() {
         await sceneRef.current.scrollToBonus();
         await new Promise((resolve) => setTimeout(resolve, 1750));
         sound.stopBonusAlarmLoop();
-        await sceneRef.current.playBundleSelection(bonusResult.currentOffer);
+        await sceneRef.current.playBundleSelection(bonusResult.currentOfferX);
         setBonus({
           bonusId: bonusResult.bonusId,
           currentOffer: bonusResult.currentOffer,
@@ -359,18 +396,20 @@ export function TopDollarGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [betAmount, spinning, bonus, introDone, user, setBalance]);
+  }, [betAmount, spinning, bonus, introDone, payingOut, user, setBalance]);
 
-  /** Credits `state`'s current offer and scrolls back down to the base game. Takes the bonus
-   * explicitly (not from a render's closure) so the last offer's auto-accept, which runs right
-   * after setBonus, always resolves the offer that's actually showing. Throws on failure. */
+  /** Credits `state`'s current offer, scrolls back down to the base game, then pays it in on
+   * screen: the WIN readout glows, then Credit counts up. Takes the bonus explicitly (not from a
+   * render's closure) so the last offer's auto-accept, which runs right after setBonus, always
+   * resolves the offer that's actually showing. Throws on failure. */
   const resolveBonus = useCallback(
     async (state: BonusUiState) => {
       // The offer line may still be talking — stop it rather than let it run over the scroll.
       sound.cancelSpeech();
-      const res = await bonusResolveRequest(state.bonusId, balanceRef.current);
+      const creditBefore = balanceRef.current;
+      const res = await bonusResolveRequest(state.bonusId, creditBefore);
       setBalance(res.balance);
-      setWinAmount(res.winAmount);
+      setCreditDisplay(creditBefore);
       // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
       // stake was already logged at trigger time, this logs the credited offer, bet 0.
       logSpinResult({
@@ -385,8 +424,19 @@ export function TopDollarGame() {
       setBonus(null);
       await sceneRef.current?.scrollToBase();
       setBonusViewActive(false);
+      setWinAmount(res.winAmount);
+      sound.playWinChime();
+      sceneRef.current?.setWinGlow(true);
+      await delay(WIN_HOLD_MS);
+
+      const tickCount = countTicksForWin(res.winAmount / betAmount);
+      for (let i = 0; i < tickCount; i++) window.setTimeout(() => sound.playCoinTick(i), i * COUNT_TICK_MS);
+      await countUp(creditBefore, res.balance, (tickCount - 1) * COUNT_TICK_MS, setCreditDisplay);
+      sound.playCoinDing();
+      sceneRef.current?.setWinGlow(false);
+      setCreditDisplay(null);
     },
-    [setBalance]
+    [betAmount, setBalance]
   );
 
   /** The last offer is auto-accepted (confirmed with user: no real choice left by then): it's
@@ -419,7 +469,7 @@ export function TopDollarGame() {
     setBonusBusy(true);
     try {
       const res = await bonusAdvanceRequest(bonus.bonusId);
-      await sceneRef.current?.playBundleSelection(res.currentOffer);
+      await sceneRef.current?.playBundleSelection(res.currentOfferX);
       const next = { ...bonus, ...res };
       setBonus(next);
       if (next.isLastOffer) {
@@ -545,22 +595,22 @@ export function TopDollarGame() {
                 </CtrlButton>
               </div>
               <div>
-                <CreditScreen balance={user?.balance ?? 0} />
+                <LcdScreen label="Credit" value={(creditDisplay ?? user?.balance ?? 0).toFixed(2)} />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                {betLevels.map((level, i) => (
-                  <BetButton
-                    key={level}
-                    value={level}
-                    active={i === betIndex}
-                    disabled={spinning}
-                    onClick={() => setBetIndex(i)}
-                  />
-                ))}
-              </div>
+              <BetControl betLevels={betLevels} betIndex={betIndex} disabled={spinning || payingOut} onChange={setBetIndex} />
 
-              <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone} spinning={spinning} />
+              <CtrlButton
+                onClick={() => setBetIndex(betLevels.length - 1)}
+                active={betIndex === betLevels.length - 1}
+                disabled={spinning || payingOut}
+                ariaLabel="Maximum bet"
+                className="h-20 w-28"
+              >
+                <span className="text-4xl font-black text-black">MAX</span>
+              </CtrlButton>
+
+              <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone || payingOut} spinning={spinning} />
             </div>
           )}
         </div>
@@ -656,23 +706,30 @@ function CtrlButton({
   );
 }
 
-/** Square 3D bet-selection button — same pressable gold-bezel mechanic as CtrlButton, sized
- * for a text label instead of an icon, with an "active" (currently selected) highlight. */
-function BetButton({
-  value,
-  active,
+/** Steps through the bet levels one at a time. − and + grey out at their ends of the ladder. */
+function BetControl({
+  betLevels,
+  betIndex,
   disabled,
-  onClick,
+  onChange,
 }: {
-  value: number;
-  active: boolean;
+  betLevels: number[];
+  betIndex: number;
   disabled: boolean;
-  onClick: () => void;
+  onChange: (index: number) => void;
 }) {
+  const maxIndex = betLevels.length - 1;
+  const bet = betLevels[betIndex] ?? betLevels[0];
   return (
-    <CtrlButton onClick={onClick} active={active} disabled={disabled} ariaLabel={`Bet ${value}`} className="h-14 w-28">
-      <span className="text-4xl font-black text-black">${value}</span>
-    </CtrlButton>
+    <div className="flex items-center gap-3">
+      <CtrlButton onClick={() => onChange(betIndex - 1)} disabled={disabled || betIndex <= 0} ariaLabel="Lower bet" className="h-20 w-20">
+        <span className="text-6xl font-black leading-none text-black">−</span>
+      </CtrlButton>
+      <LcdScreen label="Bet" value={bet.toFixed(2)} />
+      <CtrlButton onClick={() => onChange(betIndex + 1)} disabled={disabled || betIndex >= maxIndex} ariaLabel="Raise bet" className="h-20 w-20">
+        <span className="text-6xl font-black leading-none text-black">+</span>
+      </CtrlButton>
+    </div>
   );
 }
 
@@ -715,10 +772,10 @@ function SpinButton({ onClick, disabled, spinning }: { onClick: () => void; disa
   );
 }
 
-/** The credit meter as a proper backlit LCD screen — dark glass, gold-lit bezel, Digital-7
+/** A meter (credit, bet) as a proper backlit LCD screen — dark glass, gold-lit bezel, Digital-7
  * digits — instead of plain text floating on the cabinet art. Same font Mega 10X Pay/Crazy 777
  * use for their own LCD-style readouts (see TopDollarScene's buildReadouts). */
-function CreditScreen({ balance }: { balance: number }) {
+function LcdScreen({ label, value }: { label: string; value: string }) {
   return (
     <div
       className="flex flex-col items-center rounded-lg border-2 border-amber-400/80 bg-gradient-to-b from-neutral-950 to-black px-5 py-1.5"
@@ -726,9 +783,9 @@ function CreditScreen({ balance }: { balance: number }) {
         boxShadow: "0 0 8px 1px rgba(251,191,36,0.45), inset 0 3px 8px rgba(0,0,0,0.9), inset 0 0 12px rgba(0,0,0,0.6)",
       }}
     >
-      <span className="text-md font-bold uppercase tracking-widest text-amber-400/90">Credit</span>
+      <span className="text-md font-bold uppercase tracking-widest text-amber-400/90">{label}</span>
       <span className="text-5xl font-bold text-lime-300" style={{ fontFamily: "Digital-7, monospace" }}>
-        {balance.toFixed(2)}
+        {value}
       </span>
     </div>
   );
