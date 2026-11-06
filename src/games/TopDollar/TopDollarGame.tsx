@@ -48,6 +48,32 @@ const LAST_OFFER_MAX_HOLD_MS = 6000;
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
+/** How long a bonus win shows in the WIN readout before it starts counting into Credit. */
+const WIN_HOLD_MS = 800;
+/** The gap between coin ticks while Credit counts up. */
+const COUNT_TICK_MS = 90;
+
+/** More ticks (so a longer count) for bigger bonus wins — `winX` is the win as an x of the bet. */
+function countTicksForWin(winX: number): number {
+  if (winX >= 100) return 32;
+  if (winX >= 20) return 20;
+  return 12;
+}
+
+/** Calls `onValue` every frame with a value easing from `from` to exactly `to`. */
+function countUp(from: number, to: number, ms: number, onValue: (value: number) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(Math.max((now - start) / ms, 0), 1);
+      onValue(from + (to - from) * (1 - (1 - t) ** 3));
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 /** What gets spoken (see soundEngine's speak) each time an offer is revealed — the last offer
  * auto-accepts with no real choice, so it gets its own line instead of asking a question the
  * player can't actually act on. */
@@ -133,6 +159,11 @@ export function TopDollarGame() {
   // see playIntroScroll) finishes — gates the HTML control bar the same way bonusViewActive
   // does, so the player can't spin while the intro is still mid-scroll.
   const [introDone, setIntroDone] = useState(false);
+  // What the Credit readout shows while a bonus win is paid in (null = the real balance). The real
+  // balance is credited at once, so leaving mid-animation can't lose the win. SPIN and the bet
+  // controls stay off while this is set.
+  const [creditDisplay, setCreditDisplay] = useState<number | null>(null);
+  const payingOut = creditDisplay !== null;
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -286,7 +317,7 @@ export function TopDollarGame() {
   }, []);
 
   const runSpin = useCallback(async () => {
-    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone) return;
+    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone || payingOut) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       return;
@@ -365,18 +396,20 @@ export function TopDollarGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [betAmount, spinning, bonus, introDone, user, setBalance]);
+  }, [betAmount, spinning, bonus, introDone, payingOut, user, setBalance]);
 
-  /** Credits `state`'s current offer and scrolls back down to the base game. Takes the bonus
-   * explicitly (not from a render's closure) so the last offer's auto-accept, which runs right
-   * after setBonus, always resolves the offer that's actually showing. Throws on failure. */
+  /** Credits `state`'s current offer, scrolls back down to the base game, then pays it in on
+   * screen: the WIN readout glows, then Credit counts up. Takes the bonus explicitly (not from a
+   * render's closure) so the last offer's auto-accept, which runs right after setBonus, always
+   * resolves the offer that's actually showing. Throws on failure. */
   const resolveBonus = useCallback(
     async (state: BonusUiState) => {
       // The offer line may still be talking — stop it rather than let it run over the scroll.
       sound.cancelSpeech();
-      const res = await bonusResolveRequest(state.bonusId, balanceRef.current);
+      const creditBefore = balanceRef.current;
+      const res = await bonusResolveRequest(state.bonusId, creditBefore);
       setBalance(res.balance);
-      setWinAmount(res.winAmount);
+      setCreditDisplay(creditBefore);
       // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
       // stake was already logged at trigger time, this logs the credited offer, bet 0.
       logSpinResult({
@@ -391,8 +424,19 @@ export function TopDollarGame() {
       setBonus(null);
       await sceneRef.current?.scrollToBase();
       setBonusViewActive(false);
+      setWinAmount(res.winAmount);
+      sound.playWinChime();
+      sceneRef.current?.setWinGlow(true);
+      await delay(WIN_HOLD_MS);
+
+      const tickCount = countTicksForWin(res.winAmount / betAmount);
+      for (let i = 0; i < tickCount; i++) window.setTimeout(() => sound.playCoinTick(i), i * COUNT_TICK_MS);
+      await countUp(creditBefore, res.balance, (tickCount - 1) * COUNT_TICK_MS, setCreditDisplay);
+      sound.playCoinDing();
+      sceneRef.current?.setWinGlow(false);
+      setCreditDisplay(null);
     },
-    [setBalance]
+    [betAmount, setBalance]
   );
 
   /** The last offer is auto-accepted (confirmed with user: no real choice left by then): it's
@@ -551,22 +595,22 @@ export function TopDollarGame() {
                 </CtrlButton>
               </div>
               <div>
-                <LcdScreen label="Credit" value={(user?.balance ?? 0).toFixed(2)} />
+                <LcdScreen label="Credit" value={(creditDisplay ?? user?.balance ?? 0).toFixed(2)} />
               </div>
 
-              <BetControl betLevels={betLevels} betIndex={betIndex} disabled={spinning} onChange={setBetIndex} />
+              <BetControl betLevels={betLevels} betIndex={betIndex} disabled={spinning || payingOut} onChange={setBetIndex} />
 
               <CtrlButton
                 onClick={() => setBetIndex(betLevels.length - 1)}
                 active={betIndex === betLevels.length - 1}
-                disabled={spinning}
+                disabled={spinning || payingOut}
                 ariaLabel="Maximum bet"
                 className="h-20 w-28"
               >
                 <span className="text-4xl font-black text-black">MAX</span>
               </CtrlButton>
 
-              <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone} spinning={spinning} />
+              <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone || payingOut} spinning={spinning} />
             </div>
           )}
         </div>

@@ -107,6 +107,19 @@ export const SUPER_KENO_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Mega 10X Pay — its control bar's charcoal with the gold trim, chrome rims, and the spin key's green. */
+export const MEGA10X_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(38,38,38,0.97) 0%, rgba(23,23,23,0.97) 50%, rgba(10,10,10,0.98) 100%)",
+  panelBorder: "rgba(251,191,36,0.8)",
+  faceBorder: "rgba(229,229,229,0.9)",
+  iconShadow: "rgba(10,10,10,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fef3c7 0%, #fbbf24 30%, #d97706 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #ecfccb 0%, #84cc16 30%, #15803d 65%, #052e16 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fecaca 0%, #f87171 30%, #b91c1c 65%, #450a0a 100%)",
+  },
+};
+
 interface GameMenuProps {
   theme: GameMenuTheme;
   /** No longer used — the sound button opens the shared sound settings popup (see
@@ -119,11 +132,16 @@ interface GameMenuProps {
   style: CSSProperties;
   /** Hide the Home button — for games that already have their own EXIT button. */
   hideHome?: boolean;
+  /** Hide the sound button — for games whose control bar already has its own sound key. */
+  hideSound?: boolean;
+  /** Shrinks/grows the whole menu — for games whose design canvas is smaller than the usual
+   * 1920x1080, so the buttons come out the same on-screen size as in the other games. */
+  scale?: number;
 }
 
 /** Pop-up menu opened from a game's menu button: Home, sound settings and game info, stacked in a
  * tall pill. Tapping anywhere outside it closes it. Render it inside the game's scaled card. */
-export function GameMenu({ theme, onInfo, onClose, style, hideHome = false }: GameMenuProps) {
+export function GameMenu({ theme, onInfo, onClose, style, hideHome = false, hideSound = false, scale = 1 }: GameMenuProps) {
   const muted = isSilent(useSoundSettings());
   const [soundOpen, setSoundOpen] = useState(false);
   return (
@@ -131,14 +149,17 @@ export function GameMenu({ theme, onInfo, onClose, style, hideHome = false }: Ga
       {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
       <div className="absolute inset-0 z-20" onClick={onClose} aria-hidden />
       <div
-        className="absolute z-30 flex flex-col items-center gap-5 rounded-full border-[3px] px-3 py-5"
+        className="absolute z-30"
+        style={{ ...style, transform: scale !== 1 ? `scale(${scale})` : undefined, transformOrigin: "bottom left" }}
+      >
+      <div
+        className="flex flex-col items-center gap-5 rounded-full border-[3px] px-3 py-5"
         style={{
           background: theme.panel,
           borderColor: theme.panelBorder,
           boxShadow: "inset 0 2px 4px rgba(255,255,255,0.18), inset 0 -4px 8px rgba(0,0,0,0.45), 0 8px 24px rgba(0,0,0,0.6)",
           transformOrigin: "bottom center",
           animation: "gameMenuIn 220ms cubic-bezier(0.34, 1.56, 0.64, 1)",
-          ...style,
         }}
         role="menu"
       >
@@ -152,11 +173,13 @@ export function GameMenu({ theme, onInfo, onClose, style, hideHome = false }: Ga
           </Link>
         )}
 
-        <button type="button" onClick={() => setSoundOpen(true)} aria-label="Sound settings" role="menuitem">
-          <MenuFace theme={theme} face={theme.faces.sound} dimmed={muted}>
-            {muted ? <VolumeX size={34} strokeWidth={2.6} /> : <Volume2 size={34} strokeWidth={2.6} />}
-          </MenuFace>
-        </button>
+        {!hideSound && (
+          <button type="button" onClick={() => setSoundOpen(true)} aria-label="Sound settings" role="menuitem">
+            <MenuFace theme={theme} face={theme.faces.sound} dimmed={muted}>
+              {muted ? <VolumeX size={34} strokeWidth={2.6} /> : <Volume2 size={34} strokeWidth={2.6} />}
+            </MenuFace>
+          </button>
+        )}
 
         <button
           type="button"
@@ -171,6 +194,7 @@ export function GameMenu({ theme, onInfo, onClose, style, hideHome = false }: Ga
             <Info size={34} strokeWidth={2.6} />
           </MenuFace>
         </button>
+      </div>
       </div>
     </>
   );

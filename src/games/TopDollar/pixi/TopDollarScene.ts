@@ -65,6 +65,10 @@ const BET_GHOST_PATTERN = "00000.00";
 const WIN_GHOST_PATTERN = "00000.00";
 
 const READOUT_FONT_SIZE = 70;
+/** The WIN box's gold glow while a bonus win is paid in (see setWinGlow): one full fade out and
+ * back takes this long, and it never fades below this strength. */
+const WIN_GLOW_PULSE_MS = 700;
+const WIN_GLOW_MIN_ALPHA = 0.15;
 const GHOST_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: READOUT_FONT_SIZE, fill: 0x3f3f46 });
 const BET_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: READOUT_FONT_SIZE, fill: 0xf4f4f5 });
 const WIN_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: READOUT_FONT_SIZE, fill: 0xef4444 });
@@ -197,6 +201,8 @@ export class TopDollarScene {
   private activeWobbleCancels: Map<number, () => void> = new Map();
   private betValueText!: Text;
   private winValueText!: Text;
+  private winGlow!: Graphics;
+  private winGlowRafId: number | null = null;
   /** Holds the camera, shifted by -view.left/-view.top so design coordinates land in the
    * cropped canvas (see setView). */
   private root: Container;
@@ -311,6 +317,22 @@ export class TopDollarScene {
     winPlate.fill({ color: 0x000000, alpha: 0.85 });
     parent.addChild(winPlate);
 
+    // Gold glow around the WIN plate, hidden until a bonus win is paid in (see setWinGlow):
+    // soft rings fading outward, then a crisp border.
+    const plateX = boxLeft + boxWidth * 0.51;
+    const plateY = centerY - plateHeight / 2;
+    const plateW = boxWidth * 0.48;
+    this.winGlow = new Graphics();
+    for (let ring = 3; ring >= 1; ring--) {
+      const out = ring * 5;
+      this.winGlow.roundRect(plateX - out, plateY - out, plateW + out * 2, plateHeight + out * 2, 8 + out);
+      this.winGlow.stroke({ color: 0xffb300, width: 6, alpha: 0.55 / ring });
+    }
+    this.winGlow.roundRect(plateX, plateY, plateW, plateHeight, 8);
+    this.winGlow.stroke({ color: 0xffe27a, width: 5 });
+    this.winGlow.alpha = 0;
+    parent.addChild(this.winGlow);
+
     const betLabel = new Text({ text: "BET", style: READOUT_LABEL_STYLE });
     betLabel.anchor.set(0, 0.5);
     betLabel.x = boxLeft + boxWidth * 0.06;
@@ -355,6 +377,23 @@ export class TopDollarScene {
   updateReadouts(betAmount: number, winAmount: number): void {
     this.betValueText.text = betAmount.toFixed(2);
     this.winValueText.text = winAmount.toFixed(2);
+  }
+
+  /** The gold glow around the WIN readout, pulsing — on while a bonus win is being paid in. */
+  setWinGlow(on: boolean): void {
+    if (this.winGlowRafId !== null) cancelAnimationFrame(this.winGlowRafId);
+    this.winGlowRafId = null;
+    this.winGlow.alpha = 0;
+    if (!on) return;
+
+    const start = performance.now();
+    const animate = (now: number) => {
+      // Starts dim, so the glow swells in rather than popping on.
+      const wave = 0.5 - 0.5 * Math.cos(((now - start) / WIN_GLOW_PULSE_MS) * Math.PI * 2);
+      this.winGlow.alpha = WIN_GLOW_MIN_ALPHA + (1 - WIN_GLOW_MIN_ALPHA) * wave;
+      this.winGlowRafId = requestAnimationFrame(animate);
+    };
+    this.winGlowRafId = requestAnimationFrame(animate);
   }
 
   /** Builds the 10 note-bundle props on the bonus board — a real notes.png stack of bills per
@@ -737,6 +776,7 @@ export class TopDollarScene {
   }
 
   destroy(): void {
+    if (this.winGlowRafId !== null) cancelAnimationFrame(this.winGlowRafId);
     this.scrollFrameCancel?.();
     this.stopAllWobbles();
     this.pendingSelectionTimeouts.forEach((id) => window.clearTimeout(id));

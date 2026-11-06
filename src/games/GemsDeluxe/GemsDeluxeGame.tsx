@@ -35,6 +35,34 @@ const BG_MUSIC_TRIM_END_SECONDS = 270;
 
 const DEFAULT_BET_LEVELS = [0.25, 0.5, 0.75, 1, 2, 3, 4, 5];
 
+const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+/** How long a bonus win shows in the WIN readout before it starts counting into Credit. */
+const WIN_HOLD_MS = 800;
+/** The gap between coin ticks while Credit counts up. */
+const COUNT_TICK_MS = 90;
+
+/** More ticks (so a longer count) for bigger bonus wins — `winX` is the win as an x of the bet. */
+function countTicksForWin(winX: number): number {
+  if (winX >= 100) return 32;
+  if (winX >= 20) return 20;
+  return 12;
+}
+
+/** Calls `onValue` every frame with a value easing from `from` to exactly `to`. */
+function countUp(from: number, to: number, ms: number, onValue: (value: number) => void): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(Math.max((now - start) / ms, 0), 1);
+      onValue(from + (to - from) * (1 - (1 - t) ** 3));
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 const PAYOUT_LABELS: Record<PayoutRow["key"], string> = {
   SEVEN: "3× 7",
   TRIPLE_BAR: "3× Triple Bar",
@@ -159,6 +187,11 @@ export function GemsDeluxeGame() {
   // see playIntroScroll) finishes — gates the HTML control bar the same way bonusViewActive
   // does, so the player can't spin while the intro is still mid-scroll.
   const [introDone, setIntroDone] = useState(false);
+  // What the Credit readout shows while a bonus win is paid in (null = the real balance). The real
+  // balance is credited at once, so leaving mid-animation can't lose the win. SPIN and the bet
+  // controls stay off while this is set.
+  const [creditDisplay, setCreditDisplay] = useState<number | null>(null);
+  const payingOut = creditDisplay !== null;
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -297,7 +330,7 @@ export function GemsDeluxeGame() {
   }, []);
 
   const runSpin = useCallback(async () => {
-    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone) return;
+    if (!sceneRef.current || spinning || spinLockRef.current || bonus || !introDone || payingOut) return;
     if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       return;
@@ -380,7 +413,7 @@ export function GemsDeluxeGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [betAmount, spinning, bonus, introDone, user, setBalance]);
+  }, [betAmount, spinning, bonus, introDone, payingOut, user, setBalance]);
 
   const handleTakeIt = useCallback(async () => {
     if (!bonus || bonusBusy) return;
@@ -392,9 +425,10 @@ export function GemsDeluxeGame() {
       // Spin/drop the revealed amount down toward the credit meter before actually crediting it.
       sound.playSweepDown();
       await sceneRef.current?.playTakeItPayout();
-      const res = await bonusResolveRequest(bonus.bonusId, user?.balance ?? 0);
+      const creditBefore = balanceRef.current;
+      const res = await bonusResolveRequest(bonus.bonusId, creditBefore);
       setBalance(res.balance);
-      setWinAmount(res.winAmount);
+      setCreditDisplay(creditBefore);
       // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
       // stake was already logged at trigger time, this logs the credited offer, bet 0.
       logSpinResult({
@@ -409,12 +443,24 @@ export function GemsDeluxeGame() {
       setBonus(null);
       await sceneRef.current?.scrollToBase();
       setBonusViewActive(false);
+
+      // Back on the base screen: the win shows in WIN with its box glowing, then counts into Credit.
+      setWinAmount(res.winAmount);
+      sound.playWinChime();
+      sceneRef.current?.setWinGlow(true);
+      await delay(WIN_HOLD_MS);
+      const tickCount = countTicksForWin(res.winAmount / betAmount);
+      for (let i = 0; i < tickCount; i++) window.setTimeout(() => sound.playCoinTick(i), i * COUNT_TICK_MS);
+      await countUp(creditBefore, res.balance, (tickCount - 1) * COUNT_TICK_MS, setCreditDisplay);
+      sound.playCoinDing();
+      sceneRef.current?.setWinGlow(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not resolve bonus");
     } finally {
+      setCreditDisplay(null);
       setBonusBusy(false);
     }
-  }, [bonus, bonusBusy, setBalance]);
+  }, [bonus, bonusBusy, betAmount, setBalance]);
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
@@ -502,21 +548,21 @@ export function GemsDeluxeGame() {
                   </CtrlButton>
                 </div>
 
-                <CreditScreen balance={user?.balance ?? 0} />
+                <CreditScreen balance={creditDisplay ?? user?.balance ?? 0} />
 
-                <BetControl betLevels={betLevels} betIndex={betIndex} disabled={spinning} onChange={setBetIndex} />
+                <BetControl betLevels={betLevels} betIndex={betIndex} disabled={spinning || payingOut} onChange={setBetIndex} />
 
                 <CtrlButton
                   onClick={() => setBetIndex(betLevels.length - 1)}
                   active={betIndex === betLevels.length - 1}
-                  disabled={spinning}
+                  disabled={spinning || payingOut}
                   ariaLabel="Maximum bet"
                   className="h-24 w-[116px] rounded-lg"
                 >
                   <span className="text-4xl font-black">MAX</span>
                 </CtrlButton>
 
-                <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone} spinning={spinning} />
+                <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone || payingOut} spinning={spinning} />
               </div>
             </div>
           )}

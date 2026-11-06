@@ -1073,6 +1073,25 @@ export function playSweepDown(): void {
 }
 
 /** Small/regular win chime (no celebration tier). */
+/** One coin landing in the balance: a short metallic tick that climbs in pitch with `index`, so a
+ * run of coins builds up. */
+export function playCoinTick(index: number): void {
+  if (effectsSilent()) return;
+  const t = getContext().currentTime;
+  const pitch = 1 + Math.min(index, 30) * 0.025;
+  tone(1500 * pitch, t, 0.07, "triangle", 0.13);
+  tone(2600 * pitch, t, 0.04, "sine", 0.07);
+}
+
+/** The bright "ding" when the last coin is in and the balance stops counting. */
+export function playCoinDing(): void {
+  if (effectsSilent()) return;
+  const t = getContext().currentTime;
+  tone(1568, t, 0.7, "sine", 0.22);
+  tone(2093, t + 0.03, 0.7, "sine", 0.16);
+  tone(3136, t + 0.03, 0.45, "sine", 0.07);
+}
+
 export function playWinChime(): void {
   playSequence([523, 659, 784], 0.09, 0.25, "triangle", 0.25);
 }
