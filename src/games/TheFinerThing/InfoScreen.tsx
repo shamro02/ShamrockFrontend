@@ -1,6 +1,6 @@
 import { useState, CSSProperties, ReactNode } from "react";
 import { GameInfoPopup, InfoTheme } from "../shared/GameInfoPopup";
-import { getTheFinerThingRtpConfig, TheFinerThingSymbol } from "./api";
+import { getTheFinerThingRtpConfig, TheFinerThingSymbol, FREE_SPIN_ROUND_MIN_WIN_X } from "./api";
 
 /** Rules / info popup opened by the cabinet's HELP button — the shared stepped GameInfoPopup in
  * this cabinet's purple + gold luxury look. It covers the real viewport (not the scaled card), so
@@ -161,8 +161,14 @@ export function InfoScreen({
                 ).map(([n, mult]) => (
                   <div key={n} className="flex-1 rounded-xl border border-amber-300/30 bg-black/30 px-3 py-1 text-center">
                     <div className="text-[12px] sm:text-[11px] font-bold text-amber-200">{n} Coins</div>
-                    <div className="text-[12px] sm:text-[14px] font-black tabular-nums text-lime-300">{fmt(mult * bet)}</div>
-                    <div className="text-[12px] text-white/50">{fmtMult(mult)} bet</div>
+                    {mult > 0 ? (
+                      <>
+                        <div className="text-[12px] sm:text-[14px] font-black tabular-nums text-lime-300">{fmt(mult * bet)}</div>
+                        <div className="text-[12px] text-white/50">{fmtMult(mult)} bet</div>
+                      </>
+                    ) : (
+                      <div className="text-[12px] sm:text-[14px] font-black text-lime-300">Free Games</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -216,7 +222,7 @@ export function InfoScreen({
             </li>
             <li>Coins during free games still pay their scatter prize, but free games cannot be retriggered.</li>
             <li>
-              Tap the screen or PLAY to start the free games. Every round pays at least <b className="text-lime-300">1×</b> your bet in total,
+              Tap the screen or PLAY to start the free games. Every round pays at least <b className="text-lime-300">{FREE_SPIN_ROUND_MIN_WIN_X}×</b> your bet in total,
               and the total is added to your balance when you tap its result away.
             </li>
             <li>Bet changes and AUTO PLAY are locked until the round ends; AUTO PLAY switches off when it does.</li>

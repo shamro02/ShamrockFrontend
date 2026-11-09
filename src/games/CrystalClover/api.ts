@@ -28,7 +28,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type CrystalCloverSymbol = "SEVEN_CLOVER" | "TRIPLE_BAR" | "DOUBLE_BAR" | "BAR" | "WILD" | "MULTIPLIER_2X";
@@ -147,7 +147,7 @@ export interface CrystalCloverRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crystalclover-rtp-config";
-export const DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT = 90.0;
+export const DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Default per-pattern odds and x values: a ~72.4% loss rate and a real spread of whole-number
  * pays (1x up to 50x) at 90% RTP. The pays are already whole, so the house rules (shared/rtpRules)

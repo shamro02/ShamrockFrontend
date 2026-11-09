@@ -97,7 +97,7 @@ const REVEAL_TEXT_STYLE = new TextStyle({
   align: "center",
 });
 
-/** "PICK A GEM!" — sits in the board's own empty strip below the grid, pulsing while the player
+/** The pick prompt ("CHOOSE YOUR FIRST GEM!" ...) — sits in the board's own empty strip below the grid, pulsing while the player
  * hasn't tapped one yet (see startGemIdle/stopGemIdle). The idle bob alone was too subtle a cue
  * on its own (confirmed with user), so this pairs with a spoken prompt (see GemsDeluxeGame's
  * runSpin) to make "you need to pick one" obvious both visually and audibly. */
@@ -110,6 +110,15 @@ const PICK_PROMPT_TEXT_STYLE = new TextStyle({
   align: "center",
 });
 const PICK_PROMPT_Y_FRAC = 0.865;
+/** The prompt never gets wider than this share of the canvas (longer lines shrink to fit). */
+const PICK_PROMPT_MAX_WIDTH_FRAC = 0.86;
+
+/** One prompt per pick, in order — the bonus round is 3 gem picks whose amounts add up. */
+export const GEM_PICK_PROMPTS = ["CHOOSE YOUR FIRST GEM!", "CHOOSE YOUR SECOND GEM!", "CHOOSE YOUR LAST GEM!"] as const;
+
+/** Each picked gem's amount — smaller than a single big reveal so 3 can sit side by side on the
+ * grid; shrunk further to fit its cell when the amount is long (see revealAmountOnGem). */
+const GEM_AMOUNT_FONT_SIZE = 100;
 
 export class GemsDeluxeScene {
   private reels: Reel[] = [];
@@ -124,12 +133,14 @@ export class GemsDeluxeScene {
   /** Idle "tap me" bob loop over all 8 gems — runs while waiting for a pick, stopped the instant
    * one is tapped (see startGemIdle/stopGemIdle). */
   private gemIdleCancel: (() => void) | null = null;
-  /** "PICK A GEM!" prompt, alpha 0 at rest — pulsed visible by startGemIdle, hidden by
+  /** Pick prompt line, alpha 0 at rest — pulsed visible by startGemIdle, hidden by
    * stopGemIdle (see PICK_PROMPT_TEXT_STYLE). */
   private pickPromptText!: Text;
-  /** The offer amount text popped out of whichever gem the player picked — stays on screen
-   * (see playGemPick) until playTakeItPayout animates it away. */
-  private revealedAmountText: Text | null = null;
+  /** The amounts popped out of the gems the player picked — stay on screen until
+   * playTakeItPayout animates them away. */
+  private revealedAmountTexts: Text[] = [];
+  /** Width of one grid cell — a revealed amount is kept inside it. */
+  private gemCellWidth = 0;
   private scrollFrameCancel: (() => void) | null = null;
   /** Cancel functions for in-flight rAF tweens (shake/blast/reveal/payout) — see animateTween.
    * Let's destroy() cut them short if the component unmounts mid-animation. */
@@ -187,7 +198,7 @@ export class GemsDeluxeScene {
 
     this.buildGemGrid(topScreen, gemTexture);
 
-    this.pickPromptText = new Text({ text: "PICK A GEM!", style: PICK_PROMPT_TEXT_STYLE });
+    this.pickPromptText = new Text({ text: GEM_PICK_PROMPTS[0], style: PICK_PROMPT_TEXT_STYLE });
     this.pickPromptText.anchor.set(0.5);
     this.pickPromptText.x = CANVAS_WIDTH / 2;
     this.pickPromptText.y = PICK_PROMPT_Y_FRAC * CANVAS_HEIGHT;
@@ -330,6 +341,7 @@ export class GemsDeluxeScene {
     const gridHeight = (GEM_GRID_BOTTOM_FRAC - GEM_GRID_TOP_FRAC) * CANVAS_HEIGHT;
     const cellWidth = gridWidth / GEM_COLS;
     const cellHeight = gridHeight / GEM_ROWS;
+    this.gemCellWidth = cellWidth;
     const gemSize = Math.min(cellWidth, cellHeight) * GEM_FILL_FRAC;
 
     for (let row = 0; row < GEM_ROWS; row++) {
@@ -389,25 +401,26 @@ export class GemsDeluxeScene {
     });
   }
 
-  /** Gentle "tap me" bob over all 8 gems, running while the player hasn't picked one yet — see
-   * showGemPicker. Stopped the instant a gem is tapped. */
-  private startGemIdle(): void {
+  /** Gentle "tap me" bob over the gems still in play (`indices`), running while the player hasn't
+   * picked yet — see showGemPicker. Stopped the instant a gem is tapped. */
+  private startGemIdle(indices: number[]): void {
     this.stopGemIdle();
     const start = performance.now();
     let rafId = 0;
     const tick = (now: number) => {
       const t = (now - start) / 1000;
-      this.gemContainers.forEach((container, i) => {
-        container.scale.set(1 + Math.sin(t * 5.0 + i * 0.6) * 0.045);
-      });
-      // "PICK A GEM!" pulses alpha between 0.5 and 1 the whole time the grid is waiting for a
-      // tap — paired with a spoken prompt (see GemsDeluxeGame's runSpin) since the gem bob alone
+      for (const i of indices) this.gemContainers[i].scale.set(1 + Math.sin(t * 5.0 + i * 0.6) * 0.045);
+      // The prompt pulses alpha between 0.5 and 1 the whole time the grid is waiting for a tap —
+      // paired with the spoken prompt (see GemsDeluxeGame's runSpin) since the gem bob alone
       // wasn't an obvious enough cue on its own (confirmed with user).
       this.pickPromptText.alpha = 0.75 + Math.sin(t * 3.2) * 0.25;
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
-    this.gemIdleCancel = () => cancelAnimationFrame(rafId);
+    this.gemIdleCancel = () => {
+      cancelAnimationFrame(rafId);
+      for (const i of indices) this.gemContainers[i].scale.set(1);
+    };
   }
 
   private stopGemIdle(): void {
@@ -416,31 +429,38 @@ export class GemsDeluxeScene {
     this.pickPromptText.alpha = 0;
   }
 
-  /** Resolves with the index of whichever gem the player taps first — every gem is listening,
-   * and the rest stop listening the moment one wins the race. */
-  private waitForGemPick(): Promise<number> {
+  /** Resolves with whichever of the gems in `indices` the player taps first — they're all
+   * listening, and the rest stop listening the moment one wins the race. */
+  private waitForGemPick(indices: number[]): Promise<number> {
     return new Promise((resolve) => {
       const offs: Array<() => void> = [];
-      this.gemContainers.forEach((container, i) => {
+      for (const i of indices) {
+        const container = this.gemContainers[i];
         const onTap = () => {
           offs.forEach((off) => off());
           resolve(i);
         };
         container.on("pointertap", onTap);
         offs.push(() => container.off("pointertap", onTap));
-      });
+      }
     });
   }
 
+  /** Shows `text` as the prompt line, shrunk to fit the board if it's too long. */
+  private setPrompt(text: string): void {
+    this.pickPromptText.text = text;
+    this.pickPromptText.scale.set(1);
+    const maxWidth = CANVAS_WIDTH * PICK_PROMPT_MAX_WIDTH_FRAC;
+    if (this.pickPromptText.width > maxWidth) this.pickPromptText.scale.set(maxWidth / this.pickPromptText.width);
+  }
+
   /** Puts the whole grid back to its pre-pick state: every gem interactive, full opacity/scale,
-   * no revealed amount text left over from a previous bonus round. Call at the start of every
-   * fresh bonus round (there's no "Try Again" — one bonus round is exactly one pick). */
+   * no revealed amounts left over from a previous bonus round. Call at the start of every fresh
+   * bonus round. */
   private resetGemGrid(): void {
     this.stopGemIdle();
-    if (this.revealedAmountText) {
-      this.revealedAmountText.destroy();
-      this.revealedAmountText = null;
-    }
+    this.revealedAmountTexts.forEach((text) => text.destroy());
+    this.revealedAmountTexts = [];
     this.gemContainers.forEach((container, i) => {
       container.alpha = 1;
       container.scale.set(1);
@@ -517,54 +537,79 @@ export class GemsDeluxeScene {
     text.alpha = 1;
   }
 
-  /** Shows the 8-gem grid and waits for the player to tap one, then plays that gem's reveal:
-   * shake → blast → the offer amount pops out and stays on screen (see playTakeItPayout for how
-   * it eventually leaves). Optional hooks let the caller (GemsDeluxeGame) fire sound/voice at
-   * the exact right animation beat without this class reaching into the sound module itself.
-   * Call once per bonus round, right after the bonus board has scrolled into view — there's no
-   * "Try Again" here, one round is exactly one pick. */
-  async showGemPicker(
-    offerAmount: number,
-    hooks?: { onShake?: () => void; onBlast?: () => void; onReveal?: (amount: number) => void }
-  ): Promise<void> {
-    this.resetGemGrid();
-    this.startGemIdle();
-
-    const index = await this.waitForGemPick();
-    this.stopGemIdle();
-
-    this.gemContainers.forEach((container, i) => {
-      container.eventMode = "none";
-      container.cursor = "default";
-      if (i !== index) {
-        container.alpha = 0.28;
-        container.scale.set(0.92);
-      }
-    });
-
-    const picked = this.gemContainers[index];
-    const glow = this.gemGlows[index];
-
-    hooks?.onShake?.();
-    await this.playShake(picked);
-
-    hooks?.onBlast?.();
-    glow.alpha = 1;
-    await this.playBlast(picked);
-
+  /** Pops `amount` out over the picked gem `container`, sized to stay inside its grid cell. */
+  private async revealAmountOnGem(container: Container, amount: number): Promise<void> {
     // Whole amounts drop the cents ("$25"), others keep them ("$1.25").
-    const amountLabel = Number.isInteger(offerAmount) ? offerAmount : offerAmount.toFixed(2);
-    const text = new Text({ text: `$${amountLabel}`, style: REVEAL_TEXT_STYLE });
+    const label = Number.isInteger(amount) ? amount : amount.toFixed(2);
+    const text = new Text({ text: `$${label}`, style: REVEAL_TEXT_STYLE.clone() });
+    text.style.fontSize = GEM_AMOUNT_FONT_SIZE;
+    text.style.stroke = { color: 0x14532d, width: 10 };
+    const maxWidth = this.gemCellWidth * 0.96;
+    if (text.width > maxWidth) text.style.fontSize = Math.floor((GEM_AMOUNT_FONT_SIZE * maxWidth) / text.width);
     text.anchor.set(0.5);
-    text.x = picked.x;
-    text.y = picked.y;
+    text.x = container.x;
+    text.y = container.y;
     text.scale.set(0.001);
     text.alpha = 0;
-    picked.parent?.addChild(text);
-    this.revealedAmountText = text;
-
-    hooks?.onReveal?.(offerAmount);
+    container.parent?.addChild(text);
+    this.revealedAmountTexts.push(text);
     await this.popInAmountText(text);
+  }
+
+  /**
+   * The bonus round: the player picks one gem per entry of `amounts` (3 — see GEM_PICK_PROMPTS),
+   * each under its own prompt ("CHOOSE YOUR FIRST GEM!" ...). Each picked gem shakes, cracks open
+   * and shows its amount, which stays on screen; once every pick is made the other gems dim (the
+   * total shows on GemsDeluxeGame's TAKE IT button). Optional hooks let the caller (GemsDeluxeGame) fire
+   * sound/voice at the exact right beat without this class reaching into the sound module.
+   */
+  async showGemPicker(
+    amounts: number[],
+    hooks?: {
+      onPrompt?: (pickIndex: number) => void;
+      onShake?: () => void;
+      onBlast?: () => void;
+      onReveal?: (amount: number, pickIndex: number) => void;
+      onComplete?: (total: number) => void;
+    }
+  ): Promise<void> {
+    this.resetGemGrid();
+    const remaining = this.gemContainers.map((_, i) => i);
+
+    for (let pick = 0; pick < amounts.length; pick++) {
+      this.setPrompt(GEM_PICK_PROMPTS[Math.min(pick, GEM_PICK_PROMPTS.length - 1)]);
+      hooks?.onPrompt?.(pick);
+      this.startGemIdle(remaining);
+      const index = await this.waitForGemPick(remaining);
+      this.stopGemIdle();
+      remaining.splice(remaining.indexOf(index), 1);
+
+      const picked = this.gemContainers[index];
+      picked.eventMode = "none";
+      picked.cursor = "default";
+
+      hooks?.onShake?.();
+      await this.playShake(picked);
+
+      hooks?.onBlast?.();
+      this.gemGlows[index].alpha = 1;
+      await this.playBlast(picked);
+
+      hooks?.onReveal?.(amounts[pick], pick);
+      await this.revealAmountOnGem(picked, amounts[pick]);
+    }
+
+    // Every pick made: the rest of the board dims. The prompt line stays hidden — its strip is
+    // where GemsDeluxeGame's TAKE IT button sits, and that button shows the total.
+    for (const i of remaining) {
+      const container = this.gemContainers[i];
+      container.eventMode = "none";
+      container.cursor = "default";
+      container.alpha = 0.28;
+      container.scale.set(0.92);
+    }
+    const total = Math.round(amounts.reduce((sum, a) => sum + a, 0) * 100) / 100;
+    hooks?.onComplete?.(total);
   }
 
   /** Plays the "Take It" payout flourish on the amount revealed by showGemPicker: a couple of
@@ -572,18 +617,23 @@ export class GemsDeluxeScene {
    * the credit meter. Call right when the player presses TAKE IT, before resolving the bonus
    * with the server / scrolling back to the base screen. No-op if nothing has been revealed. */
   async playTakeItPayout(hooks?: { onStart?: () => void }): Promise<void> {
-    const text = this.revealedAmountText;
-    if (!text) return;
+    const texts = this.revealedAmountTexts;
+    if (texts.length === 0) return;
     hooks?.onStart?.();
-    const startY = text.y;
+    const startYs = texts.map((text) => text.y);
+    const promptAlpha = this.pickPromptText.alpha;
     await this.animateTween(750, (t) => {
-      text.rotation = t * Math.PI * 4;
-      text.y = startY + t * t * 260;
-      text.alpha = 1 - Math.max(0, t - 0.5) * 2;
-      text.scale.set(1 - t * 0.4);
+      texts.forEach((text, i) => {
+        text.rotation = t * Math.PI * 4;
+        text.y = startYs[i] + t * t * 260;
+        text.alpha = 1 - Math.max(0, t - 0.5) * 2;
+        text.scale.set(1 - t * 0.4);
+      });
+      this.pickPromptText.alpha = promptAlpha * (1 - t);
     });
-    text.destroy();
-    this.revealedAmountText = null;
+    texts.forEach((text) => text.destroy());
+    this.revealedAmountTexts = [];
+    this.pickPromptText.alpha = 0;
   }
 
   static async create(app: Application): Promise<GemsDeluxeScene> {

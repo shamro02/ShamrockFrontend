@@ -3,14 +3,23 @@
  *
  * - Every pay is a WHOLE-NUMBER multiple of the player's total bet — what the info screen shows is
  *   exactly what's paid. Pays under 1x round up to 1x; 0 (switched off) stays 0.
- * - The target RTP is at most MAX_TARGET_RTP_PERCENT (games set lower keep theirs).
+ * - The target RTP sits in the MIN_TARGET_RTP_PERCENT..MAX_TARGET_RTP_PERCENT band (85-87%, agreed
+ *   2026-11-09; every slot game defaults to DEFAULT_SLOT_TARGET_RTP_PERCENT). A config saved above
+ *   the band (the old 90% rules) moves to the default; one below it is raised to the minimum.
  * - RTP is matched by changing frequencies/weights, never by scaling the pays.
  *
  * Each game's config loader runs its saved (or default) config through these, and its admin page
- * only accepts whole-number pays and targets up to the cap.
+ * only accepts whole-number pays and targets inside the band.
  */
 
-export const MAX_TARGET_RTP_PERCENT = 90;
+export const MIN_TARGET_RTP_PERCENT = 85;
+export const MAX_TARGET_RTP_PERCENT = 87;
+export const DEFAULT_SLOT_TARGET_RTP_PERCENT = 85;
+
+/** True when a target is inside the allowed band. */
+export function isTargetRtpInBand(target: number): boolean {
+  return Number.isFinite(target) && target >= MIN_TARGET_RTP_PERCENT - 1e-9 && target <= MAX_TARGET_RTP_PERCENT + 1e-9;
+}
 
 /** A pay as a whole-number x of the bet: under 1 → 1, otherwise nearest; 0/null/invalid kept. */
 export function wholeX(x: number): number;
@@ -27,9 +36,10 @@ export function wholeXInUnits(units: number, unitsPerBet: number): number {
   return wholeX(units / unitsPerBet) * unitsPerBet;
 }
 
+/** Puts a target inside the band: above it (or invalid) → the default, below it → the minimum. */
 export function capTargetRtp(target: number): number {
-  if (!Number.isFinite(target) || target <= 0) return MAX_TARGET_RTP_PERCENT;
-  return Math.min(target, MAX_TARGET_RTP_PERCENT);
+  if (!Number.isFinite(target) || target <= 0 || target > MAX_TARGET_RTP_PERCENT + 1e-9) return DEFAULT_SLOT_TARGET_RTP_PERCENT;
+  return Math.max(target, MIN_TARGET_RTP_PERCENT);
 }
 
 /** Repeatedly applies a frequency-only `rescale` until `rtpOf` lands on `target` (within

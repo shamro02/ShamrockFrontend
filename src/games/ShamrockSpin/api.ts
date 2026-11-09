@@ -25,7 +25,8 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
+import { BONUS_ROUND_MIN_HIGH_X, BONUS_ROUND_MIN_LOW_X, distinctPays, expectedTopUpAtRoundEndX, planBonusRound } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type SlotSymbol =
@@ -159,7 +160,7 @@ export interface ShamrockRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-shamrockspin-rtp-config";
-export const DEFAULT_SHAMROCK_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_SHAMROCK_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Default per-symbol odds and x values — used exactly as written (no rescaling). Frequencies
  * sum to 100%. The Free Spin trigger frequency is solved so the default lands at 90% RTP, given
@@ -181,21 +182,13 @@ const BASE_OUTCOMES: ShamrockOutcomeRow[] = [
 ];
 
 const DEFAULT_FREE_SPINS_GRANTED = 3;
-/** Every free-spin round pays at least this x of its bet in total — fixed, not admin-editable. */
-export const FREE_SPIN_MIN_WIN_MULTIPLIER = 1;
+/** Every free-spin round's own spins pay at least a random 2x-8x of its bet in total (see
+ * shared/bonusRoundMinimum.ts) — fixed, not admin-editable. */
+export const FREE_SPIN_MIN_WIN_MULTIPLIER = BONUS_ROUND_MIN_LOW_X;
 
-/** The round minimum (kept as a function of the config so callers needn't change if it ever is). */
+/** The lowest a round's minimum can be, in x of the bet (for the info screen). */
 export function getFreeSpinMinWin(_config?: ShamrockRtpConfig): number {
   return FREE_SPIN_MIN_WIN_MULTIPLIER;
-}
-
-/** How many x of the bet the round is still short of its minimum (0 = already met). When the last
- * free spin is reached with a shortfall, that spin lands a real winning line big enough to cover it
- * (see `guaranteedRuleFor`) — there is never a hidden top-up. */
-export function getFreeSpinShortfallX(betAmount: number, roundWinnings: number): number {
-  if (betAmount <= 0) return 0;
-  const shortfall = FREE_SPIN_MIN_WIN_MULTIPLIER - roundWinnings / betAmount;
-  return shortfall > 1e-9 ? shortfall : 0;
 }
 
 export function getShamrockDefaultConfig(): ShamrockRtpConfig {
@@ -378,22 +371,101 @@ function rulePayX(outcomes: ShamrockOutcomeRow[], ruleId: WinRuleId, freeSpin: b
   return (freeSpin ? row?.freeSpinPayoutMultiplier ?? row?.payoutMultiplier : row?.payoutMultiplier) ?? 0;
 }
 
-/** The line a short free-spin round's last spin is forced to land: the lowest-paying rule whose
- * free-spin x value covers `shortfallX` — or, if none does, the highest-paying one. */
-export function guaranteedRuleFor(outcomes: ShamrockOutcomeRow[], shortfallX: number): WinRuleId {
-  const byPay = WIN_RULE_IDS.map((id) => ({ id, pay: rulePayX(outcomes, id, true) }))
-    .filter((r) => r.pay > 0)
-    .sort((a, b) => a.pay - b.pay);
-  if (byPay.length === 0) return "ONE_WILD";
-  return (byPay.find((r) => r.pay >= shortfallX - 1e-9) ?? byPay[byPay.length - 1]).id;
+/** One free spin's outcomes as the round planner sees them: what it pays (x of the bet), the free
+ * spins its payline Shamrocks award, and whether a top-up may replace it (only spins that award
+ * no free spins — see planFreeRound). Free spins roll the Free Spin trigger at half weight. */
+function freeSpinRoundOutcomes(
+  outcomes: ShamrockOutcomeRow[],
+  freeSpinsGranted: number
+): { pay: number; awards: number; replaceable: boolean; p: number }[] {
+  const result: { pay: number; awards: number; replaceable: boolean; p: number }[] = [];
+  const total = outcomes.reduce((sum, o) => sum + (o.key === "freeSpin" ? o.frequencyPercent * 0.5 : o.frequencyPercent), 0);
+  if (total <= 0) return result;
+  for (const o of outcomes) {
+    const p = (o.key === "freeSpin" ? o.frequencyPercent * 0.5 : o.frequencyPercent) / total;
+    if (p <= 0) continue;
+    if (o.key === "loss") {
+      result.push({ pay: 0, awards: 0, replaceable: true, p });
+    } else if (o.key === "freeSpin") {
+      for (const c of freeSpinTriggerCombos(freeSpinsGranted)) {
+        const awards = c.values.reduce((x, y) => x + y, 0);
+        result.push({ pay: rulePayX(outcomes, RULE_FOR_WILD_COUNT[c.values.length], true), awards, replaceable: awards === 0, p: p * c.weight });
+      }
+    } else {
+      const pay = rulePayX(outcomes, o.key, true);
+      const wilds = RULE_WILD_COUNT[o.key] ?? 0;
+      if (wilds === 0) result.push({ pay, awards: 0, replaceable: true, p });
+      else for (const [k, pk] of wildSpinsDistribution(wilds)) result.push({ pay, awards: k, replaceable: k === 0, p: p * pk });
+    }
+  }
+  return result;
+}
+
+/**
+ * Exact expected top-up per paid spin (x of the bet): walks every round from its starting spins
+ * through every retrigger, under the MAX_TOTAL_FREE_SPINS cap, exactly as planFreeRound builds it
+ * — tracking only rounds still under the highest minimum (any round at or above it never needs a
+ * top-up) — and adds the expected top-up where each one ends.
+ */
+function expectedTopUpPerPaidSpin(
+  outcomes: ShamrockOutcomeRow[],
+  freeSpinsGranted: number,
+  startMass: Map<number, number>
+): number {
+  const spinOutcomes = freeSpinRoundOutcomes(outcomes, freeSpinsGranted);
+  const topUpPays = freeTopUpPays(outcomes);
+  const ceiling = BONUS_ROUND_MIN_HIGH_X;
+  type State = { total: number; losses: number; minWin: number; remaining: number; awarded: number; p: number };
+  let states = new Map<string, State>();
+  const add = (map: Map<string, State>, st: State) => {
+    const key = `${st.total}|${st.losses}|${st.minWin}|${st.remaining}|${st.awarded}`;
+    const cur = map.get(key);
+    if (cur) cur.p += st.p;
+    else map.set(key, { ...st });
+  };
+  for (const [k, p] of startMass) {
+    const start = Math.min(k, MAX_TOTAL_FREE_SPINS);
+    if (start > 0 && p > 0) add(states, { total: 0, losses: 0, minWin: Infinity, remaining: start, awarded: start, p });
+  }
+  const endCache = new Map<string, number>();
+  const endTopUp = (total: number, losses: number, minWin: number) => {
+    const key = `${total}|${losses}|${minWin}`;
+    if (!endCache.has(key)) endCache.set(key, expectedTopUpAtRoundEndX(topUpPays, total, losses, minWin));
+    return endCache.get(key)!;
+  };
+  let expected = 0;
+  for (let step = 0; step < 10 * MAX_TOTAL_FREE_SPINS && states.size > 0; step++) {
+    const next = new Map<string, State>();
+    for (const st of states.values()) {
+      for (const o of spinOutcomes) {
+        const total = st.total + o.pay;
+        if (total >= ceiling - 1e-9) continue;
+        const losses = Math.min(2, st.losses + (o.pay <= 0 && o.replaceable ? 1 : 0));
+        const minWin = o.replaceable && o.pay > 0 ? Math.min(st.minWin, o.pay) : st.minWin;
+        const added = Math.min(o.awards, Math.max(MAX_TOTAL_FREE_SPINS - st.awarded, 0));
+        const remaining = st.remaining - 1 + added;
+        const p = st.p * o.p;
+        if (remaining <= 0) expected += p * endTopUp(total, losses, minWin);
+        else add(next, { total, losses, minWin, remaining, awarded: st.awarded + added, p });
+      }
+    }
+    states = next;
+  }
+  return expected;
+}
+
+/** Pays a top-up spin can land: every winning line, built from the plain Shamrock Spin wild where
+ * a wild is needed so it never awards free spins (see buildGuaranteedGrid). */
+function freeTopUpPays(outcomes: ShamrockOutcomeRow[]): number[] {
+  return distinctPays(WIN_RULE_IDS.map((id) => rulePayX(outcomes, id, true)));
 }
 
 /** RTP of one base-game spin plus the free-spin round it may start (retriggers included — free
- * spins roll the Free Spin trigger at half weight, see `rollOutcome`). A round still under
- * `freeSpinMinWin` going into its last spin gets that spin forced to the cheapest real line that
- * covers it (see guaranteedRuleFor), which this models exactly, assuming every winning combo pays
- * at least the minimum. The 29-free-spin cap is ignored, so this slightly overestimates when retriggers are
- * frequent. */
+ * spins roll the Free Spin trigger at half weight, see `rollOutcome`). Each round is worth its
+ * spins plus every spin they retrigger (`perSpin`, a geometric series — the 29-free-spin cap is
+ * ignored there, so it slightly overestimates when retriggers are frequent), and — when a minimum
+ * is on (`freeSpinMinWin` > 0) — the exact expected top-up to the random 2x-8x minimum over the
+ * whole round as planFreeRound builds it (expectedTopUpPerPaidSpin). */
 function computeRtpFromOutcomes(outcomes: ShamrockOutcomeRow[], freeSpinsGranted: number, freeSpinMinWin: number): number {
   const base = expectedFreeSpinsPerSpin(outcomes, freeSpinsGranted, 1);
   const free = expectedFreeSpinsPerSpin(outcomes, freeSpinsGranted, 0.5);
@@ -403,8 +475,6 @@ function computeRtpFromOutcomes(outcomes: ShamrockOutcomeRow[], freeSpinsGranted
     o.key === "freeSpin"
       ? triggerLinePayout(outcomes, freeSpinsGranted, freeSpin)
       : ((freeSpin ? o.freeSpinPayoutMultiplier ?? o.payoutMultiplier : o.payoutMultiplier) ?? 0);
-  const spinsAwarded = (o: ShamrockOutcomeRow): number =>
-    o.key === "freeSpin" ? freeSpinsGranted : o.key === "loss" ? 0 : (RULE_WILD_COUNT[o.key] ?? 0) * AVG_FREE_SPINS_PER_WILD;
 
   let baseRtp = 0;
   let freeSpinRtp = 0;
@@ -415,40 +485,22 @@ function computeRtpFromOutcomes(outcomes: ShamrockOutcomeRow[], freeSpinsGranted
   // Value of one free spin plus every free spin it retriggers — geometric series.
   const perSpin = free.spins < 1 ? freeSpinRtp / (1 - free.spins) : Infinity;
 
-  // Value of a round with k spins left that hasn't won yet: a Loss keeps it un-won; any win
-  // settles it (every later spin is then worth `perSpin`); the last un-won spin is the guaranteed
-  // line (the cheapest one paying at least the minimum).
-  const pLoss = (outcomes.find((o) => o.key === "loss")?.frequencyPercent ?? 0) / free.total;
-  const guaranteedPay = rulePayX(outcomes, guaranteedRuleFor(outcomes, freeSpinMinWin), true);
-  const roundValue = (k: number): number => {
-    if (k <= 0) return 0;
-    if (freeSpinMinWin <= 0) return k * perSpin;
-    let value = guaranteedPay;
-    for (let n = 2; n <= k; n++) {
-      let wonValue = 0;
-      for (const o of outcomes) {
-        if (o.key === "loss") continue;
-        wonValue += (freeWeight(o) / free.total) * (linePay(o, true) + (n - 1 + spinsAwarded(o)) * perSpin);
-      }
-      value = pLoss * value + wonValue;
-    }
-    return value;
-  };
-
   // Rounds start from the Free Spin trigger or from a wild line win (one spin per wild's number).
-  // The round's total starts from that triggering spin's own win (ShamrockSpinGame's roundWinRef),
-  // so when it already pays the minimum the guarantee never fires and every spin is just `perSpin`.
-  const valueFrom = (o: ShamrockOutcomeRow, k: number) =>
-    linePay(o, false) >= freeSpinMinWin - 1e-9 ? k * perSpin : roundValue(k);
-  let roundsRtp = 0;
+  const startMass = new Map<number, number>();
+  const addStart = (k: number, p: number) => startMass.set(k, (startMass.get(k) ?? 0) + p);
   for (const o of outcomes) {
     const p = o.frequencyPercent / base.total;
-    if (o.key === "freeSpin") roundsRtp += p * valueFrom(o, freeSpinsGranted);
+    if (o.key === "freeSpin") {
+      for (const c of freeSpinTriggerCombos(freeSpinsGranted)) addStart(c.values.reduce((a, b) => a + b, 0), p * c.weight);
+    }
     const wilds = o.key === "loss" || o.key === "freeSpin" ? 0 : RULE_WILD_COUNT[o.key] ?? 0;
     if (wilds > 0) {
-      for (const [k, pk] of wildSpinsDistribution(wilds)) roundsRtp += p * pk * valueFrom(o, k);
+      for (const [k, pk] of wildSpinsDistribution(wilds)) if (k > 0) addStart(k, p * pk);
     }
   }
+  let roundsRtp = 0;
+  for (const [k, p] of startMass) roundsRtp += p * k * perSpin;
+  if (freeSpinMinWin > 0) roundsRtp += expectedTopUpPerPaidSpin(outcomes, freeSpinsGranted, startMass);
   return (baseRtp + roundsRtp) * 100;
 }
 
@@ -760,8 +812,8 @@ function rollOutcome(outcomes: ShamrockOutcomeRow[], isFreeSpinRound: boolean): 
   return pool[pool.length - 1];
 }
 
-/** The guaranteed free-spin win for `ruleId`, built only from the plain Shamrock Spin wild (which
- * awards no free spins) so the forced spin can't also retrigger. "1 Wild" pairs it with one Seven
+/** A top-up free-spin win for `ruleId`, built only from the plain Shamrock Spin wild (which
+ * awards no free spins) so a top-up spin can't also retrigger. "1 Wild" pairs it with one Seven
  * and one BAR so it can't substitute into more. */
 function buildGuaranteedGrid(ruleId: WinRuleId): [SlotSymbol, SlotSymbol, SlotSymbol][] {
   let line: SlotSymbol[];
@@ -773,41 +825,89 @@ function buildGuaranteedGrid(ruleId: WinRuleId): [SlotSymbol, SlotSymbol, SlotSy
   return line.map((s) => [randomRegularSymbol(), s, randomRegularSymbol()] as [SlotSymbol, SlotSymbol, SlotSymbol]);
 }
 
+/** The reel grid for a rolled outcome row. */
+function buildReelsFor(outcome: ShamrockOutcomeRow, config: ShamrockRtpConfig): [SlotSymbol, SlotSymbol, SlotSymbol][] {
+  if (outcome.key === "loss") return buildLossGrid();
+  if (outcome.key === "freeSpin") return buildFreeSpinGrid(config.freeSpinsGranted);
+  const lineSymbols = buildLineForRule(outcome.key);
+  return [
+    [randomRegularSymbol(), lineSymbols[0], randomRegularSymbol()],
+    [randomRegularSymbol(), lineSymbols[1], randomRegularSymbol()],
+    [randomRegularSymbol(), lineSymbols[2], randomRegularSymbol()],
+  ];
+}
+
+/** One planned free spin: its grid, what it pays (x of the bet) and the free spins it awards. */
+interface PlannedFreeSpin {
+  reels: [SlotSymbol, SlotSymbol, SlotSymbol][];
+  pay: number;
+  spinsAwarded: number;
+}
+
+function plannedSpin(reels: [SlotSymbol, SlotSymbol, SlotSymbol][], config: ShamrockRtpConfig): PlannedFreeSpin {
+  const ruleId = evaluateLine([reels[0][1], reels[1][1], reels[2][1]]);
+  return {
+    reels,
+    pay: ruleId !== null ? getRulePayout(config, ruleId, true) : 0,
+    spinsAwarded: evaluateFreeSpins(reels).totalFreeSpins,
+  };
+}
+
+/** Decides a whole free-spin round up front — its `count` starting spins plus every spin they
+ * retrigger, under the same MAX_TOTAL_FREE_SPINS cap ShamrockSpinGame applies — random minimum
+ * included: a short round turns one or two random blank spins into real lines (never a spin that
+ * awards free spins, so the round's length never changes). */
+function planFreeRound(config: ShamrockRtpConfig, count: number): PlannedFreeSpin[] {
+  const rolled: PlannedFreeSpin[] = [];
+  let awarded = Math.min(count, MAX_TOTAL_FREE_SPINS);
+  let queued = awarded;
+  while (queued > 0) {
+    const spin = plannedSpin(buildReelsFor(rollOutcome(config.outcomes, true), config), config);
+    rolled.push(spin);
+    queued -= 1;
+    const add = Math.min(spin.spinsAwarded, Math.max(MAX_TOTAL_FREE_SPINS - awarded, 0));
+    awarded += add;
+    queued += add;
+  }
+  const rules = WIN_RULE_IDS.map((id) => ({ id, pay: rulePayX(config.outcomes, id, true) })).filter((r) => r.pay > 0);
+  return planBonusRound(
+    rolled,
+    (s) => s.pay,
+    freeTopUpPays(config.outcomes),
+    (pay) => {
+      const matches = rules.filter((r) => r.pay === pay);
+      const rule = matches[Math.floor(Math.random() * matches.length)];
+      return plannedSpin(buildGuaranteedGrid(rule.id), config);
+    },
+    (s) => s.spinsAwarded === 0
+  );
+}
+
+/** The current round's planned spins, decided when it was triggered. */
+let freeRoundPlan: PlannedFreeSpin[] = [];
+
 /** Runs one local, outcome-first spin. The reel grid is generated and evaluated directly so that
- * visible Shamrock symbols on the payline always govern free spins awarded. `guaranteeShortfallX`
- * (free spins only — see getFreeSpinShortfallX) skips the roll and lands the cheapest real line
- * that covers it. */
+ * visible Shamrock symbols on the payline always govern free spins awarded. */
 export async function spinRequest(
   betAmount: number,
   freeSpin = false,
-  currentBalance = 0,
-  guaranteeShortfallX = 0
+  currentBalance = 0
 ): Promise<SpinResponse> {
   const config = getShamrockRtpConfig();
-  const outcome = TEST_FREE_SPINS_MODE ? testModeOutcome(config.outcomes, freeSpin) : rollOutcome(config.outcomes, freeSpin);
-
-  let reels: [SlotSymbol, SlotSymbol, SlotSymbol][];
-
-  if (freeSpin && guaranteeShortfallX > 0) {
-    reels = buildGuaranteedGrid(guaranteedRuleFor(config.outcomes, guaranteeShortfallX));
-  } else if (outcome.key === "loss") {
-    reels = buildLossGrid();
-  } else if (outcome.key === "freeSpin") {
-    reels = buildFreeSpinGrid(config.freeSpinsGranted);
-  } else {
-    const lineSymbols = buildLineForRule(outcome.key);
-    reels = [
-      [randomRegularSymbol(), lineSymbols[0], randomRegularSymbol()],
-      [randomRegularSymbol(), lineSymbols[1], randomRegularSymbol()],
-      [randomRegularSymbol(), lineSymbols[2], randomRegularSymbol()],
-    ];
-  }
+  // A free spin plays the next spin of its round's plan while one is left (see planFreeRound).
+  const planned = freeSpin && !TEST_FREE_SPINS_MODE ? freeRoundPlan.shift() : undefined;
+  const reels =
+    planned?.reels ??
+    buildReelsFor(TEST_FREE_SPINS_MODE ? testModeOutcome(config.outcomes, freeSpin) : rollOutcome(config.outcomes, freeSpin), config);
 
   // --- Strict Single-Source-of-Truth Evaluation from the actual 3x3 reel grid ---
   const lineSymbols: [SlotSymbol, SlotSymbol, SlotSymbol] = [reels[0][1], reels[1][1], reels[2][1]];
   const winRuleId = evaluateLine(lineSymbols);
   const { totalFreeSpins } = evaluateFreeSpins(reels);
   const freeSpinsAwarded = totalFreeSpins;
+  if (!freeSpin && freeSpinsAwarded > 0 && !TEST_FREE_SPINS_MODE) {
+    freeRoundPlan = planFreeRound(config, Math.min(freeSpinsAwarded, MAX_TOTAL_FREE_SPINS));
+  }
 
   // Pays the x value of the rule the visible line actually forms.
   const multiplier = winRuleId !== null ? getRulePayout(config, winRuleId, freeSpin) : 0;

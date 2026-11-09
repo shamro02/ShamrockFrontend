@@ -1,3 +1,5 @@
+import { BONUS_ROUND_MIN_HIGH_X, BONUS_ROUND_MIN_LOW_X } from "../shared/bonusRoundMinimum";
+
 /**
  * Centralized rules for Sizzling 7s — a classic 3-reel x 3-row, 27-fixed-payline slot. Ported
  * verbatim from the backend's own games/SizzlingSevens/config.ts (now deleted — this game is
@@ -139,8 +141,8 @@ export const MYSTERY_PICK_SELECTION_WEIGHT = 20;
 
 export const RETRIGGER_ENABLED = true;
 
-/** Every Free Games round pays at least this many times the (locked) bet in total — a random
- * value in [min, max] picked per round. If the round's spins won less, the shortfall is added to
- * the round's last spin (see SizzlingSevensGame.tsx's runFreeSpin, and the RTP simulation in
- * api.ts). */
-export const FREE_GAMES_MIN_WIN_X: [number, number] = [3, 4];
+/** Every Free Games round's own spins pay at least a random minimum of this range x the (locked)
+ * bet in total — drawn per round from shared/bonusRoundMinimum.ts's weighted 2x-8x table. The
+ * covering win lands on a random one of the round's starting spins (see api.ts's
+ * shouldForceCoverNow), not always the last. */
+export const FREE_GAMES_MIN_WIN_X: [number, number] = [BONUS_ROUND_MIN_LOW_X, BONUS_ROUND_MIN_HIGH_X];

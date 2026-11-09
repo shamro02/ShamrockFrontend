@@ -24,7 +24,8 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, wholeX } from "../shared/rtpRules";
+import { wholeX } from "../shared/rtpRules";
+import { distinctPays, expectedBonusRoundTotalX, planBonusRound } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type CrazySymbol = "SEVEN_LOW" | "SEVEN_MID" | "SEVEN_HIGH" | "SINGLE_BAR" | "DOUBLE_BAR";
@@ -89,7 +90,7 @@ const REFERENCE_SPECIAL_PAYTABLE: SpecialPayoutRow[] = [
   { symbol: "MULT_2X", label: "2X", effect: "Base win × 2", betMultiplier: null },
   { symbol: "DOUBLE_DOLLAR_PLUS", label: "$$+", effect: "+ bonus on top of base win", betMultiplier: 8 },
   { symbol: "DOLLAR_PLUS", label: "$+", effect: "+ bonus on top of base win", betMultiplier: 3 },
-  { symbol: "RESPIN", label: "RESPIN", effect: "1-5 free re-spins", betMultiplier: null },
+  { symbol: "RESPIN", label: "RESPIN", effect: "5 free re-spins", betMultiplier: null },
 ];
 
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------
@@ -134,7 +135,17 @@ export interface Crazy777RtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
-export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 86;
+/** Crazy 777's allowed target RTP band (agreed 2026-11-09: 85-87%, this game defaults to 86%). */
+export const CRAZY777_MIN_TARGET_RTP_PERCENT = 85;
+export const CRAZY777_MAX_TARGET_RTP_PERCENT = 87;
+
+/** Keeps a target inside the band. A target above it (a config saved under the old 90% rules)
+ * moves to the default rather than the band's top, so the game lands on its agreed 86%. */
+export function clampCrazy777TargetRtp(target: number): number {
+  if (!Number.isFinite(target) || target > CRAZY777_MAX_TARGET_RTP_PERCENT) return DEFAULT_CRAZY777_TARGET_RTP_PERCENT;
+  return Math.max(CRAZY777_MIN_TARGET_RTP_PERCENT, target);
+}
 
 /** Default line odds: a ~78% loss rate at 90% RTP (verified by simulating the real spinRequest,
  * respin rounds included). Pays are small because reel 4 multiplies or adds to every line win.
@@ -165,7 +176,9 @@ const BASE_SPECIAL_TIERS: SpecialTierRow[] = [
   { key: "specialEmpty", frequencyPercent: 28, payoutMultiplier: null },
 ];
 
-const BASE_RESPIN_RANGE = { min: 1, max: 5 };
+/** A RESPIN win always awards exactly this many re-spins (fixed — no longer a random 1-5). */
+export const CRAZY777_RESPIN_COUNT = 5;
+const BASE_RESPIN_RANGE = { min: CRAZY777_RESPIN_COUNT, max: CRAZY777_RESPIN_COUNT };
 
 /** Reel-4 bonuses that get the backdrop/border glow when they pay — the same three that used to
  * carry a celebration (there are no Big/Mega/Jackpot tiers anymore; this is only the visual). */
@@ -186,7 +199,9 @@ export function getCrazy777DefaultConfig(): Crazy777RtpConfig {
 function applyHouseRules(input: Crazy777RtpConfig): Crazy777RtpConfig {
   const config: Crazy777RtpConfig = {
     ...input,
-    targetRtpPercent: capTargetRtp(input.targetRtpPercent),
+    // Respin count is fixed — overrides any older saved 1-5 range.
+    respinRange: { ...BASE_RESPIN_RANGE },
+    targetRtpPercent: clampCrazy777TargetRtp(input.targetRtpPercent),
     tiers: input.tiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
     specialReelTiers: input.specialReelTiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
   };
@@ -333,42 +348,50 @@ export function computeCrazy777RtpPercent(config: Crazy777RtpConfig): number {
       ? (specialEmptyTier.frequencyPercent / 100) * (respinTier.frequencyPercent / realTotal)
       : 0;
   const pRespin = pRespinDirect + pRespinViaReveal;
-  const avgRespins = (config.respinRange.min + config.respinRange.max) / 2;
-  // A respin keeps reel 4 frozen on RESPIN (see resolveSpin), so it pays only the plain line win
-  // — no multiplier, bonus or retrigger — not another full spin's jointEV.
-  const lineEV = config.tiers.reduce((sum, t) => (t.key === "loss" ? sum : sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 0)), 0);
-  const extraRtp = pLineWin * pRespin * avgRespins * lineEV;
+  // Every respin round pays its natural respin wins plus any top-up to that round's random
+  // minimum (see planRespinRound) — computed exactly, see expectedRespinRoundPerBet.
+  const extraRtp = pLineWin * pRespin * expectedRespinRoundPerBet(config);
 
-  // Respin round minimum: a round whose respins all lost has its last respin land the cheapest
-  // line that covers RESPIN_ROUND_MIN_WIN_X (see guaranteedLineTierFor). Rounds award a uniform
-  // min..max respins, each losing with the line table's own Loss odds.
-  const pLoss = (config.tiers.find((t) => t.key === "loss")?.frequencyPercent ?? 0) / 100;
-  const { min, max } = config.respinRange;
-  let pAllLose = 0;
-  for (let k = min; k <= max; k++) pAllLose += Math.pow(pLoss, k) / (max - min + 1);
-  const guaranteed = guaranteedLineTierFor(config.tiers, RESPIN_ROUND_MIN_WIN_X);
-  const minimumRtp = pLineWin * pRespin * pAllLose * (guaranteed?.payoutMultiplier ?? 0);
-
-  return (jointEV + extraRtp + minimumRtp) * 100;
+  return (jointEV + extraRtp) * 100;
 }
 
-/** The respins of a respin round pay at least this x of the round's bet in total — a round still
- * short going into its last respin has that respin land a real winning line. */
-export const RESPIN_ROUND_MIN_WIN_X = 1;
+// --- Respin round minimum ------------------------------------------------------------------
+// Every respin round pays at least a random 2x-8x minimum, decided up front with any top-up on
+// random respins — see shared/bonusRoundMinimum.ts.
 
-/** The lowest-paying winning line tier whose pay covers `shortfallX` — or the best one if none does. */
-function guaranteedLineTierFor(tiers: LineTierRow[], shortfallX: number): LineTierRow | null {
-  const byPay = tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0).sort((a, b) => (a.payoutMultiplier ?? 0) - (b.payoutMultiplier ?? 0));
-  if (byPay.length === 0) return null;
-  return byPay.find((t) => (t.payoutMultiplier ?? 0) >= shortfallX - 1e-9) ?? byPay[byPay.length - 1];
+const payOfLineTier = (t: LineTierRow) => (t.key === "loss" ? 0 : t.payoutMultiplier ?? 0);
+
+/** Pays a respin can land (respins pay the plain line win — reel 4 stays frozen on RESPIN). */
+function respinTopUpPays(config: Crazy777RtpConfig): number[] {
+  return distinctPays(config.tiers.map(payOfLineTier));
 }
 
-/** How many x of the bet a respin round is still short of its minimum (0 = already met). */
-export function getRespinShortfallX(betAmount: number, respinWinnings: number): number {
-  if (betAmount <= 0) return 0;
-  const shortfall = RESPIN_ROUND_MIN_WIN_X - respinWinnings / betAmount;
-  return shortfall > 1e-9 ? shortfall : 0;
+function respinSpinCounts(config: Crazy777RtpConfig): number[] {
+  const counts: number[] = [];
+  for (let n = Math.max(0, config.respinRange.min); n <= config.respinRange.max; n++) counts.push(n);
+  return counts;
 }
+
+/** Exact expected total of one respin round, in x of the bet. */
+function expectedRespinRoundPerBet(config: Crazy777RtpConfig): number {
+  const outcomes = config.tiers.map((t) => ({ pay: payOfLineTier(t), p: t.frequencyPercent }));
+  return expectedBonusRoundTotalX(outcomes, respinTopUpPays(config), respinSpinCounts(config));
+}
+
+/** A random winning line tier paying exactly `pay` (weighted by frequency among same-pay tiers). */
+function lineTierWithPay(tiers: LineTierRow[], pay: number): LineTierRow {
+  const matches = tiers.filter((t) => t.key !== "loss" && t.payoutMultiplier === pay);
+  return matches.some((t) => t.frequencyPercent > 0) ? rollTier(matches) : matches[0];
+}
+
+/** Decides a whole respin round up front: `count` line tiers, one per respin, in play order. */
+function planRespinRound(config: Crazy777RtpConfig, count: number): LineTierRow[] {
+  const rolled = Array.from({ length: count }, () => rollTier(config.tiers));
+  return planBonusRound(rolled, payOfLineTier, respinTopUpPays(config), (pay) => lineTierWithPay(config.tiers, pay));
+}
+
+/** The current respin round's remaining line outcomes, decided when the round was awarded. */
+let respinPlan: LineTierRow[] = [];
 
 /** Rescales the line tiers to land on a new target — identical technique to the generic admin
  * page's own `rescaleLineTiers`: every tier with a real payoutMultiplier has its frequency scaled
@@ -630,19 +653,18 @@ export const FORCE_RESPIN = false;
 export async function spinRequest(
   betAmount: number,
   respin = false,
-  currentBalance = 0,
-  /** A respin round's last respin only: how many x of the bet its respins are still short. */
-  guaranteeShortfallX = 0
+  currentBalance = 0
 ): Promise<SpinResponse> {
   const config = getCrazy777RtpConfig();
   const winningLineTiers = config.tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
-  let lineTier = FORCE_LINE_WIN && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers);
-  // Still short of the round minimum on the round's last respin → a real line that covers it.
-  if (respin && guaranteeShortfallX > 0 && (lineTier.payoutMultiplier ?? 0) < guaranteeShortfallX - 1e-9) {
-    lineTier = guaranteedLineTierFor(config.tiers, guaranteeShortfallX) ?? lineTier;
-  }
+  // A respin plays the next outcome of its round's plan (decided when the round was awarded —
+  // see planRespinRound); a paid spin rolls fresh.
+  const planned = respin ? respinPlan.shift() : undefined;
+  const lineTier =
+    planned ?? (FORCE_LINE_WIN && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers));
   const specialTier = respin || FORCE_RESPIN ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
   const result = resolveSpin(betAmount, lineTier, specialTier, config, respin);
+  if (!respin && result.respinsAwarded > 0) respinPlan = planRespinRound(config, result.respinsAwarded);
 
   const stakedAmount = respin ? 0 : betAmount;
   const balance = Math.round((currentBalance - stakedAmount + result.finalWin) * 100) / 100;

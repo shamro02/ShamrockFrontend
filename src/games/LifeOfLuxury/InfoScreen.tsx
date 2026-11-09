@@ -13,7 +13,7 @@ import {
   fmtMoney,
   fmtMult,
 } from "../shared/GameInfoPopup";
-import { LifeOfLuxuryConfigResponse, LifeOfLuxurySymbol } from "./api";
+import { LifeOfLuxuryConfigResponse, LifeOfLuxurySymbol, FREE_SPIN_ROUND_MIN_WIN_X } from "./api";
 
 const THEME: InfoTheme = {
   background: "radial-gradient(ellipse at 50% 0%, #1b4372 0%, #0b2240 50%, #030b17 100%)",
@@ -133,8 +133,14 @@ export function InfoScreen({ config, bet, onClose }: { config: LifeOfLuxuryConfi
                 ] as const).map(([label, mult]) => (
                   <div key={label} className="rounded-xl border border-amber-300/30 bg-black/30 px-2 py-2 text-center">
                     <div className="text-[14px] font-bold text-amber-200">{label}</div>
-                    <div className="text-[19px] font-black text-lime-300 tabular-nums">{fmtMoney(mult * bet)}</div>
-                    <div className="text-[12px] text-white/50">{fmtMult(mult)} bet</div>
+                    {mult > 0 ? (
+                      <>
+                        <div className="text-[19px] font-black text-lime-300 tabular-nums">{fmtMoney(mult * bet)}</div>
+                        <div className="text-[12px] text-white/50">{fmtMult(mult)} bet</div>
+                      </>
+                    ) : (
+                      <div className="text-[19px] font-black text-lime-300">Free Spins</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -145,7 +151,10 @@ export function InfoScreen({ config, bet, onClose }: { config: LifeOfLuxuryConfi
             <InfoList
               items={[
                 <>Free Spins play automatically at the bet that triggered them.</>,
-                <>Coins still pay during Free Spins, but can't award more Free Spins.</>,
+                <>Coins still pay their prize during Free Spins, but can't award more Free Spins.</>,
+                <>
+                  Every Free Spins round pays at least <InfoAccent>{FREE_SPIN_ROUND_MIN_WIN_X}×</InfoAccent> your bet in total.
+                </>,
                 <>
                   <InfoAccent>Wild bonus:</InfoAccent> when the round ends, its total win is multiplied by{" "}
                   <InfoAccent>1 + the number of Wilds</InfoAccent> that landed during the round.

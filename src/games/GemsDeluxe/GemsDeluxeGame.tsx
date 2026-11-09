@@ -111,11 +111,37 @@ function SymbolIcon({ symbol, size = 32 }: { symbol: GemsDeluxeSymbol; size?: nu
   );
 }
 
-/** What gets spoken (see soundEngine's speak) the instant the picked gem's amount pops out —
- * there's no Take It/Try Again ladder here, one gem pick is the whole bonus round, so this is
- * just an announcement, not a question. */
+/** What gets spoken (see soundEngine's speak) once all 3 gems are open — the round's total. */
 function buildOfferSpeech(amount: number): string {
   return `You won ${sound.dollarsAsSpeech(amount)}!`;
+}
+
+/** Spoken prompt for each pick — the same lines the board shows (GEM_PICK_PROMPTS). */
+const GEM_PICK_SPEECH = ["Choose your first gem!", "Choose your second gem!", "Choose your last gem!"];
+
+/** Splits the bonus round's prize into one amount per gem pick, adding up to it exactly — whole
+ * dollars when the prize is whole dollars (no odd cents), each pick at least one step when the
+ * prize allows. Purely presentation: the prize itself (and so the RTP) is decided by the api. */
+function splitIntoGemAmounts(total: number, picks: number): number[] {
+  const cents = Math.max(0, Math.round(total * 100));
+  const step = cents % 100 === 0 && cents >= 100 * picks ? 100 : cents % 5 === 0 && cents >= 5 * picks ? 5 : 1;
+  const units = Math.floor(cents / step);
+  const leftoverCents = cents - units * step;
+  const parts = new Array<number>(picks).fill(0);
+  const base = units >= picks ? 1 : 0;
+  for (let i = 0; i < picks; i++) parts[i] = base;
+  let free = units - base * picks;
+  const weights = parts.map(() => 0.4 + Math.random());
+  const weightSum = weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < picks; i++) {
+    const share = Math.floor((free * weights[i]) / weightSum);
+    parts[i] += share;
+  }
+  free = units - parts.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < free; k++) parts[Math.floor(Math.random() * picks)] += 1;
+  const amounts = parts.map((u) => u * step);
+  amounts[Math.floor(Math.random() * picks)] += leftoverCents;
+  return amounts.map((c) => c / 100);
 }
 
 /** Figures out which symbols actually made up a line win, purely from the returned reel grid —
@@ -383,15 +409,13 @@ export function GemsDeluxeGame() {
         await sceneRef.current.scrollToBonus();
         await new Promise((resolve) => setTimeout(resolve, 1750));
         sound.stopBonusAlarmLoop();
-        // Fire-and-forget — tells the player what to do the instant the grid appears, paired
-        // with the pulsing "PICK A GEM!" text (see GemsDeluxeScene's startGemIdle).
-        sound.speak("Pick a gem!");
-        // Waits for the player to tap one of the 8 gems, then plays its shake/blast/number-pop
-        // reveal — there's no Try Again here, this single pick is the whole bonus round.
-        await sceneRef.current.showGemPicker(bonusResult.currentOffer, {
+        // Three picks — "Choose your first gem!", "...second...", "...last..." on the board and
+        // spoken — each gem reveals part of the prize; together they pay the whole offer.
+        await sceneRef.current.showGemPicker(splitIntoGemAmounts(bonusResult.currentOffer, GEM_PICK_SPEECH.length), {
+          onPrompt: (pick) => void sound.speak(GEM_PICK_SPEECH[pick]),
           onShake: () => sound.playShakeRattle(),
           onBlast: () => sound.playBurst(),
-          onReveal: (amount) => sound.speak(buildOfferSpeech(amount)),
+          onComplete: (total) => void sound.speak(buildOfferSpeech(total)),
         });
         setBonus({
           bonusId: bonusResult.bonusId,
@@ -499,7 +523,7 @@ export function GemsDeluxeGame() {
                   disabled={bonusBusy}
                   className="z-10 rounded-2xl border-2 border-green-950 bg-gradient-to-b from-lime-300 via-green-500 to-green-700 px-12 py-4 text-5xl font-black italic text-white shadow-lg disabled:opacity-50"
                 >
-                  TAKE IT
+                  TAKE IT ${Number.isInteger(bonus.amount) ? bonus.amount : bonus.amount.toFixed(2)}
                 </button>
               </div>
             )}

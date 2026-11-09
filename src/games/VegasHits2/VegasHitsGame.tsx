@@ -68,8 +68,6 @@ export function VegasHitsGame() {
   /** Running total of the current free-games round — shown in the WIN box during the round and
    * only credited to the balance once the player taps the round's Big Win banner away. */
   const roundWinRef = useRef(0);
-  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
-  const triggerWinRef = useRef(0);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -183,7 +181,7 @@ export function VegasHitsGame() {
    * 7 Crystal Clover's runSpin. `isFreeSpin` plays one spin of an already-active Free Games
    * round (no balance staked, at the round's locked bet) instead of a normal paid spin. */
   const runSpin = useCallback(
-    async (isFreeSpin: boolean, guaranteeShortfall = 0) => {
+    async (isFreeSpin: boolean) => {
       sound.resumeAudio();
       if (!sceneRef.current || spinning || spinLockRef.current) return;
       if (!isFreeSpin && (!user || user.balance < totalBet)) {
@@ -219,7 +217,7 @@ export function VegasHitsGame() {
       }
 
       try {
-        const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore, FORCE_FREE_GAMES && !isFreeSpin, guaranteeShortfall);
+        const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore, FORCE_FREE_GAMES && !isFreeSpin);
         spinResolved = true;
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
@@ -281,7 +279,6 @@ export function VegasHitsGame() {
         } else if (result.freeGamesAward) {
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
-          triggerWinRef.current = result.winAmount;
           setFreeGames({
             remaining: result.freeGamesAward.freeSpins,
             total: result.freeGamesAward.freeSpins,
@@ -329,10 +326,7 @@ export function VegasHitsGame() {
       setAutoplay(false);
       return;
     }
-    // Last spin of the round and it's still under the 1x minimum → this spin lands a real line that covers it.
-    const lockedBet = betLevels[freeGames.lockedBetIndex] ?? betLevel;
-    const shortfall = freeGames.remaining === 1 ? Math.max(0, Math.round((lockedBet - (roundWinRef.current - triggerWinRef.current)) * 100) / 100) : 0;
-    const id = window.setTimeout(() => runSpin(true, shortfall), FREE_SPIN_GAP_MS);
+    const id = window.setTimeout(() => runSpin(true), FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
   }, [freeGames, spinning, ready, banners.length, showPaytable, runSpin, betLevels, betLevel]);
 
@@ -750,7 +744,7 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
               {config.bonus.triggerCount}+ BONUS anywhere award <b className="text-amber-300">{config.freeGames.spinsPerTrigger} free games</b>.
             </li>
             <li>
-              Tap the screen or SPIN to start — free games then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 1x that bet in total. The total is added to your balance when you tap it away; auto play stops when the round ends.
+              Tap the screen or SPIN to start — free games then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 2x that bet in total. The total is added to your balance when you tap it away; auto play stops when the round ends.
             </li>
             <li>
               Every free game draws a <b className="text-amber-300">fresh Chili Multiplier</b> from the list above and multiplies that game's

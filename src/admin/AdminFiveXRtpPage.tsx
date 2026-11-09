@@ -1,4 +1,4 @@
-import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
@@ -106,7 +106,8 @@ export function AdminFiveXRtpPage() {
   const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
   const coinFrequencyValid = Math.abs(coinFrequencySum - 100) <= 0.01;
   const rtpValid = Math.abs(computedRtp - config.targetRtpPercent) <= 0.5;
-  const isValid = frequencyValid && coinFrequencyValid && rtpValid;
+  const targetInBand = isTargetRtpInBand(config.targetRtpPercent);
+  const isValid = frequencyValid && coinFrequencyValid && rtpValid && targetInBand;
 
   function updateTier(key: LineTierKey, patch: Partial<FiveXRtpConfig["tiers"][number]>) {
     setSavedOk(false);
@@ -176,11 +177,17 @@ export function AdminFiveXRtpPage() {
             <input
               type="number"
               step="0.01"
+              min={MIN_TARGET_RTP_PERCENT}
               max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
               onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
+            {!targetInBand && (
+              <span className="text-sm font-medium text-rose-600">
+                Must be {MIN_TARGET_RTP_PERCENT}-{MAX_TARGET_RTP_PERCENT}%
+              </span>
+            )}
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
               Effective RTP: {computedRtp.toFixed(2)}%
               {rtpValid ? " ✓" : ""}

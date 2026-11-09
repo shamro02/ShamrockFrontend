@@ -1,4 +1,4 @@
-import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import {
@@ -112,7 +112,8 @@ export function AdminTheFinerThingRtpPage() {
   const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
   const rtpValid = stats !== null && Math.abs(stats.rtpPercent - config.targetRtpPercent) <= RTP_TOLERANCE;
-  const isValid = frequencyValid && rtpValid && run === null;
+  const targetInBand = isTargetRtpInBand(config.targetRtpPercent);
+  const isValid = frequencyValid && rtpValid && run === null && targetInBand;
 
   async function measure(target: TheFinerThingRtpConfig) {
     const id = ++runId.current;
@@ -223,12 +224,18 @@ export function AdminTheFinerThingRtpPage() {
             <input
               type="number"
               step="0.01"
+              min={MIN_TARGET_RTP_PERCENT}
               max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
               onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               disabled={run !== null}
               className={inputClass(stats !== null && !rtpValid)}
             />
+            {!targetInBand && (
+              <span className="text-sm font-medium text-rose-600">
+                Must be {MIN_TARGET_RTP_PERCENT}-{MAX_TARGET_RTP_PERCENT}%
+              </span>
+            )}
             <button
               onClick={() => void solve()}
               disabled={run !== null || !frequencyValid || !(config.targetRtpPercent > 0)}

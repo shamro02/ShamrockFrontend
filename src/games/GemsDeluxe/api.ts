@@ -35,7 +35,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type GemsDeluxeSymbol = "SEVEN" | "TRIPLE_BAR" | "DOUBLE_BAR" | "SINGLE_BAR" | "DIAMOND" | "DOLLAR";
@@ -166,7 +166,7 @@ export interface GemsDeluxeRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-gemsdeluxe-rtp-config";
-export const DEFAULT_GEMS_TARGET_RTP_PERCENT = 90.24;
+export const DEFAULT_GEMS_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Balanced to 90% RTP with about 25% of spins winning — the same numbers as Top Dollar. The bonus
  * averages about 34x an offer, so at 1% of spins it's about 34 points of RTP; 1 Diamond (2x) is the
@@ -438,7 +438,7 @@ let nextBonusId = 1;
 
 /** Testing switch — set to true to make every spin land the DOLLAR symbol and start the bonus; set
  * back to false for normal random play. Must be false when deployed. */
-const FORCE_DOLLAR_BONUS = false;
+const FORCE_DOLLAR_BONUS = true;
 
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If

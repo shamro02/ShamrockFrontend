@@ -30,7 +30,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, fitFrequencies } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type CashSymbol = "null" | "0" | "1" | "2" | "5" | "10";
@@ -158,7 +158,7 @@ export interface CashRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-cashmachine-rtp-config";
-export const DEFAULT_CASH_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_CASH_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["cash-machine"] — the actual live
  * odds this game shipped with, derived via Monte Carlo simulation of the previous weighted-digit

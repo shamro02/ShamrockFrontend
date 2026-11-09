@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, getRespinShortfallX, spinRequest, logSpinResult, Crazy777ConfigResponse, syncCrazy777RtpConfigFromServer } from "./api";
+import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, syncCrazy777RtpConfigFromServer } from "./api";
 import { RespinIntro, RespinOutro } from "./RespinIntro";
 import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -98,9 +98,6 @@ export function Crazy777Game() {
    * waits for a tap or SPIN, autoplay included. */
   const [respinIntro, setRespinIntro] = useState<number | null>(null);
   const [respinStartRequested, setRespinStartRequested] = useState(false);
-  /** The respins' own winnings this round (the trigger spin's win excluded) — what the round
-   * minimum is measured against. */
-  const respinWinRef = useRef(0);
   /** True from a respin award until the round's total card is shown. */
   const respinRoundActiveRef = useRef(false);
   /** The finished round's total while its card is up — credited to the balance on tap. */
@@ -226,7 +223,7 @@ export function Crazy777Game() {
   }, []);
 
   const runSpin = useCallback(
-    async (isRespin: boolean, guaranteeShortfallX = 0) => {
+    async (isRespin: boolean) => {
       sound.resumeAudio();
       if (!sceneRef.current || spinning || spinLockRef.current || winAnimating || respinRoundTotal !== null) return;
       const stake = isRespin ? lockedBetRef.current : betAmount;
@@ -260,7 +257,7 @@ export function Crazy777Game() {
       if (!isRespin) setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
       try {
-        const result = await spinRequest(stake, isRespin, balanceBefore, guaranteeShortfallX);
+        const result = await spinRequest(stake, isRespin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
         await sceneRef.current.spin(
@@ -280,7 +277,6 @@ export function Crazy777Game() {
         // A paid spin starts a fresh total; each respin adds to it, so through a respin round the
         // WIN box keeps everything won since the spin that triggered it.
         roundWinRef.current = Math.round(((isRespin ? roundWinRef.current : 0) + result.winAmount) * 100) / 100;
-        if (isRespin) respinWinRef.current = Math.round((respinWinRef.current + result.winAmount) * 100) / 100;
 
         // A respin round's winnings (the triggering spin's own win included) are only credited
         // when its total card is tapped away — until then the balance just shows the bet taken.
@@ -331,7 +327,6 @@ export function Crazy777Game() {
           sound.playFreeSpinsJingle();
           if (!isRespin) {
             lockedBetRef.current = betAmount;
-            respinWinRef.current = 0;
           }
           respinRoundActiveRef.current = true;
           // Respin-round look until the round's total card is tapped away: freespinBg.webp,
@@ -408,9 +403,7 @@ export function Crazy777Game() {
   // once the player has started the round from its "PLAY TO START" banner.
   useEffect(() => {
     if (!inRespins || spinning || !ready || winAnimating || respinIntro !== null) return;
-    // Last respin and the respins are still under the 1x minimum → it lands a real line that covers it.
-    const shortfallX = respinsRemaining === 1 ? getRespinShortfallX(lockedBetRef.current, respinWinRef.current) : 0;
-    const id = window.setTimeout(() => runSpin(true, shortfallX), 900);
+    const id = window.setTimeout(() => runSpin(true), 900);
     return () => window.clearTimeout(id);
   }, [inRespins, spinning, ready, winAnimating, respinIntro, respinsRemaining, runSpin]);
 

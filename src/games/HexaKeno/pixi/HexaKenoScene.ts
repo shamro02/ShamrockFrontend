@@ -169,7 +169,8 @@ export interface HexaKenoHandlers {
   onExit(): void;
   onHelp(): void;
   /** A drawn ball has just reached its slot. */
-  onBallLand(): void;
+  /** A drawn ball lands — `drawIndex` 0-based in draw order, `isHit` if it matches a pick. */
+  onBallLand(drawIndex: number, isHit: boolean): void;
 }
 
 const hoverFilter = new ColorMatrixFilter();
@@ -603,7 +604,7 @@ export class HexaKenoScene {
       view.position.set(slot.x, slot.y);
       this.feed.addChild(view);
       this.balls.push({ n, view, label, hit: matched.has(n) });
-      void this.dropBall(view, slot);
+      void this.dropBall(view, slot, i, matched.has(n));
     }
 
     for (const ball of this.balls) {
@@ -616,7 +617,7 @@ export class HexaKenoScene {
   }
 
   /** Ball drops out of the chute in the port's notch, overshoots and settles into its slot. */
-  private async dropBall(ball: Container, slot: { x: number; y: number }) {
+  private async dropBall(ball: Container, slot: { x: number; y: number }, drawIndex: number, isHit: boolean) {
     const fromX = CHUTE.x - slot.x;
     const fromY = CHUTE.y - slot.y;
     let landed = false;
@@ -627,7 +628,7 @@ export class HexaKenoScene {
         if (ball.destroyed) return;
         if (!landed && t >= 0.55) {
           landed = true;
-          this.handlers().onBallLand();
+          this.handlers().onBallLand(drawIndex, isHit);
         }
         const dx = keyframes([[0, fromX], [0.55, -6], [0.75, 2], [1, 0]], t);
         const dy = keyframes([[0, fromY], [0.55, 8], [0.75, -4], [1, 0]], t);

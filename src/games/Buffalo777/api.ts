@@ -17,7 +17,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
 
@@ -138,7 +138,7 @@ const BASE_TIERS: TierRow[] = [
 // saved; BASE_TIERS below is only ever used to build the very first default.
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-buffalo777-rtp-config";
-export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Sum of (frequencyPercent/100 * payoutMultiplier) across every tier, as a percent — the
  * same formula AdminRtpPage.tsx's computeRtpPercent uses for every other game. */

@@ -1,4 +1,4 @@
-import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
@@ -114,7 +114,8 @@ export function AdminSizzlingRtpPage() {
     stats ? `${((stats.naturalHitPercent[key] ?? 0) * (1 - forcedChance)).toFixed(2)}%` : "—";
   const lossBelowNatural = stats !== null && (config.lossPercent ?? 0) > 0 && (config.lossPercent ?? 0) < stats.naturalLossPercent;
   const rtpValid = effectiveRtp !== null && Math.abs(effectiveRtp - config.targetRtpPercent) <= RTP_TOLERANCE;
-  const isValid = frequencyValid && rtpValid && run === null;
+  const targetInBand = isTargetRtpInBand(config.targetRtpPercent);
+  const isValid = frequencyValid && rtpValid && run === null && targetInBand;
 
   async function measure(target: SizzlingRtpConfig) {
     const id = ++runId.current;
@@ -215,6 +216,7 @@ export function AdminSizzlingRtpPage() {
             <input
               type="number"
               step="0.1"
+              min={MIN_TARGET_RTP_PERCENT}
               max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
               onChange={(e) => {
@@ -224,6 +226,11 @@ export function AdminSizzlingRtpPage() {
               disabled={run !== null}
               className={inputClass(stats !== null && !rtpValid)}
             />
+            {!targetInBand && (
+              <span className="text-sm font-medium text-rose-600">
+                Must be {MIN_TARGET_RTP_PERCENT}-{MAX_TARGET_RTP_PERCENT}%
+              </span>
+            )}
             <button
               onClick={() => void solve()}
               disabled={run !== null || !frequencyValid || !(config.targetRtpPercent > 0)}
@@ -389,8 +396,8 @@ export function AdminSizzlingRtpPage() {
           <div className="text-sm font-semibold text-slate-800">Fixed pays (not admin settings)</div>
           <p className="mt-1 text-xs text-slate-500">
             Built into the game, not admin settings: 1 or 2 pure Wilds pay
-            x{toX(PURE_WILD_PAYOUT[1])} / x{toX(PURE_WILD_PAYOUT[2])} bet; every Free Games round pays at least{" "}
-            {FREE_GAMES_MIN_WIN_X[0]}–{FREE_GAMES_MIN_WIN_X[1]}x bet in total.
+            x{toX(PURE_WILD_PAYOUT[1])} / x{toX(PURE_WILD_PAYOUT[2])} bet; every Free Games round pays at least a random{" "}
+            {FREE_GAMES_MIN_WIN_X[0]}–{FREE_GAMES_MIN_WIN_X[1]}x bet minimum (drawn per round) in total.
           </p>
         </div>
 

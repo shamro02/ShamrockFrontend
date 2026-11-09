@@ -116,11 +116,12 @@ const LINE_COLORS: string[] = (() => {
 
 /** The art's 7 purple buttons (y 698–774) are replaced by GameController (Crazy777's control
  * bar): the art is cropped just above them, right under the CREDITS / PLAY / WIN / PRIZES wells,
- * and the controller sits below. Its bar starts BAR_TOP (34 of its 1912×196 design px) under its
- * top edge — that strip only holds the top of SPIN — so it's tucked up over the art by that much. */
+ * and the controller sits below. Its centre hump (the WIN display) rises to y 12 of its 1912×196
+ * design px, so it's tucked up only by that much — the hump's top meets the art's bottom edge
+ * and nothing covers the value wells. */
 const CABINET_CUT = 692;
 const CONTROLLER_HEIGHT = Math.round((CANVAS_WIDTH * 196) / 1912);
-const CONTROLLER_TOP = CABINET_CUT - Math.round((CANVAS_WIDTH * 34) / 1912);
+const CONTROLLER_TOP = CABINET_CUT - Math.round((CANVAS_WIDTH * 12) / 1912);
 /** The whole card: cropped cabinet art + the controller under it. */
 const CARD_HEIGHT = CONTROLLER_TOP + CONTROLLER_HEIGHT;
 
