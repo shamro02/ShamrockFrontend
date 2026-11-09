@@ -438,7 +438,7 @@ let nextBonusId = 1;
 
 /** Testing switch — set to true to make every spin land the DOLLAR symbol and start the bonus; set
  * back to false for normal random play. Must be false when deployed. */
-const FORCE_DOLLAR_BONUS = true;
+const FORCE_DOLLAR_BONUS = false;
 
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If
