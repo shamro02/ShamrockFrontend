@@ -19,8 +19,9 @@
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { BONUS_ROUND_MIN_LOW_X, rollBonusRoundMinimum } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { MAX_TARGET_RTP_PERCENT, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand, wholeX } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 
@@ -181,36 +182,38 @@ const RTP_CONFIG_STORAGE_KEY = "texas-slots-thefinerthing-rtp-config";
 /** Default reel-strip weights (9 symbols + WILD), summing to 100 — same shape as Life of
  * Luxury's (this game is its replica). */
 const BASE_TIERS: { key: TheFinerThingSymbol; frequencyPercent: number }[] = [
-  // Spread fairly evenly (few Wilds) so ~76% of spins lose, with the Coin chance below set so
-  // the default pays return the 90% target — measured by simulation.
-  { key: "AEROPLANE", frequencyPercent: 4.1451 },
-  { key: "BOAT", frequencyPercent: 6.2176 },
-  { key: "CAR", frequencyPercent: 9.3264 },
-  { key: "RING", frequencyPercent: 11.399 },
-  { key: "MONEY", frequencyPercent: 12.4352 },
-  { key: "WATCH", frequencyPercent: 12.4352 },
-  { key: "GOLD_BAR", frequencyPercent: 13.4715 },
-  { key: "SILVER_BAR", frequencyPercent: 13.4715 },
-  { key: "BRONZE_BAR", frequencyPercent: 13.4716 },
-  { key: "WILD", frequencyPercent: 3.6269 },
+  // Fitted by solveTheFinerThingWeights to the pays below (~79.5% of spins lose), with the Coin
+  // chance below, so the default config returns the 85% target (random 2x-8x free-spin round
+  // minimum included) — measured by simulation: 85.16% over 4M rounds.
+  { key: "AEROPLANE", frequencyPercent: 4.066 },
+  { key: "BOAT", frequencyPercent: 6.0989 },
+  { key: "CAR", frequencyPercent: 8.6031 },
+  { key: "RING", frequencyPercent: 10.6361 },
+  { key: "MONEY", frequencyPercent: 12.1979 },
+  { key: "WATCH", frequencyPercent: 12.7432 },
+  { key: "GOLD_BAR", frequencyPercent: 13.7597 },
+  { key: "SILVER_BAR", frequencyPercent: 14.8503 },
+  { key: "BRONZE_BAR", frequencyPercent: 15.1229 },
+  { key: "WILD", frequencyPercent: 1.9217 },
 ];
 
-/** Ported verbatim from backEnd/src/games/TheFinerThing/config.ts's DEFAULT_SYMBOL_PAYOUTS —
- * numerically identical to Life of Luxury's own defaults. */
 const DEFAULT_SYMBOL_PAYOUTS: Record<RegularSymbol, { x3: number; x4: number; x5: number }> = {
-  // Whole-number x of the bet per line (house rule, see shared/rtpRules.ts).
-  AEROPLANE: { x3: 3, x4: 27, x5: 270 },
-  BOAT: { x3: 2, x4: 11, x5: 54 },
-  CAR: { x3: 1, x4: 5, x5: 27 },
-  RING: { x3: 1, x4: 4, x5: 11 },
-  MONEY: { x3: 1, x4: 3, x5: 11 },
-  WATCH: { x3: 1, x4: 2, x5: 8 },
-  GOLD_BAR: { x3: 1, x4: 2, x5: 8 },
-  SILVER_BAR: { x3: 1, x4: 1, x5: 6 },
-  BRONZE_BAR: { x3: 1, x4: 1, x5: 5 },
+  // Whole-number x of the bet per line (house rule, see shared/rtpRules.ts). Every 3-of-a-kind
+  // pays at least 2x so a line win is always a real profit, never just the bet back.
+  AEROPLANE: { x3: 4, x4: 20, x5: 150 },
+  BOAT: { x3: 3, x4: 10, x5: 50 },
+  CAR: { x3: 2, x4: 6, x5: 25 },
+  RING: { x3: 2, x4: 5, x5: 12 },
+  MONEY: { x3: 2, x4: 4, x5: 10 },
+  WATCH: { x3: 2, x4: 3, x5: 8 },
+  GOLD_BAR: { x3: 2, x4: 3, x5: 8 },
+  SILVER_BAR: { x3: 2, x4: 3, x5: 6 },
+  BRONZE_BAR: { x3: 2, x4: 3, x5: 5 },
 };
 
-const DEFAULT_SCATTER_RULES = { chancePercent: 3.9, x3: 1, x4: 3, x5: 19, freeSpinsAwarded: 10 };
+// 3 Coins pay no cash prize — they just award the free games (a 1x "prize" only gave the bet back).
+// Coin chance re-measured at 3.1% with the 2x round minimum below so the default returns ~90%.
+const DEFAULT_SCATTER_RULES = { chancePercent: 2.96, x3: 0, x4: 3, x5: 19, freeSpinsAwarded: 10 };
 
 export function getTheFinerThingDefaultConfig(): TheFinerThingRtpConfig {
   return {
@@ -252,15 +255,15 @@ export function getTheFinerThingRtpConfig(): TheFinerThingRtpConfig {
   }
 }
 
-/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target of at
- * most 90%. RTP here can only be measured by simulation (too slow to re-fit on every load), so a
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target inside the 85-87% band.
+ * RTP here can only be measured by simulation (too slow to re-fit on every load), so a
  * saved config that breaks these rules is replaced by the default — which already follows them —
  * until the admin re-tunes it (Solve on the RTP page) and saves again. */
 function applyHouseRules(config: TheFinerThingRtpConfig): TheFinerThingRtpConfig {
   const whole = (x: number) => wholeX(x) === x;
   const pays = Object.values(config.symbolPayouts).flatMap((p) => [p.x3, p.x4, p.x5]);
   const { x3, x4, x5 } = config.scatterRules;
-  const compliant = config.targetRtpPercent <= MAX_TARGET_RTP_PERCENT && [...pays, x3, x4, x5].every(whole);
+  const compliant = isTargetRtpInBand(config.targetRtpPercent) && [...pays, x3, x4, x5].every(whole);
   return compliant ? config : getTheFinerThingDefaultConfig();
 }
 
@@ -293,7 +296,7 @@ export function saveTheFinerThingRtpConfigToServer(config: TheFinerThingRtpConfi
 // and the wilds that raise the multiplier also create the line wins it multiplies).
 
 /** The default config's own target — the default weights are solved to return it. */
-export const DEFAULT_TFT_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_TFT_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Rounds per measurement. The wild bonus multiplies a whole free-spins round by ~10x, so wins
  * are heavy-tailed and ~2M rounds is what ~1% accuracy costs (run in chunks so the page stays
@@ -342,9 +345,7 @@ export async function computeTheFinerThingStats(
 
     let roundWin = 0;
     let wilds = 0;
-    for (let k = 0; k < scatterRules.freeSpinsAwarded; k++) {
-      let grid = drawGrid(tiers, scatterRules.chancePercent, rng);
-      if (k === scatterRules.freeSpinsAwarded - 1) grid = applyRoundMinimum(grid, config, 1, roundWin, wilds);
+    for (const grid of planFreeRound(config, scatterRules.freeSpinsAwarded, rng)) {
       wilds += countWilds(grid);
       roundWin += calculateSpinWin(grid, symbolPayouts, 1, scatterRules).finalWin;
     }
@@ -540,45 +541,78 @@ function drawGrid(
 
 // --- Free-spin round minimum ---------------------------------------------------------------
 
-/** Every free-spins round pays at least this x of its bet in total (after the wild bonus). */
-export const FREE_SPIN_ROUND_MIN_WIN_X = 1;
+/** The lowest a round's minimum can be, in x of the bet (for the info screen): every free-spins
+ * round pays at least a random 2x-8x of its bet in total, after the wild bonus. */
+export const FREE_SPIN_ROUND_MIN_WIN_X = BONUS_ROUND_MIN_LOW_X;
 
 function countWilds(grid: Grid): number {
   return grid.reduce((sum, reel) => sum + reel.filter((s) => s === WILD_SYMBOL).length, 0);
 }
 
-/** For a round's last free spin: if `grid` would leave the round (spin wins so far `roundWin`,
- * wilds so far `roundWilds`, paid × (wilds + 1) at the end) under FREE_SPIN_ROUND_MIN_WIN_X × bet,
- * returns a grid with a real winning line on the middle payline instead — the lowest-paying
- * 3/4/5-of-a-kind that brings the round up to the minimum (or the best one if none does).
- * Otherwise returns `grid` unchanged. Shared by spinRequest and the RTP simulator so the admin's
- * measured RTP includes this. */
-function applyRoundMinimum(grid: Grid, config: TheFinerThingRtpConfig, bet: number, roundWin: number, roundWilds: number): Grid {
-  const target = FREE_SPIN_ROUND_MIN_WIN_X * bet;
-  const roundFinal = (g: Grid) =>
-    (roundWin + calculateSpinWin(g, config.symbolPayouts, bet, config.scatterRules).finalWin) * (roundWilds + countWilds(g) + 1);
-  if (roundFinal(grid) >= target - 1e-9) return grid;
+/** `grid` with a `count`-of-a-kind of `symbol` on the middle payline, the run broken right after
+ * it so it pays exactly that count. */
+function withMiddleLine(grid: Grid, symbol: RegularSymbol, count: 3 | 4 | 5): Grid {
+  const next = grid.map((reel) => [...reel]);
+  for (let reel = 0; reel < count; reel++) next[reel][1] = symbol;
+  if (count < REEL_COUNT) next[count][1] = REGULAR_SYMBOLS.find((s) => s !== symbol) ?? symbol;
+  return next;
+}
 
+/**
+ * Decides a whole free-spins round up front (`count` grids, in play order), random minimum
+ * included: if the round's final total — spin wins × (wilds seen + 1) — falls short of a freshly
+ * drawn 2x-8x minimum (shared/bonusRoundMinimum.ts), a randomly chosen blank spin (any spin, if
+ * none is blank) gets the lowest-paying middle-payline line that brings the round up to it; if one
+ * spin can't, the next random spin gets the best it can, and so on. Shared by spinRequest and the
+ * RTP simulator (seeded `rng`) so the admin's measured RTP includes it. Pays here are per 1 unit
+ * of bet — they scale linearly with the real bet.
+ */
+function planFreeRound(config: TheFinerThingRtpConfig, count: number, rng: () => number = Math.random): Grid[] {
+  const grids = Array.from({ length: count }, () => drawGrid(config.tiers, config.scatterRules.chancePercent, rng));
+  if (grids.length === 0) return grids;
+  const winOf = (g: Grid) => calculateSpinWin(g, config.symbolPayouts, 1, config.scatterRules).finalWin;
+  const wins = grids.map(winOf);
+  const wilds = grids.map(countWilds);
+  const finalOf = () => wins.reduce((a, b) => a + b, 0) * (wilds.reduce((a, b) => a + b, 0) + 1);
+  const target = rollBonusRoundMinimum(rng);
+  if (finalOf() >= target - 1e-9) return grids;
+
+  const shuffled = (idx: number[]) => {
+    for (let i = idx.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [idx[i], idx[j]] = [idx[j], idx[i]];
+    }
+    return idx;
+  };
+  const blank = grids.map((_, i) => i).filter((i) => wins[i] <= 0);
+  const order = shuffled(blank.length > 0 ? blank : grids.map((_, i) => i));
   const candidates = REGULAR_SYMBOLS.flatMap((symbol) =>
     ([3, 4, 5] as const).map((count) => ({ symbol, count, pay: config.symbolPayouts[symbol][`x${count}`] }))
   )
     .filter((c) => c.pay > 0)
-    .sort((a, b) => a.pay - b.pay);
-  let best: Grid = grid;
-  let bestFinal = -1;
-  for (const { symbol, count } of candidates) {
-    const next = grid.map((reel) => [...reel]);
-    for (let reel = 0; reel < count; reel++) next[reel][1] = symbol;
-    // Break the run right after it so it pays exactly `count` of a kind.
-    if (count < REEL_COUNT) next[count][1] = REGULAR_SYMBOLS.find((s) => s !== symbol) ?? symbol;
-    const final = roundFinal(next);
-    if (final >= target - 1e-9) return next;
-    if (final > bestFinal) {
-      best = next;
-      bestFinal = final;
+    .sort((x, y) => x.pay - y.pay);
+
+  for (const i of order) {
+    const before = { grid: grids[i], win: wins[i], wilds: wilds[i] };
+    let best = before;
+    let bestFinal = finalOf();
+    for (const { symbol, count } of candidates) {
+      const next = withMiddleLine(before.grid, symbol, count);
+      grids[i] = next;
+      wins[i] = winOf(next);
+      wilds[i] = countWilds(next);
+      const final = finalOf();
+      if (final >= target - 1e-9) return grids;
+      if (final > bestFinal) {
+        best = { grid: next, win: wins[i], wilds: wilds[i] };
+        bestFinal = final;
+      }
     }
+    grids[i] = best.grid;
+    wins[i] = best.win;
+    wilds[i] = best.wilds;
   }
-  return best;
+  return grids;
 }
 
 // --- Free-spin round + spin resolution -------------------------------------------------------
@@ -588,7 +622,7 @@ function applyRoundMinimum(grid: Grid, config: TheFinerThingRtpConfig, bet: numb
  * own call site. Wiped on a page reload (no localStorage backing) — an abandoned round's
  * remaining free spins are lost on refresh instead of resuming, the same category of behavior
  * change as balance no longer persisting across refresh once a game goes fully client-side. */
-let activeRound: { remaining: number; wildCount: number; totalWin: number } | null = null;
+let activeRound: { remaining: number; wildCount: number; totalWin: number; plan: Grid[] } | null = null;
 
 /** Runs one local, server-equivalent spin. `isFreeSpin` is only a hint — like the old backend
  * ("authoritative, not the client's own isFreeSpin flag"), this derives the real answer from its
@@ -609,14 +643,11 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   }
 
   const config = getTheFinerThingRtpConfig();
-  let grid = drawGrid(config.tiers, config.scatterRules.chancePercent);
+  // A free spin plays the next grid of its round's plan (decided at the trigger, see planFreeRound).
+  const planned = actuallyFreeSpin && activeRound ? activeRound.plan.shift() : undefined;
+  const grid = planned ?? drawGrid(config.tiers, config.scatterRules.chancePercent);
   if (FORCE_FREE_SPINS && !actuallyFreeSpin) {
     for (const reel of [0, 2, 4]) grid[reel][1] = SCATTER_SYMBOL;
-  }
-  // The round's last free spin: if the round (with its wild bonus) would still end under the
-  // FREE_SPIN_ROUND_MIN_WIN_X minimum, this spin lands a real winning line that covers it.
-  if (actuallyFreeSpin && activeRound && activeRound.remaining === 1) {
-    grid = applyRoundMinimum(grid, config, bet, activeRound.totalWin, activeRound.wildCount);
   }
   const evaluation = calculateSpinWin(grid, config.symbolPayouts, bet, config.scatterRules);
   // No retriggering: a coin scatter during an already-active free-spins round still pays its
@@ -658,7 +689,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
 
   // A base spin's own Coin trigger starts the round others will play through.
   if (!actuallyFreeSpin && freeSpinsAwarded) {
-    activeRound = { remaining: freeSpinsAwarded, wildCount: 0, totalWin: 0 };
+    activeRound = { remaining: freeSpinsAwarded, wildCount: 0, totalWin: 0, plan: planFreeRound(config, freeSpinsAwarded) };
   }
 
   return {

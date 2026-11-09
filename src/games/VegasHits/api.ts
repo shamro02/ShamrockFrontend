@@ -30,7 +30,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { MAX_TARGET_RTP_PERCENT, wholeXInUnits } from "../shared/rtpRules";
+import { isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 
@@ -261,7 +261,7 @@ export function getVegasHitsRtpConfig(): VegasHitsRtpConfig {
 }
 
 /** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet (stored in line
- * units — LINE_COST per 1x) and a target of at most 90%. RTP here can only be measured by
+ * units — LINE_COST per 1x) and a target of 85-87%. RTP here can only be measured by
  * simulation (too slow to re-fit on every load), so a saved config that breaks these rules is
  * replaced by the default — which already follows them — until the admin re-tunes it (Solve on
  * the RTP page) and saves again. */
@@ -269,7 +269,7 @@ function applyHouseRules(config: VegasHitsRtpConfig): VegasHitsRtpConfig {
   const whole = (units: number) => wholeXInUnits(units, LINE_COST) === units;
   const w = config.wildRules;
   const compliant =
-    config.targetRtpPercent <= MAX_TARGET_RTP_PERCENT &&
+    isTargetRtpInBand(config.targetRtpPercent) &&
     config.tiers.every((t) => t.payoutMultiplier === null || whole(t.payoutMultiplier)) &&
     [w.onePureBet, w.twoPureBet, w.threePureBet, w.anyMixBet].every(whole) &&
     Number.isInteger(w.oneCompleteMultiplier) &&

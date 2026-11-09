@@ -1,4 +1,4 @@
-import { MAX_TARGET_RTP_PERCENT, parseWholeX } from "../games/shared/rtpRules";
+import { parseWholeX } from "../games/shared/rtpRules";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { SymbolLabel } from "./SymbolLabel";
 import {
@@ -6,8 +6,11 @@ import {
   LineTierKey,
   SpecialTierKey,
   DEFAULT_CRAZY777_TARGET_RTP_PERCENT,
+  CRAZY777_MIN_TARGET_RTP_PERCENT,
+  CRAZY777_MAX_TARGET_RTP_PERCENT,
   computeCrazy777RtpPercent,
   getCrazy777DefaultConfig,
+  CRAZY777_RESPIN_COUNT,
   getCrazy777RtpConfig,
   rescaleCrazy777Tiers,
   setCrazy777RtpConfig,
@@ -109,7 +112,9 @@ export function AdminCrazy777RtpPage() {
   const specialFrequencyValid = Math.abs(specialFrequencySum - 100) <= 0.01;
   const rtpValid = Math.abs(computedRtp - config.targetRtpPercent) <= 0.5;
   const respinRangeValid = config.respinRange.min >= 0 && config.respinRange.max >= config.respinRange.min;
-  const isValid = frequencyValid && specialFrequencyValid && rtpValid && respinRangeValid;
+  const targetInBand =
+    config.targetRtpPercent >= CRAZY777_MIN_TARGET_RTP_PERCENT && config.targetRtpPercent <= CRAZY777_MAX_TARGET_RTP_PERCENT;
+  const isValid = frequencyValid && specialFrequencyValid && rtpValid && respinRangeValid && targetInBand;
 
   function updateTier(key: LineTierKey, patch: Partial<Crazy777RtpConfig["tiers"][number]>) {
     setSavedOk(false);
@@ -125,11 +130,6 @@ export function AdminCrazy777RtpPage() {
       ...prev,
       specialReelTiers: prev.specialReelTiers.map((t) => (t.key === key ? { ...t, ...patch } : t)),
     }));
-  }
-
-  function updateRespinRange(patch: Partial<Crazy777RtpConfig["respinRange"]>) {
-    setSavedOk(false);
-    setConfig((prev) => ({ ...prev, respinRange: { ...prev.respinRange, ...patch } }));
   }
 
   // Same mechanism as AdminRtpPage.tsx's own setTargetRtp for this game: rescale, then re-check
@@ -191,9 +191,10 @@ export function AdminCrazy777RtpPage() {
             <input
               type="number"
               step="0.01"
-              max={MAX_TARGET_RTP_PERCENT}
+              min={CRAZY777_MIN_TARGET_RTP_PERCENT}
+              max={CRAZY777_MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
-              onChange={(e) => setTargetRtp(Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
+              onChange={(e) => setTargetRtp(Math.min(CRAZY777_MAX_TARGET_RTP_PERCENT, Number(e.target.value)))}
               className={inputClass(!rtpValid)}
             />
             <div className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
@@ -216,6 +217,11 @@ export function AdminCrazy777RtpPage() {
             <p className="mt-3 text-sm text-rose-600">
               Computed RTP ({computedRtp.toFixed(2)}%) doesn't match the target ({config.targetRtpPercent.toFixed(2)}%,
               ±0.5%). Adjust frequencies or payout multipliers below, or change the target to match.
+            </p>
+          )}
+          {!targetInBand && (
+            <p className="mt-3 text-sm text-rose-600">
+              Target RTP must be between {CRAZY777_MIN_TARGET_RTP_PERCENT}% and {CRAZY777_MAX_TARGET_RTP_PERCENT}%.
             </p>
           )}
           {!respinRangeValid && (
@@ -312,33 +318,11 @@ export function AdminCrazy777RtpPage() {
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <label className="text-sm font-semibold text-slate-800">Respin count range</label>
+          <label className="text-sm font-semibold text-slate-800">Respin count</label>
           <p className="mt-1 text-xs text-slate-500">
-            When reel 4 lands RESPIN, the player is awarded a random number of respins in this range (reels 1-3 only
-            — reel 4 stays frozen on RESPIN for the whole bonus round, no re-trigger).
+            When reel 4 lands RESPIN, the player is awarded exactly <strong>{CRAZY777_RESPIN_COUNT}</strong> respins
+            (reels 1-3 only — reel 4 stays frozen on RESPIN for the whole bonus round, no re-trigger). This is fixed.
           </p>
-          <div className="mt-2 flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500">Min</span>
-              <input
-                type="number"
-                step="1"
-                value={config.respinRange.min}
-                onChange={(e) => updateRespinRange({ min: Number(e.target.value) })}
-                className={inputClass(!respinRangeValid)}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500">Max</span>
-              <input
-                type="number"
-                step="1"
-                value={config.respinRange.max}
-                onChange={(e) => updateRespinRange({ max: Number(e.target.value) })}
-                className={inputClass(!respinRangeValid)}
-              />
-            </div>
-          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

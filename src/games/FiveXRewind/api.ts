@@ -23,7 +23,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type FiveXSymbol =
@@ -356,7 +356,7 @@ export interface FiveXRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-5xrewind-rtp-config";
-export const DEFAULT_FIVEX_TARGET_RTP_PERCENT = 90.0;
+export const DEFAULT_FIVEX_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["5x-rewind"] — the actual live odds
  * this game shipped with. Frequencies found via numeric search to land close to the 90% target. */

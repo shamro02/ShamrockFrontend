@@ -15,7 +15,6 @@ import {
   Fruity777ConfigResponse,
   FruitySymbol,
   PayoutRow,
-  getFreeSpinShortfallX,
   syncFruityRtpConfigFromServer,
 } from "./api";
 import { FreeGamesIntro, FreeGamesBigWin } from "./FreeGamesOverlays";
@@ -121,8 +120,6 @@ export function Fruity777Game() {
   /** Running total of the current free-spins round — shown in the WIN box during the round and
    * only credited to the balance once the player collects the Big Win screen. */
   const roundWinRef = useRef(0);
-  /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
-  const triggerWinRef = useRef(0);
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
@@ -257,7 +254,7 @@ export function Fruity777Game() {
    * actually staked (and whether a Bonus trigger starts a new round vs adds to one already
    * running) differs. */
   const runSpin = useCallback(
-    async (isFreeSpin: boolean, guaranteeShortfallX = 0) => {
+    async (isFreeSpin: boolean) => {
       if (!sceneRef.current || spinLockRef.current) return;
       spinLockRef.current = true;
       setSpinning(true);
@@ -286,7 +283,7 @@ export function Fruity777Game() {
       try {
         sceneRef.current.setWinEffect(false);
         sound.startReelSpinLoop();
-        const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore, guaranteeShortfallX);
+        const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         // Reels 1 and 2 matching on the payline → reel 3 spins on with a drum roll (see FruityScene.spin).
         await sceneRef.current.spin(result.reels, sound.reelStopSounds(3), fastSpin, (ms) => sound.startDrumRoll(ms));
@@ -357,7 +354,6 @@ export function Fruity777Game() {
           if (!sceneRef.current) return;
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
-          triggerWinRef.current = result.winAmount;
           setFreeIntro(result.freeSpinsAwarded);
           setFreeGames({
             remaining: result.freeSpinsAwarded,
@@ -449,10 +445,7 @@ export function Fruity777Game() {
       }, FREE_GAMES_END_DELAY_MS);
       return () => window.clearTimeout(id);
     }
-    // Last spin of the round and it's still under the 1x minimum → this spin lands a real line that covers it.
-    const lockedBet = betLevels[freeGames.lockedBetIndex] ?? betAmount;
-    const shortfallX = freeGames.remaining === 1 ? getFreeSpinShortfallX(lockedBet, roundWinRef.current - triggerWinRef.current) : 0;
-    const id = window.setTimeout(() => runSpin(true, shortfallX), fastSpin ? FAST_FREE_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
+    const id = window.setTimeout(() => runSpin(true), fastSpin ? FAST_FREE_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
   }, [freeGames, spinning, ready, freeIntro, showInfo, runSpin, fastSpin, betLevels, betAmount]);
 
@@ -792,7 +785,7 @@ function InfoScreen({
           </div>
           <ul className="max-w-[1050px] list-disc space-y-3 pl-6 text-[14px] sm:text-[16px] leading-[19px] sm:leading-[22px] text-white/85">
             <li>Land <b className="text-amber-300">3 BONUS symbols</b> on the payline to trigger the feature and win {spinsLabel} free spins.</li>
-            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 1x that bet in total. The total is added to your balance when you collect it; auto play stops when the round ends.</li>
+            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 2x that bet in total. The total is added to your balance when you collect it; auto play stops when the round ends.</li>
             <li>Free spins use the same paytable as the base game. Every win is credited to your balance straight away.</li>
             <li>The feature cannot be retriggered during free spins.</li>
             <li>Bet changes and AUTO are locked until the round ends; your total free spins win is shown at the end.</li>

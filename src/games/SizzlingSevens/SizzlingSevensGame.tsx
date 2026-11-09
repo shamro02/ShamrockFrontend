@@ -25,6 +25,7 @@ import {
   SizzlingSevensConfigResponse,
   FreeGamesAward,
   drawFreeGamesFloor,
+  shouldForceCoverNow,
   makeFreeSpinWinOf,
   pickCoveringGrid,
   syncSizzlingRtpConfigFromServer,
@@ -128,6 +129,10 @@ export function SizzlingSevensGame() {
   const roundWinRef = useRef(0);
   /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
   const triggerWinRef = useRef(0);
+  /** This round's minimum (x of the locked bet, drawn at the trigger) and how many of its starting spins are
+   * left to play — see api.ts's shouldForceCoverNow. */
+  const roundFloorXRef = useRef(0);
+  const startingSpinsLeftRef = useRef(0);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -327,6 +332,8 @@ export function SizzlingSevensGame() {
         // The round's total starts from the triggering spin's own (held) win.
         roundWinRef.current = result.winAmount;
         triggerWinRef.current = result.winAmount;
+        roundFloorXRef.current = drawFreeGamesFloor(1);
+        startingSpinsLeftRef.current = result.freeGamesAward.freeSpins;
         setFreeGames({
           remaining: result.freeGamesAward.freeSpins,
           total: result.freeGamesAward.freeSpins,
@@ -436,15 +443,19 @@ export function SizzlingSevensGame() {
     try {
       await new Promise((r) => window.setTimeout(r, FREE_SPIN_AUTO_STOP_MS));
       const freeBetLevel = betLevels[freeGames.lockedBetIndex];
-      // Last spin of the round: if the round is still under its FREE_GAMES_MIN_WIN_X floor, the
-      // reels land a real winning board that covers it (multiplier drawn first, so the pick can
-      // account for it).
-      const lastSpin = freeGames.remaining === 1;
-      const multiplier = lastSpin ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
-      const floor = lastSpin ? drawFreeGamesFloor(freeBetLevel) : 0;
+      // One of the round's starting spins, with the round still under its random 2x-8x floor: this
+      // spin may land a real winning board that covers it (1 in starting-spins-left, so the covering
+      // win falls on a random spin — always by the last one). Multiplier drawn first so the pick can
+      // account for it.
+      const startingLeft = startingSpinsLeftRef.current;
+      const lastStarting = startingLeft === 1;
+      const floor = roundFloorXRef.current * freeBetLevel;
       const need = floor - (roundWinRef.current - triggerWinRef.current);
+      const cover = startingLeft > 0 && need > 0.005 && shouldForceCoverNow(startingLeft);
+      if (startingLeft > 0) startingSpinsLeftRef.current = startingLeft - 1;
+      const multiplier = cover ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
       const forceWin =
-        multiplier !== undefined && need > 0
+        multiplier !== undefined
           ? { pick: (natural: Grid, draw: () => Grid) => pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need) }
           : undefined;
       const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin, onReelsLanded);
@@ -452,7 +463,7 @@ export function SizzlingSevensGame() {
       const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
 
       // Last resort only — no fresh landing covered the floor: top up the small remainder.
-      if (lastSpin && !result.freeGamesAward) {
+      if (lastStarting && !result.freeGamesAward) {
         const shortfall = Math.round((floor - (roundWinRef.current - triggerWinRef.current + result.winAmount)) * 100) / 100;
         if (shortfall > 0) result.winAmount = Math.round((result.winAmount + shortfall) * 100) / 100;
       }
@@ -816,7 +827,7 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
    * finalWin = payout x (bet / lineCost). This turns one into "times your total bet". */
   const asX = (payout: number) => payout / config.lineCost;
   const payoutOf = (symbol: string) => config.paytable.find((r) => r.symbol === symbol)?.payout ?? 0;
-  const [minX, maxX] = FREE_GAMES_MIN_WIN_X;
+  const [minX] = FREE_GAMES_MIN_WIN_X;
 
   const symbolCard = (symbol: string, x: number, label = SYMBOL_NAMES[symbol], images: string[] = [symbol, symbol, symbol]) => (
     <div
@@ -965,7 +976,7 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
             <li>
               Every round is guaranteed to pay at least{" "}
               <b className="text-lime-300">
-                {minX === maxX ? minX : `${minX}–${maxX}`}x your bet
+                {minX}x your bet
               </b>{" "}
               in total.
             </li>

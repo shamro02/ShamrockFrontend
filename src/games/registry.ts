@@ -11,7 +11,7 @@ import { buffalo777Meta } from "./Buffalo777/meta";
 import { crazy777Meta } from "./Crazy777/meta";
 import { fiveXRewindMeta } from "./FiveXRewind/meta";
 import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
-// import { crystalCloverMeta } from "./CrystalClover/meta";
+import { crystalCloverMeta } from "./CrystalClover/meta";
 import { fruity777Meta } from "./Fruity777/meta";
 import { mega10xPayMeta } from "./Mega10XPay/meta";
 // import { vegasHitsMeta } from "./VegasHits/meta";
@@ -121,15 +121,15 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./SizzlingSevens/SizzlingSevensGame").then((m) => ({ default: m.SizzlingSevensGame }))
     ),
   },
-  // {
-  //   slug: crystalCloverMeta.slug,
-  //   name: crystalCloverMeta.name,
-  //   description: crystalCloverMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./CrystalClover/CrystalCloverGame").then((m) => ({ default: m.CrystalCloverGame }))
-  //   ),
-  // },
+  {
+    slug: crystalCloverMeta.slug,
+    name: crystalCloverMeta.name,
+    description: crystalCloverMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./CrystalClover/CrystalCloverGame").then((m) => ({ default: m.CrystalCloverGame }))
+    ),
+  },
   {
     slug: fruity777Meta.slug,
     name: fruity777Meta.name,

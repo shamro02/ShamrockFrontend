@@ -17,6 +17,7 @@ import {
   SuperKenoBallsScene,
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
+  BONUS_FLIGHT_MS,
   type SuperKenoBallsHandlers,
   type SuperKenoBallsView,
 } from "./pixi/SuperKenoBallsScene";
@@ -80,7 +81,10 @@ export function SuperKenoBallsGame() {
   const [drawn, setDrawn] = useState<number[]>([]);
   const [revealedCount, setRevealedCount] = useState(0);
   const [matched, setMatched] = useState<number[]>([]);
-  const [bonusHit, setBonusHit] = useState(false);
+  /** The win shown in the banner once its count-up has finished — 0 shows "GOOD LUCK!". */
+  const [bannerWin, setBannerWin] = useState(0);
+  /** The banner explains the Bonus Ball until the first PLAY, then shows "GOOD LUCK!" / the win. */
+  const [hasPlayed, setHasPlayed] = useState(false);
   const [spinning, setSpinning] = useState(false);
   const [lastWin, setLastWin] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -294,7 +298,7 @@ export function SuperKenoBallsGame() {
     setDrawn([]);
     setRevealedCount(0);
     setMatched([]);
-    setBonusHit(false);
+    setBannerWin(0);
   }
 
   function handleQuickPick() {
@@ -309,7 +313,7 @@ export function SuperKenoBallsGame() {
     setDrawn([]);
     setRevealedCount(0);
     setMatched([]);
-    setBonusHit(false);
+    setBannerWin(0);
     setPicks(chosen);
   }
 
@@ -321,12 +325,16 @@ export function SuperKenoBallsGame() {
   async function handlePlay() {
     if (!canPlay) return;
     sound.resumeAudio();
+    // The last draw's balls drop out of the tank first; the new ones only start coming in once
+    // they're gone (awaited below, before the reveal).
+    const tankCleared = sceneRef.current?.clearBalls() ?? Promise.resolve();
     setSpinning(true);
+    setHasPlayed(true);
     setError(null);
     setDrawn([]);
     setRevealedCount(0);
     setMatched([]);
-    setBonusHit(false);
+    setBannerWin(0);
     setLastWin(0);
 
     try {
@@ -338,6 +346,8 @@ export function SuperKenoBallsGame() {
       setBalance(result.balance);
       setDrawn(result.drawn);
       setMatched(result.matched);
+
+      await tankCleared;
 
       // Reveal the drawn numbers one at a time — the last one revealed is
       // always the Bonus Ball, so this doubles as the reveal for that too.
@@ -352,13 +362,16 @@ export function SuperKenoBallsGame() {
           }
         }, REVEAL_STAGGER_MS);
       });
+      // Let the Bonus Ball finish its trip (onto its number, then over to the tank) before the win.
+      await new Promise((r) => setTimeout(r, BONUS_FLIGHT_MS * 0.8));
 
-      setBonusHit(result.bonusHit);
       setLastWin(result.winAmount);
       if (result.winAmount > 0) sound.playWinChime();
       if (result.winAmount > 0) {
         setCreditCounting(true);
         await countCredit(afterBet, result.balance);
+        // The banner switches from "GOOD LUCK!" to the win only once the count-up has finished.
+        setBannerWin(result.winAmount);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Draw failed");
@@ -377,7 +390,7 @@ export function SuperKenoBallsGame() {
     onPlay: () => void handlePlay(),
     onExit: () => void handleExit(),
     onHelp: handleHelp,
-    onBallLand: sound.playBallDrop,
+    onBallLand: sound.playKenoBall,
   };
 
   const message = error
@@ -403,7 +416,9 @@ export function SuperKenoBallsGame() {
       betAtMin: betIndex === 0,
       betAtMax: betIndex === betLevels.length - 1,
       bonusMultiplier,
-      bonusWon: bonusHit && lastWin > 0,
+      bannerWin,
+      showBonusIntro: !hasPlayed,
+      drawCount: drawn.length,
       paytable: displayPaytableRows.map((row) => ({
         ...row,
         active: drawComplete && matched.length === row.matches,
@@ -425,7 +440,9 @@ export function SuperKenoBallsGame() {
     betIndex,
     betLevels.length,
     bonusMultiplier,
-    bonusHit,
+    bannerWin,
+    hasPlayed,
+    drawn.length,
     displayPaytableRows,
     drawComplete,
     message,

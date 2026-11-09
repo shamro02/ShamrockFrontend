@@ -50,8 +50,29 @@ const BALL_PITCH = 80;
 const BALL_COLS = 2;
 /** Balls roll in along the titlebar's center line before dropping into the tank. */
 const FLIGHT_Y = TITLE.y + TITLE.h / 2;
-const FLIGHT_MS = 900;
-const flightEase = cubicBezier(0.32, 0.6, 0.35, 1);
+const FLIGHT_MS = 1000;
+/** Flight phases, as fractions of FLIGHT_MS: roll in along the plaque, drop into the slot under
+ * gravity, then one small bounce. The ball never rotates, so its number stays upright. */
+const ROLL_START = 0.06;
+const ROLL_END = 0.48;
+const DROP_END = 0.72;
+/** Height of the single bounce after the ball lands, in px. */
+const BOUNCE_HEIGHT = Math.round(BALL * 0.6);
+/** The Bonus Ball (the last ball of a full draw) takes a longer path: it rolls in, drops onto its
+ * own number on the board (lighting that square), then bounces in an arc over to the tank.
+ * Phases are fractions of BONUS_FLIGHT_MS. */
+export const BONUS_FLIGHT_MS = 1900;
+const BONUS_ROLL_START = 0.04;
+const BONUS_ROLL_END = 0.28;
+const BONUS_CELL_HIT = 0.42;
+const BONUS_TANK_HIT = 0.8;
+/** How high the arc from the board to the tank rises above the higher of its two ends, in px. */
+const BONUS_ARC_HEIGHT = 200;
+/** Clearing the tank for a new round: the old balls drop out through the floor and fade away —
+ * the bottom row goes first, each row above DROP_OUT_ROW_DELAY_MS later. */
+const DROP_OUT_MS = 650;
+const DROP_OUT_ROW_DELAY_MS = 45;
+const rollEase = cubicBezier(0.32, 0.6, 0.35, 1);
 
 const RAIL = { x: 1430, y: 10, w: 300, h: 940 };
 const RAIL_IN = { x: RAIL.x + 12, w: RAIL.w - 24 };
@@ -106,6 +127,10 @@ const BANNER_TEXT: TextStyleOptions = {
 };
 const BANNER_STRONG: TextStyleOptions = { ...BANNER_TEXT, fontWeight: "900", fill: "#ffe066" };
 const BANNER_WON: TextStyleOptions = { ...BANNER_TEXT, fill: "#ffe066", dropShadow: shadow("#ffe066", 0, 0, 0.75, 10) };
+/** "GOOD LUCK!" and "WIN: $x" — a single line, so they get most of the banner's height. */
+const BANNER_HEADLINE_SIZE = 60;
+const BANNER_LUCK: TextStyleOptions = { ...BANNER_STRONG, fontSize: BANNER_HEADLINE_SIZE, letterSpacing: 2 };
+const BANNER_WIN: TextStyleOptions = { ...BANNER_WON, fontWeight: "900", fontSize: BANNER_HEADLINE_SIZE, letterSpacing: 2 };
 const BANNER_ERROR: TextStyleOptions = { ...BANNER_TEXT, fontSize: 32, fill: "#ff8a8a" };
 const STACK_LABEL: TextStyleOptions = { fontFamily: FONT, fontSize: 28, fontWeight: "800", fill: "#ff6b6b", letterSpacing: 1.1 };
 const STACK_VALUE: TextStyleOptions = { fontFamily: FONT, fontSize: 25, fontWeight: "700", fill: "#ffe066" };
@@ -136,7 +161,12 @@ export interface SuperKenoBallsView {
   betAtMin: boolean;
   betAtMax: boolean;
   bonusMultiplier: number;
-  bonusWon: boolean;
+  /** Shown as "WIN: $x" in the banner once a win has finished counting in; 0 shows "GOOD LUCK!". */
+  bannerWin: number;
+  /** Balls in a full draw — the ball revealed at this index - 1 is the Bonus Ball. 0 when idle. */
+  drawCount: number;
+  /** True until the first PLAY: the banner explains the Bonus Ball instead of "GOOD LUCK!". */
+  showBonusIntro: boolean;
   paytable: PaytableRowView[];
   /** Error / warning shown in the bonus banner in place of the usual text. */
   message: string | null;
@@ -151,7 +181,8 @@ export interface SuperKenoBallsHandlers {
   onExit(): void;
   onHelp(): void;
   /** A drawn ball has just reached its slot in the tank. */
-  onBallLand(): void;
+  /** A drawn ball lands — `drawIndex` 0-based in draw order, `isHit` if it matches a pick. */
+  onBallLand(drawIndex: number, isHit: boolean): void;
 }
 
 const hoverFilter = new ColorMatrixFilter();
@@ -293,6 +324,10 @@ export class SuperKenoBallsScene {
   private bannerKey = "";
 
   private readonly ballLayer = new Container();
+  /** The Bonus Ball's number while that ball is still on its way to it: its square keeps its old
+   * look until the ball lands on it. */
+  private heldCell: number | null = null;
+  private lastView: SuperKenoBallsView | null = null;
   private balls: Ball[] = [];
 
   private readonly payRows = new Container();
@@ -454,23 +489,20 @@ export class SuperKenoBallsScene {
     if (!this.alive) return;
     if (view.poolSize !== this.boardPoolSize) this.buildBoard(view.poolSize);
 
-    // ---- Board ----
-    const picked = new Set(view.picks);
-    const revealed = new Set(view.revealed);
+    this.lastView = view;
     const matched = new Set(view.matched);
+
+    // A Bonus Ball about to be launched: hold its square until the ball lands on it.
+    const bonusIndex = view.drawCount - 1;
+    if (view.drawCount > 0 && view.revealed.length === view.drawCount && this.balls.length === bonusIndex) {
+      this.heldCell = view.revealed[bonusIndex];
+    } else if (view.revealed.length < view.drawCount || view.drawCount === 0) {
+      this.heldCell = null;
+    }
+
+    // ---- Board ----
     for (const cell of this.cells.values()) {
-      const next: CellState = revealed.has(cell.n)
-        ? matched.has(cell.n)
-          ? "hit"
-          : "miss"
-        : picked.has(cell.n)
-          ? "picked"
-          : "idle";
-      if (next !== cell.state) {
-        const lands = next === "hit" || next === "miss";
-        cell.setState(next);
-        if (lands) void this.popCell(cell, next === "hit" ? 400 : 350);
-      }
+      if (cell.n !== this.heldCell) this.syncCell(cell, view);
       cell.setEnabled(!view.spinning);
     }
 
@@ -495,17 +527,22 @@ export class SuperKenoBallsScene {
   }
 
   private syncBanner(view: SuperKenoBallsView) {
-    const kind = view.message ? `err:${view.message}` : view.bonusWon ? "won" : "info";
-    const key = `${kind}:${view.bonusMultiplier}`;
+    const key = view.message
+      ? `err:${view.message}`
+      : view.bannerWin > 0
+        ? `win:${view.bannerWin}`
+        : view.showBonusIntro
+          ? `intro:${view.bonusMultiplier}`
+          : "luck";
     if (key === this.bannerKey) return;
     this.bannerKey = key;
     this.bannerContent.removeChildren().forEach((c) => c.destroy());
 
     if (view.message) {
       this.bannerContent.addChild(centeredText(view.message, { ...BANNER_ERROR, wordWrap: true, wordWrapWidth: BANNER.w - 40, align: "center" }));
-    } else if (view.bonusWon) {
-      this.bannerContent.addChild(centeredText(`BONUS HIT — PAID ${view.bonusMultiplier}X!`, BANNER_WON));
-    } else {
+    } else if (view.bannerWin > 0) {
+      this.bannerContent.addChild(centeredText(`WIN: $${view.bannerWin.toFixed(2)}`, BANNER_WIN));
+    } else if (view.showBonusIntro) {
       // "LAST BALL IS THE **BONUS BALL**" / "PAYS 4X ON HIT"
       const a = new Text({ text: "LAST BALL IS THE ", style: BANNER_TEXT });
       const b = new Text({ text: "BONUS BALL", style: BANNER_STRONG });
@@ -515,6 +552,23 @@ export class SuperKenoBallsScene {
       a.position.set(-lineW / 2, -19);
       b.position.set(-lineW / 2 + a.width, -19);
       this.bannerContent.addChild(a, b, centeredText(`PAYS ${view.bonusMultiplier}X ON HIT`, BANNER_TEXT, 0, 19));
+    } else {
+      this.bannerContent.addChild(centeredText("GOOD LUCK!", BANNER_LUCK));
+    }
+  }
+
+  private syncCell(cell: Cell, view: SuperKenoBallsView) {
+    const next: CellState = view.revealed.includes(cell.n)
+      ? view.matched.includes(cell.n)
+        ? "hit"
+        : "miss"
+      : view.picks.includes(cell.n)
+        ? "picked"
+        : "idle";
+    if (next !== cell.state) {
+      const lands = next === "hit" || next === "miss";
+      cell.setState(next);
+      if (lands) void this.popCell(cell, next === "hit" ? 400 : 350);
     }
   }
 
@@ -540,10 +594,7 @@ export class SuperKenoBallsScene {
   private syncBalls(revealed: number[], matched: Set<number>) {
     // A new round (or a wiped card) empties the tank.
     const stillValid = this.balls.length <= revealed.length && this.balls.every((b, i) => b.n === revealed[i]);
-    if (!stillValid) {
-      this.ballLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
-      this.balls = [];
-    }
+    if (!stillValid) void this.clearBalls();
 
     for (let i = this.balls.length; i < revealed.length; i++) {
       const n = revealed[i];
@@ -557,7 +608,9 @@ export class SuperKenoBallsScene {
       view.position.set(slot.x, slot.y);
       this.ballLayer.addChild(view);
       this.balls.push({ n, view, sprite, label, hit });
-      void this.flyBall(view, slot);
+      const cell = this.cells.get(n);
+      if (n === this.heldCell && cell) void this.flyBonusBall(view, cell, slot, i, hit);
+      else void this.flyBall(view, slot, i, hit);
     }
 
     for (const ball of this.balls) {
@@ -571,10 +624,11 @@ export class SuperKenoBallsScene {
   }
 
   /**
-   * One continuous flight: the ball rolls in from the left along the title plaque, spinning,
-   * until it's directly above its own column, then drops straight into its slot in the tank.
+   * One continuous flight: the ball slides in from the left along the title plaque until it's
+   * directly above its own column, drops straight into its slot (accelerating, like gravity), then
+   * bounces once and settles. No rotation — the number stays upright the whole way.
    */
-  private async flyBall(ball: Container, slot: { x: number; y: number }) {
+  private async flyBall(ball: Container, slot: { x: number; y: number }, drawIndex: number, isHit: boolean) {
     const startX = TITLE.x - BALL / 2;
     let landed = false;
     await tween(
@@ -582,21 +636,142 @@ export class SuperKenoBallsScene {
       FLIGHT_MS,
       (t) => {
         if (ball.destroyed) return;
-        if (!landed && t >= 0.85) {
+        if (!landed && t >= DROP_END) {
           landed = true;
-          this.handlers().onBallLand();
+          this.handlers().onBallLand(drawIndex, isHit);
         }
-        ball.position.set(
-          keyframes([[0, startX], [0.06, startX], [0.55, slot.x], [1, slot.x]], t),
-          keyframes([[0, FLIGHT_Y], [0.55, FLIGHT_Y], [0.85, slot.y], [1, slot.y]], t)
+
+        let x = slot.x;
+        let y = slot.y;
+        if (t < ROLL_START) {
+          x = startX;
+          y = FLIGHT_Y;
+        } else if (t < ROLL_END) {
+          x = startX + (slot.x - startX) * rollEase((t - ROLL_START) / (ROLL_END - ROLL_START));
+          y = FLIGHT_Y;
+        } else if (t < DROP_END) {
+          const u = (t - ROLL_END) / (DROP_END - ROLL_END);
+          y = FLIGHT_Y + (slot.y - FLIGHT_Y) * u * u;
+        } else {
+          // One bounce: a parabola up to BOUNCE_HEIGHT and back down onto the slot.
+          const u = (t - DROP_END) / (1 - DROP_END);
+          y = slot.y - BOUNCE_HEIGHT * 4 * u * (1 - u);
+        }
+        ball.position.set(x, y);
+        ball.angle = 0;
+        // Small pop on impact.
+        ball.scale.set(
+          keyframes([[0, 0.6], [ROLL_START, 1], [DROP_END, 1], [DROP_END + 0.03, 1.08], [DROP_END + 0.08, 1], [1, 1]], t)
         );
-        ball.angle = keyframes([[0, 0], [0.55, 720], [0.85, 990], [1, 1080]], t);
-        ball.scale.set(keyframes([[0, 0.6], [0.06, 1], [0.55, 1], [0.85, 1.08], [1, 1]], t));
-        ball.alpha = keyframes([[0, 0], [0.06, 1], [1, 1]], t);
+        ball.alpha = keyframes([[0, 0], [ROLL_START, 1], [1, 1]], t);
       },
-      flightEase,
+      undefined,
       this.isAlive
     );
+    if (!ball.destroyed) ball.scale.set(1);
+  }
+
+  /**
+   * The Bonus Ball's flight: rolls in along the plaque to above its own number, drops onto that
+   * square (which lights up as it lands), bounces in an arc over the board into its slot in the
+   * tank, then settles with one small bounce. No rotation, like every other ball.
+   */
+  private async flyBonusBall(ball: Container, cell: Cell, slot: { x: number; y: number }, drawIndex: number, isHit: boolean) {
+    const startX = TITLE.x - BALL / 2;
+    const target = this.ballLayer.toLocal(cell.getGlobalPosition());
+    const arcTop = Math.min(target.y, slot.y) - BONUS_ARC_HEIGHT;
+    let hitCell = false;
+    let hitTank = false;
+    await tween(
+      this.app.ticker,
+      BONUS_FLIGHT_MS,
+      (t) => {
+        if (ball.destroyed) return;
+        if (!hitCell && t >= BONUS_CELL_HIT) {
+          hitCell = true;
+          this.handlers().onBallLand(drawIndex, isHit);
+          this.releaseHeldCell(cell);
+        }
+        if (!hitTank && t >= BONUS_TANK_HIT) {
+          hitTank = true;
+          this.handlers().onBallLand(drawIndex, isHit);
+        }
+
+        let x = slot.x;
+        let y = slot.y;
+        if (t < BONUS_ROLL_START) {
+          x = startX;
+          y = FLIGHT_Y;
+        } else if (t < BONUS_ROLL_END) {
+          x = startX + (target.x - startX) * rollEase((t - BONUS_ROLL_START) / (BONUS_ROLL_END - BONUS_ROLL_START));
+          y = FLIGHT_Y;
+        } else if (t < BONUS_CELL_HIT) {
+          const u = (t - BONUS_ROLL_END) / (BONUS_CELL_HIT - BONUS_ROLL_END);
+          x = target.x;
+          y = FLIGHT_Y + (target.y - FLIGHT_Y) * u * u;
+        } else if (t < BONUS_TANK_HIT) {
+          // Arc from the square to the slot: x moves steadily, y follows a parabola through arcTop.
+          const u = (t - BONUS_CELL_HIT) / (BONUS_TANK_HIT - BONUS_CELL_HIT);
+          x = target.x + (slot.x - target.x) * u;
+          y = quadThrough(target.y, arcTop, slot.y, u);
+        } else {
+          const u = (t - BONUS_TANK_HIT) / (1 - BONUS_TANK_HIT);
+          y = slot.y - BOUNCE_HEIGHT * 0.6 * 4 * u * (1 - u);
+        }
+        ball.position.set(x, y);
+        ball.angle = 0;
+        ball.scale.set(
+          keyframes(
+            [[0, 0.6], [BONUS_ROLL_START, 1], [BONUS_CELL_HIT, 1], [BONUS_CELL_HIT + 0.02, 1.12], [BONUS_CELL_HIT + 0.06, 1],
+             [BONUS_TANK_HIT, 1], [BONUS_TANK_HIT + 0.02, 1.08], [BONUS_TANK_HIT + 0.06, 1], [1, 1]],
+            t
+          )
+        );
+        ball.alpha = keyframes([[0, 0], [BONUS_ROLL_START, 1], [1, 1]], t);
+      },
+      undefined,
+      this.isAlive
+    );
+    // In case the flight was cut short, never leave the square held.
+    this.releaseHeldCell(cell);
+    if (!ball.destroyed) ball.scale.set(1);
+  }
+
+  /** The Bonus Ball has reached its square: it now shows (and pops) its real hit/miss state. */
+  private releaseHeldCell(cell: Cell) {
+    if (this.heldCell !== cell.n) return;
+    this.heldCell = null;
+    if (this.lastView && !cell.destroyed) this.syncCell(cell, this.lastView);
+  }
+
+  /** Empties the tank: every ball drops down out of it and fades, instead of vanishing on the
+   * spot. Resolves once the last one is gone (at once if the tank is already empty), so a new
+   * draw can wait for it before its balls start coming in. */
+  clearBalls(): Promise<void> {
+    const drops = this.balls.map((b, i) => this.dropOutBall(b.view, Math.floor(i / BALL_COLS)));
+    this.balls = [];
+    return Promise.all(drops).then(() => undefined);
+  }
+
+  /** Drops a ball straight down (accelerating) out through the tank floor while it fades out,
+   * then destroys it. `row` 0 is the bottom row, which goes first. */
+  private async dropOutBall(ball: Container, row: number) {
+    const delayFrac = (row * DROP_OUT_ROW_DELAY_MS) / (DROP_OUT_MS + row * DROP_OUT_ROW_DELAY_MS);
+    const startY = ball.y;
+    const endY = CANVAS_HEIGHT + BALL;
+    await tween(
+      this.app.ticker,
+      DROP_OUT_MS + row * DROP_OUT_ROW_DELAY_MS,
+      (t) => {
+        if (ball.destroyed) return;
+        const u = Math.max(0, (t - delayFrac) / (1 - delayFrac));
+        ball.y = startY + (endY - startY) * u * u;
+        ball.alpha = u < 0.4 ? 1 : 1 - (u - 0.4) / 0.6;
+      },
+      undefined,
+      this.isAlive
+    );
+    if (!ball.destroyed) ball.destroy({ children: true });
   }
 
   private syncPaytable(rows: PaytableRowView[]) {
@@ -641,8 +816,21 @@ export class SuperKenoBallsScene {
 }
 
 /** Slot for the i-th drawn ball: 2 per row, piling up from the tank floor. */
+/** A parabola through (0, a), its peak `top` (lowest y), and (1, b) — used for the Bonus Ball's
+ * arc from the board to the tank. `top` must be above both ends (smaller y). */
+function quadThrough(a: number, top: number, b: number, u: number): number {
+  // Peak position p where the curve turns, from the two drops (top -> a) and (top -> b).
+  const da = Math.sqrt(Math.max(0, a - top));
+  const db = Math.sqrt(Math.max(0, b - top));
+  const p = da + db === 0 ? 0.5 : da / (da + db);
+  const k = p === 0 ? b - top : (a - top) / (p * p);
+  return top + k * (u - p) * (u - p);
+}
+
 function ballSlot(i: number) {
-  const col = i % BALL_COLS;
+  // Each row fills right-to-left, so with the even 20-ball draw the last ball (the Bonus Ball)
+  // lands on the LEFT at the top of the stack.
+  const col = BALL_COLS - 1 - (i % BALL_COLS);
   const row = Math.floor(i / BALL_COLS);
   return {
     x: TANK_CX + (col - (BALL_COLS - 1) / 2) * BALL_PITCH,

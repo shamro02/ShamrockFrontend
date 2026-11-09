@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { SlotMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SlotMachineScene";
-import { getShamrockConfig, getFreeSpinShortfallX, spinRequest, logSpinResult, ShamrockConfigResponse, syncShamrockRtpConfigFromServer } from "./api";
+import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse, syncShamrockRtpConfigFromServer } from "./api";
 import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -169,7 +169,7 @@ export function ShamrockSpinGame() {
   }, []);
 
   const runSpin = useCallback(
-    async (freeSpin: boolean, guaranteeShortfallX = 0) => {
+    async (freeSpin: boolean) => {
       sound.resumeAudio();
       if (!sceneRef.current || spinning || spinLockRef.current || freeSpinsDoneWon !== null) return;
       const stake = freeSpin ? lockedBetRef.current : betAmount;
@@ -199,7 +199,7 @@ export function ShamrockSpinGame() {
       if (!freeSpin) setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
       try {
-        const result = await spinRequest(stake, freeSpin, balanceBefore, guaranteeShortfallX);
+        const result = await spinRequest(stake, freeSpin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.reels, sound.reelStopSounds(3));
@@ -268,9 +268,7 @@ export function ShamrockSpinGame() {
   // underneath it.
   useEffect(() => {
     if (!inFreeSpins || spinning || !ready || freeSpinCelebration || showInfo) return;
-    // Last spin of the round and it's still under the 1x minimum → this spin lands a real line that covers it.
-    const shortfallX = freeSpinsRemaining === 1 ? getFreeSpinShortfallX(lockedBetRef.current, roundWinRef.current) : 0;
-    const id = window.setTimeout(() => runSpin(true, shortfallX), 900);
+    const id = window.setTimeout(() => runSpin(true), 900);
     return () => window.clearTimeout(id);
   }, [inFreeSpins, spinning, ready, freeSpinCelebration, showInfo, runSpin, freeSpinsRemaining]);
 

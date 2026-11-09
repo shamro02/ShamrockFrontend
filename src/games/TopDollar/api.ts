@@ -37,7 +37,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 
 export type TopDollarSymbol = "SEVEN" | "TRIPLE_BAR" | "DOUBLE_BAR" | "SINGLE_BAR" | "DIAMOND" | "DOLLAR";
@@ -183,7 +183,7 @@ export interface TopDollarRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-topdollar-rtp-config";
-export const DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT = 90.24;
+export const DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Balanced to 90% RTP with about 25% of spins winning. The bonus averages about 34x an offer, so
  * at 1% of spins it's about 34 points of RTP; 1 Diamond (2x) is the small win that keeps losses

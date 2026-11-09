@@ -1048,6 +1048,70 @@ export function playBallDrop(): void {
   }
 }
 
+/** A very short noise "tick" through a band-pass filter — the hard surface contact of a click. */
+function bandNoiseClick(startTime: number, duration: number, peakGain: number, centerFreq: number, q: number): void {
+  const ctx = getContext();
+  const frameCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+  const buffer = ctx.createBuffer(1, frameCount, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < frameCount; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / frameCount, 3);
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.value = centerFreq;
+  filter.Q.value = q;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(peakGain, startTime);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(soundGain!);
+  noise.start(startTime);
+  noise.stop(startTime + duration + 0.02);
+}
+
+/** How much louder the keno ball clack is than its base mix. */
+const KENO_BALL_LOUDNESS = 1.8;
+/** Background music level (fraction of MUSIC_VOLUME) while keno balls are dropping. */
+const KENO_DRAW_MUSIC_DUCK = 0.45;
+/** The music comes back this long after the last ball lands. */
+const KENO_DRAW_DUCK_HOLD_MS = 700;
+let kenoDuckRestore: (() => void) | null = null;
+let kenoDuckTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Keeps the music ducked through a keno draw: the first ball ducks it, every ball pushes the
+ * restore back, and it fades up KENO_DRAW_DUCK_HOLD_MS after the last one. */
+function holdKenoMusicDuck(): void {
+  if (!kenoDuckRestore) kenoDuckRestore = duckMusic(KENO_DRAW_MUSIC_DUCK);
+  if (kenoDuckTimer !== null) clearTimeout(kenoDuckTimer);
+  kenoDuckTimer = setTimeout(() => {
+    kenoDuckTimer = null;
+    kenoDuckRestore?.();
+    kenoDuckRestore = null;
+  }, KENO_DRAW_DUCK_HOLD_MS);
+}
+
+/**
+ * A keno ball landing: ONE crisp plastic "clack" — a sharp band-passed click, the short ring of a
+ * hollow plastic ball and a little low knock of body — with no bounces after it (a single sound
+ * per ball). Pitch varies a touch per ball so a run of them doesn't sound like one sample
+ * repeating; a ball that matches one of the player's picks (`isHit`) is just a little louder.
+ * `_drawIndex` (0-based draw order) is passed by the keno scenes for future use.
+ */
+export function playKenoBall(_drawIndex: number, isHit: boolean): void {
+  if (effectsSilent()) return;
+  const t = getContext().currentTime;
+  holdKenoMusicDuck();
+  const pitch = 0.92 + Math.random() * 0.16;
+  // Louder than the other effects so the draw sits clearly above the background music.
+  const level = KENO_BALL_LOUDNESS * (isHit ? 1.15 : 1);
+  bandNoiseClick(t, 0.03, 0.5 * level, 2600 * pitch, 1.1);
+  tone(1750 * pitch, t, 0.05, "sine", 0.2 * level);
+  tone(2750 * pitch, t, 0.03, "triangle", 0.07 * level);
+  tone(160 * pitch, t, 0.06, "sine", 0.26 * level);
+}
+
 /** A pitch sweeping downward, layered with a quick descending "coin cascade" of blips — a
  * revealed value dropping down/away (e.g. into a credit meter), enhanced per user request so it
  * reads as coins tumbling down rather than a single plain tone sweep. */

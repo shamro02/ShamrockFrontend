@@ -27,7 +27,8 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { capTargetRtp, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
+import { distinctPays, expectedBonusRoundTotalX, planBonusRound } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type FruitySymbol =
@@ -146,7 +147,7 @@ export interface Fruity777RtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-fruity777-rtp-config";
-export const DEFAULT_FRUITY_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_FRUITY_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["fruity-777"] — the actual live odds
  * this game shipped with. freeSpinPayoutMultiplier == payoutMultiplier for every tier (confirmed:
@@ -269,49 +270,53 @@ export function computeFruityRtpPercent(config: Fruity777RtpConfig): number {
     return baseRtp * 100;
   }
 
-  const freeSpinTierSum = winTiers.reduce(
-    (sum, t) => sum + (t.frequencyPercent / 100) * (t.freeSpinPayoutMultiplier ?? t.payoutMultiplier ?? 0),
-    0
-  );
-  const freeSpinRtp = (freeSpinRow.frequencyPercent / 100) * config.freeSpinsGranted * freeSpinTierSum;
+  // Each round: its natural free-spin wins plus any top-up to its random 2x-8x minimum — exact,
+  // see shared/bonusRoundMinimum.ts.
+  const freeSpinRtp = (freeSpinRow.frequencyPercent / 100) * expectedFreeRoundTotalX(config);
 
-  // Round minimum: a round whose spins all lost has its last spin land the cheapest winning line
-  // that covers FREE_SPIN_ROUND_MIN_WIN_X (see guaranteedTierFor). Free spins never roll the
-  // Bonus row, so a free spin loses with odds loss / (everything but Bonus).
-  const lossPct = config.tiers.find((t) => t.key === "loss")?.frequencyPercent ?? 0;
-  const freePoolPct = config.tiers.reduce((sum, t) => (t.key === "freeSpin" ? sum : sum + t.frequencyPercent), 0);
-  const pFreeLoss = freePoolPct > 0 ? lossPct / freePoolPct : 0;
-  const guaranteed = guaranteedTierFor(config.tiers, FREE_SPIN_ROUND_MIN_WIN_X);
-  const guaranteedPay = guaranteed ? freePayOf(guaranteed) : 0;
-  const minimumRtp = (freeSpinRow.frequencyPercent / 100) * Math.pow(pFreeLoss, config.freeSpinsGranted) * guaranteedPay;
-
-  return (baseRtp + freeSpinRtp + minimumRtp) * 100;
+  return (baseRtp + freeSpinRtp) * 100;
 }
 
-/** Every free-spins round pays at least this x of its bet in total — a round still short going
- * into its last spin has that spin land a real winning line (see guaranteedTierFor). */
-export const FREE_SPIN_ROUND_MIN_WIN_X = 1;
+// --- Free-spin round minimum -----------------------------------------------------------------
+// Every round pays at least a random 2x-8x minimum, decided up front with any top-up on random
+// spins — see shared/bonusRoundMinimum.ts.
 
+/** A free spin's pay in x of the bet — exactly what spinRequest pays (0 = losing spin). */
 function freePayOf(tier: FruityTierRow): number {
-  return tier.freeSpinPayoutMultiplier ?? tier.payoutMultiplier ?? 0;
+  return tier.key === "loss" || tier.key === "freeSpin" ? 0 : tier.freeSpinPayoutMultiplier ?? 0;
 }
 
-/** The winning line a short round's last spin is forced to: the lowest-paying tier whose free-spin
- * x value covers `shortfallX` — or, if none does, the highest-paying one. */
-function guaranteedTierFor(tiers: FruityTierRow[], shortfallX: number): FruityTierRow | null {
-  const byPay = tiers
-    .filter((t) => t.key !== "loss" && t.key !== "freeSpin" && TIER_SYMBOL[t.key] && freePayOf(t) > 0)
-    .sort((a, b) => freePayOf(a) - freePayOf(b));
-  if (byPay.length === 0) return null;
-  return byPay.find((t) => freePayOf(t) >= shortfallX - 1e-9) ?? byPay[byPay.length - 1];
+/** Pays a top-up can land: real winning lines (ones with a symbol to show). */
+function freeTopUpPays(tiers: FruityTierRow[]): number[] {
+  return distinctPays(tiers.filter((t) => TIER_SYMBOL[t.key]).map(freePayOf));
 }
 
-/** How many x of the bet a round is still short of its minimum (0 = already met). */
-export function getFreeSpinShortfallX(betAmount: number, roundWinnings: number): number {
-  if (betAmount <= 0) return 0;
-  const shortfall = FREE_SPIN_ROUND_MIN_WIN_X - roundWinnings / betAmount;
-  return shortfall > 1e-9 ? shortfall : 0;
+function freeSpinCounts(): number[] {
+  const counts: number[] = [];
+  for (let n = MIN_FREE_SPINS; n <= MAX_FREE_SPINS; n++) counts.push(n);
+  return counts;
 }
+
+/** Exact expected total of one free-spins round, in x of the bet. Free spins never roll Bonus. */
+function expectedFreeRoundTotalX(config: Fruity777RtpConfig): number {
+  const outcomes = config.tiers.filter((t) => t.key !== "freeSpin").map((t) => ({ pay: freePayOf(t), p: t.frequencyPercent }));
+  return expectedBonusRoundTotalX(outcomes, freeTopUpPays(config.tiers), freeSpinCounts());
+}
+
+/** A random winning tier paying exactly `pay` on a free spin (weighted among same-pay tiers). */
+function freeTierWithPay(tiers: FruityTierRow[], pay: number): FruityTierRow {
+  const matches = tiers.filter((t) => TIER_SYMBOL[t.key] && freePayOf(t) === pay);
+  return matches.some((t) => t.frequencyPercent > 0) ? rollTier(matches, true) : matches[0];
+}
+
+/** Decides a whole free-spins round up front: one tier per free spin, in play order. */
+function planFreeRound(config: Fruity777RtpConfig, count: number): FruityTierRow[] {
+  const rolled = Array.from({ length: count }, () => rollTier(config.tiers, true));
+  return planBonusRound(rolled, freePayOf, freeTopUpPays(config.tiers), (pay) => freeTierWithPay(config.tiers, pay));
+}
+
+/** The current free-spins round's remaining outcomes, decided when the round was triggered. */
+let freeRoundPlan: FruityTierRow[] = [];
 
 /** Repeatedly rescales the winning rows until the RTP lands on `target` — the round-minimum term
  * isn't linear in the scale, so one proportional pass can miss slightly. */
@@ -420,14 +425,13 @@ function randomFreeSpinsAwarded(): number {
 export async function spinRequest(
   betAmount: number,
   freeSpin = false,
-  currentBalance = 0,
-  guaranteeShortfallX = 0
+  currentBalance = 0
 ): Promise<SpinResponse> {
   const config = getFruityRtpConfig();
   const forcedBonus = FORCE_BONUS_TRIGGER && !freeSpin ? config.tiers.find((t) => t.key === "freeSpin") : undefined;
-  // The round's last free spin while still under the round minimum → a real line that covers it.
-  const guaranteed = freeSpin && guaranteeShortfallX > 0 ? guaranteedTierFor(config.tiers, guaranteeShortfallX) : null;
-  const tier = forcedBonus ?? guaranteed ?? rollTier(config.tiers, freeSpin);
+  // A free spin plays the next outcome of its round's plan (decided at the trigger).
+  const planned = freeSpin ? freeRoundPlan.shift() : undefined;
+  const tier = forcedBonus ?? planned ?? rollTier(config.tiers, freeSpin);
 
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const isFreeSpinTrigger = tier.key === "freeSpin";
@@ -435,6 +439,7 @@ export async function spinRequest(
     tier.key === "loss" || isFreeSpinTrigger ? 0 : ((freeSpin ? tier.freeSpinPayoutMultiplier : tier.payoutMultiplier) ?? 0);
   const winAmount = Math.round(multiplier * betAmount * 100) / 100;
   const freeSpinsAwarded = isFreeSpinTrigger ? randomFreeSpinsAwarded() : 0;
+  if (!freeSpin && freeSpinsAwarded > 0) freeRoundPlan = planFreeRound(config, freeSpinsAwarded);
   const reels: [FruitySymbol, FruitySymbol, FruitySymbol][] = [
     buildReel(lineSymbols[0]),
     buildReel(lineSymbols[1]),

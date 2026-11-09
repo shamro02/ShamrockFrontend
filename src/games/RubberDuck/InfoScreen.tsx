@@ -161,7 +161,7 @@ export function InfoScreen({ config, bet, onClose }: { config: RubberDuckConfigR
               <>
                 Land {fs.triggerCount}+ BONUS again during free spins to add <InfoAccent>{fs.retrigger} more spins</InfoAccent> on top of what's left.
               </>,
-              <>Tap the screen or SPIN to start — free spins then play automatically at the bet that triggered them, cost nothing, and always pay at least 1x that bet in total. The total is added to your balance when you tap it away; auto play stops when the round ends.</>,
+              <>Tap the screen or SPIN to start — free spins then play automatically at the bet that triggered them, cost nothing, and always pay at least 2x that bet in total. The total is added to your balance when you tap it away; auto play stops when the round ends.</>,
               <>Bet changes and AUTO are locked until the round ends; a summary of your free spins win is shown at the end.</>,
             ]}
           />
