@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  LuChevronDown,
   LuChevronLeft,
   LuChevronRight,
-  LuCrown,
   LuGift,
-  LuLayoutGrid,
   LuLock,
-  LuPlay,
   LuPlus,
   LuShoppingCart,
 } from "react-icons/lu";
@@ -17,13 +13,14 @@ import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../Home1/SplashScreen";
 import { USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
-import { CATEGORIES, GAME_TAGS, type GameCategory } from "../../../games/registry";
+import { GAME_TAGS } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { GAME_THUMBNAILS as THUMBNAILS } from "../../../games/thumbnails";
+import { SlotFrame } from "../../../components/SlotFrame";
 
 /* /home2 — "Featured Games" casino lobby: neon header (balance, BUY/DEAL, icon tiles), a
- * "FEATURED GAMES" title with a category dropdown, a single scrolling row of neon game cards
- * with PLAY buttons, and a footer nav panel. Sizing is mobile-first compact (phones + tablets,
+ * single scrolling row of slot-machine game cards (all switched-on games; components/SlotFrame —
+ * tap to play), and a footer nav panel. Sizing is mobile-first compact (phones + tablets,
  * including the CSS-rotated portrait view, which still reports the narrow portrait width) with
  * the full desktop sizes from the `xl:` breakpoint up. */
 
@@ -54,8 +51,6 @@ function toHomeGames(lobbyGames: LobbyGameState[]) {
 }
 type HomeGame = ReturnType<typeof toHomeGames>[number];
 
-/** Dropdown options: the registry's categories, with "Lobby" shown as "All games". */
-const CATEGORY_OPTIONS = CATEGORIES.map((c) => ({ id: c.id, label: c.id === "all" ? "All games" : c.label }));
 
 const HEADER_ICONS = [
   { src: HOME_IMAGES.bonusReward, alt: "Reward", dot: true },
@@ -75,15 +70,24 @@ const FOOTER_ITEMS = [
   { label: "Daily Bonus", icon: HOME_IMAGES.dailyBonus, gold: true },
 ];
 
-/** Card frame: fills the row's height (whatever is left between header, title and footer — so
- * it's never cut off on a short phone screen), width following a 2:3 shape, capped on desktop. */
-const CARD_FRAME =
-  "relative flex aspect-[2/3] h-full max-h-[470px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border-2 bg-[#0a1230]";
+/** Card box: fills the row's height (whatever is left between header and footer — so it's never cut
+ * off on a short phone screen), width following the slot frame's visible shape (its empty sides
+ * trimmed — see SlotFrame; 76:149), capped at the frame's natural size on large screens. */
+const CARD_BOX = "relative aspect-[76/149] h-full max-h-[596px] min-w-0 shrink-0 snap-start";
+
+/** Each card's decorative jackpot counter starts at its own amount (stable per game). */
+function jackpotStart(slug: string): number {
+  let h = 0;
+  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
+  return 20000 + (h % 60000) + (h % 10) / 10;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Game card                                                          */
 /* ------------------------------------------------------------------ */
 
+/** A game in the slot-machine frame (components/SlotFrame): jackpot sign + gold arch, the game's
+ * picture in the window. No name / PLAY button — the whole card opens the game. */
 function GameCard({ game }: { game: HomeGame }) {
   const art = game.image ? (
     <img src={game.image} alt={game.title} draggable={false} className="h-full w-full object-cover" />
@@ -100,35 +104,21 @@ function GameCard({ game }: { game: HomeGame }) {
   const tagStyle = GAME_TAGS.find((t) => t.id === game.tag);
   const badge = tagStyle && !game.comingSoon && (
     <span
-      className={`absolute left-1.5 top-1.5 z-10 rounded-full px-1.5 py-0.5 font-title text-[8px] font-extrabold uppercase tracking-wider shadow-md lg:left-2 lg:top-2 lg:px-2 lg:text-[10px] xl:text-xs ${tagStyle.className}`}
+      className={`absolute left-1/2 top-[22px] z-10 -translate-x-1/2 rounded-full px-3 py-1 font-title text-[18px] font-extrabold uppercase tracking-wider shadow-md ${tagStyle.className}`}
     >
       {tagStyle.label}
     </span>
   );
 
-  const panel = (pill: React.ReactNode) => (
-    <div className="shrink-0 bg-gradient-to-b from-[#0d1838] to-[#070d24] px-2 pb-2 pt-1.5 lg:px-3 lg:pb-3 lg:pt-2 xl:px-4 xl:pb-4 xl:pt-3">
-      <p className="truncate text-center font-title text-[10px] font-bold uppercase tracking-wide text-white lg:text-sm xl:text-base">
-        {game.title}
-      </p>
-      {pill}
-    </div>
-  );
-
   if (game.comingSoon) {
     return (
-      <div className={`${CARD_FRAME} cursor-not-allowed border-slate-500/60 opacity-90`}>
-        <div className="relative min-h-0 flex-1">
+      <div className={`${CARD_BOX} cursor-not-allowed opacity-90`} aria-label={`${game.title} — coming soon`}>
+        <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
           {art}
           <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55 text-white">
-            <LuLock className="h-6 w-6 xl:h-9 xl:w-9" />
+            <LuLock className="h-14 w-14" />
           </div>
-        </div>
-        {panel(
-          <span className="mx-auto mt-1 flex w-[85%] items-center justify-center rounded-full  bg-slate-600 py-1 font-title text-[9px] font-extrabold uppercase text-slate-200 lg:py-1.5 lg:text-xs xl:mt-2 xl:py-2 xl:text-sm">
-            Coming soon
-          </span>
-        )}
+        </SlotFrame>
       </div>
     );
   }
@@ -138,18 +128,12 @@ function GameCard({ game }: { game: HomeGame }) {
       to={`/games/${game.slug}`}
       aria-label={`Play ${game.title}`}
       draggable={false}
-      className={`${CARD_FRAME} ${game.neon} group transition-transform duration-200 hover:-translate-y-1`}
+      className={`${CARD_BOX} group block transition-transform duration-200 hover:-translate-y-1`}
     >
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
         <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">{art}</div>
         {badge}
-      </div>
-      {panel(
-        <span className="mx-auto mt-1 flex w-[85%] items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-500 py-1 font-title text-[10px] font-extrabold text-slate-900 shadow-[0_3px_8px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.6)] lg:mt-1.5 lg:py-1.5 lg:text-sm xl:mt-2 xl:gap-2.5 xl:py-2 xl:text-lg">
-          <LuPlay className="h-2.5 w-2.5 fill-current lg:h-3 lg:w-3 xl:h-4 xl:w-4" />
-          PLAY
-        </span>
-      )}
+      </SlotFrame>
     </Link>
   );
 }
@@ -267,7 +251,7 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
         onPointerCancel={endDrag}
         onClickCapture={onClickCapture}
         onDragStart={(e) => e.preventDefault()}
-        className="homepages-scrollbar-hide flex h-full cursor-grab select-none snap-x snap-mandatory flex-nowrap items-center gap-3 overflow-x-auto scroll-px-10 px-10 py-2 active:cursor-grabbing xl:gap-6 xl:scroll-px-16 xl:px-16 xl:py-4"
+        className="homepages-scrollbar-hide flex h-full cursor-grab select-none snap-x snap-mandatory flex-nowrap items-center gap-0.5 overflow-x-auto scroll-px-10 px-10 py-1 active:cursor-grabbing xl:gap-1 xl:scroll-px-16 xl:px-16 xl:py-2"
       >
         {games.map((g) => (
           <GameCard key={g.slug} game={g} />
@@ -316,10 +300,9 @@ export function Home2Page() {
   useEffect(() => {
     if (!user) setShowBalance(false);
   }, [user]);
-  const [category, setCategory] = useState<"all" | GameCategory>("all");
   const lobbyGames = useVisibleLobbyGames();
   const allGames = useMemo(() => toHomeGames(lobbyGames), [lobbyGames]);
-  const games = category === "all" ? allGames : allGames.filter((g) => g.category === category);
+  const games = allGames;
 
   /* Same splash screen as /home1 (loading image + gold progress bar, ~3s) before the page shows.
    * Stable callback: SplashScreen restarts its timers whenever onFinish changes identity, so an
@@ -448,38 +431,9 @@ export function Home2Page() {
             </div>
           </header>
 
-          {/* ---------------- Title row ---------------- */}
-          <div className="z-10 flex shrink-0 items-center justify-between px-4 pt-2 lg:px-8 lg:pt-4 xl:px-14 xl:pt-6">
-            <div className="flex items-center gap-2 xl:gap-4">
-              <LuCrown className="h-5 w-5 fill-amber-400 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
-              <h2 className="relative pb-1 font-title text-base font-black uppercase tracking-wide text-white lg:text-3xl xl:pb-2 xl:text-5xl">
-                Featured <span className="text-cyan-300">Games</span>
-                <span className="absolute bottom-0 left-0 h-0.5 w-12 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)] xl:h-1 xl:w-24" />
-              </h2>
-            </div>
-
-            <label className="relative flex items-center gap-2 rounded-lg border border-sky-400/40 bg-[#0a1230]/85 py-1 pl-2 pr-7 text-xs text-white shadow-[0_0_10px_rgba(56,189,248,0.2)] lg:py-1.5 lg:pl-3 lg:pr-9 lg:text-base xl:gap-3 xl:rounded-xl xl:py-2.5 xl:pl-4 xl:pr-12 xl:text-xl">
-              <LuLayoutGrid className="h-3.5 w-3.5 text-cyan-300 lg:h-5 lg:w-5 xl:h-6 xl:w-6" />
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as "all" | GameCategory)}
-                aria-label="Game category"
-                className="cursor-pointer appearance-none bg-transparent font-semibold outline-none"
-              >
-                {CATEGORY_OPTIONS.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-[#0a1230] text-white">
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <LuChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 lg:right-3 lg:h-5 lg:w-5 xl:right-4 xl:h-6 xl:w-6" />
-            </label>
-          </div>
-
           {/* ---------------- Cards ---------------- */}
-          <main className="flex min-h-0 flex-1 items-center py-1 xl:py-4">
-            {/* key: a new category starts the row back at the first card */}
-            <GamesCarousel key={category} games={games} />
+          <main className="flex min-h-0 flex-1 items-center py-0.5 xl:py-2">
+            <GamesCarousel games={games} />
           </main>
 
           {/* ---------------- Footer ---------------- */}
