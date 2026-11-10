@@ -149,31 +149,32 @@ export interface CrystalCloverRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crystalclover-rtp-config";
 export const DEFAULT_CRYSTAL_CLOVER_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
-/** Default per-pattern odds and x values: a ~72.4% loss rate and a real spread of whole-number
- * pays (1x up to 50x) at 90% RTP. The pays are already whole, so the house rules (shared/rtpRules)
- * keep them exactly as written instead of rounding sub-1x pays up to 1x — which is what made nearly
- * every win show 1x before. The wilds' unavoidable extra lines are counted (see
+/** Default per-pattern odds and x values at 85% RTP — a "balanced" feel (agreed 2026-11-10): the
+ * small 1x-2x wins (Any Bar, Bar, One Wild) are more frequent and the mid 3x-8x wins (Double/Triple
+ * Bar, Seven Clover) rarer, so ~28% of spins win (was ~26%), with the multipliers below also more
+ * frequent. The pays are whole-number x of the bet (house rules, shared/rtpRules) and never
+ * change — only how often each lands. The wilds' unavoidable extra lines are counted (see
  * UNAVOIDABLE_EXTRA_LINES), so this is the RTP actually realized — verified by simulation. */
 const BASE_OUTCOMES: OutcomeRow[] = [
-  { key: "loss", frequencyPercent: 72.35, payoutMultiplier: null },
-  { key: "THREE_WILD", frequencyPercent: 0.1, payoutMultiplier: 50 },
-  { key: "TWO_WILD", frequencyPercent: 0.5, payoutMultiplier: 15 },
-  { key: "SEVEN_CLOVER", frequencyPercent: 1.6, payoutMultiplier: 8 },
-  { key: "TRIPLE_BAR", frequencyPercent: 2.5, payoutMultiplier: 5 },
-  { key: "DOUBLE_BAR", frequencyPercent: 3.5, payoutMultiplier: 3 },
-  { key: "BAR", frequencyPercent: 5, payoutMultiplier: 2 },
-  { key: "ANY_BAR", frequencyPercent: 11.45, payoutMultiplier: 1 },
-  { key: "ONE_WILD", frequencyPercent: 3, payoutMultiplier: 2 },
+  { key: "loss", frequencyPercent: 72.007, payoutMultiplier: null },
+  { key: "THREE_WILD", frequencyPercent: 0.087, payoutMultiplier: 50 },
+  { key: "TWO_WILD", frequencyPercent: 0.433, payoutMultiplier: 15 },
+  { key: "SEVEN_CLOVER", frequencyPercent: 1.177, payoutMultiplier: 8 },
+  { key: "TRIPLE_BAR", frequencyPercent: 1.839, payoutMultiplier: 5 },
+  { key: "DOUBLE_BAR", frequencyPercent: 2.575, payoutMultiplier: 3 },
+  { key: "BAR", frequencyPercent: 5.625, payoutMultiplier: 2 },
+  { key: "ANY_BAR", frequencyPercent: 12.882, payoutMultiplier: 1 },
+  { key: "ONE_WILD", frequencyPercent: 3.375, payoutMultiplier: 2 },
 ];
 
 /** MULTIPLIER_2X's independent roll — sums to 100% on its own. payoutMultiplier is the ×N
  * actually credited; MULTIPLIER_COPY_COUNT below pairs each row 1:1 with how many MULTIPLIER_2X
  * symbols cosmetically render. */
 const BASE_SPECIAL_TIERS: SpecialTierRow[] = [
-  { key: "specialEmpty", frequencyPercent: 95, payoutMultiplier: 1 },
-  { key: "multiplier2x", frequencyPercent: 4, payoutMultiplier: 2 },
-  { key: "multiplier4x", frequencyPercent: 0.8, payoutMultiplier: 4 },
-  { key: "multiplier8x", frequencyPercent: 0.2, payoutMultiplier: 8 },
+  { key: "specialEmpty", frequencyPercent: 93, payoutMultiplier: 1 },
+  { key: "multiplier2x", frequencyPercent: 5.2, payoutMultiplier: 2 },
+  { key: "multiplier4x", frequencyPercent: 1.4, payoutMultiplier: 4 },
+  { key: "multiplier8x", frequencyPercent: 0.4, payoutMultiplier: 8 },
 ];
 
 /** Chance a reel not forced by the designated win line lands 1-symbol-center vs.

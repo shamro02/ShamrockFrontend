@@ -29,6 +29,7 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import { planBonusRound } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
@@ -172,7 +173,9 @@ const DEFAULT_WILD_RULES: WildRules = {
   threePureBet: 118 * 30,
   oneCompleteMultiplier: 3,
   twoCompleteMultiplier: 6,
-  anyMixBet: 1 * 30,
+  // Any mix of 7s pays 2x on every line (agreed 2026-11-10) — the RTP is held at the target by
+  // forcedLossPercent below, not by lowering this or any other pay.
+  anyMixBet: 2 * 30,
 };
 
 const BONUS_TRIGGER_COUNT = 3;
@@ -198,6 +201,11 @@ export interface VegasHitsRtpConfig {
   amountThresholds: { bigWinMin: number; megaWinMin: number; jackpotMin: number };
   reelStateConfig: { centerRowChancePercent: number };
   wildRules: WildRules;
+  /** Share (%) of paid spins forced to lose: the reels land on an ordinary losing board instead
+   * (see forceLosingGrid). Picked at random, regardless of what the spin would have paid, so it
+   * scales the whole RTP — free games included — by exactly (1 - share). Lets the game keep
+   * generous pays (Any 7 mix at 2x) at the target with more losing spins. Omitted = 0. */
+  forcedLossPercent?: number;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-vegashits-rtp-config";
@@ -205,19 +213,20 @@ export const DEFAULT_VEGASHITS_TARGET_RTP_PERCENT = 85.0;
 
 /** Default odds — whole-number pays with weights solved (by simulation) to the 85% target. */
 const BASE_TIERS: VegasHitsTierRow[] = [
-  // Whole-number pays (x bet x 30); weights + center-row chance found by solveVegasHitsWeights
-  // for the 85% default target.
-  { key: "GREEN_7", frequencyPercent: 30.7813, payoutMultiplier: 210 },
-  { key: "DOUBLE_GREEN_7", frequencyPercent: 6.9063, payoutMultiplier: 510 },
-  { key: "TRIPLE_GREEN_7", frequencyPercent: 1.5859, payoutMultiplier: 1020 },
-  { key: "RED_7", frequencyPercent: 26.875, payoutMultiplier: 120 },
-  { key: "BLUE_7", frequencyPercent: 26.0937, payoutMultiplier: 150 },
-  { key: "WILD", frequencyPercent: 2.0625, payoutMultiplier: null },
-  { key: "BONUS", frequencyPercent: 5.6953, payoutMultiplier: null },
+  // Whole-number pays (x bet x 30); weights + center-row chance tuned for the 85% default target
+  // with the random 2x-8x free-games round minimum included — 85.00% averaged over 4 x 3M
+  // simulated rounds (computeVegasHitsStats), the same odds as VegasHits2.
+  { key: "GREEN_7", frequencyPercent: 30.7657, payoutMultiplier: 210 },
+  { key: "DOUBLE_GREEN_7", frequencyPercent: 6.8282, payoutMultiplier: 510 },
+  { key: "TRIPLE_GREEN_7", frequencyPercent: 1.5742, payoutMultiplier: 1020 },
+  { key: "RED_7", frequencyPercent: 26.9375, payoutMultiplier: 120 },
+  { key: "BLUE_7", frequencyPercent: 26.1718, payoutMultiplier: 150 },
+  { key: "WILD", frequencyPercent: 2.0312, payoutMultiplier: null },
+  { key: "BONUS", frequencyPercent: 5.6914, payoutMultiplier: null },
 ];
 
 const BASE_AMOUNT_THRESHOLDS = { bigWinMin: 15, megaWinMin: 35, jackpotMin: 70 };
-const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 60.97 };
+const BASE_REEL_STATE_CONFIG = { centerRowChancePercent: 61.11 };
 
 export function getVegasHitsDefaultConfig(): VegasHitsRtpConfig {
   return {
@@ -226,7 +235,34 @@ export function getVegasHitsDefaultConfig(): VegasHitsRtpConfig {
     amountThresholds: { ...BASE_AMOUNT_THRESHOLDS },
     reelStateConfig: { ...BASE_REEL_STATE_CONFIG },
     wildRules: { ...DEFAULT_WILD_RULES },
+    forcedLossPercent: DEFAULT_FORCED_LOSS_PERCENT,
   };
+}
+
+/** Default forced-loss share — see VegasHitsRtpConfig.forcedLossPercent. Set so the default odds
+ * (Any 7 mix at 2x) return the 85% target: their natural RTP is 124.38% (computeVegasHitsStats,
+ * 6 x 3M rounds), and 124.38 x (1 - 0.3166) = 85.0. */
+const DEFAULT_FORCED_LOSS_PERCENT = 31.66;
+
+/** Chance (0-0.95) a paid spin is forced to lose. */
+function forcedLossChance(config: VegasHitsRtpConfig): number {
+  const pct = config.forcedLossPercent ?? 0;
+  return Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 95) / 100 : 0;
+}
+
+/** Up to this many fresh boards are drawn looking for a losing one (natural loss rate ~60%, so a
+ * losing board turns up within a few draws). */
+const FORCED_LOSS_ATTEMPTS = 200;
+
+/** A fresh board that pays nothing and doesn't trigger Free Games — what a forced-loss spin lands
+ * on. `draw` makes a board, `losing` scores it. Returns `fallback` if none turns up (never, in
+ * practice). */
+function forceLosingGrid(draw: () => Grid, losing: (grid: Grid) => boolean, fallback: Grid): Grid {
+  for (let i = 0; i < FORCED_LOSS_ATTEMPTS; i++) {
+    const grid = draw();
+    if (losing(grid)) return grid;
+  }
+  return fallback;
 }
 
 function isValidConfig(value: unknown): value is VegasHitsRtpConfig {
@@ -422,6 +458,7 @@ export async function computeVegasHitsStats(
   const centerRowChancePercent = config.reelStateConfig.centerRowChancePercent;
   const rng = mulberry32(opts.seed ?? SOLVE_SEED);
   const totalBetUnits = LINE_COST;
+  const lossChance = forcedLossChance(config);
 
   let total = 0;
   let lossCount = 0;
@@ -430,8 +467,20 @@ export async function computeVegasHitsStats(
       opts.onProgress?.(i / sims);
       await new Promise((r) => setTimeout(r, 0));
     }
-    const grid = simDrawGrid(config.tiers, centerRowChancePercent, rng);
-    const ev = simCalculateSpinWin(grid, paytable, wildRules, 1, totalBetUnits);
+    let grid = simDrawGrid(config.tiers, centerRowChancePercent, rng);
+    let ev = simCalculateSpinWin(grid, paytable, wildRules, 1, totalBetUnits);
+    // Forced loss, exactly as spinRequest plays it (see forcedLossPercent).
+    if (lossChance > 0 && rng() < lossChance && (ev.finalWin > 0 || ev.triggeredFreeGames)) {
+      grid = forceLosingGrid(
+        () => simDrawGrid(config.tiers, centerRowChancePercent, rng),
+        (g) => {
+          const e = simCalculateSpinWin(g, paytable, wildRules, 1, totalBetUnits);
+          return e.finalWin === 0 && !e.triggeredFreeGames;
+        },
+        grid
+      );
+      ev = simCalculateSpinWin(grid, paytable, wildRules, 1, totalBetUnits);
+    }
     total += ev.finalWin;
     if (ev.finalWin === 0) lossCount++;
 
@@ -439,11 +488,15 @@ export async function computeVegasHitsStats(
       let remaining = FREE_SPINS_PER_TRIGGER;
       let totalAwarded = FREE_SPINS_PER_TRIGGER;
       let played = 0;
+      // The round's first batch is decided up front, random minimum included (see planFreeGames);
+      // retrigger spins after it roll fresh.
+      const plan = planFreeGames(config, rng);
       while (remaining > 0 && totalAwarded <= MAX_TOTAL_FREE_SPINS) {
         remaining--;
         played++;
-        const freeGrid = simDrawGrid(config.tiers, centerRowChancePercent, rng);
-        const chili = CHILI_MULTIPLIER_POOL[Math.floor(rng() * CHILI_MULTIPLIER_POOL.length)];
+        const planned = plan.shift();
+        const freeGrid = planned?.grid ?? simDrawGrid(config.tiers, centerRowChancePercent, rng);
+        const chili = planned?.chili ?? CHILI_MULTIPLIER_POOL[Math.floor(rng() * CHILI_MULTIPLIER_POOL.length)];
         const freeEv = simCalculateSpinWin(freeGrid, paytable, wildRules, chili, totalBetUnits);
         total += freeEv.finalWin;
         if (freeEv.triggeredFreeGames && totalAwarded + FREE_SPINS_PER_TRIGGER <= MAX_TOTAL_FREE_SPINS) {
@@ -520,6 +573,70 @@ export async function solveVegasHitsWeights(
   });
   return { config: result, stats, reachable: solved.reachable };
 }
+
+// --- Free-games round minimum --------------------------------------------------------------
+// Every free-games round pays at least a random 2x-8x minimum: its first batch of spins (grid and
+// Chili Multiplier each) is decided at the trigger, with any top-up on random blank spins — see
+// shared/bonusRoundMinimum.ts. Retrigger spins after that batch roll fresh (they only add wins).
+
+/** Middle-row patterns a top-up spin can land, each a real win: any mix of 7s, or 3 of one 7. */
+const GUARANTEE_LINES: [VegasHitsSymbol, VegasHitsSymbol, VegasHitsSymbol][] = [
+  ["GREEN_7", "RED_7", "BLUE_7"],
+  ...WILD_SUBSTITUTES_FOR.map((s) => [s, s, s] as [VegasHitsSymbol, VegasHitsSymbol, VegasHitsSymbol]),
+];
+
+/** One planned free spin; `pay` in x of the total bet. */
+interface PlannedFreeSpin {
+  grid: Grid;
+  chili: number;
+  pay: number;
+  triggered: boolean;
+}
+
+const cloneGrid = (grid: Grid): Grid => grid.map((col) => [...col]);
+
+/** Every top-up a spin can land: one winning middle-row line (every reel showing just its center
+ * symbol, so no other line forms) at one Chili Multiplier, with its pay in x of the total bet. */
+function topUpSpins(config: VegasHitsRtpConfig): PlannedFreeSpin[] {
+  const paytable = paytableFrom(config.tiers);
+  const spins: PlannedFreeSpin[] = [];
+  for (const line of GUARANTEE_LINES) {
+    const grid: Grid = line.map((s) => [null, s, null]);
+    for (const chili of CHILI_MULTIPLIER_POOL) {
+      const pay = simCalculateSpinWin(grid, paytable, config.wildRules, chili, LINE_COST).finalWin / LINE_COST;
+      if (pay > 0) spins.push({ grid, chili, pay, triggered: false });
+    }
+  }
+  return spins;
+}
+
+/** Decides a round's first FREE_SPINS_PER_TRIGGER spins up front, random minimum included. */
+function planFreeGames(config: VegasHitsRtpConfig, rng: () => number): PlannedFreeSpin[] {
+  const paytable = paytableFrom(config.tiers);
+  const rolled: PlannedFreeSpin[] = [];
+  for (let i = 0; i < FREE_SPINS_PER_TRIGGER; i++) {
+    const grid = simDrawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent, rng);
+    const chili = CHILI_MULTIPLIER_POOL[Math.floor(rng() * CHILI_MULTIPLIER_POOL.length)];
+    const ev = simCalculateSpinWin(grid, paytable, config.wildRules, chili, LINE_COST);
+    rolled.push({ grid, chili, pay: ev.finalWin / LINE_COST, triggered: ev.triggeredFreeGames });
+  }
+  const options = topUpSpins(config);
+  return planBonusRound(
+    rolled,
+    (s) => s.pay,
+    options.map((o) => o.pay),
+    (pay) => {
+      const matches = options.filter((o) => Math.abs(o.pay - pay) < 1e-9);
+      const pick = matches[Math.floor(rng() * matches.length)];
+      return { ...pick, grid: cloneGrid(pick.grid) };
+    },
+    (s) => !s.triggered,
+    rng
+  );
+}
+
+/** The current free-games round's planned spins, decided at the trigger. */
+let freeGamesPlan: PlannedFreeSpin[] = [];
 
 // --- Win-line logic (real gameplay) — ported verbatim from backEnd/src/games/VegasHits/{engine,winCalc}.ts
 
@@ -688,7 +805,21 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
   const totalBet = betLevel;
   const betMultiplier = totalBet / LINE_COST;
 
-  const grid = drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent);
+  // A free spin plays the next spin of its round's plan while one is left (see planFreeGames).
+  const planned = isFreeSpin ? freeGamesPlan.shift() : undefined;
+  let grid = planned ? cloneGrid(planned.grid) : drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent);
+  // A paid spin may be forced to lose (see forcedLossPercent): it lands on an ordinary losing board.
+  if (!isFreeSpin && !forceBonus && Math.random() < forcedLossChance(config)) {
+    const paytableForLoss = paytableFrom(config.tiers);
+    grid = forceLosingGrid(
+      () => drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent),
+      (g) => {
+        const e = calculateSpinWin(g, paytableForLoss, config.wildRules, betMultiplier, totalBet, 1);
+        return e.finalWin === 0 && !e.triggeredFreeGames;
+      },
+      grid
+    );
+  }
   // Testing aid (see VegasHitsGame.tsx's FORCE_FREE_GAMES): a BONUS on every reel's first filled
   // row, so 3 BONUS always land and Free Games trigger.
   if (forceBonus) {
@@ -697,10 +828,11 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
       if (row >= 0) col[row] = BONUS_SYMBOL;
     }
   }
-  const chiliMultiplier = isFreeSpin ? pickChiliMultiplier() : 1;
+  const chiliMultiplier = isFreeSpin ? planned?.chili ?? pickChiliMultiplier() : 1;
   const paytable = paytableFrom(config.tiers);
   const evaluation = calculateSpinWin(grid, paytable, config.wildRules, betMultiplier, totalBet, chiliMultiplier);
   const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
+  if (!isFreeSpin && freeGamesAward) freeGamesPlan = planFreeGames(config, Math.random);
   const tier = celebrationTier(evaluation.finalWin, totalBet, config.amountThresholds);
 
   const stakedAmount = isFreeSpin ? 0 : totalBet;

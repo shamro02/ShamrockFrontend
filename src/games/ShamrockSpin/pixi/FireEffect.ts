@@ -2,9 +2,8 @@ import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 
 /**
  * Free-spin fire: additive flame particles rising from emitters, plus optional sparks that drift
- * higher. SIDE_FIRE (the machine's outer side panels and bottom strip) and PANEL_FIRE (red, clipped
- * to the top counter panel) are the two configurations SlotMachineScene uses; both sit between the
- * background and the reels, so the fire never covers a symbol.
+ * higher. PANEL_FIRE (red, clipped to the top counter panel) is the configuration SlotMachineScene
+ * uses; it sits between the background and the reels, so the fire never covers a symbol.
  *
  * Self-contained: one generated soft-glow texture, a fixed pool of sprites (no per-frame
  * allocation), driven from the app's ticker only while it's burning or still dying out.
@@ -49,19 +48,6 @@ interface Particle {
 // Machine coordinates (1300×929), shifted by M onto the wider canvas (see SlotMachineScene).
 // Kept local rather than imported, since SlotMachineScene imports this file.
 const M = Math.round((218 * 929) / 1060); // = MACHINE_OFFSET_X
-
-/** The green side panels outside the chrome pillars, and the bottom strip under the reel frame —
- * white → yellow → orange → red → dark red. */
-export const SIDE_FIRE: FireConfig = {
-  emitters: [
-    { x: M + 0, y: 929, width: 140, rate: 70, height: 520, size: 120 },
-    { x: M + 1160, y: 929, width: 140, rate: 70, height: 520, size: 120 },
-    { x: M + 140, y: 929, width: 1020, rate: 90, height: 120, size: 90 },
-  ],
-  sparkRate: 14,
-  poolSize: 420,
-  colors: [0xfff6c8, 0xffd23a, 0xff8a14, 0xe0380a, 0x5a0a00],
-};
 
 /** Inside the top panel of bg_freespin.webp (inner box x 250–1049, y 57–181), behind the free-spin
  * counter — a red fire: bright orange-red core → red → deep crimson. */

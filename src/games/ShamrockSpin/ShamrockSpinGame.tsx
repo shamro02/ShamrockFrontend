@@ -2,18 +2,22 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Application } from "pixi.js";
 import { useAuth } from "../../context/AuthContext";
 import { SlotMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/SlotMachineScene";
+import { winTier } from "./pixi/SceneEffects";
+import { BigWinOverlay } from "./BigWinOverlay";
 import { getShamrockConfig, spinRequest, logSpinResult, ShamrockConfigResponse, syncShamrockRtpConfigFromServer } from "./api";
 import { FreeSpinCelebration } from "./FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, SHAMROCK_MENU_THEME } from "../shared/GameMenu";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
+/** GameController2's height at this game's width (its 136px design height, scaled by width / 1440). */
+const CONTROL_BAR_HEIGHT = Math.round((136 * CANVAS_WIDTH) / 1440);
 
 export function ShamrockSpinGame() {
   const { user, setBalance } = useAuth();
@@ -34,8 +38,10 @@ export function ShamrockSpinGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [freeSpinCelebration, setFreeSpinCelebration] = useState<{ count: number } | null>(null);
+  const [bigWin, setBigWin] = useState<{ amount: number; tier: 1 | 2 | 3 } | null>(null);
   // Player pressed SPIN on the control bar while the "PLAY TO START" banner was up.
   const [freeSpinStartRequested, setFreeSpinStartRequested] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
@@ -43,7 +49,8 @@ export function ShamrockSpinGame() {
   // from `error` above, which is for in-game spin failures after the game has already loaded.
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
-  const [muted, setMuted] = useState(false);
+  // Only passed to GameMenu (which follows the shared sound settings itself) — no setter needed.
+  const [muted] = useState(false);
 
   const [freeSpinsRemaining, setFreeSpinsRemaining] = useState(0);
   const freeSpinsTotalAwardedRef = useRef(0);
@@ -156,12 +163,6 @@ export function ShamrockSpinGame() {
     };
   }, [initRetryKey]);
 
-  // Full frame rate while a spin is in flight; back to idle cap once it settles. 0 = uncapped.
-  useEffect(() => {
-    const app = appRef.current;
-    if (app) app.ticker.maxFPS = spinning ? 0 : 30;
-  }, [spinning, ready]);
-
   const retryInit = useCallback(() => {
     setInitError(null);
     setReady(false);
@@ -180,6 +181,7 @@ export function ShamrockSpinGame() {
       }
 
       setError(null);
+      setBigWin(null);
       setSpinning(true);
       if (!freeSpin) setWinAmount(0);
 
@@ -233,6 +235,15 @@ export function ShamrockSpinGame() {
         if (result.winAmount > 0) {
           sceneRef.current.setWinGlow(true);
           winGlowActiveRef.current = true;
+          const multiple = result.winAmount / stake;
+          sceneRef.current.celebrateWin(multiple);
+          // A spin that also awards free spins gets the free-spin banner instead, and the bonus
+          // round itself keeps moving — it has its own "Free Spins Complete" total at the end.
+          const tier = winTier(multiple);
+          if (tier > 0 && !freeSpin && result.freeSpinsAwarded === 0) {
+            setBigWin({ amount: result.winAmount, tier: tier as 1 | 2 | 3 });
+            sound.playFreeSpinsWin();
+          }
         }
 
         if (result.freeSpinsAwarded > 0) {
@@ -318,12 +329,12 @@ export function ShamrockSpinGame() {
   useEffect(() => creditRoundWin, [creditRoundWin]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inFreeSpins || showInfo || freeSpinsDoneWon !== null) return;
+    if (!autoplay || spinning || !ready || inFreeSpins || showInfo || freeSpinsDoneWon !== null || bigWin) return;
     const id = window.setTimeout(() => {
       runSpin(false);
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inFreeSpins, showInfo, freeSpinsDoneWon, runSpin]);
+  }, [autoplay, spinning, ready, inFreeSpins, showInfo, freeSpinsDoneWon, bigWin, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -344,16 +355,6 @@ export function ShamrockSpinGame() {
         transformOrigin: "top left",
       }}
     >
-      <div className="absolute top-0 z-10 w-full flex items-center justify-between px-3 py-2">
-        <GameHomeButton size={55} />
-        {/* <div className="flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-yellow-400 text-xl font-bold text-cabinet-green">
-            $
-          </span>
-          <span className="font-semibold text-xl text-cabinet-gold">{(user?.balance ?? 0).toFixed(2)}</span>
-        </div> */}
-      </div>
-
       <div className="relative mt-1 overflow-hidden rounded-lg">
         <div
           ref={canvasHostRef}
@@ -389,6 +390,10 @@ export function ShamrockSpinGame() {
 
       {error && <div className="absolute left-1/2 top-1/2 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-5xl text-center text-red-100">{error}</div>}
 
+      {bigWin && (
+        <BigWinOverlay amount={bigWin.amount} tier={bigWin.tier} bottom={CONTROL_BAR_HEIGHT} onDone={() => setBigWin(null)} />
+      )}
+
       {/* Free-spins completion card — displays total amount won after all free spins finish, remains visible until player clicks it */}
       {!inFreeSpins && freeSpinsDoneWon !== null && (
         <div
@@ -402,7 +407,8 @@ export function ShamrockSpinGame() {
           tabIndex={0}
           aria-label="Free Spins Complete - Click to close"
         >
-          <div className="relative rounded-[28px] bg-[linear-gradient(180deg,#fff2a8_0%,#f5c33b_35%,#a86a06_70%,#ffe07a_100%)] p-[6px] shadow-[0_0_60px_rgba(0,150,12,0.9),0_12px_36px_rgba(0,0,0,0.9)] animate-in fade-in zoom-in-95 duration-200">
+          <div className="shamrock-rays" aria-hidden />
+          <div className="shamrock-complete-card relative rounded-[28px] bg-[linear-gradient(180deg,#fff2a8_0%,#f5c33b_35%,#a86a06_70%,#ffe07a_100%)] p-[6px] shadow-[0_0_60px_rgba(0,150,12,0.9),0_12px_36px_rgba(0,0,0,0.9)]">
             <div className="min-w-[560px] max-w-[660px] rounded-[22px] bg-[linear-gradient(180deg,#118a42_0%,#0a5f2d_55%,#053a1b_100%)] px-14 py-8 text-center shadow-[inset_0_0_0_2px_rgba(255,226,130,0.55)]">
               <div className="text-4xl font-black uppercase tracking-[0.14em] text-[#ffe27a] [text-shadow:0_3px_0_#3a2600]">
                 Free Spins Complete
@@ -558,14 +564,29 @@ export function ShamrockSpinGame() {
             setAutoplay((v) => !v);
           }}
           autoDisabled={inFreeSpins || freeSpinsDoneWon !== null}
-          muted={muted}
-          onToggleMute={() => {
+          // Same as the other games: the Menu key opens the menu (Home, sound, info) — there's no
+          // separate Home button at the top, and no Sound key on the bar (it's in the menu).
+          helpIcon="menu"
+          onInfo={() => {
             sound.resumeAudio();
-            setMuted(sound.toggleMuted());
+            setShowMenu((v) => !v);
           }}
-          onInfo={() => setShowInfo(true)}
         />
       </div>
+
+      {showMenu && (
+        <GameMenu
+          theme={SHAMROCK_MENU_THEME}
+          muted={muted}
+          onToggleSound={() => {}}
+          onInfo={() => setShowInfo(true)}
+          onClose={() => setShowMenu(false)}
+          // Just above the info key at the bar's left end, in design pixels; this canvas is
+          // smaller than the usual 1920x1080, so the menu is scaled to match the other games.
+          style={{ left: Math.round((14 * CANVAS_WIDTH) / 1440), bottom: CONTROL_BAR_HEIGHT + 12 }}
+          scale={CANVAS_HEIGHT / 1080}
+        />
+      )}
     </div>
     </div>
 

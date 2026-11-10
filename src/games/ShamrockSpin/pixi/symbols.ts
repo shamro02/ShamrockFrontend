@@ -36,3 +36,7 @@ export async function loadFreeSpinBackgroundTexture(): Promise<Texture> {
   return Assets.load<Texture>(`${ASSET_BASE}/bg_freespin.webp`);
 }
 
+export async function loadCharacterTexture(): Promise<Texture> {
+  return Assets.load<Texture>(`${ASSET_BASE}/character.webp`);
+}
+

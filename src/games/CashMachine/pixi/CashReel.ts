@@ -22,8 +22,8 @@ function lerpColor(from: number, to: number, t: number): number {
  * A single-symbol-per-window reel (Cash Machine shows one value per reel, not a 3-row
  * grid like ShamrockSpin) with the same direct-object-reference landing-cell pattern as
  * ShamrockSpin's Reel.ts (Container.removeChildren() doesn't preserve insertion order in
- * this Pixi version — see that file's history), plus a reverse-direction spin for the
- * bonus respin (0 + null trigger), and a green (not amber) win-glow pulse.
+ * this Pixi version — see that file's history). Every spin scrolls top to bottom (see spinTo),
+ * and wins get a green (not amber) win-glow pulse.
  */
 export class CashReel {
   public readonly container: Container;
@@ -94,42 +94,34 @@ export class CashReel {
 
   /**
    * Spins and lands on `target`. Continues scrolling from whatever is currently
-   * displayed (no jump/flash at the start). When `reverse` is true (the bonus-respin
-   * path), the filler/target cells are appended *before* the existing content and the
-   * whole strip scrolls downward instead of upward, as a distinct visual cue.
+   * displayed (no jump/flash at the start). Every spin — normal and bonus respin alike —
+   * scrolls the strip DOWNWARD (top to bottom, like a real reel): the filler/target cells are
+   * placed above the current symbol and slide down into the window. `_reverse` (the bonus
+   * respin) used to be the only downward spin; it's kept so callers needn't change.
    */
-  spinTo(target: CashSymbol, duration: number, delay: number, reverse = false): Promise<void> {
+  spinTo(target: CashSymbol, duration: number, delay: number, _reverse = false): Promise<void> {
     this.stopWinGlow();
     if (this.cellCount === 0) {
       this.appendCells([this.randomSymbol()]);
     }
 
     const filler: CashSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
-    let targetCell: Container;
-    let finalY: number;
     const startY = this.container.y;
 
-    if (!reverse) {
-      const appended = this.appendCells([...filler, target]);
-      targetCell = appended[appended.length - 1];
-      finalY = startY - (filler.length + 1) * this.cellHeight;
-    } else {
-      // Prepend [target, ...filler] ABOVE the existing content (negative y, target furthest
-      // away) and scroll the container *down* (finalY > startY) instead of up, so content
-      // slides in from above — the opposite direction of a normal spin, landing on `target`
-      // last since it's the furthest cell. A distinct visual cue for the bonus respin.
-      const block = [target, ...filler];
-      const total = block.length;
-      const prepended = block.map((sym, i) => {
-        const cell = this.buildCell(sym);
-        cell.y = (i - total) * this.cellHeight;
-        this.container.addChildAt(cell, 0);
-        return cell;
-      });
-      this.cellCount += prepended.length;
-      targetCell = prepended[0];
-      finalY = startY + total * this.cellHeight;
-    }
+    // Place [target, ...filler] ABOVE the existing content (negative y, target furthest away)
+    // and scroll the container *down* (finalY > startY), so symbols come in from the top and
+    // `target` lands last, as the furthest cell.
+    const block = [target, ...filler];
+    const total = block.length;
+    const placed = block.map((sym, i) => {
+      const cell = this.buildCell(sym);
+      cell.y = (i - total) * this.cellHeight;
+      this.container.addChildAt(cell, 0);
+      return cell;
+    });
+    this.cellCount += placed.length;
+    const targetCell: Container = placed[0];
+    const finalY = startY + total * this.cellHeight;
 
     return new Promise((resolve) => {
       let rafId = 0;

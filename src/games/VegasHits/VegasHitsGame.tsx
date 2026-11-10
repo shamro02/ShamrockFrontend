@@ -726,6 +726,9 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
               {config.bonus.triggerCount}+ BONUS during free games add {config.freeGames.spinsPerTrigger} more, up to{" "}
               <b className="text-lime-300">{config.freeGames.maxTotalFreeSpins}</b> in total.
             </li>
+            <li>
+              Every free games round pays at least <b className="text-lime-300">2x</b> your bet in total.
+            </li>
           </ul>
         </div>
       ),
