@@ -10,6 +10,14 @@
  * index.html sets the matching `rotate-screen` class on <html> before any CSS / JS runs — keep the
  * conditions identical.
  */
+import { Capacitor } from "@capacitor/core";
+
+/** Running inside the Texas Android app (Capacitor), not a browser. The app is locked to landscape and
+ * runs full screen natively (src/native/NativeAppBridge.tsx), so none of the browser workarounds —
+ * RotatePhone, swipe-up, full-screen requests, the CSS 90° rotation, the Home Screen guide — apply.
+ * index.html sets the matching `native-app` class on <html>. */
+export const IS_NATIVE: boolean = Capacitor.isNativePlatform();
+
 const ua = navigator.userAgent;
 
 export const IS_IOS: boolean = /iPhone|iPod|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);

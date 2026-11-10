@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { USES_ROTATE_SCREEN } from "../platform";
+import { IS_NATIVE, USES_ROTATE_SCREEN } from "../platform";
 
 /**
  * Full screen on phones / tablets, the way each platform allows it:
@@ -28,6 +28,7 @@ type FsElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> |
 
 function isStandalone(): boolean {
   return (
+    IS_NATIVE || // the Android app is full screen natively
     window.matchMedia("(display-mode: fullscreen)").matches ||
     window.matchMedia("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true

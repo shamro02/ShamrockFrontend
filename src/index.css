@@ -114,7 +114,7 @@ body {
  */
 @media screen and (orientation: portrait) and (hover: none) and (pointer: coarse) {
   /* html.rotate-screen (iPhone / iPad / Android Chrome) is excluded: there the RotatePhone screen covers upright pages instead */
-  html:not(.rotate-screen) .force-landscape-wrapper {
+  html:not(.rotate-screen):not(.native-app) .force-landscape-wrapper {
     position: fixed !important;
     top: 50% !important;
     left: 50% !important;
@@ -137,7 +137,7 @@ body {
    * instead of depending silently on the inherited-containing-block behavior above. The same
    * reasoning covers every other fixed-position overlay nested in the wrapper (WinCelebration,
    * free-spin intro/outro, the WebGL-context-lost fallback) without needing a rule each. */
-  html:not(.rotate-screen) .force-landscape-wrapper .loading-screen-root {
+  html:not(.rotate-screen):not(.native-app) .force-landscape-wrapper .loading-screen-root {
     inset: 0 !important;
   }
 
@@ -146,7 +146,7 @@ body {
    * than the screen) and starts at the top instead of centering — centered overflow would clip
    * the top of the page out of reach. Tailwind's `forced-landscape:` variant (tailwind.config.js)
    * uses this same media query for in-page layout tweaks. */
-  html:not(.rotate-screen) .force-landscape-page {
+  html:not(.rotate-screen):not(.native-app) .force-landscape-page {
     position: fixed !important;
     top: 50% !important;
     left: 50% !important;

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Coins, Clover, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { IS_NATIVE } from "../platform";
 
 export function Navbar() {
   const { user, logout } = useAuth();
@@ -21,7 +22,7 @@ export function Navbar() {
             <Link to="/panel" className="text-xs text-slate-300 hover:text-white sm:text-sm">
               {user.username}
             </Link>
-            {user.role === "admin" && (
+            {user.role === "admin" && !IS_NATIVE && (
               <Link
                 to="/admin"
                 className="flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 sm:text-sm"

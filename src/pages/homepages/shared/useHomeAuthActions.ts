@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
+import { IS_NATIVE } from "../../../platform";
 
 /**
  * Replaces the source project's LoginModalContext + roleHome for these ported pages: instead of
@@ -21,7 +22,8 @@ export function useHomeAuthActions() {
   );
 
   const goToDashboard = useCallback(() => {
-    navigate(user?.role === "admin" ? "/admin" : "/panel");
+    // the admin panel is web-only, so admins go to the player panel inside the Android app
+    navigate(user?.role === "admin" && !IS_NATIVE ? "/admin" : "/panel");
   }, [user, navigate]);
 
   return { user, requireAuth, goToDashboard };

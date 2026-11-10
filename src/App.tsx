@@ -9,7 +9,8 @@ import { FullscreenHelper } from "./components/FullscreenHelper";
 import { RotatePhone } from "./components/RotatePhone";
 import { IOSFullscreen } from "./components/IOSFullscreen";
 import { AndroidChromeFullscreen } from "./components/AndroidChromeFullscreen";
-import { IS_ANDROID_CHROME, IS_IOS, USES_ROTATE_SCREEN } from "./platform";
+import { IS_ANDROID_CHROME, IS_IOS, IS_NATIVE, USES_ROTATE_SCREEN } from "./platform";
+import { NativeAppBridge } from "./native/NativeAppBridge";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequireAdmin } from "./components/RequireAdmin";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
@@ -454,6 +455,9 @@ export function App() {
     <AuthProvider>
       <MaintenanceProvider>
         <BrowserRouter>
+          {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website).
+              Outside AppShell so it also runs on the maintenance / region-blocked screens. */}
+          {IS_NATIVE && <NativeAppBridge />}
           <AppShell />
         </BrowserRouter>
       </MaintenanceProvider>

@@ -18,6 +18,10 @@
          the CSS 90° page rotation (index.css) in favour of the "Please rotate your phone" screen.
          Same tests as src/platform.ts. -->
     <script>
+      // Texas Android app (Capacitor injects window.Capacitor before the page loads): it is locked to
+      // landscape and full screen natively, so the browser rotation workarounds are switched off.
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())
+        document.documentElement.classList.add("native-app");
       (function () {
         var ua = navigator.userAgent;
         var ios = /iPhone|iPod|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
