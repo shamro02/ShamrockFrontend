@@ -11,7 +11,7 @@ const BADGE_STYLES: Record<GameTag, string> = {
   EXCLUSIVE: "bg-gradient-to-r from-violet-600 to-indigo-600 text-white",
 };
 
-/** Playable games link to /games/<slug> (ProtectedRoute sends signed-out visitors to /login);
+/** Playable games link to /games/<slug> (ProtectedRoute opens the login popup for signed-out visitors);
  * "coming soon" ones render locked. */
 export function GameCard({ game }: { game: PopularGame }) {
   const reduceMotion = useReducedMotion();

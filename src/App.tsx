@@ -14,7 +14,7 @@ import { NativeAppBridge } from "./native/NativeAppBridge";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequireAdmin } from "./components/RequireAdmin";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
-import { LoginPage } from "./pages/LoginPage";
+import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
 import { FishGameGame } from "./games/FishGame/FishGameGame";
@@ -116,15 +116,20 @@ function AppShell() {
   const { maintenance, geoBlocked, ready: maintenanceKnown } = useMaintenance();
   const isAdmin = user?.role === "admin";
   // Maintenance mode (admin dashboard): everyone except admins gets the maintenance page — on every
-  // URL, instead of the whole site. /login stays reachable so an admin can sign in; /admin itself
-  // redirects non-admins (RequireAdmin) and so lands here too.
+  // URL, instead of the whole site. /admin itself redirects non-admins (RequireAdmin) and so lands
+  // here too.
+  //
+  // There is no login page — login is a popup (LoginModalContext). Old /login links and bookmarks
+  // open it over the home page; that also works over the maintenance / region-blocked screens, so an
+  // admin can still sign in (go to /login or /admin).
+  if (location.pathname === "/login") return <LoginRedirect />;
   if (!maintenanceKnown) return null; // one quick status request — nothing is routed before it answers
   // Country block (admin dashboard): visitors from a blocked country get the "not available in your
-  // region" page on every URL — /login stays reachable so an admin can still sign in.
-  if (geoBlocked && !isAdmin && location.pathname !== "/login") {
+  // region" page on every URL.
+  if (geoBlocked && !isAdmin) {
     return <RegionBlockedPage />;
   }
-  if (maintenance && !isAdmin && location.pathname !== "/login") {
+  if (maintenance && !isAdmin) {
     return <MaintenancePage />;
   }
   // "/" (HomePage) has its own complete chrome (Sidebar + TopBar, both already mobile-responsive
@@ -158,7 +163,6 @@ function AppShell() {
       {IS_ANDROID_CHROME && !inAdmin && <AndroidChromeFullscreen />}
       <Routes>
           <Route path="/" element={<Home2Page />} />
-          <Route path="/login" element={<LoginPage />} />
           <Route
             path="/home1"
             element={
@@ -455,10 +459,13 @@ export function App() {
     <AuthProvider>
       <MaintenanceProvider>
         <BrowserRouter>
-          {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website).
-              Outside AppShell so it also runs on the maintenance / region-blocked screens. */}
-          {IS_NATIVE && <NativeAppBridge />}
-          <AppShell />
+          {/* the login popup — outside AppShell so it also opens over the maintenance / region-blocked screens */}
+          <LoginModalProvider>
+            {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website).
+                Outside AppShell so it also runs on the maintenance / region-blocked screens. */}
+            {IS_NATIVE && <NativeAppBridge />}
+            <AppShell />
+          </LoginModalProvider>
         </BrowserRouter>
       </MaintenanceProvider>
     </AuthProvider>

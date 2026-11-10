@@ -101,7 +101,7 @@ export function GameCarousel() {
     scrollerRef.current.scrollLeft = drag.current.startScrollLeft - delta;
   };
 
-  // ProtectedRoute on /games/* sends signed-out visitors to /login. A real click is told apart
+  // ProtectedRoute on /games/* opens the login popup for signed-out visitors. A real click is told apart
   // from the end of a drag by distance, same as the original.
   const onCardClick = (slug: string) => {
     if (drag.current.distance > 5) return;

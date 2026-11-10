@@ -53,12 +53,14 @@ export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
           <span className="text-sm font-bold text-amber-400">{(user?.balance ?? 0).toFixed(2)}</span>
         </div>
 
+        {/* user dashboard link — switched off for now (the /panel page itself still exists)
         <Link
           to="/panel"
           className="hidden items-center gap-1.5 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 px-4 py-1.5 text-sm font-bold text-slate-900 shadow hover:brightness-105 sm:inline-flex"
         >
           My Account
         </Link>
+        */}
 
         {user?.role === "admin" && (
           <Link
@@ -84,6 +86,7 @@ export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
               <div className="border-b border-slate-700 px-4 py-2 text-sm font-medium text-slate-200">
                 {user?.username}
               </div>
+              {/* user dashboard link — switched off for now
               <Link
                 to="/panel"
                 onClick={() => setOpen(false)}
@@ -91,6 +94,7 @@ export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
               >
                 My Account
               </Link>
+              */}
               {user?.role === "admin" && (
                 <Link
                   to="/admin"

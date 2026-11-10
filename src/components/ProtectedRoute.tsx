@@ -1,9 +1,11 @@
-import { Navigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
+import { LoginRedirect } from "../context/LoginModalContext";
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading, authError, retryAuthCheck } = useAuth();
+  const location = useLocation();
 
   if (authError) {
     return (
@@ -22,7 +24,8 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     return <div className="p-8 text-center text-white/70">Loading...</div>;
   }
   if (!user) {
-    return <Navigate to="/login" replace />;
+    // signed out: the lobby with the login popup open, then on to this page once logged in
+    return <LoginRedirect next={location.pathname + location.search} />;
   }
   return <>{children}</>;
 }

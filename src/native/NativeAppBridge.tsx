@@ -5,6 +5,7 @@ import { App as CapApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { SplashScreen } from "@capacitor/splash-screen";
 import { GAME_EXIT_PATH } from "../games/shared/gameExit";
+import { useLoginModal } from "../context/LoginModalContext";
 
 /**
  * Native glue for the Texas Android app (rendered by App.tsx only when IS_NATIVE — never on the website):
@@ -12,14 +13,14 @@ import { GAME_EXIT_PATH } from "../games/shared/gameExit";
  * - Full screen: status + navigation bars hidden (immersive; a swipe from the edge shows them briefly —
  *   see MainActivity) and the screen locked to landscape (also set in AndroidManifest.xml).
  * - Launch splash: hidden as soon as the web app is up.
- * - Android Back button: in a game → back to the lobby; on the lobby / login page → "Press back again to
- *   exit" (a second press within 2s closes the app); elsewhere → the previous page.
+ * - Android Back button: login popup open → closes it; in a game → back to the lobby; on the lobby →
+ *   "Press back again to exit" (a second press within 2s closes the app); elsewhere → the previous page.
  * - Back from the background: full screen re-applied (Android can show the bars again) and a resize
  *   nudge so games re-fit. Sound pauses / resumes itself on visibilitychange (soundEngine).
  */
 
 /** Pages where Back offers to close the app instead of navigating. */
-const ROOT_PATHS = new Set(["/", "/home2", "/login"]);
+const ROOT_PATHS = new Set(["/", "/home2"]);
 const EXIT_WINDOW_MS = 2000;
 
 async function goFullscreen() {
@@ -33,6 +34,9 @@ export function NativeAppBridge() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [exitHint, setExitHint] = useState(false);
+  const { isOpen: loginOpen, closeLogin } = useLoginModal();
+  const loginRef = useRef({ open: loginOpen, close: closeLogin });
+  loginRef.current = { open: loginOpen, close: closeLogin };
 
   // latest route for the long-lived listeners below
   const pathRef = useRef(pathname);
@@ -47,7 +51,9 @@ export function NativeAppBridge() {
 
     const back = CapApp.addListener("backButton", ({ canGoBack }) => {
       const path = pathRef.current;
-      if (path.startsWith("/games/")) {
+      if (loginRef.current.open) {
+        loginRef.current.close();
+      } else if (path.startsWith("/games/")) {
         navigate(GAME_EXIT_PATH);
       } else if (ROOT_PATHS.has(path)) {
         const now = Date.now();

@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import { Coins, Clover, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useLoginModal } from "../context/LoginModalContext";
 import { IS_NATIVE } from "../platform";
 
 export function Navbar() {
   const { user, logout } = useAuth();
+  const { openLogin } = useLoginModal();
 
   return (
     <nav className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-800 bg-[#163049] px-3 py-2 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-3">
@@ -19,9 +21,11 @@ export function Navbar() {
               <Coins size={14} />
               {user.balance.toFixed(2)}
             </span>
+            {/* user dashboard link — switched off for now (the /panel page itself still exists)
             <Link to="/panel" className="text-xs text-slate-300 hover:text-white sm:text-sm">
               {user.username}
             </Link>
+            */}
             {user.role === "admin" && !IS_NATIVE && (
               <Link
                 to="/admin"
@@ -36,12 +40,13 @@ export function Navbar() {
             </button>
           </>
         ) : (
-          <Link
-            to="/login"
+          <button
+            type="button"
+            onClick={() => openLogin()}
             className="rounded-lg bg-gradient-to-b from-amber-400 to-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:brightness-110 sm:px-4 sm:text-sm"
           >
             Log in
-          </Link>
+          </button>
         )}
       </div>
     </nav>
