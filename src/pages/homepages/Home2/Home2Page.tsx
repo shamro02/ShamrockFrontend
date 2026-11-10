@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  LuChevronLeft,
-  LuChevronRight,
   LuGift,
   LuLock,
   LuPlus,
@@ -11,12 +9,14 @@ import {
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../Home1/SplashScreen";
-import { USES_ROTATE_SCREEN } from "../../../platform";
+import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
 import { GAME_TAGS } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { GAME_THUMBNAILS as THUMBNAILS } from "../../../games/thumbnails";
 import { SlotFrame } from "../../../components/SlotFrame";
+import { useAuth } from "../../../context/AuthContext";
+import { useLoginModal } from "../../../context/LoginModalContext";
 
 /* /home2 — "Featured Games" casino lobby: neon header (balance, BUY/DEAL, icon tiles), a
  * single scrolling row of slot-machine game cards (all switched-on games; components/SlotFrame —
@@ -34,7 +34,7 @@ const CARD_NEON = [
 ];
 
 /** The games the admin has switched on (same live list as the "/" lobby). Playable ones link to
- * /games/<slug> — ProtectedRoute sends signed-out players to /login; "coming soon" ones have no
+ * /games/<slug> — ProtectedRoute opens the login popup for signed-out players; "coming soon" ones have no
  * game yet and render as locked cards. */
 function toHomeGames(lobbyGames: LobbyGameState[]) {
   return lobbyGames.map(({ game: g, tag }, i) => ({
@@ -89,6 +89,8 @@ function jackpotStart(slug: string): number {
 /** A game in the slot-machine frame (components/SlotFrame): jackpot sign + gold arch, the game's
  * picture in the window. No name / PLAY button — the whole card opens the game. */
 function GameCard({ game }: { game: HomeGame }) {
+  const { user } = useAuth();
+  const { openLogin } = useLoginModal();
   const art = game.image ? (
     <img src={game.image} alt={game.title} draggable={false} className="h-full w-full object-cover" />
   ) : (
@@ -128,6 +130,13 @@ function GameCard({ game }: { game: HomeGame }) {
       to={`/games/${game.slug}`}
       aria-label={`Play ${game.title}`}
       draggable={false}
+      // signed out: the login popup right here (then the game opens), instead of leaving the lobby
+      // (a drag never gets here — the carousel's click guard stops it first)
+      onClick={(e) => {
+        if (user) return;
+        e.preventDefault();
+        openLogin(`/games/${game.slug}`);
+      }}
       className={`${CARD_BOX} group block transition-transform duration-200 hover:-translate-y-1`}
     >
       <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
@@ -143,8 +152,8 @@ function GameCard({ game }: { game: HomeGame }) {
 /* ------------------------------------------------------------------ */
 
 /** The game cards in a single horizontally scrolling row. Touch: native swipe. Mouse: drag to
- * scroll (a drag never counts as a click on a card), ◀ ▶ buttons that page ~one screen-width,
- * and wheel / touchpad scrolling while the pointer is over the row (see below). */
+ * scroll (a drag never counts as a click on a card) and wheel / touchpad scrolling while the
+ * pointer is over the row (see below). No previous / next buttons. */
 function GamesCarousel({ games }: { games: HomeGame[] }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ active: false, startX: 0, startScrollLeft: 0, distance: 0 });
@@ -203,11 +212,6 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
     };
   }, []);
 
-  const page = (dir: 1 | -1) => {
-    const el = scrollerRef.current;
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
-  };
-
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== "mouse" || e.button !== 0 || !scrollerRef.current) return;
     drag.current = { active: true, startX: e.clientX, startScrollLeft: scrollerRef.current.scrollLeft, distance: 0 };
@@ -234,14 +238,8 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
     }
   };
 
-  const arrow =
-    "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-300/50 bg-[#0a1230]/85 text-white shadow-[0_0_14px_rgba(56,189,248,0.4)] transition-transform hover:scale-110 active:scale-90 lg:h-10 lg:w-10 xl:h-12 xl:w-12";
-
   return (
     <div className="relative h-full w-full">
-      <button type="button" aria-label="Previous games" onClick={() => page(-1)} className={`${arrow} left-0 xl:left-1`}>
-        <LuChevronLeft className="h-4 w-4 xl:h-6 xl:w-6" />
-      </button>
       <div
         ref={scrollerRef}
         onPointerDown={onPointerDown}
@@ -257,9 +255,6 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
           <GameCard key={g.slug} game={g} />
         ))}
       </div>
-      <button type="button" aria-label="Next games" onClick={() => page(1)} className={`${arrow} right-0 xl:right-1`}>
-        <LuChevronRight className="h-4 w-4 xl:h-6 xl:w-6" />
-      </button>
     </div>
   );
 }
@@ -314,7 +309,8 @@ export function Home2Page() {
     // splash's own fixed full-screen root fills this rotated box (see index.css).
     // iPhone / iPad / Android Chrome: 1.3s instead of 3s, shown above the RotatePhone screen and
     // turned 90° when upright (.rotate-splash in index.css); after it, RotatePhone (upright) or this page.
-    if (USES_ROTATE_SCREEN) {
+    // Android app: the same short splash (after the app's own native launch screen).
+    if (USES_ROTATE_SCREEN || IS_NATIVE) {
       return (
         <div className="rotate-splash">
           <SplashScreen onFinish={finishSplash} barDelay={300} fillDuration={1000} />

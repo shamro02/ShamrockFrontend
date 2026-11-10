@@ -1,27 +1,31 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
+import { IS_NATIVE } from "../../../platform";
+import { useLoginModal } from "../../../context/LoginModalContext";
 
 /**
- * Replaces the source project's LoginModalContext + roleHome for these ported pages: instead of
- * popping a login modal, a locked action sends the visitor to this app's own /login page (its
- * real login flow, not a copy of the modal one) — see the "wire to texasSlots's own auth"
- * decision these pages were ported under. Signed-in users run the action immediately.
+ * Locked actions on the home pages: signed out → the login popup (LoginModalContext); signed in →
+ * the action runs immediately.
  */
 export function useHomeAuthActions() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { openLogin } = useLoginModal();
 
   const requireAuth = useCallback(
     (action?: () => void) => () => {
       if (user) action?.();
-      else navigate("/login");
+      else openLogin();
     },
-    [user, navigate]
+    [user, openLogin]
   );
 
   const goToDashboard = useCallback(() => {
-    navigate(user?.role === "admin" ? "/admin" : "/panel");
+    // admin dashboard (website only — the admin panel isn't part of the Android app)
+    if (user?.role === "admin" && !IS_NATIVE) navigate("/admin");
+    // user dashboard link — switched off for now (the /panel page itself still exists)
+    // else navigate("/panel");
   }, [user, navigate]);
 
   return { user, requireAuth, goToDashboard };

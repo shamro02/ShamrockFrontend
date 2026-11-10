@@ -1,0 +1,66 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "./AuthContext";
+import { LoginModal } from "../components/LoginModal";
+
+/**
+ * The login popup — the site has no separate login page. Anything that needs a signed-in player
+ * calls openLogin(); a page that needs one (a game, /admin) is sent through <LoginRedirect next=…>,
+ * which opens the popup over the lobby and, once logged in, continues to that page.
+ */
+interface LoginModalValue {
+  isOpen: boolean;
+  /** next: page to open after a successful login (e.g. the game the player tapped) */
+  openLogin: (next?: string) => void;
+  closeLogin: () => void;
+}
+
+const LoginModalContext = createContext<LoginModalValue | null>(null);
+
+export function LoginModalProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [state, setState] = useState<{ open: boolean; next?: string }>({ open: false });
+
+  const openLogin = useCallback((next?: string) => setState({ open: true, next }), []);
+  const closeLogin = useCallback(() => setState({ open: false }), []);
+
+  const onLoggedIn = useCallback(() => {
+    if (state.next) navigate(state.next, { replace: true });
+    setState({ open: false });
+  }, [state.next, navigate]);
+
+  // already signed in = nothing to show (e.g. a session restored in the background)
+  const isOpen = state.open && !user;
+
+  const value = useMemo(() => ({ isOpen, openLogin, closeLogin }), [isOpen, openLogin, closeLogin]);
+
+  return (
+    <LoginModalContext.Provider value={value}>
+      {children}
+      {isOpen && <LoginModal onClose={closeLogin} onLoggedIn={onLoggedIn} />}
+    </LoginModalContext.Provider>
+  );
+}
+
+export function useLoginModal(): LoginModalValue {
+  const ctx = useContext(LoginModalContext);
+  if (!ctx) throw new Error("useLoginModal must be used inside <LoginModalProvider>");
+  return ctx;
+}
+
+/**
+ * Rendered in place of a page that needs a signed-in player: goes to the lobby with the login popup
+ * open, and after login continues to `next`. Also handles old /login links and bookmarks.
+ */
+export function LoginRedirect({ next }: { next?: string }) {
+  const { openLogin } = useLoginModal();
+  const navigate = useNavigate();
+  useEffect(() => {
+    openLogin(next);
+    navigate("/", { replace: true });
+    // once, on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}

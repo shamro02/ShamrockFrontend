@@ -19,7 +19,7 @@ interface MaintenanceValue {
   /** this visitor is in a country the admin has blocked */
   geoBlocked: boolean;
   /** false until the first status check has answered (or failed) — App.tsx waits for it, so a
-   *  visitor is never routed (e.g. to /login) before it's known whether the site is in maintenance */
+   *  visitor is never routed (e.g. to a login prompt) before it's known whether the site is in maintenance */
   ready: boolean;
   /** re-check now (e.g. the maintenance page's "Try again", or after an admin toggles it) */
   refresh: () => Promise<void>;
