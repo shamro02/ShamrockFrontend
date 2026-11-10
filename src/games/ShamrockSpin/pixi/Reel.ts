@@ -9,6 +9,12 @@ const GLOW_PULSE_PERIOD_MS = 520;
  * starts — a quick "wind up" in the same direction the reel is about to spin. */
 const NUDGE_FRACTION = 0.05;
 const NUDGE_DURATION_MS = 130;
+/** Symbols stretch vertically with the reel's speed, up to this fraction, for a sense of motion blur. */
+const MAX_MOTION_STRETCH = 0.35;
+const MOTION_STRETCH_PER_SPEED = 0.05; // per px/ms
+/** Scale pop on the symbols as a reel lands. */
+const LAND_POP_SCALE = 0.1;
+const LAND_POP_MS = 240;
 
 export class Reel {
   public readonly container: Container;
@@ -27,6 +33,7 @@ export class Reel {
   private visibleCells: Container[] = [];
   private glowGraphics: Container | null = null;
   private glowRafId: number | null = null;
+  private popRafId: number | null = null;
 
   constructor(
     textures: Record<SlotSymbol, Texture>,
@@ -127,7 +134,8 @@ export class Reel {
    * top-to-bottom fall, new symbols entering from the top and old ones exiting at the bottom.
    *
    * One smooth ease-out run straight to the resting position — no overshoot, no bounce-back,
-   * no movement of any kind once it reaches `finalY`. It stops exactly where it lands.
+   * no movement of any kind once it reaches `finalY`. It stops exactly where it lands (the
+   * symbols then pop in scale, in place — see popVisibleCells).
    */
   spinTo(target: [SlotSymbol, SlotSymbol, SlotSymbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
     this.stopWinGlow();
@@ -162,11 +170,15 @@ export class Reel {
           this.container.y = startY + (finalY - startY) * eased;
           land(this.container.y);
           if (t < 1) {
+            // Derivative of the ease-out above, in px/ms.
+            this.stretchCells((3 * Math.pow(1 - t, 2) * (finalY - startY)) / duration);
             rafId = requestAnimationFrame(tick);
           } else {
             this.container.y = finalY;
             land(finalY);
+            this.stretchCells(0);
             this.keepOnly(targetCells);
+            this.popVisibleCells();
             resolve();
           }
         };
@@ -176,6 +188,26 @@ export class Reel {
       this.pendingTimeouts.push(timeoutId);
       this.pendingFrames.push(() => cancelAnimationFrame(rafId));
     });
+  }
+
+  private stretchCells(speed: number): void {
+    const stretch = 1 + Math.min(MAX_MOTION_STRETCH, speed * MOTION_STRETCH_PER_SPEED);
+    this.container.children.forEach((cell) => {
+      const sprite = cell.children[0] as Sprite & { baseScale: number };
+      sprite.scale.y = sprite.baseScale * stretch;
+    });
+  }
+
+  private popVisibleCells(): void {
+    const start = performance.now();
+    const sprites = this.visibleCells.map((cell) => cell.children[0] as Sprite & { baseScale: number });
+    const animate = (now: number) => {
+      const t = Math.min(Math.max((now - start) / LAND_POP_MS, 0), 1);
+      const scale = 1 + LAND_POP_SCALE * Math.sin(t * Math.PI);
+      sprites.forEach((sprite) => sprite.scale.set(sprite.baseScale * scale));
+      this.popRafId = t < 1 ? requestAnimationFrame(animate) : null;
+    };
+    this.popRafId = requestAnimationFrame(animate);
   }
 
   /** Destroys every cell except `keep` (by direct reference) and recoordinates `keep` to y=0, so the child list never grows unbounded across spins. Purely internal bookkeeping — no visible change since `keep` is already what's on screen. */
@@ -235,6 +267,10 @@ export class Reel {
   }
 
   stopWinGlow(): void {
+    if (this.popRafId !== null) {
+      cancelAnimationFrame(this.popRafId);
+      this.popRafId = null;
+    }
     if (this.glowRafId !== null) {
       cancelAnimationFrame(this.glowRafId);
       this.glowRafId = null;

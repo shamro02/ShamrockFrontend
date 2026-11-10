@@ -66,6 +66,9 @@ export interface GameController2Props {
   /** How long SPIN must be held to start autospin (ms). */
   holdMs?: number;
   onInfo?: () => void;
+  /** What the info key shows: "help" (a ?, the default) or "menu" (a ☰ menu icon — for games
+   * whose info key opens the shared GameMenu, same as GameController3rd's helpIcon). */
+  helpIcon?: "help" | "menu";
   /** Pass to show the Sound key — pressing it opens the shared sound settings popup (see
    * SoundSettings.tsx), and its icon follows those settings. `muted` and the callback itself are no
    * longer used; kept so existing callers still compile. */
@@ -656,6 +659,14 @@ const AutoIcon = () => (
   </svg>
 );
 
+const MenuIcon = () => (
+  <svg viewBox="0 0 48 48" className="h-[30px] w-[30px] [filter:drop-shadow(0_2px_1px_#10063a)]" aria-hidden>
+    <rect x="9" y="11" width="30" height="5.5" rx="2.75" fill="#fff" stroke="#10063a" strokeWidth="1.5" />
+    <rect x="9" y="21.25" width="30" height="5.5" rx="2.75" fill="#fff" stroke="#10063a" strokeWidth="1.5" />
+    <rect x="9" y="31.5" width="30" height="5.5" rx="2.75" fill="#fff" stroke="#10063a" strokeWidth="1.5" />
+  </svg>
+);
+
 const SoundIcon = ({ muted }: { muted: boolean }) => (
   <svg viewBox="0 0 48 48" className="h-[30px] w-[30px] [filter:drop-shadow(0_2px_1px_#10063a)]" aria-hidden>
     <path d="M6 18 H15 L26 8 V40 L15 30 H6 Z" fill="#fff" stroke="#10063a" strokeWidth="2.5" strokeLinejoin="round" />
@@ -750,6 +761,7 @@ export default function GameController2({
   onToggleTurbo,
   holdMs = 700,
   onInfo,
+  helpIcon = "help",
   onToggleMute,
   spaceToSpin = true,
   className = "",
@@ -892,16 +904,24 @@ export default function GameController2({
           />
         ) : (
           <>
-            <SteelKey
-              ariaLabel="Game info"
-              left={12}
-              top={16}
-              width={68}
-              height={46}
-              faceClass={purpleFace}
-              onClick={onInfo}
-              overlay={<VText text="?" st={{ ...VSTYLES.linesVal, face: "c", o: 2.5, oc: "#3a3d68" }} x={33} y={10} align="center" />}
-            />
+            {helpIcon === "menu" ? (
+              // Alone in the slot (no Sound key below it) → centred on the slot's middle line
+              // (the slot runs 16-114); with a Sound key it keeps the top half.
+              <SteelKey ariaLabel="Menu" left={12} top={onToggleMute ? 16 : 42} width={68} height={46} faceClass={purpleFace} onClick={onInfo}>
+                <MenuIcon />
+              </SteelKey>
+            ) : (
+              <SteelKey
+                ariaLabel="Game info"
+                left={12}
+                top={16}
+                width={68}
+                height={46}
+                faceClass={purpleFace}
+                onClick={onInfo}
+                overlay={<VText text="?" st={{ ...VSTYLES.linesVal, face: "c", o: 2.5, oc: "#3a3d68" }} x={33} y={10} align="center" />}
+              />
+            )}
             {onToggleMute && (
               <SteelKey
                 ariaLabel="Sound settings"

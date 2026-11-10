@@ -248,14 +248,143 @@ export function saveCashRtpConfigToServer(config: CashRtpConfig): Promise<void> 
   return saveRtpConfigToServer("cash-machine", config);
 }
 
-/** Mirrors the backend's generic computeRtpPercent fallback (services/paytableConfig.ts) exactly
- * — the same formula every not-specially-handled game uses. Cash Machine has no "freeSpin" tier,
- * so this is just the base sum, using each tier's payoutMultiplier *estimate* (see the module doc
- * comment on why that's the real payout's stand-in here, not the amount actually credited). */
+// --- Exact RTP (agreed 2026-11-10) -----------------------------------------------------------
+//
+// The credited amount is the number the active reels spell out (scaled by bet / fullBetForReels),
+// so a band's real average pay depends on how many reels are in play: with 1 reel the reels can
+// only spell 1-10, so the Big/Mega/Jackpot bands fall back to the closest value they *can* show
+// (see synthesizeSymbols). The old formula used one payoutMultiplier estimate per band and ignored
+// that, so the real RTP was ~50-70% (lower the more reels) while it reported the target. Below,
+// each band's exact average pay is computed per reel count from the digit weights — fallback
+// included — and spinRequest plays a copy of the band table re-fitted to the target for its own
+// reel count, so every bet level returns the target.
+
+const REEL_COUNTS = [...new Set(BET_TIERS.map((t) => t.activeReels))].sort((a, b) => a - b);
+const FULL_BET_FOR_REELS = new Map(BET_TIERS.map((t) => [t.activeReels, t.fullBetForReels]));
+
+type ValueDist = { value: number; p: number }[];
+
+/** Weights with some symbols removed, normalised to probabilities. */
+function symbolProbs(exclude: CashSymbol[]): [CashSymbol, number][] {
+  const rows = (Object.keys(SYMBOL_WEIGHTS) as CashSymbol[]).filter((s) => !exclude.includes(s)).map((s) => [s, SYMBOL_WEIGHTS[s]] as [CashSymbol, number]);
+  const total = rows.reduce((sum, [, w]) => sum + w, 0);
+  return rows.map(([s, w]) => [s, w / total]);
+}
+
+/** Every board `reels` reels can show (one probs table per reel), as concatenated value → chance. */
+function boardValueDist(perReel: [CashSymbol, number][][]): ValueDist {
+  let boards: { symbols: CashSymbol[]; p: number }[] = [{ symbols: [], p: 1 }];
+  for (const probs of perReel) {
+    const next: { symbols: CashSymbol[]; p: number }[] = [];
+    for (const b of boards) for (const [s, p] of probs) next.push({ symbols: [...b.symbols, s], p: b.p * p });
+    boards = next;
+  }
+  const byValue = new Map<number, number>();
+  for (const b of boards) {
+    const v = concatenatedValue(b.symbols);
+    byValue.set(v, (byValue.get(v) ?? 0) + b.p);
+  }
+  return [...byValue].map(([value, p]) => ({ value, p }));
+}
+
+/** Exact expected pay of a band whose board is rejection-sampled from `dist` into `range` (up to
+ * MAX_SYNTHESIS_ATTEMPTS draws, then the closest value seen) — mirrors synthesizeSymbols. */
+function expectedBandValue(dist: ValueDist, range: AmountRange): number {
+  const inRange = dist.filter((d) => d.value >= range.min && d.value <= range.max);
+  const pIn = inRange.reduce((sum, d) => sum + d.p, 0);
+  const meanIn = pIn > 0 ? inRange.reduce((sum, d) => sum + d.p * d.value, 0) / pIn : 0;
+  // Fallback: the closest draw among MAX_SYNTHESIS_ATTEMPTS misses (by distance group).
+  const distance = (v: number) => (v < range.min ? range.min - v : v - range.max);
+  const groups = new Map<number, { p: number; pv: number }>();
+  for (const d of dist) {
+    if (d.value >= range.min && d.value <= range.max) continue;
+    const g = groups.get(distance(d.value)) ?? { p: 0, pv: 0 };
+    g.p += d.p;
+    g.pv += d.p * d.value;
+    groups.set(distance(d.value), g);
+  }
+  const sorted = [...groups].sort((a, b) => a[0] - b[0]);
+  const pOut = 1 - pIn;
+  let fallback = 0;
+  let atLeast = pOut; // chance one draw misses with distance >= the current group's
+  for (const [, g] of sorted) {
+    const pBestIsThis = Math.pow(atLeast, MAX_SYNTHESIS_ATTEMPTS) - Math.pow(atLeast - g.p, MAX_SYNTHESIS_ATTEMPTS);
+    fallback += pBestIsThis * (g.pv / g.p);
+    atLeast -= g.p;
+  }
+  const pAllMiss = Math.pow(pOut, MAX_SYNTHESIS_ATTEMPTS);
+  // Some draw lands in range (→ meanIn), or every draw misses (→ the closest one's value, already
+  // weighted by that all-miss chance in `fallback`).
+  return (1 - pAllMiss) * meanIn + fallback;
+}
+
+/** Exact average pay (concatenated value, before bet scaling) of every band, per reel count. */
+function bandValuesFor(thresholds: CashRtpConfig["amountThresholds"], reels: number): Record<TierKey, number> {
+  const noZero = symbolProbs([ZERO_SYMBOL]);
+  const plain = boardValueDist(Array.from({ length: reels }, () => noZero));
+  const values = {} as Record<TierKey, number>;
+  for (const key of ["loss", "simpleWin", "bigWin", "megaWin", "jackpot"] as TierKey[]) {
+    values[key] = key === "loss" ? 0 : expectedBandValue(plain, rangeForTier(key, thresholds));
+  }
+  // zeroRespin: 1 reel → a plain non-zero digit; otherwise one random reel shows 0, the rest a non-blank symbol.
+  const zeroRange = rangeForTier("zeroRespin", thresholds);
+  if (reels === 1) values.zeroRespin = expectedBandValue(plain, zeroRange);
+  else {
+    const nonNull = symbolProbs([NULL_SYMBOL]);
+    const zeroOnly: [CashSymbol, number][] = [[ZERO_SYMBOL, 1]];
+    let sum = 0;
+    for (let at = 0; at < reels; at++) {
+      sum += expectedBandValue(boardValueDist(Array.from({ length: reels }, (_, i) => (i === at ? zeroOnly : nonNull))), zeroRange);
+    }
+    values.zeroRespin = sum / reels;
+  }
+  return values;
+}
+
+const bandValueCache = new Map<string, Record<TierKey, number>>();
+function bandValues(thresholds: CashRtpConfig["amountThresholds"], reels: number): Record<TierKey, number> {
+  const key = `${reels}|${JSON.stringify(thresholds)}`;
+  let values = bandValueCache.get(key);
+  if (!values) {
+    values = bandValuesFor(thresholds, reels);
+    bandValueCache.set(key, values);
+  }
+  return values;
+}
+
+/** Real RTP (%) of a band table at one reel count. */
+function rtpForReels(tiers: CashTierRow[], thresholds: CashRtpConfig["amountThresholds"], reels: number): number {
+  const values = bandValues(thresholds, reels);
+  const fullBet = FULL_BET_FOR_REELS.get(reels) ?? 1;
+  return tiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * ((values[t.key] ?? 0) / fullBet), 0) * 100;
+}
+
+/** The band table a spin at `reels` reels actually plays: the config's table with its winning
+ * bands re-fitted (rescaleCashTiers) so that reel count returns the target. Cached per config. */
+const reelTableCache = new Map<string, CashTierRow[]>();
+function tiersForReels(config: CashRtpConfig, reels: number): CashTierRow[] {
+  const key = `${reels}|${config.targetRtpPercent}|${JSON.stringify(config.tiers)}|${JSON.stringify(config.amountThresholds)}`;
+  let tiers = reelTableCache.get(key);
+  if (!tiers) {
+    tiers = fitFrequencies(config.tiers, (t) => rtpForReels(t, config.amountThresholds, reels), rescaleCashTiers, config.targetRtpPercent, 0.001);
+    if (reelTableCache.size > 64) reelTableCache.clear();
+    reelTableCache.set(key, tiers);
+  }
+  return tiers;
+}
+
+/** Real RTP (%) of a config's band table as written — the average over the reel counts (bet
+ * sizes). Every live spin plays its own reel count's re-fitted copy (tiersForReels), so what a
+ * player actually gets is the target at every bet level. */
 export function computeCashRtpPercent(config: CashRtpConfig): number {
-  const winTiers = config.tiers.filter((t) => t.payoutMultiplier !== null);
-  const baseRtp = winTiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * (t.payoutMultiplier ?? 0), 0);
-  return baseRtp * 100;
+  return REEL_COUNTS.reduce((sum, n) => sum + rtpForReels(config.tiers, config.amountThresholds, n), 0) / REEL_COUNTS.length;
+}
+
+/** Real RTP (%) a config pays at one bet level, after its per-reel-count re-fit (for checks). */
+export function computeCashRtpPercentForBet(config: CashRtpConfig, bet: number): number {
+  const betTier = getBetTier(bet);
+  if (!betTier) return 0;
+  return rtpForReels(tiersForReels(config, betTier.activeReels), config.amountThresholds, betTier.activeReels);
 }
 
 /** Rescales `tiers` to land on a new target — identical technique to the generic admin page's own
@@ -420,7 +549,8 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   }
 
   const config = getCashRtpConfig();
-  const tier = rollTier(config.tiers);
+  // This bet's reel count plays its own re-fitted copy of the band table (see tiersForReels).
+  const tier = rollTier(tiersForReels(config, betTier.activeReels));
   const { symbols, respunIndexes, rawAmount } = resolveTier(tier.key, betTier.activeReels, config.amountThresholds);
 
   const scaled = rawAmount * (betTier.bet / betTier.fullBetForReels);

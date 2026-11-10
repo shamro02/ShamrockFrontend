@@ -1,8 +1,9 @@
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
-import { SlotSymbol } from "../api";
-import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture } from "./symbols";
+import { SlotSymbol, isShamrockSymbol } from "../api";
+import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture, loadCharacterTexture } from "./symbols";
 import { Reel } from "./Reel";
-import { FireEffect, PANEL_FIRE, SIDE_FIRE } from "./FireEffect";
+import { FireEffect, PANEL_FIRE } from "./FireEffect";
+import { SceneEffects } from "./SceneEffects";
 
 const REEL_COUNT = 3;
 const VISIBLE_ROWS = 3;
@@ -11,6 +12,8 @@ const VISIBLE_ROWS = 3;
  * nudge-up), only their stop times are staggered. */
 const SPIN_DURATION_MS = 900;
 const REEL_STOP_STAGGER_MS = 300;
+/** The last reel keeps spinning this much longer when the first two payline symbols match. */
+const ANTICIPATION_EXTRA_MS = 800;
 
 /** bg.webp is 1920x1060: the original 1484x1060 machine art centred, with 218px of scenery
  * added on each side. The canvas keeps the machine's old 929px height and widens to match. */
@@ -46,21 +49,30 @@ const REEL_WINDOW_HEIGHT = 564;
 export const CELL_HEIGHT = REEL_WINDOW_HEIGHT / VISIBLE_ROWS; // 188
 export const CELL_WIDTH = 236;
 
+/** Same symbol family (both wild, both sevens or both bars) — purely decides the anticipation
+ * animation; the spin's result is already fixed by the time this is asked. */
+function sameFamily(a: SlotSymbol, b: SlotSymbol): boolean {
+  if (isShamrockSymbol(a) || isShamrockSymbol(b)) return isShamrockSymbol(a) && isShamrockSymbol(b);
+  return a.endsWith("_SEVEN") === b.endsWith("_SEVEN");
+}
+
 export class SlotMachineScene {
   private reels: Reel[] = [];
   private root: Container;
   private bgSprite: Sprite;
   private bgNormalTexture: Texture;
   private bgFreeSpinTexture: Texture;
-  /** Free-spin fire, layered over the background and under the reels: the side panels / bottom
-   * strip, and a red one inside the top counter panel. */
+  /** Free-spin fire, layered over the background and under the reels: a red one inside the top
+   * counter panel. */
   private fires: FireEffect[];
+  private effects: SceneEffects;
 
   private constructor(
     app: Application,
     bgSprite: Sprite,
     bgNormalTexture: Texture,
     bgFreeSpinTexture: Texture,
+    characterTexture: Texture,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>
   ) {
     this.root = new Container();
@@ -71,8 +83,20 @@ export class SlotMachineScene {
     this.bgFreeSpinTexture = bgFreeSpinTexture;
     this.root.addChild(this.bgSprite);
 
-    this.fires = [new FireEffect(app, SIDE_FIRE), new FireEffect(app, PANEL_FIRE)];
+    this.effects = new SceneEffects(app, this.root, characterTexture, {
+      width: CANVAS_WIDTH,
+      height: CANVAS_HEIGHT,
+      reelCenters: REEL_WINDOWS.map((geo) => geo.x + geo.width / 2),
+      paylineY: REEL_WINDOW_TOP + 1.5 * CELL_HEIGHT,
+      reelTop: REEL_WINDOW_TOP,
+      reelBottom: REEL_WINDOW_TOP + REEL_WINDOW_HEIGHT,
+    });
+    this.root.addChild(this.effects.behind);
+
+    this.fires = [new FireEffect(app, PANEL_FIRE)];
     this.fires.forEach((fire) => this.root.addChild(fire.view));
+
+    this.root.addChild(this.effects.actor);
 
     for (let i = 0; i < REEL_COUNT; i++) {
       const geo = REEL_WINDOWS[i];
@@ -125,18 +149,21 @@ export class SlotMachineScene {
     payline.fill({ color: 0xffffff, alpha: 0.85 });
 
     this.root.addChild(payline);
+    this.effects.attachPayline(payline);
+    this.root.addChild(this.effects.front);
   }
 
   static async create(app: Application): Promise<SlotMachineScene> {
-    const [background, freeSpinBg, textures] = await Promise.all([
+    const [background, freeSpinBg, character, textures] = await Promise.all([
       loadBackgroundTexture(),
       loadFreeSpinBackgroundTexture(),
+      loadCharacterTexture(),
       loadSymbolTextures(),
     ]);
     const bgSprite = new Sprite(background);
     bgSprite.width = app.screen.width;
     bgSprite.height = app.screen.height;
-    return new SlotMachineScene(app, bgSprite, background, freeSpinBg, textures);
+    return new SlotMachineScene(app, bgSprite, background, freeSpinBg, character, textures);
   }
 
   /**
@@ -144,13 +171,32 @@ export class SlotMachineScene {
    * then start spinning at the same instant; reel 0 stops after SPIN_DURATION_MS, reel 1 stops
    * REEL_STOP_STAGGER_MS after that, reel 2 another REEL_STOP_STAGGER_MS after that. Resolves once
    * every reel has stopped. onReelLand fires as each individual reel stops (for a per-reel landing sound).
+   * When the first two payline symbols match, the last reel takes ANTICIPATION_EXTRA_MS longer.
    */
   async spin(reelsResult: [SlotSymbol, SlotSymbol, SlotSymbol][], onReelLand?: (index: number) => void): Promise<void> {
-    await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
-    const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS, 0, () => onReelLand?.(i))
-    );
-    await Promise.all(spins);
+    this.effects.setSpinning(true);
+    const anticipate = sameFamily(reelsResult[0][1], reelsResult[1][1]);
+    try {
+      await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
+      const spins = this.reels.map((reel, i) => {
+        const last = i === REEL_COUNT - 1;
+        const duration = SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS + (last && anticipate ? ANTICIPATION_EXTRA_MS : 0);
+        return reel.spinTo(reelsResult[i], duration, 0, () => {
+          onReelLand?.(i);
+          this.effects.reelLanded(i);
+          if (anticipate && i === REEL_COUNT - 2) this.effects.setAnticipation(REEL_COUNT - 1);
+          if (last) this.effects.setAnticipation(null);
+        });
+      });
+      await Promise.all(spins);
+    } finally {
+      this.effects.setSpinning(false);
+    }
+  }
+
+  /** Coins, jumps and lights for a win — `multiple` is the win divided by the stake. */
+  celebrateWin(multiple: number): void {
+    this.effects.celebrateWin(multiple);
   }
 
   /** Glow + pulse on the payline symbols (any win) — call with false to stop, e.g. when the next spin starts. */
@@ -165,11 +211,13 @@ export class SlotMachineScene {
   setFreeSpinOverlay(active: boolean): void {
     this.bgSprite.texture = active ? this.bgFreeSpinTexture : this.bgNormalTexture;
     this.fires.forEach((fire) => fire.setActive(active));
+    this.effects.setFreeSpins(active);
   }
 
   destroy(): void {
     this.reels.forEach((r) => r.destroy());
     this.fires.forEach((fire) => fire.destroy());
+    this.effects.destroy();
     this.root.destroy({ children: true });
   }
 }

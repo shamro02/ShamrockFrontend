@@ -107,6 +107,19 @@ export const SUPER_KENO_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
+export const SHAMROCK_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",
+  panelBorder: "rgba(232,193,90,0.85)",
+  faceBorder: "rgba(255,247,194,0.9)",
+  iconShadow: "rgba(4,23,13,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff7c2 0%, #e8c15a 30%, #b7791f 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #dcfce7 0%, #4ade80 30%, #15803d 65%, #052e16 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fef9c3 0%, #facc15 30%, #a16207 65%, #422006 100%)",
+  },
+};
+
 /** Mega 10X Pay — its control bar's charcoal with the gold trim, chrome rims, and the spin key's green. */
 export const MEGA10X_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(38,38,38,0.97) 0%, rgba(23,23,23,0.97) 50%, rgba(10,10,10,0.98) 100%)",

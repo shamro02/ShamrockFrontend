@@ -193,9 +193,9 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
             ["Spin", "Spin the reels at the current bet."],
             ["◀ / ▶", "Lower or raise your bet."],
             ["Auto", "Keeps spinning until you press it again or your balance runs out."],
-            ["?", "Opens this screen."],
-            ["Sound", "Mutes or unmutes the game."],
-            ["Home", "Back to the lobby."],
+            ["Menu", "Opens the menu: Home, sound settings and this screen."],
+            ["Sound", "In the menu — opens the sound settings."],
+            ["Home", "In the menu — back to the lobby."],
           ]}
         />
       ),
