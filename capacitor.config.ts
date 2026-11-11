@@ -12,14 +12,14 @@ import type { CapacitorConfig } from "@capacitor/cli";
  * src/native/NativeAppBridge.tsx) keep working. Links to any other site open in the phone's browser.
  *
  * TEXAS_SERVER_URL (set it when running `npx cap sync android`, see ANDROID_APP.md):
- *   - default: the Vite dev server on this PC over Wi-Fi (`npm run dev`), for testing
- *   - release: the live HTTPS website, e.g. TEXAS_SERVER_URL=https://<your domain>
+ *   - default: the live website https://gamefront.dexacode.online (what players get)
+ *   - testing against this PC: TEXAS_SERVER_URL=http://<PC's Wi-Fi IP>:5173 (`npm run dev`)
  * A plain-http address is allowed only for testing; release builds must use https.
  *
  * appId is the Play Store package name — PERMANENT once the app is first uploaded. Confirm it before
  * the first release.
  */
-const DEFAULT_SERVER_URL = "http://192.168.0.108:5173";
+const DEFAULT_SERVER_URL = "https://gamefront.dexacode.online";
 const serverUrl = (process.env.TEXAS_SERVER_URL || DEFAULT_SERVER_URL).replace(/\/+$/, "");
 const insecure = serverUrl.startsWith("http://");
 

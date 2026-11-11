@@ -16,8 +16,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release signing: the key + passwords live in android/keystore.properties (git-ignored, never
+    // committed). Without that file the release build is simply left unsigned. See ANDROID_APP.md.
+    def keystorePropsFile = rootProject.file("keystore.properties")
+    def hasReleaseKey = keystorePropsFile.exists()
+    signingConfigs {
+        if (hasReleaseKey) {
+            def props = new Properties()
+            keystorePropsFile.withInputStream { props.load(it) }
+            release {
+                storeFile file(props['storeFile'])
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseKey) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
