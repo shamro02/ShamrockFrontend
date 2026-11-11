@@ -53,6 +53,10 @@ export interface SpinResponse {
 /** Free spins awarded by the Gold Coin bonus. */
 export const BONUS_FREE_SPINS = 10;
 
+/** The free spins always pay at least this many x the bet in total (the last free spin makes up
+ * any shortfall — see Buffalo777Game.tsx). */
+export const BONUS_MIN_WIN_BET_MULTIPLE = 2;
+
 export interface Buffalo777ConfigResponse {
   meta: { id: string; name: string; description: string; minBet: number; maxBet: number };
   paytable: PayoutRow[];
@@ -101,10 +105,14 @@ const DISPLAY_SYMBOLS: BuffaloSymbol[] = [
 
 const BAR_SYMBOLS: ReadonlySet<BuffaloSymbol> = new Set(["SINGLE_BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
 
-const BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+// Same bet levels as Shamrock Spin: 5 cents to $10.
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 type TierKey = Buffalo777TierKey;
 type TierRow = Buffalo777TierRow;
+
+/** Default free games frequency (3x Gold Coin): 1 normal spin in 20 starts the bonus. */
+export const DEFAULT_FREE_GAMES_PERCENT = 5;
 
 /** Ported verbatim from paytableConfig.ts's DEFAULT_CONFIGS["buffalo-777"] — the actual live
  * odds this game shipped with (not the cosmetic REFERENCE_PAYTABLE below), frequencyPercent
@@ -125,7 +133,9 @@ const BASE_TIERS: TierRow[] = [
   { key: "doubleBar", frequencyPercent: 0.0729, payoutMultiplier: 75 },
   { key: "tripleBar", frequencyPercent: 0.0247, payoutMultiplier: 100 },
   { key: "moneyBag", frequencyPercent: 0.005, payoutMultiplier: 250 },
-  { key: "coin", frequencyPercent: 0.0011, payoutMultiplier: 500 },
+  // 3x Gold Coin pays no prize of its own — it starts the free spins bonus (its frequency is the
+  // free games frequency; its value is counted in computeBuffaloRtpPercent).
+  { key: "coin", frequencyPercent: DEFAULT_FREE_GAMES_PERCENT, payoutMultiplier: null },
 ];
 
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ---
@@ -140,13 +150,53 @@ const BASE_TIERS: TierRow[] = [
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-buffalo777-rtp-config";
 export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
-/** Sum of (frequencyPercent/100 * payoutMultiplier) across every tier, as a percent — the
- * same formula AdminRtpPage.tsx's computeRtpPercent uses for every other game. */
+/**
+ * RTP %, exact: the line pays (Σ frequency x payout) plus the free spins bonus — 3x Gold Coin
+ * (no prize of its own) starts BONUS_FREE_SPINS free spins, played without the coin row (it can't
+ * retrigger), whose last spin tops the bonus up to BONUS_MIN_WIN_BET_MULTIPLE x the bet:
+ *
+ *   bonus = 9 x perSpin + P(first 9 total ≥ min) x perSpin + Σ_{s < min} P(first 9 total = s) x E[pay | pay ≥ min - s]
+ *
+ * (every pay is a whole number, so the first 9 spins' total below the minimum is tracked exactly).
+ */
 export function computeBuffaloRtpPercent(tiers: TierRow[]): number {
-  return (
-    tiers.reduce((sum, t) => (t.payoutMultiplier !== null ? sum + (t.frequencyPercent / 100) * t.payoutMultiplier : sum), 0) *
-    100
-  );
+  const pay = (t: TierRow) => (t.key === "coin" || t.key === "loss" ? 0 : t.payoutMultiplier ?? 0);
+  const lineRtp = tiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * pay(t), 0);
+  const coinP = (tiers.find((t) => t.key === "coin")?.frequencyPercent ?? 0) / 100;
+  if (coinP <= 0 || coinP >= 1) return lineRtp * 100;
+  return (lineRtp + coinP * expectedBonusX(tiers)) * 100;
+}
+
+/** Expected total of the free spins bonus, in x the bet (see computeBuffaloRtpPercent). */
+function expectedBonusX(tiers: TierRow[]): number {
+  const rows = tiers.filter((t) => t.key !== "coin");
+  const total = rows.reduce((s, t) => s + t.frequencyPercent, 0);
+  if (total <= 0) return 0;
+  const outcomes = rows.map((t) => ({ p: t.frequencyPercent / total, x: t.key === "loss" ? 0 : t.payoutMultiplier ?? 0 }));
+  const perSpin = outcomes.reduce((s, o) => s + o.p * o.x, 0);
+  const min = BONUS_MIN_WIN_BET_MULTIPLE;
+
+  // Distribution of the first (spins - 1) spins' total, exact below `min` (everything ≥ min lumped).
+  let dist = new Array<number>(min + 1).fill(0);
+  dist[0] = 1;
+  for (let i = 0; i < BONUS_FREE_SPINS - 1; i++) {
+    const next = new Array<number>(min + 1).fill(0);
+    dist.forEach((pr, s) => {
+      if (pr === 0) return;
+      for (const o of outcomes) next[Math.min(min, s + Math.round(o.x))] += pr * o.p;
+    });
+    dist = next;
+  }
+  // The last spin: a normal draw once the minimum is reached, else a draw among the wins that
+  // cover the shortfall (weighted by frequency, as rollTier does).
+  const coveringEv = (need: number) => {
+    const ok = outcomes.filter((o) => o.x >= need && o.x > 0);
+    const w = ok.reduce((s, o) => s + o.p, 0);
+    return w > 0 ? ok.reduce((s, o) => s + o.p * o.x, 0) / w : 0;
+  };
+  let last = dist[min] * perSpin;
+  for (let s = 0; s < min; s++) last += dist[s] * coveringEv(min - s);
+  return (BONUS_FREE_SPINS - 1) * perSpin + last;
 }
 
 /** Rescales `tiers` to land on `targetRtpPercent` — identical technique to AdminRtpPage.tsx's
@@ -155,8 +205,10 @@ export function computeBuffaloRtpPercent(tiers: TierRow[]): number {
  * still sum to exactly 100%. Callers pass `targetRtpPercent / computeBuffaloRtpPercent(tiers)`
  * as the effective scale, same as the admin page does. */
 export function rescaleBuffaloTiers(tiers: TierRow[], scale: number): TierRow[] {
+  // The free games frequency (3x Gold Coin) is the admin's own setting — it stays put; only the
+  // paying rows are scaled.
   const scaled = tiers.map((t) =>
-    t.key === "loss" ? t : { ...t, frequencyPercent: Math.max(0, t.frequencyPercent * scale) }
+    t.key === "loss" || t.key === "coin" ? t : { ...t, frequencyPercent: Math.max(0, t.frequencyPercent * scale) }
   );
   const nonLossSum = scaled.reduce((sum, t) => (t.key === "loss" ? sum : sum + t.frequencyPercent), 0);
   return scaled.map((t) => (t.key === "loss" ? { ...t, frequencyPercent: Math.max(0, 100 - nonLossSum) } : t));
@@ -166,9 +218,10 @@ export function rescaleBuffaloTiers(tiers: TierRow[], scale: number): TierRow[] 
  * target. Used both as the fallback when nothing's saved yet and by the admin page's "Reset to
  * default" action. */
 export function getBuffaloDefaultConfig(): Buffalo777RtpConfig {
-  const baseRtp = computeBuffaloRtpPercent(BASE_TIERS);
-  const scale = baseRtp > 0 ? DEFAULT_BUFFALO_TARGET_RTP_PERCENT / baseRtp : 0;
-  return { targetRtpPercent: DEFAULT_BUFFALO_TARGET_RTP_PERCENT, tiers: rescaleBuffaloTiers(BASE_TIERS, scale) };
+  return {
+    targetRtpPercent: DEFAULT_BUFFALO_TARGET_RTP_PERCENT,
+    tiers: fitFrequencies(BASE_TIERS, computeBuffaloRtpPercent, rescaleBuffaloTiers, DEFAULT_BUFFALO_TARGET_RTP_PERCENT),
+  };
 }
 
 function isValidTierRow(row: unknown): row is TierRow {
@@ -204,10 +257,20 @@ export function getBuffaloRtpConfig(): Buffalo777RtpConfig {
 }
 
 /** House rules (see shared/rtpRules.ts): whole-number pays, target capped at 90%, and the RTP
- * matched by re-fitting frequencies — so a config saved before these rules still plays by them. */
+ * matched by re-fitting frequencies — so a config saved before these rules still plays by them.
+ * 3x Gold Coin never pays a prize (it starts the free spins); a config saved when it still paid
+ * one gets the default free games frequency. */
 function applyHouseRules(config: Buffalo777RtpConfig): Buffalo777RtpConfig {
   const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
-  const whole = config.tiers.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: wholeX(t.payoutMultiplier) }));
+  const coinRows = config.tiers.map((t) =>
+    t.key !== "coin"
+      ? t
+      : { ...t, payoutMultiplier: null, frequencyPercent: t.payoutMultiplier === null ? t.frequencyPercent : DEFAULT_FREE_GAMES_PERCENT }
+  );
+  const withCoin = coinRows.some((t) => t.key === "coin")
+    ? coinRows
+    : [...coinRows, { key: "coin" as const, frequencyPercent: DEFAULT_FREE_GAMES_PERCENT, payoutMultiplier: null }];
+  const whole = withCoin.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: wholeX(t.payoutMultiplier) }));
   const tiers =
     Math.abs(computeBuffaloRtpPercent(whole) - targetRtpPercent) < 0.05
       ? whole
@@ -260,7 +323,8 @@ const SYMBOL_TIER: Partial<Record<BuffaloSymbol, TierKey>> = Object.fromEntries(
 /** Cosmetic/display paytable for the paytable modal — payout amounts here already match each
  * tier's payoutMultiplier above, so this stays valid as pure display data. */
 const REFERENCE_PAYTABLE: PayoutRow[] = [
-  { symbol: "COIN", payout: 500 },
+  // 3x Gold Coin: no prize — it starts the free spins (the ladder shows "BONUS").
+  { symbol: "COIN", payout: 0 },
   { symbol: "MONEY_BAG", payout: 250 },
   { symbol: "TRIPLE_BAR", payout: 100 },
   { symbol: "DOUBLE_BAR", payout: 75 },

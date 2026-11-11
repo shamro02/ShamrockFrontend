@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Buffalo777Scene";
-import {
+import { BONUS_MIN_WIN_BET_MULTIPLE as BUFFALO_BONUS_MIN_WIN_BET_MULTIPLE,
   getBuffalo777Config,
   spinRequest,
   logSpinResult,
@@ -23,7 +23,7 @@ import { useJackpot } from "../shared/jackpot/useJackpot";
 import { JackpotBar } from "../shared/jackpot/JackpotBar";
 import { JackpotPending } from "../shared/jackpot/jackpotApi";
 
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 /** How long the 3x Gold Coin animation plays on the payline before the herd stampede starts. */
 const BONUS_COIN_ANIM_MS = 2500;
@@ -32,7 +32,7 @@ const FREE_SPIN_PAUSE_MS = 600;
 const FREE_SPIN_WIN_PAUSE_MS = 1600;
 /** The 10 free spins always pay at least this many times the bet in total — if the total is
  * still short going into the last free spin, that spin is guaranteed to cover the difference. */
-const BONUS_MIN_WIN_BET_MULTIPLE = 2;
+const BONUS_MIN_WIN_BET_MULTIPLE = BUFFALO_BONUS_MIN_WIN_BET_MULTIPLE;
 const WINNING_BOARD_URL = "/symbols/buffalo777/winningBoard.jpg";
 /** Jackpot result sequence on the winning board: the tier win and the bonus win each show this
  * long (or until tapped), then the total stays until tapped. */

@@ -27,23 +27,23 @@ const TIER_LABELS: Record<Buffalo777TierKey, string> = {
   doubleBar: "3x Double Bar",
   tripleBar: "3x Triple Bar",
   moneyBag: "3x Money Bag",
-  coin: "3x Gold Coins",
+  coin: "Free Games — 3x Gold Coin (starts 10 free spins, no prize)",
 };
 
 /** Same reel-symbol art the game itself uses, for a quick visual reference per row. */
 const TIER_IMAGES: Partial<Record<Buffalo777TierKey, string>> = {
-  ten: "/symbols/buffalo777/10.png",
-  jack: "/symbols/buffalo777/J.png",
-  queen: "/symbols/buffalo777/Q.png",
-  king: "/symbols/buffalo777/K.png",
-  ace: "/symbols/buffalo777/A.png",
-  anyBar: "/symbols/buffalo777/ANY.png",
-  bull: "/symbols/buffalo777/bull.png",
-  singleBar: "/symbols/buffalo777/SingleBar.png",
-  doubleBar: "/symbols/buffalo777/DoubleBar.png",
-  tripleBar: "/symbols/buffalo777/TripleBar.png",
-  moneyBag: "/symbols/buffalo777/MoneyBag.png",
-  coin: "/symbols/buffalo777/Coin.png",
+  ten: "/symbols/buffalo777/10.webp",
+  jack: "/symbols/buffalo777/J.webp",
+  queen: "/symbols/buffalo777/Q.webp",
+  king: "/symbols/buffalo777/K.webp",
+  ace: "/symbols/buffalo777/A.webp",
+  anyBar: "/symbols/buffalo777/ANY.webp",
+  bull: "/symbols/buffalo777/bull.webp",
+  singleBar: "/symbols/buffalo777/SingleBar.webp",
+  doubleBar: "/symbols/buffalo777/DoubleBar.webp",
+  tripleBar: "/symbols/buffalo777/TripleBar.webp",
+  moneyBag: "/symbols/buffalo777/MoneyBag.webp",
+  coin: "/symbols/buffalo777/Coin.webp",
 };
 
 function inputClass(invalid = false): string {

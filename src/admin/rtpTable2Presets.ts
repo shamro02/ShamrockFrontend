@@ -1,0 +1,128 @@
+/**
+ * Table 2 for the games whose RTP is measured by simulation (see rtpTable2.ts) — worked out ahead
+ * of time by a simulation search (2M spins each to confirm): same 85% RTP, more free spins, and as
+ * few losing spins as the reels allow. On these reel games most losing spins come from the
+ * paytable itself, so the cut is smaller than on the outcome-table games.
+ */
+export const TABLE2_PRESETS: Record<string, () => Record<string, unknown>> = {
+  // coin (free spins) 2.96% → 3.85%, small symbols weighted up — 85.0% RTP, loss 79.5% → 79.3%
+  "life-of-luxury": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "AEROPLANE", frequencyPercent: 0.9642 },
+        { key: "BOAT", frequencyPercent: 2.7236 },
+        { key: "CAR", frequencyPercent: 9.3744 },
+        { key: "RING", frequencyPercent: 11.5896 },
+        { key: "MONEY", frequencyPercent: 13.2914 },
+        { key: "WATCH", frequencyPercent: 13.8857 },
+        { key: "GOLD_BAR", frequencyPercent: 14.9932 },
+        { key: "SILVER_BAR", frequencyPercent: 16.1816 },
+        { key: "BRONZE_BAR", frequencyPercent: 16.4787 },
+        { key: "WILD", frequencyPercent: 0.5175 },
+      ],
+      symbolPayouts: {
+        AEROPLANE: { x3: 4, x4: 20, x5: 150 },
+        BOAT: { x3: 3, x4: 10, x5: 50 },
+        CAR: { x3: 2, x4: 6, x5: 25 },
+        RING: { x3: 2, x4: 5, x5: 12 },
+        MONEY: { x3: 2, x4: 4, x5: 10 },
+        WATCH: { x3: 2, x4: 3, x5: 8 },
+        GOLD_BAR: { x3: 2, x4: 3, x5: 8 },
+        SILVER_BAR: { x3: 2, x4: 3, x5: 6 },
+        BRONZE_BAR: { x3: 2, x4: 3, x5: 5 },
+      },
+      scatterRules: {
+        chancePercent: 3.85,
+        x3: 0,
+        x4: 3,
+        x5: 19,
+        freeSpinsAwarded: 10,
+      },
+    }),
+  // coin (free spins) 2.96% → 3.85%, small symbols weighted up — 85.0% RTP, loss 79.5% → 79.3%
+  "the-finer-thing": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "AEROPLANE", frequencyPercent: 0.9642 },
+        { key: "BOAT", frequencyPercent: 2.7236 },
+        { key: "CAR", frequencyPercent: 9.3744 },
+        { key: "RING", frequencyPercent: 11.5896 },
+        { key: "MONEY", frequencyPercent: 13.2914 },
+        { key: "WATCH", frequencyPercent: 13.8857 },
+        { key: "GOLD_BAR", frequencyPercent: 14.9932 },
+        { key: "SILVER_BAR", frequencyPercent: 16.1816 },
+        { key: "BRONZE_BAR", frequencyPercent: 16.4787 },
+        { key: "WILD", frequencyPercent: 0.5175 },
+      ],
+      symbolPayouts: {
+        AEROPLANE: { x3: 4, x4: 20, x5: 150 },
+        BOAT: { x3: 3, x4: 10, x5: 50 },
+        CAR: { x3: 2, x4: 6, x5: 25 },
+        RING: { x3: 2, x4: 5, x5: 12 },
+        MONEY: { x3: 2, x4: 4, x5: 10 },
+        WATCH: { x3: 2, x4: 3, x5: 8 },
+        GOLD_BAR: { x3: 2, x4: 3, x5: 8 },
+        SILVER_BAR: { x3: 2, x4: 3, x5: 6 },
+        BRONZE_BAR: { x3: 2, x4: 3, x5: 5 },
+      },
+      scatterRules: {
+        chancePercent: 3.85,
+        x3: 0,
+        x4: 3,
+        x5: 19,
+        freeSpinsAwarded: 10,
+      },
+    }),
+  // BONUS weight ×1.3, sevens re-weighted, forced loss 31.66% → 26% — 85.1% RTP, loss 73.3% → 72.0%
+  "vegas-hits": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "GREEN_7", frequencyPercent: 18.4926, payoutMultiplier: 210 },
+        {
+          key: "DOUBLE_GREEN_7",
+          frequencyPercent: 8.2087,
+          payoutMultiplier: 510,
+        },
+        {
+          key: "TRIPLE_GREEN_7",
+          frequencyPercent: 3.7848,
+          payoutMultiplier: 1020,
+        },
+        { key: "RED_7", frequencyPercent: 32.3832, payoutMultiplier: 120 },
+        { key: "BLUE_7", frequencyPercent: 31.4626, payoutMultiplier: 150 },
+        { key: "WILD", frequencyPercent: 1.2209, payoutMultiplier: null },
+        { key: "BONUS", frequencyPercent: 4.4472, payoutMultiplier: null },
+      ],
+      amountThresholds: { bigWinMin: 15, megaWinMin: 35, jackpotMin: 70 },
+      reelStateConfig: { centerRowChancePercent: 61.11 },
+      wildRules: {
+        onePureBet: 30,
+        twoPureBet: 30,
+        threePureBet: 3540,
+        oneCompleteMultiplier: 3,
+        twoCompleteMultiplier: 6,
+        anyMixBet: 60,
+      },
+      forcedLossPercent: 26,
+    }),
+  // BONUS weight ×1.3, bars re-weighted, loss 79.07% → 75.84% — 85.1% RTP
+  "sizzling-7s": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "BAR", frequencyPercent: 23.8754, payoutMultiplier: 60 },
+        { key: "DOUBLE_BAR", frequencyPercent: 14.1139, payoutMultiplier: 60 },
+        { key: "TRIPLE_BAR", frequencyPercent: 8.9781, payoutMultiplier: 90 },
+        { key: "BLUE_7", frequencyPercent: 32.9769, payoutMultiplier: 90 },
+        { key: "RED_7", frequencyPercent: 16.5647, payoutMultiplier: 300 },
+        { key: "BONUS", frequencyPercent: 3.465, payoutMultiplier: 180 },
+        { key: "WILD_2X", frequencyPercent: 0.0261, payoutMultiplier: 120 },
+      ],
+      mixedPays: { anyBar: 60, anySeven: 30 },
+      lossPercent: 75.84,
+      naturalLossPercent: 56.51,
+    }),
+};

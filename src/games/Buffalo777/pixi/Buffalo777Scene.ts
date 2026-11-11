@@ -259,7 +259,8 @@ export class Buffalo777Scene {
   updatePayoutValues(paytable: PayoutRow[], betAmount: number): void {
     for (const row of paytable) {
       const text = this.ladderTexts[row.symbol];
-      if (text) text.text = (row.payout * betAmount).toFixed(2);
+      // 3x Gold Coin starts the free spins bonus instead of paying a prize.
+      if (text) text.text = row.symbol === "COIN" ? "BONUS" : (row.payout * betAmount).toFixed(2);
     }
   }
 

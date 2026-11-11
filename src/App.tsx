@@ -40,6 +40,7 @@ const AdminLobbyGamesPage = lazy(() =>
 const AdminForceOutcomePage = lazy(() =>
   import("./admin/AdminForceOutcomePage").then((m) => ({ default: m.AdminForceOutcomePage }))
 );
+const RtpTableSwitcher = lazy(() => import("./admin/RtpTableSwitcher").then((m) => ({ default: m.RtpTableSwitcher })));
 const AdminRtpPage = lazy(() => import("./admin/AdminRtpPage").then((m) => ({ default: m.AdminRtpPage })));
 const AdminBuffaloRtpPage = lazy(() =>
   import("./admin/AdminBuffaloRtpPage").then((m) => ({ default: m.AdminBuffaloRtpPage }))
@@ -284,7 +285,9 @@ function AppShell() {
               path="buffalo-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminBuffaloRtpPage />
+                  <RtpTableSwitcher gameId="buffalo-777">
+                    <AdminBuffaloRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -300,7 +303,9 @@ function AppShell() {
               path="sizzling-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminSizzlingRtpPage />
+                  <RtpTableSwitcher gameId="sizzling-7s">
+                    <AdminSizzlingRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -308,7 +313,9 @@ function AppShell() {
               path="life-of-luxury-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminLifeOfLuxuryRtpPage />
+                  <RtpTableSwitcher gameId="life-of-luxury">
+                    <AdminLifeOfLuxuryRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -316,7 +323,9 @@ function AppShell() {
               path="the-finer-thing-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminTheFinerThingRtpPage />
+                  <RtpTableSwitcher gameId="the-finer-thing">
+                    <AdminTheFinerThingRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -324,7 +333,9 @@ function AppShell() {
               path="shamrock-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminShamrockRtpPage />
+                  <RtpTableSwitcher gameId="shamrock-spin">
+                    <AdminShamrockRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -332,7 +343,9 @@ function AppShell() {
               path="crazy777-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminCrazy777RtpPage />
+                  <RtpTableSwitcher gameId="crazy-777">
+                    <AdminCrazy777RtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -340,7 +353,9 @@ function AppShell() {
               path="5x-rewind-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminFiveXRtpPage />
+                  <RtpTableSwitcher gameId="5x-rewind">
+                    <AdminFiveXRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -348,7 +363,9 @@ function AppShell() {
               path="cash-machine-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminCashMachineRtpPage />
+                  <RtpTableSwitcher gameId="cash-machine">
+                    <AdminCashMachineRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -356,7 +373,9 @@ function AppShell() {
               path="crystal-clover-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminCrystalCloverRtpPage />
+                  <RtpTableSwitcher gameId="crystal-clover">
+                    <AdminCrystalCloverRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -364,7 +383,9 @@ function AppShell() {
               path="fruity-777-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminFruity777RtpPage />
+                  <RtpTableSwitcher gameId="fruity-777">
+                    <AdminFruity777RtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -372,7 +393,9 @@ function AppShell() {
               path="gems-deluxe-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminGemsDeluxeRtpPage />
+                  <RtpTableSwitcher gameId="gems-deluxe">
+                    <AdminGemsDeluxeRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -380,7 +403,9 @@ function AppShell() {
               path="mega-10x-pay-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminMega10XPayRtpPage />
+                  <RtpTableSwitcher gameId="mega-10x-pay">
+                    <AdminMega10XPayRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -388,7 +413,9 @@ function AppShell() {
               path="rubber-duck-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminRubberDuckRtpPage />
+                  <RtpTableSwitcher gameId="rubber-duck">
+                    <AdminRubberDuckRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -396,7 +423,9 @@ function AppShell() {
               path="vegas-hits-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminVegasHitsRtpPage />
+                  <RtpTableSwitcher gameId="vegas-hits">
+                    <AdminVegasHitsRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />
@@ -404,7 +433,9 @@ function AppShell() {
               path="top-dollar-rtp"
               element={
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminTopDollarRtpPage />
+                  <RtpTableSwitcher gameId="top-dollar">
+                    <AdminTopDollarRtpPage />
+                  </RtpTableSwitcher>
                 </Suspense>
               }
             />

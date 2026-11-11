@@ -25,6 +25,8 @@ function historyLabel(b: BalanceAdjustmentEntry): string {
       return "Starting balance";
     case "demo_credits":
       return "Demo credits";
+    case "daily_bonus":
+      return "Daily bonus";
     default:
       return b.createdBy === b.userId ? "Demo credits" : "Set by admin (old)";
   }
