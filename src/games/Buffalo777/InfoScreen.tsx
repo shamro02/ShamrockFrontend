@@ -12,7 +12,7 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { BONUS_FREE_SPINS, Buffalo777TierKey, BuffaloSymbol, getBuffaloRtpConfig } from "./api";
+import { BONUS_MIN_WIN_BET_MULTIPLE, BONUS_FREE_SPINS, Buffalo777TierKey, BuffaloSymbol, getBuffaloRtpConfig } from "./api";
 
 const ASSET_BASE = "/symbols/buffalo777";
 
@@ -54,8 +54,6 @@ const ROWS: { key: Buffalo777TierKey; name: string; icons: BuffaloSymbol[] }[] =
   { key: "ten", name: "Ten", icons: ["TEN", "TEN", "TEN"] },
 ];
 
-/** Must match Buffalo777Game.tsx's BONUS_MIN_WIN_BET_MULTIPLE. */
-const BONUS_MIN_WIN_BET_MULTIPLE = 2;
 
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
   // Read fresh on open so the popup always reflects the admin's live RTP config.
@@ -74,11 +72,15 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
         </div>
         <div className="min-w-0 flex-1">
           <InfoGradient className="text-[18px]">{r.name}</InfoGradient>
-          <div className="flex items-baseline gap-2 text-[15px]">
-            <span className="text-white/60">{mult}x</span>
-            <span className="text-white/40">=</span>
-            <InfoMoney>{fmtMoney(mult * bet)}</InfoMoney>
-          </div>
+          {r.key === "coin" ? (
+            <div className="text-[15px] font-bold text-amber-300">BONUS · {BONUS_FREE_SPINS} free spins</div>
+          ) : (
+            <div className="flex items-baseline gap-2 text-[15px]">
+              <span className="text-white/60">{mult}x</span>
+              <span className="text-white/40">=</span>
+              <InfoMoney>{fmtMoney(mult * bet)}</InfoMoney>
+            </div>
+          )}
         </div>
       </InfoCard>
     );
@@ -150,8 +152,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
           <InfoList
             items={[
               <>
-                Land <InfoAccent>3 Gold Coins</InfoAccent> on the payline to win <InfoMoney>{payout("coin")}x</InfoMoney> your bet (
-                <InfoMoney>{fmtMoney(payout("coin") * bet)}</InfoMoney>) <InfoAccent>and</InfoAccent> start the bonus.
+                Land <InfoAccent>3 Gold Coins</InfoAccent> on the payline to start the bonus — <InfoAccent>{BONUS_FREE_SPINS} free spins</InfoAccent> (the coins themselves pay no prize).
               </>,
               <>The buffalo herd stampedes across the screen, then tap the board or SPIN to start — {BONUS_FREE_SPINS} free spins play automatically at the same bet and cost nothing. The bonus total is added to your balance when you tap its board away; auto play stops when the bonus ends.</>,
               <>Every free spin win is added straight to your balance.</>,

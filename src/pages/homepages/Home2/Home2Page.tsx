@@ -17,6 +17,9 @@ import { GAME_THUMBNAILS as THUMBNAILS } from "../../../games/thumbnails";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { useAuth } from "../../../context/AuthContext";
 import { useLoginModal } from "../../../context/LoginModalContext";
+import { DailyBonusModal } from "../../../components/dailyBonus/DailyBonusModal";
+import { BonusClockIcon } from "../../../components/dailyBonus/BonusClockIcon";
+import { formatBonusCountdown, useDailyBonusTimer } from "../../../components/dailyBonus/useDailyBonusTimer";
 
 /* /home2 — "Featured Games" casino lobby: neon header (balance, BUY/DEAL, icon tiles), a
  * single scrolling row of slot-machine game cards (all switched-on games; components/SlotFrame —
@@ -53,7 +56,7 @@ type HomeGame = ReturnType<typeof toHomeGames>[number];
 
 
 const HEADER_ICONS = [
-  { src: HOME_IMAGES.bonusReward, alt: "Reward", dot: true },
+  { src: HOME_IMAGES.bonusReward, alt: "Reward", dot: true, dailyBonus: true },
   { src: HOME_IMAGES.cashPrize, alt: "Cash prize" },
   { src: HOME_IMAGES.settings, alt: "Settings" },
   { src: HOME_IMAGES.trophy, alt: "Trophy" },
@@ -67,7 +70,7 @@ const FOOTER_ITEMS = [
   { label: "Share", icon: HOME_IMAGES.share },
   { label: "Fish", icon: HOME_IMAGES.fish },
   { label: "Other", icon: HOME_IMAGES.others },
-  { label: "Daily Bonus", icon: HOME_IMAGES.dailyBonus, gold: true },
+  { label: "Daily Bonus", icon: HOME_IMAGES.dailyBonus, gold: true, dailyBonus: true },
 ];
 
 /** Card box: fills the row's height (whatever is left between header and footer — so it's never cut
@@ -288,6 +291,57 @@ function UserAvatar({ name, src }: { name: string; src?: string | null }) {
   return <>{name.trim().charAt(0).toUpperCase() || "?"}</>;
 }
 
+/** Auto-open the daily bonus once per browser session per player (the "Daily Bonus" footer
+ * button and the header reward icon open it any time). */
+const DAILY_BONUS_SEEN_KEY = "texas-slots-daily-bonus-seen";
+
+/** How long the header balance takes to count up to a new value. */
+const BALANCE_COUNT_MS = 1600;
+
+/** The header balance: counts up (or down) to each new value instead of jumping, glowing while it
+ * counts — e.g. after collecting the daily bonus. A "+$x" floats up from it when `gain` is set. */
+function CountingBalance({ value, gain }: { value: number; gain: { amount: number; key: number } | null }) {
+  // Shown for the first time because of a gain (the balance was hidden): start from the old total.
+  const initial = gain && gain.amount > 0 ? value - gain.amount : value;
+  const [shown, setShown] = useState(initial);
+  const [counting, setCounting] = useState(false);
+  const shownRef = useRef(initial);
+
+  useEffect(() => {
+    const from = shownRef.current;
+    if (from === value) return;
+    const start = performance.now();
+    let raf = 0;
+    setCounting(true);
+    const tick = (now: number) => {
+      const t = Math.min((now - start) / BALANCE_COUNT_MS, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const current = from + (value - from) * eased;
+      shownRef.current = current;
+      setShown(current);
+      if (t < 1) raf = requestAnimationFrame(tick);
+      else {
+        shownRef.current = value;
+        setShown(value);
+        setCounting(false);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+
+  return (
+    <span className="relative inline-block">
+      <span className={counting ? "db-balance-counting" : ""}>{shown.toFixed(2)}</span>
+      {gain && gain.amount > 0 && (
+        <span key={gain.key} className="db-balance-plus text-sm lg:text-lg xl:text-2xl">
+          +${gain.amount.toFixed(2)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function Home2Page() {
   const { user, requireAuth, goToDashboard } = useHomeAuthActions();
   /** balance stays masked (*****) until a signed-in player taps it; signed out, a tap goes to login */
@@ -295,6 +349,31 @@ export function Home2Page() {
   useEffect(() => {
     if (!user) setShowBalance(false);
   }, [user]);
+  const { setBalance } = useAuth();
+  const [bonusOpen, setBonusOpen] = useState(false);
+  const [bonusGain, setBonusGain] = useState<{ amount: number; key: number } | null>(null);
+  // The daily bonus clock: while it's locked the button shows the countdown and doesn't open.
+  const bonusTimer = useDailyBonusTimer(user?.id);
+  const openDailyBonus = requireAuth(() => {
+    if (!bonusTimer.locked) setBonusOpen(true);
+  });
+  const closeDailyBonus = useCallback(() => {
+    setBonusOpen(false);
+    bonusTimer.refresh();
+  }, [bonusTimer.refresh]);
+  const onBonusClaimed = useCallback(
+    (balance: number, amount: number) => {
+      // Show the balance and let it count up to the new total.
+      setShowBalance(true);
+      if (amount > 0) {
+        setBalance(balance);
+        setBonusGain({ amount, key: Date.now() });
+        // Clear it after the "+$x" has floated away, so hiding / showing the balance doesn't replay it.
+        window.setTimeout(() => setBonusGain(null), 2500);
+      }
+    },
+    [setBalance]
+  );
   const lobbyGames = useVisibleLobbyGames();
   const allGames = useMemo(() => toHomeGames(lobbyGames), [lobbyGames]);
   const games = allGames;
@@ -304,6 +383,27 @@ export function Home2Page() {
    * unrelated re-render (e.g. auth finishing loading) must not hand it a new function. */
   const [showSplash, setShowSplash] = useState(true);
   const finishSplash = useCallback(() => setShowSplash(false), []);
+
+  // Once the splash is gone: pop the daily bonus open if today's is waiting (once per session) —
+  // never while it's locked.
+  const userId = user?.id;
+  const bonusReady = bonusTimer.loaded && !bonusTimer.locked;
+  const bonusPending = bonusTimer.pending;
+  useEffect(() => {
+    if (showSplash || !userId || !bonusReady) return;
+    // A won-but-not-collected prize always comes back up, so it's never lost.
+    if (bonusPending) {
+      setBonusOpen(true);
+      return;
+    }
+    try {
+      if (sessionStorage.getItem(DAILY_BONUS_SEEN_KEY) === userId) return;
+      sessionStorage.setItem(DAILY_BONUS_SEEN_KEY, userId);
+    } catch {
+      /* storage blocked — open it anyway */
+    }
+    setBonusOpen(true);
+  }, [showSplash, userId, bonusReady, bonusPending]);
   if (showSplash) {
     // Same 90° landscape rotation as the page itself on phones/tablets held upright — the
     // splash's own fixed full-screen root fills this rotated box (see index.css).
@@ -370,7 +470,7 @@ export function Home2Page() {
                   aria-label={user ? (showBalance ? "Hide balance" : "Show balance") : "Log in to see your balance"}
                   className={`font-stats text-xs font-bold text-white lg:text-base xl:text-xl ${user && showBalance ? "" : "tracking-[0.25em]"}`}
                 >
-                  {user && showBalance ? user.balance.toFixed(2) : "*****"}
+                  {user && showBalance ? <CountingBalance value={user.balance} gain={bonusGain} /> : "*****"}
                 </button>
                 <button
                   type="button"
@@ -414,12 +514,20 @@ export function Home2Page() {
                 <button
                   key={ic.alt}
                   type="button"
-                  onClick={requireAuth()}
+                  onClick={ic.dailyBonus ? openDailyBonus : requireAuth()}
                   aria-label={ic.alt}
                   className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-[#0d1838]/85 transition-transform hover:scale-110 active:scale-90 lg:h-11 lg:w-11 xl:h-16 xl:w-16 xl:rounded-xl"
                 >
-                  <img src={ic.src} alt="" className="h-6 w-6 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
-                  {ic.dot && (
+                  {ic.dailyBonus && user ? (
+                    <BonusClockIcon
+                      src={ic.src}
+                      progress={bonusTimer.progress}
+                      className="h-6 w-6 drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11"
+                    />
+                  ) : (
+                    <img src={ic.src} alt="" className="h-6 w-6 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
+                  )}
+                  {ic.dot && !(ic.dailyBonus && bonusTimer.locked) && (
                     <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#070d24] xl:-right-1 xl:-top-1 xl:h-3 xl:w-3" />
                   )}
                 </button>
@@ -439,28 +547,45 @@ export function Home2Page() {
                 <button
                   key={item.label}
                   type="button"
-                  onClick={requireAuth()}
+                  onClick={item.dailyBonus ? openDailyBonus : requireAuth()}
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 transition-transform hover:scale-105 active:scale-95 lg:gap-1 lg:py-2 xl:gap-2 xl:py-3 ${
                     item.gold ? "!border-l-amber-400/60" : ""
                   }`}
                 >
-                  <img
-                    src={item.icon}
-                    alt=""
-                    className="h-7 w-7 object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
-                  />
+                  {item.dailyBonus && user ? (
+                    <BonusClockIcon
+                      src={item.icon}
+                      progress={bonusTimer.progress}
+                      className="h-7 w-7 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
+                    />
+                  ) : (
+                    <img
+                      src={item.icon}
+                      alt=""
+                      className="h-7 w-7 object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
+                    />
+                  )}
                   <span
                     className={`whitespace-nowrap text-[9px] font-semibold lg:text-sm xl:text-lg ${
-                      item.active ? "text-cyan-300" : item.gold ? "text-amber-300" : "text-slate-200"
+                      item.dailyBonus && bonusTimer.locked
+                        ? "font-stats tabular-nums text-slate-300"
+                        : item.active
+                          ? "text-cyan-300"
+                          : item.gold
+                            ? "text-amber-300"
+                            : "text-slate-200"
                     }`}
                   >
-                    {item.label}
+                    {/* while locked: the countdown to the next bonus instead of the name */}
+                    {item.dailyBonus && bonusTimer.locked ? formatBonusCountdown(bonusTimer.remainingMs) : item.label}
                   </span>
                 </button>
               ))}
             </nav>
           </footer>
         </div>
+
+        {bonusOpen && user && <DailyBonusModal onClose={closeDailyBonus} onClaimed={onBonusClaimed} />}
       </div>
     </div>
     </>

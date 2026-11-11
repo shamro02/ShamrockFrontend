@@ -12,6 +12,7 @@ const TYPE_OPTIONS: { value: BalanceReportType; label: string }[] = [
   { value: "admin_remove", label: "Removed by admin" },
   { value: "starting_balance", label: "Starting balances" },
   { value: "demo_credits", label: "Demo credits" },
+  { value: "daily_bonus", label: "Daily bonus" },
   { value: "all", label: "Everything" },
 ];
 

@@ -26,12 +26,12 @@ export interface BalanceAdjustmentEntry {
   delta: number;
   createdBy: string;
   /** null on rows saved before types were recorded. */
-  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | null;
+  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | null;
   createdByUsername: string | null;
   createdAt: string;
 }
 
-export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits";
+export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus";
 
 export interface BalanceReportFilters {
   type: BalanceReportType;
