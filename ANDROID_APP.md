@@ -9,7 +9,8 @@ don't need a new APK. The same website serves browsers and the app.
 | --- | --- |
 | App name | Texas |
 | Package (appId) | `com.texas.app` (placeholder: **permanent once uploaded to Play**, so confirm it first) |
-| Server | `TEXAS_SERVER_URL`. The default is `http://192.168.0.108:5173`, the dev server on this PC over Wi-Fi |
+| Server | `TEXAS_SERVER_URL`. The default is the live site `https://gamefront.dexacode.online` (API: `https://gameback.dexacode.online`) |
+| Download link | `https://gamefront.dexacode.online/download/Texas.apk` (no Google Play) |
 | Orientation | Landscape only, full screen (immersive) |
 | Min / target SDK | 24 (Android 7) / 36 |
 | Native project | `android/` |
@@ -38,8 +39,8 @@ don't need a new APK. The same website serves browsers and the app.
 ## Test on a phone (server = this PC)
 
 1. On the PC, start the backend (port 4000), then run `npm run dev` (port 5173) in `frontEnd`.
-2. Connect the phone to the **same Wi-Fi**. The app opens `http://192.168.0.108:5173`. If the PC's IP
-   changes, rebuild with `set TEXAS_SERVER_URL=http://<new IP>:5173`.
+2. Build a **test** APK that points at the PC: `set TEXAS_SERVER_URL=http://<PC's Wi-Fi IP>:5173`, then
+   `npm run app:apk`. Connect the phone to the **same Wi-Fi**. Never give this test APK to players.
 3. If the phone can't connect, allow the ports through Windows Firewall. Run this as Administrator:
    `netsh advfirewall firewall add rule name="Texas dev" dir=in action=allow protocol=TCP localport=5173,4000,8090`
 
@@ -60,6 +61,29 @@ Debugging: while the server is plain http (test mode), Chrome's `chrome://inspec
 
 To change the icon or splash, replace `assets/logo.png`, then run:
 `npx @capacitor/assets@3.0.5 generate --android --iconBackgroundColor "#050a1e" --iconBackgroundColorDark "#050a1e" --splashBackgroundColor "#050a1e" --splashBackgroundColorDark "#050a1e"`
+
+## Live app: signed release APK, downloaded from the website (no Google Play)
+
+**Signing key:** `E:\Office Games\texasSlots\android-signing\texas-release.jks`. It is outside the
+repository, and its password is in `READ-ME-KEEP-SAFE.txt` next to it. Back it up. Every update must be
+signed with this same key, or phones refuse to install the update over the old app.
+`android/keystore.properties` (git-ignored) tells Gradle where the key is. Without it, the release build
+is left unsigned.
+
+To build a new version:
+1. Raise `versionCode` (+1) and `versionName` in `android/app/build.gradle`.
+2. Run:
+   ```
+   set JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot
+   npx cap sync android
+   cd android
+   gradlew.bat clean assembleRelease
+   ```
+3. Rename `android/app/build/outputs/apk/release/app-release.apk` to `Texas.apk`.
+4. Upload it to the website's `download/` folder on Hostinger, replacing the old file.
+
+`download/.htaccess` (`AddType application/vnd.android.package-archive .apk`) makes phones treat the
+file as an app. Keep the `download` folder when you redeploy the website.
 
 ## Before a release (Play Store)
 
