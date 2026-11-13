@@ -1,6 +1,9 @@
 import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveChanceForShare } from "./freeSpinsMath";
+import { solveIncreasing } from "./freeSpinsMath";
 import {
   RubberDuckRtpConfig,
   RubberDuckSymbol,
@@ -13,6 +16,20 @@ import {
   saveRubberDuckRtpConfigToServer,
   syncRubberDuckRtpConfigFromServer,
 } from "../games/RubberDuck/api";
+import { rescaleRubberDuckTiers, rubberDuckFreeSpinChance } from "../games/RubberDuck/api";
+import { computeRubberDuckFreeSpinsRtpPercent, type RubberDuckRtpConfig as DuckShareConfig } from "../games/RubberDuck/api";
+
+/** `prev` with the BONUS weight whose 3-of-5 chance is exactly `percent`, re-fitted to the same target. */
+function withFreeSpinChance(prev: DuckShareConfig, percent: number): DuckShareConfig {
+  const withBonus = (w: number) => prev.tiers.map((t) => (t.key === "BONUS" ? { ...t, frequencyPercent: w } : t));
+  const weight = solveIncreasing((w) => rubberDuckFreeSpinChance({ ...prev, tiers: withBonus(w) }) * 100, percent, 0, 99);
+  // Re-share the fruit (losing) symbols so the weights sum to 100 again.
+  const tiers = rescaleRubberDuckTiers(withBonus(Math.round(weight * 10000) / 10000), 1);
+  return { ...prev, tiers: fitRubberDuckTiersToTarget(tiers, prev.targetRtpPercent, prev.freeSpinMinRange) };
+}
+
+/** Free spins' share of the RTP (%). */
+const duckShareOf = (c: DuckShareConfig) => freeSpinsSharePercent(computeRubberDuckFreeSpinsRtpPercent(c), computeRubberDuckRtpPercent(c));
 
 const TIER_LABELS: Record<RubberDuckSymbol, string> = {
   TRIPLE_7: "Triple 7 (weight + direct pay)",
@@ -124,7 +141,7 @@ export function AdminRubberDuckRtpPage() {
       setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget }));
       return;
     }
-    const tiers = fitRubberDuckTiersToTarget(config.tiers, newTarget);
+    const tiers = fitRubberDuckTiersToTarget(config.tiers, newTarget, config.freeSpinMinRange);
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
   }
 
@@ -161,6 +178,31 @@ export function AdminRubberDuckRtpPage() {
       />
 
       <div className="max-w-4xl space-y-5">
+        <FreeSpinsPanel
+          frequencyPercent={rubberDuckFreeSpinChance(config) * 100}
+          range={config.freeSpinMinRange}
+          onApply={(freeSpinMinRange) => {
+            setSavedOk(false);
+            // Re-fit to the same target: the paying symbols move, the fruit (losing) share absorbs it.
+            setConfig((prev) => ({
+              ...prev,
+              freeSpinMinRange,
+              tiers: fitRubberDuckTiersToTarget(prev.tiers, prev.targetRtpPercent, freeSpinMinRange),
+            }));
+          }}
+          onFrequencyApply={(percent) => {
+            setSavedOk(false);
+            setConfig((prev) => withFreeSpinChance(prev, percent));
+          }}
+          frequencyNote="the BONUS symbol's weight (3+ BONUS on the 5 reels)"
+          sharePercent={duckShareOf(config)}
+          onShareApply={(share) => {
+            setSavedOk(false);
+            setConfig((prev) => solveChanceForShare((p) => withFreeSpinChance(prev, p), duckShareOf, share, 20, (c) => Math.abs(computeRubberDuckRtpPercent(c) - c.targetRtpPercent) < 0.1));
+          }}
+          rtpPercent={computedRtp}
+          targetRtpPercent={config.targetRtpPercent}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

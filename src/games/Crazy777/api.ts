@@ -25,7 +25,7 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { wholeX } from "../shared/rtpRules";
-import { distinctPays, expectedBonusRoundTotalX, planBonusRound } from "../shared/bonusRoundMinimum";
+import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type CrazySymbol = "SEVEN_LOW" | "SEVEN_MID" | "SEVEN_HIGH" | "SINGLE_BAR" | "DOUBLE_BAR";
@@ -132,6 +132,8 @@ export interface Crazy777RtpConfig {
   tiers: LineTierRow[];
   specialReelTiers: SpecialTierRow[];
   respinRange: { min: number; max: number };
+  /** Respin round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
@@ -352,7 +354,17 @@ export function computeCrazy777RtpPercent(config: Crazy777RtpConfig): number {
   // minimum (see planRespinRound) — computed exactly, see expectedRespinRoundPerBet.
   const extraRtp = pLineWin * pRespin * expectedRespinRoundPerBet(config);
 
+  lastRespinRtp = extraRtp * 100;
   return (jointEV + extraRtp) * 100;
+}
+
+/** The re-spin part of the last computeCrazy777RtpPercent call. */
+let lastRespinRtp = 0;
+
+/** RTP (%) paid by the re-spin rounds alone (the extraRtp part of computeCrazy777RtpPercent). */
+export function computeCrazy777RespinRtpPercent(config: Crazy777RtpConfig): number {
+  computeCrazy777RtpPercent(config);
+  return lastRespinRtp;
 }
 
 // --- Respin round minimum ------------------------------------------------------------------
@@ -375,7 +387,7 @@ function respinSpinCounts(config: Crazy777RtpConfig): number[] {
 /** Exact expected total of one respin round, in x of the bet. */
 function expectedRespinRoundPerBet(config: Crazy777RtpConfig): number {
   const outcomes = config.tiers.map((t) => ({ pay: payOfLineTier(t), p: t.frequencyPercent }));
-  return expectedBonusRoundTotalX(outcomes, respinTopUpPays(config), respinSpinCounts(config));
+  return expectedBonusRoundTotalX(outcomes, respinTopUpPays(config), respinSpinCounts(config), minimumWeights(config.freeSpinMinRange));
 }
 
 /** A random winning line tier paying exactly `pay` (weighted by frequency among same-pay tiers). */
@@ -387,7 +399,21 @@ function lineTierWithPay(tiers: LineTierRow[], pay: number): LineTierRow {
 /** Decides a whole respin round up front: `count` line tiers, one per respin, in play order. */
 function planRespinRound(config: Crazy777RtpConfig, count: number): LineTierRow[] {
   const rolled = Array.from({ length: count }, () => rollTier(config.tiers));
-  return planBonusRound(rolled, payOfLineTier, respinTopUpPays(config), (pay) => lineTierWithPay(config.tiers, pay));
+  return planBonusRound(
+    rolled,
+    payOfLineTier,
+    respinTopUpPays(config),
+    (pay) => lineTierWithPay(config.tiers, pay),
+    undefined,
+    undefined,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      // Varied top-ups: any winning line row, never the same row twice; no row wins 3 in a row.
+      wins: config.tiers.filter((t) => payOfLineTier(t) > 0 && t.frequencyPercent > 0).map((t) => ({ pay: payOfLineTier(t), id: t.key })),
+      build: (win) => config.tiers.find((t) => t.key === win.id)!,
+      keyOf: (t) => (payOfLineTier(t) > 0 ? t.key : null),
+    }
+  );
 }
 
 /** The current respin round's remaining line outcomes, decided when the round was awarded. */

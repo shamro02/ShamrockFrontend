@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Buffalo777Scene";
-import { BONUS_MIN_WIN_BET_MULTIPLE as BUFFALO_BONUS_MIN_WIN_BET_MULTIPLE,
+import { planBuffaloFreeSpins,
   getBuffalo777Config,
   spinRequest,
   logSpinResult,
@@ -30,9 +30,6 @@ const BONUS_COIN_ANIM_MS = 2500;
 /** Pause after each free spin so its result can be read — longer when it won. */
 const FREE_SPIN_PAUSE_MS = 600;
 const FREE_SPIN_WIN_PAUSE_MS = 1600;
-/** The 10 free spins always pay at least this many times the bet in total — if the total is
- * still short going into the last free spin, that spin is guaranteed to cover the difference. */
-const BONUS_MIN_WIN_BET_MULTIPLE = BUFFALO_BONUS_MIN_WIN_BET_MULTIPLE;
 const WINNING_BOARD_URL = "/symbols/buffalo777/winningBoard.jpg";
 /** Jackpot result sequence on the winning board: the tier win and the bonus win each show this
  * long (or until tapped), then the total stays until tapped. */
@@ -322,16 +319,17 @@ export function Buffalo777Game() {
     if (!sceneRef.current) return;
 
     let balance = balanceAtStart;
-    // Starts from the trigger spin's held win; the 2x minimum below counts the free spins only.
+    // Starts from the trigger spin's held win.
     let bonusTotal = triggerWin;
+    // The whole round, decided now: its random minimum (the admin's range, default 2x-8x) is already
+    // in it, as varied real wins on random spins (see planBuffaloFreeSpins).
+    const plan = planBuffaloFreeSpins();
     for (let i = 0; i < BONUS_FREE_SPINS; i++) {
       if (!sceneRef.current) return;
       await clearWinGlow();
       setFreeSpinsLeft(BONUS_FREE_SPINS - i);
 
-      const isLastFreeSpin = i === BONUS_FREE_SPINS - 1;
-      const minWin = isLastFreeSpin ? Math.max(0, betAmount * BONUS_MIN_WIN_BET_MULTIPLE - (bonusTotal - triggerWin)) : 0;
-      const r = await spinRequest(betAmount, true, minWin);
+      const r = await spinRequest(betAmount, true, 0, false, plan[i]);
       sound.startReelSpinLoop();
       await sceneRef.current?.spin(r.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();

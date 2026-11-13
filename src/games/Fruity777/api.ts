@@ -28,7 +28,7 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
-import { distinctPays, expectedBonusRoundTotalX, planBonusRound } from "../shared/bonusRoundMinimum";
+import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type FruitySymbol =
@@ -144,6 +144,8 @@ export interface Fruity777RtpConfig {
    * MIN_FREE_SPINS/MAX_FREE_SPINS), not read from this field. */
   freeSpinsGranted: number;
   tiers: FruityTierRow[];
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-fruity777-rtp-config";
@@ -277,6 +279,13 @@ export function computeFruityRtpPercent(config: Fruity777RtpConfig): number {
   return (baseRtp + freeSpinRtp) * 100;
 }
 
+/** RTP (%) paid by the free spins rounds alone (the freeSpinRtp part of computeFruityRtpPercent). */
+export function computeFruityFreeSpinsRtpPercent(config: Fruity777RtpConfig): number {
+  const freeSpinRow = config.tiers.find((t) => t.key === "freeSpin");
+  if (!freeSpinRow || !config.freeSpinsGranted) return 0;
+  return (freeSpinRow.frequencyPercent / 100) * expectedFreeRoundTotalX(config) * 100;
+}
+
 // --- Free-spin round minimum -----------------------------------------------------------------
 // Every round pays at least a random 2x-8x minimum, decided up front with any top-up on random
 // spins — see shared/bonusRoundMinimum.ts.
@@ -300,7 +309,7 @@ function freeSpinCounts(): number[] {
 /** Exact expected total of one free-spins round, in x of the bet. Free spins never roll Bonus. */
 function expectedFreeRoundTotalX(config: Fruity777RtpConfig): number {
   const outcomes = config.tiers.filter((t) => t.key !== "freeSpin").map((t) => ({ pay: freePayOf(t), p: t.frequencyPercent }));
-  return expectedBonusRoundTotalX(outcomes, freeTopUpPays(config.tiers), freeSpinCounts());
+  return expectedBonusRoundTotalX(outcomes, freeTopUpPays(config.tiers), freeSpinCounts(), minimumWeights(config.freeSpinMinRange));
 }
 
 /** A random winning tier paying exactly `pay` on a free spin (weighted among same-pay tiers). */
@@ -312,7 +321,21 @@ function freeTierWithPay(tiers: FruityTierRow[], pay: number): FruityTierRow {
 /** Decides a whole free-spins round up front: one tier per free spin, in play order. */
 function planFreeRound(config: Fruity777RtpConfig, count: number): FruityTierRow[] {
   const rolled = Array.from({ length: count }, () => rollTier(config.tiers, true));
-  return planBonusRound(rolled, freePayOf, freeTopUpPays(config.tiers), (pay) => freeTierWithPay(config.tiers, pay));
+  return planBonusRound(
+    rolled,
+    freePayOf,
+    freeTopUpPays(config.tiers),
+    (pay) => freeTierWithPay(config.tiers, pay),
+    undefined,
+    undefined,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      // Varied top-ups: any winning line, never the same one twice; no line wins 3 spins in a row.
+      wins: config.tiers.filter((t) => TIER_SYMBOL[t.key] && freePayOf(t) > 0 && t.frequencyPercent > 0).map((t) => ({ pay: freePayOf(t), id: t.key })),
+      build: (win) => config.tiers.find((t) => t.key === win.id)!,
+      keyOf: (t) => (freePayOf(t) > 0 ? t.key : null),
+    }
+  );
 }
 
 /** The current free-spins round's remaining outcomes, decided when the round was triggered. */

@@ -18,10 +18,10 @@
  *    (shared/bonusRoundMinimum.ts) — the whole round is decided up front when it starts.
  */
 
-import { BONUS_ROUND_MIN_LOW_X, planBonusRound } from "../shared/bonusRoundMinimum";
+import { BONUS_ROUND_MIN_LOW_X, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
-import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
+import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 
 export const PRESIDENT45_GAME_ID = "president-45";
@@ -176,6 +176,12 @@ export interface President45RtpConfig {
   /** x of the whole bet (win = bet × x). */
   symbolPayouts: Record<RegularSymbol, { x3: number; x4: number; x5: number }>;
   scatterRules: ScatterRules;
+  /** Free games round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
+  /** Share (%) of paid spins whose only win is a line win that are turned into a losing board —
+   * raises the losing spins without touching the symbol weights, the pays or the Trump / Joker
+   * chances. Default 0. */
+  forcedLossPercent?: number;
 }
 
 export interface President45ConfigResponse {
@@ -233,6 +239,8 @@ function cloneConfig(c: President45RtpConfig): President45RtpConfig {
     tiers: c.tiers.map((t) => ({ ...t })),
     symbolPayouts: Object.fromEntries(REGULAR_SYMBOLS.map((s) => [s, { ...c.symbolPayouts[s] }])) as President45RtpConfig["symbolPayouts"],
     scatterRules: { ...c.scatterRules, jokerFreeGames: { ...c.scatterRules.jokerFreeGames } },
+    ...(c.freeSpinMinRange ? { freeSpinMinRange: { ...c.freeSpinMinRange } } : {}),
+    ...(typeof c.forcedLossPercent === "number" ? { forcedLossPercent: c.forcedLossPercent } : {}),
   };
 }
 
@@ -429,6 +437,22 @@ function drawGrid(config: President45RtpConfig, rng: () => number = Math.random,
 
 const countOf = (grid: Grid, symbol: President45Symbol) => grid.reduce((n, reel) => n + reel.filter((s) => s === symbol).length, 0);
 
+/** forcedLossPercent: a paid spin whose only win is a line win (no free games started) is, that
+ * share of the time, redrawn as a losing board — Trumps and Jokers stay where they landed, so the
+ * free games chance never changes. */
+function withForcedLoss(grid: Grid, config: President45RtpConfig, rng: () => number = Math.random): Grid {
+  const pct = config.forcedLossPercent ?? 0;
+  if (!(pct > 0)) return grid;
+  const evaluation = calculateSpinWin(grid, config, 1, false);
+  if (evaluation.lineWins.length === 0 || evaluation.scatter.freeGamesAwarded > 0) return grid;
+  if (rng() * 100 >= pct) return grid;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const next: Grid = grid.map((reel, r) => reel.map((s): President45Symbol => (isScatter(s) ? s : weightedSymbol(reelTiers(config, r), rng))));
+    if (calculateSpinWin(next, config, 1, false).lineWins.length === 0) return next;
+  }
+  return grid;
+}
+
 // --- Free games round ---------------------------------------------------------------------------
 
 /** Lowest round minimum, in x of the bet (for the info screen). */
@@ -445,10 +469,10 @@ function topUpPays(config: President45RtpConfig): number[] {
 /** A grid that pays exactly `payX` (x of the total bet) as one line win, built on the losing grid
  * it replaces. Tries every payline (several lines share their first cells, so a run on one of
  * them can also pay on another); if none fits, the other cells are re-drawn and it tries again. */
-function gridPaying(config: President45RtpConfig, payX: number, replaced: Grid, rng: () => number): Grid {
-  const target = REGULAR_SYMBOLS.flatMap((symbol) =>
-    ([3, 4, 5] as const).map((count) => ({ symbol, count, x: config.symbolPayouts[symbol][`x${count}`] }))
-  ).find((c) => Math.abs(c.x - payX) < 1e-9);
+function gridPaying(config: President45RtpConfig, payX: number, replaced: Grid, rng: () => number, symbol?: RegularSymbol): Grid {
+  const target = REGULAR_SYMBOLS.filter((s) => !symbol || s === symbol)
+    .flatMap((s) => ([3, 4, 5] as const).map((count) => ({ symbol: s, count, x: config.symbolPayouts[s][`x${count}`] })))
+    .find((c) => Math.abs(c.x - payX) < 1e-9);
   if (!target) return replaced;
 
   const buildOnLine = (base: Grid, line: readonly number[]): Grid => {
@@ -499,8 +523,35 @@ function planFreeRound(config: President45RtpConfig, awarded: number, rng: () =>
     topUpPays(config),
     (payX, replaced) => gridPaying(config, payX, replaced, rng),
     (g) => countOf(g, "TRUMP") === 0,
-    rng
+    rng,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      // Varied top-ups: any symbol's 3/4/5-of-a-kind, never the same symbol twice in one top-up.
+      wins: REGULAR_SYMBOLS.flatMap((symbol) =>
+        ([3, 4, 5] as const).map((count) => ({ pay: config.symbolPayouts[symbol][`x${count}`], id: symbol }))
+      ).filter((w) => w.pay > 0),
+      build: (win, replaced) => gridPaying(config, win.pay, replaced, rng, win.id as RegularSymbol),
+      keyOf: (g) => topWinSymbol(calculateSpinWin(g, config, 1, true).lineWins),
+      // Trump spins may move too (to break a streak), as long as the round still lasts exactly as
+      // long: the free games left must never run out before the last spin.
+      canMove: () => true,
+      validOrder: (plan) => {
+        let left = awarded;
+        for (let k = 0; k < plan.length - 1; k++) {
+          left += countOf(plan[k], "TRUMP") * config.scatterRules.trumpExtraFreeGames - 1;
+          if (left <= 0) return false;
+        }
+        return true;
+      },
+    }
   );
+}
+
+/** The symbol of a spin's biggest line win (null if it has none) — what the player sees it win with. */
+function topWinSymbol(lineWins: LineWin[]): string | null {
+  let best: LineWin | null = null;
+  for (const w of lineWins) if (!best || w.finalWin > best.finalWin) best = w;
+  return best?.symbol ?? null;
 }
 
 // --- Spin -------------------------------------------------------------------------------------
@@ -533,7 +584,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
       ? activeRound.plan.shift()!
       : TEST_FORCE_3_TRUMPS
         ? withThreeTrumps(drawGrid(config), config)
-        : drawGrid(config);
+        : withForcedLoss(drawGrid(config), config);
   const evaluation = calculateSpinWin(grid, config, bet, actuallyFree);
   evaluation.lineWins.forEach((w) => (w.finalWin = cents(w.finalWin)));
   const winAmount = cents(evaluation.lineWins.reduce((s, w) => s + w.finalWin, 0));
@@ -635,7 +686,7 @@ export async function computePresident45Stats(
       opts.onProgress(i / sims);
       await new Promise((r) => setTimeout(r, 0));
     }
-    const base = calculateSpinWin(drawGrid(config, rng), config, 1, false);
+    const base = calculateSpinWin(withForcedLoss(drawGrid(config, rng), config, rng), config, 1, false);
     total += base.finalWin;
     const awarded = base.scatter.freeGamesAwarded;
     if (base.finalWin === 0 && awarded === 0) losses++;
@@ -675,6 +726,35 @@ export async function solvePresident45Weights(
     lean: withWeights(config, LEAN_WEIGHTS),
     rich: withWeights(config, RICH_WEIGHTS),
     blend: (a, b, t) => ({ ...cloneConfig(a), tiers: blendFrequencies(a.tiers, b.tiers, t) }),
+    measure: async (c, progress) => (await computePresident45Stats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
+    target: targetRtpPercent,
+    tolerance: 0.3,
+    onProgress: (f) => onProgress?.(f * 0.75),
+  });
+  const result = { ...solved.config, targetRtpPercent };
+  const stats = await computePresident45Stats(result, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.75 + f * 0.25),
+  });
+  return { config: result, stats, reachable: solved.reachable };
+}
+
+/**
+ * Keeps the target RTP by changing only the losing share (forcedLossPercent) — symbol weights,
+ * pays and the free spins chance stay exactly as set. Used when the free spins minimum range (or
+ * anything else) moves the RTP. `reachable` is false when the game already pays under the target
+ * with no forced losses at all (its weights need "Solve for target" instead).
+ */
+export async function solvePresident45Loss(
+  config: President45RtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: President45RtpConfig; stats: President45Stats; reachable: boolean }> {
+  const solved = await solveByKnob({
+    current: config,
+    set: (c, value) => ({ ...c, forcedLossPercent: value }),
+    lo: 0,
+    hi: 100,
     measure: async (c, progress) => (await computePresident45Stats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
     target: targetRtpPercent,
     tolerance: 0.3,

@@ -16,6 +16,10 @@ import {
   saveVegasHitsRtpConfigToServer,
   syncVegasHitsRtpConfigFromServer,
 } from "../games/VegasHits/api";
+import { solveVegasHitsLoss } from "../games/VegasHits/api";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveIncreasingAsync } from "./freeSpinsMath";
+import type { MinRange } from "../games/shared/bonusRoundMinimum";
 
 const TIER_LABELS: Record<TierKey, string> = {
   GREEN_7: "1 Green 7",
@@ -101,6 +105,8 @@ export function AdminVegasHitsRtpPage() {
   }, []);
   const [stats, setStats] = useState<VegasHitsStats | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  /** Result note of the last free spins range change. */
+  const [rangeNote, setRangeNote] = useState<{ text: string; error?: boolean } | null>(null);
   const [savedOk, setSavedOk] = useState(false);
   /** Bumped to abandon a running simulation (on unmount or when a new one starts). */
   const runId = useRef(0);
@@ -158,6 +164,94 @@ export function AdminVegasHitsRtpPage() {
   }
 
   /** Saves to the database (every player's game loads it from there) and to this browser. */
+  /** Applies a change (built by `prepare`), then re-solves the losing share (forced losses) so the
+   * RTP stays on target — symbol weights and pays stay as set. */
+  async function applyKeepingTarget(
+    prepare: (onProgress: (fraction: number) => void) => Promise<VegasHitsRtpConfig> | VegasHitsRtpConfig,
+    doneText: string
+  ) {
+    setSavedOk(false);
+    setRangeNote(null);
+    const id = ++runId.current;
+    setRun({ kind: "solve", fraction: 0 });
+    const next = await prepare((f) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction: f * 0.4 });
+    });
+    if (runId.current !== id) return;
+    setConfig(next);
+    const result = await solveVegasHitsLoss(next, next.targetRtpPercent, (f) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction: 0.4 + f * 0.6 });
+    });
+    if (runId.current !== id) return;
+    setConfig(result.config);
+    setStats(result.stats);
+    setRun(null);
+    setRangeNote(
+      result.reachable
+        ? { text: `${doneText} — losing spins adjusted to keep ${next.targetRtpPercent}%. Press Save to keep it.` }
+        : {
+            text: "Losing spins alone can't reach the target here — lower the range or the free spins chance, or use \"Solve for target\".",
+            error: true,
+          }
+    );
+  }
+
+  function applyFreeSpinMinRange(freeSpinMinRange: MinRange) {
+    void applyKeepingTarget(() => ({ ...config, freeSpinMinRange }), `Range ${freeSpinMinRange.minX}x–${freeSpinMinRange.maxX}x applied`);
+  }
+
+  /** The config with BONUS at reel weight `w` (the other symbols share the rest in their current proportions). */
+  const bonusWeightConfig = (w: number): typeof config => {
+    const old = config.tiers.find((t) => t.key === "BONUS")?.frequencyPercent ?? 0;
+    const k = old >= 100 ? 0 : (100 - w) / (100 - old);
+    const tiers = config.tiers.map((t) =>
+      t.key === "BONUS" ? { ...t, frequencyPercent: Math.round(w * 100) / 100 } : { ...t, frequencyPercent: Math.round(t.frequencyPercent * k * 100) / 100 }
+    );
+    const fix = Math.round((100 - tiers.reduce((s, t) => s + t.frequencyPercent, 0)) * 100) / 100;
+    const biggest = tiers.reduce((b, t, i) => (t.frequencyPercent > tiers[b].frequencyPercent ? i : b), 0);
+    tiers[biggest] = { ...tiers[biggest], frequencyPercent: Math.round((tiers[biggest].frequencyPercent + fix) * 100) / 100 };
+    return { ...config, tiers };
+  };
+
+  function applyFreeGamesPercent(percent: number) {
+    void applyKeepingTarget(async (onProgress) => {
+      // The BONUS reel weight whose free games chance is `percent` — found by simulation (the other
+      // symbols share the rest in their current proportions).
+      const withBonus = bonusWeightConfig;
+      let lo = 0.01;
+      let hi = 40;
+      const steps = 9;
+      for (let i = 0; i < steps; i++) {
+        const mid = (lo + hi) / 2;
+        const s = await computeVegasHitsStats(withBonus(mid), { sims: 200_000, seed: 7 });
+        if (s.freeGamesPercent < percent) lo = mid;
+        else hi = mid;
+        onProgress((i + 1) / steps);
+      }
+      return withBonus((lo + hi) / 2);
+    }, `Free spins set to ${percent}% of spins`);
+  }
+
+  /** "Free spins pay X% of the RTP": the BONUS reel weight whose free games make that share —
+   * found by quick simulations (forced losses scale free games and regular wins alike, so they
+   * don't move the share) — then the losing spins re-solved to keep the target as usual. */
+  function applyFreeSpinsShare(sharePercent: number) {
+    void applyKeepingTarget(async (onProgress) => {
+      const w = await solveIncreasingAsync(
+        async (x) => {
+          const st = await computeVegasHitsStats(bonusWeightConfig(x), { sims: 200000, seed: 7 });
+          return freeSpinsSharePercent(st.freeGamesRtpPercent, st.rtpPercent);
+        },
+        sharePercent,
+        0.01,
+        40,
+        11,
+        onProgress
+      );
+      return bonusWeightConfig(w);
+    }, `Free spins set to ${sharePercent}% of the RTP`);
+  }
+
   async function save() {
     if (!isValid) return;
     if (saving) return;
@@ -189,6 +283,18 @@ export function AdminVegasHitsRtpPage() {
       />
 
       <div className="max-w-4xl space-y-5">
+        <FreeSpinsPanel
+          frequencyPercent={stats?.freeGamesPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={applyFreeSpinMinRange}
+          onFrequencyApply={applyFreeGamesPercent}
+          sharePercent={stats ? freeSpinsSharePercent(stats.freeGamesRtpPercent, stats.rtpPercent) : null}
+          onShareApply={applyFreeSpinsShare}
+          shareNote="Found by simulation (takes a little while); if it lands a little off, press Apply again to fine-tune."
+          frequencyNote="the BONUS reel weight (found by simulation)"
+          disabled={run !== null}
+          note={rangeNote && <span className={rangeNote.error ? "font-medium text-rose-600" : "font-medium text-emerald-700"}>{rangeNote.text}</span>}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

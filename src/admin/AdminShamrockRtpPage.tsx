@@ -1,6 +1,9 @@
 import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveChanceForShare } from "./freeSpinsMath";
+import { minimumWeights } from "../games/shared/bonusRoundMinimum";
 import { SymbolLabel } from "./SymbolLabel";
 import {
   OutcomeKey,
@@ -9,6 +12,7 @@ import {
   DEFAULT_SHAMROCK_TARGET_RTP_PERCENT,
   computeShamrockRtpPercent,
   fitShamrockOutcomesToTarget,
+  rescaleShamrockOutcomes,
   getFreeSpinMinWin,
   getShamrockDefaultConfig,
   getShamrockRtpConfig,
@@ -16,6 +20,22 @@ import {
   saveShamrockRtpConfigToServer,
   syncShamrockRtpConfigFromServer,
 } from "../games/ShamrockSpin/api";
+import { computeShamrockFreeSpinsRtpPercent, type ShamrockRtpConfig as ShamrockShareConfig } from "../games/ShamrockSpin/api";
+
+/** `prev` with a new Free Spin row chance, re-fitted to the same target (the loss row absorbs it). */
+function withFreeSpinPercent(prev: ShamrockShareConfig, percent: number): ShamrockShareConfig {
+  const outcomes = rescaleShamrockOutcomes(
+    prev.outcomes.map((o) => (o.key === "freeSpin" ? { ...o, frequencyPercent: percent } : o)),
+    1
+  );
+  return {
+    ...prev,
+    outcomes: fitShamrockOutcomesToTarget(outcomes, prev.freeSpinsGranted, getFreeSpinMinWin(prev), prev.targetRtpPercent, minimumWeights(prev.freeSpinMinRange)),
+  };
+}
+
+/** Free spins' share of the RTP (%). */
+const shamrockShareOf = (c: ShamrockShareConfig) => freeSpinsSharePercent(computeShamrockFreeSpinsRtpPercent(c), computeShamrockRtpPercent(c));
 
 const ASSET_BASE = "/symbols/shamrockSpin";
 const SHAMROCK = `${ASSET_BASE}/Shamrock Spin.webp`;
@@ -109,7 +129,8 @@ export function AdminShamrockRtpPage() {
       config.outcomes,
       config.freeSpinsGranted,
       getFreeSpinMinWin(config),
-      newTarget
+      newTarget,
+      minimumWeights(config.freeSpinMinRange)
     );
     setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, outcomes }));
   }
@@ -147,6 +168,38 @@ export function AdminShamrockRtpPage() {
       />
 
       <div className="max-w-4xl space-y-5">
+        <FreeSpinsPanel
+          frequencyPercent={config.outcomes.find((o) => o.key === "freeSpin")?.frequencyPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={(freeSpinMinRange) => {
+            setSavedOk(false);
+            // Re-fit to the same target: the winning rows move, the loss row absorbs the difference.
+            setConfig((prev) => ({
+              ...prev,
+              freeSpinMinRange,
+              outcomes: fitShamrockOutcomesToTarget(
+                prev.outcomes,
+                prev.freeSpinsGranted,
+                getFreeSpinMinWin(prev),
+                prev.targetRtpPercent,
+                minimumWeights(freeSpinMinRange)
+              ),
+            }));
+          }}
+          onFrequencyApply={(percent) => {
+            setSavedOk(false);
+            setConfig((prev) => withFreeSpinPercent(prev, percent));
+          }}
+          frequencyNote="the Free Spin row"
+          sharePercent={shamrockShareOf(config)}
+          onShareApply={(share) => {
+            setSavedOk(false);
+            setConfig((prev) => solveChanceForShare((p) => withFreeSpinPercent(prev, p), shamrockShareOf, share, 15, (c) => Math.abs(computeShamrockRtpPercent(c) - c.targetRtpPercent) < 0.1));
+          }}
+          shareNote="Free spins here include the rounds wild line wins start, so the share can't go below their part."
+          rtpPercent={computedRtp}
+          targetRtpPercent={config.targetRtpPercent}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

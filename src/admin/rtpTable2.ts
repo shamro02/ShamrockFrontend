@@ -172,7 +172,7 @@ const RUBBER_DUCK_FRUITS = ["AVOCADO", "BANANA", "COCONUT", "GRAPES", "LEMON", "
 const SPECS: Record<string, GameSpec> = {
   "buffalo-777": {
     get: getBuffaloRtpConfig as unknown as () => Config,
-    rtp: (c) => computeBuffaloRtpPercent(c.tiers as never),
+    rtp: (c) => computeBuffaloRtpPercent(c.tiers as never, c.freeSpinMinRange as never),
     table: "tiers",
     bonusKeys: [],
     lossKeys: ["loss"],

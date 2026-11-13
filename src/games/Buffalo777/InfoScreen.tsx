@@ -12,7 +12,8 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { BONUS_MIN_WIN_BET_MULTIPLE, BONUS_FREE_SPINS, Buffalo777TierKey, BuffaloSymbol, getBuffaloRtpConfig } from "./api";
+import { BONUS_FREE_SPINS, Buffalo777TierKey, BuffaloSymbol, getBuffaloRtpConfig } from "./api";
+import { normalizeMinRange } from "../shared/bonusRoundMinimum";
 
 const ASSET_BASE = "/symbols/buffalo777";
 
@@ -58,6 +59,8 @@ const ROWS: { key: Buffalo777TierKey; name: string; icons: BuffaloSymbol[] }[] =
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
   // Read fresh on open so the popup always reflects the admin's live RTP config.
   const [tiers] = useState(() => getBuffaloRtpConfig().tiers);
+  /** This game's free spins minimum range (admin-set, default 2x-8x). */
+  const [minRange] = useState(() => normalizeMinRange(getBuffaloRtpConfig().freeSpinMinRange));
   const tierOf = (key: Buffalo777TierKey) => tiers.find((t) => t.key === key);
   const payout = (key: Buffalo777TierKey) => tierOf(key)?.payoutMultiplier ?? 0;
 
@@ -157,7 +160,11 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               <>The buffalo herd stampedes across the screen, then tap the board or SPIN to start — {BONUS_FREE_SPINS} free spins play automatically at the same bet and cost nothing. The bonus total is added to your balance when you tap its board away; auto play stops when the bonus ends.</>,
               <>Every free spin win is added straight to your balance.</>,
               <>
-                The {BONUS_FREE_SPINS} free spins always pay at least <InfoAccent>{BONUS_MIN_WIN_BET_MULTIPLE}× your bet</InfoAccent> in total.
+                The {BONUS_FREE_SPINS} free spins always pay at least a random{" "}
+                <InfoAccent>
+                  {minRange.minX}×–{minRange.maxX}× your bet
+                </InfoAccent>{" "}
+                in total.
               </>,
               <>Gold Coins can't retrigger the bonus during free spins.</>,
               <>When the bonus ends, your total is shown on the winning board — tap it to carry on playing.</>,

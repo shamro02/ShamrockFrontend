@@ -28,6 +28,8 @@ import {
   shouldForceCoverNow,
   makeFreeSpinWinOf,
   pickCoveringGrid,
+  makeFreeSpinKeyOf,
+  avoidStreak,
   syncSizzlingRtpConfigFromServer,
 } from "./api";
 import { pickFreeSpinMultiplier, type Grid } from "./winCalc";
@@ -133,6 +135,8 @@ export function SizzlingSevensGame() {
    * left to play — see api.ts's shouldForceCoverNow. */
   const roundFloorXRef = useRef(0);
   const startingSpinsLeftRef = useRef(0);
+  /** What each free spin of the current round won with (see makeFreeSpinKeyOf) — no look may win 3 in a row. */
+  const freeSpinKeysRef = useRef<(string | null)[]>([]);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -334,6 +338,7 @@ export function SizzlingSevensGame() {
         triggerWinRef.current = result.winAmount;
         roundFloorXRef.current = drawFreeGamesFloor(1);
         startingSpinsLeftRef.current = result.freeGamesAward.freeSpins;
+        freeSpinKeysRef.current = [];
         setFreeGames({
           remaining: result.freeGamesAward.freeSpins,
           total: result.freeGamesAward.freeSpins,
@@ -454,11 +459,19 @@ export function SizzlingSevensGame() {
       const cover = startingLeft > 0 && need > 0.005 && shouldForceCoverNow(startingLeft);
       if (startingLeft > 0) startingSpinsLeftRef.current = startingLeft - 1;
       const multiplier = cover ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
-      const forceWin =
-        multiplier !== undefined
-          ? { pick: (natural: Grid, draw: () => Grid) => pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need) }
-          : undefined;
+      // Every free spin goes through `pick`: a covering board (one that doesn't repeat the previous
+      // spin's look), or — for any other spin — a fresh landing if it would be the third win in a row
+      // with the same look.
+      const keyOf = makeFreeSpinKeyOf();
+      const lastKeys = freeSpinKeysRef.current;
+      const forceWin = {
+        pick: (natural: Grid, draw: () => Grid) =>
+          multiplier !== undefined
+            ? pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need, keyOf, lastKeys[lastKeys.length - 1] ?? null)
+            : avoidStreak(natural, draw, keyOf, lastKeys),
+      };
       const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin, onReelsLanded);
+      freeSpinKeysRef.current = [...lastKeys, keyOf(grid)];
 
       const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
 

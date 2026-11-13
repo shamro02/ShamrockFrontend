@@ -1,6 +1,8 @@
 import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
 import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveChanceForShare } from "./freeSpinsMath";
 import { SymbolLabel } from "./SymbolLabel";
 import {
   Fruity777RtpConfig,
@@ -10,10 +12,27 @@ import {
   getFruityDefaultConfig,
   getFruityRtpConfig,
   fitFruityTiersToTarget,
+  rescaleFruityTiers,
   setFruityRtpConfig,
   saveFruityRtpConfigToServer,
   syncFruityRtpConfigFromServer,
 } from "../games/Fruity777/api";
+import { computeFruityFreeSpinsRtpPercent, type Fruity777RtpConfig as FruityShareConfig } from "../games/Fruity777/api";
+
+/** `prev` with a new Free Spin row chance, re-fitted to the same target (the loss row absorbs it). */
+function withFreeSpinPercent(prev: FruityShareConfig, percent: number): FruityShareConfig {
+  const next = {
+    ...prev,
+    tiers: rescaleFruityTiers(
+      prev.tiers.map((t) => (t.key === "freeSpin" ? { ...t, frequencyPercent: percent } : t)),
+      1
+    ),
+  };
+  return { ...next, tiers: fitFruityTiersToTarget(next, next.targetRtpPercent) };
+}
+
+/** Free spins' share of the RTP (%). */
+const fruityShareOf = (c: FruityShareConfig) => freeSpinsSharePercent(computeFruityFreeSpinsRtpPercent(c), computeFruityRtpPercent(c));
 
 const TIER_LABELS: Record<TierKey, string> = {
   loss: "Loss",
@@ -145,6 +164,30 @@ export function AdminFruity777RtpPage() {
       />
 
       <div className="max-w-4xl space-y-5">
+        <FreeSpinsPanel
+          frequencyPercent={config.tiers.find((t) => t.key === "freeSpin")?.frequencyPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={(freeSpinMinRange) => {
+            setSavedOk(false);
+            // Re-fit to the same target: the winning rows move, the loss row absorbs the difference.
+            setConfig((prev) => {
+              const next = { ...prev, freeSpinMinRange };
+              return { ...next, tiers: fitFruityTiersToTarget(next, next.targetRtpPercent) };
+            });
+          }}
+          onFrequencyApply={(percent) => {
+            setSavedOk(false);
+            setConfig((prev) => withFreeSpinPercent(prev, percent));
+          }}
+          frequencyNote="the Free Spin row"
+          sharePercent={fruityShareOf(config)}
+          onShareApply={(share) => {
+            setSavedOk(false);
+            setConfig((prev) => solveChanceForShare((p) => withFreeSpinPercent(prev, p), fruityShareOf, share, 50, (c) => Math.abs(computeFruityRtpPercent(c) - c.targetRtpPercent) < 0.1));
+          }}
+          rtpPercent={computedRtp}
+          targetRtpPercent={config.targetRtpPercent}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
