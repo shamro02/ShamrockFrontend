@@ -5,6 +5,41 @@
  * paytable itself, so the cut is smaller than on the outcome-table games.
  */
 export const TABLE2_PRESETS: Record<string, () => Record<string, unknown>> = {
+  // Lower pays than table 1 (win = bet × x, whole numbers, at least 1x) — 85.9% RTP over 3M spins,
+  // 73.1% losing spins (table 1: 74.7%). With 20 lines each paying at least 1x, ~73% is about the
+  // lowest losing rate an 85% table can have.
+  "president-45": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "LADY", frequencyPercent: 4.9459 },
+        { key: "USA", frequencyPercent: 6.5168 },
+        { key: "AEROPLANE", frequencyPercent: 8.2599 },
+        { key: "FAKE", frequencyPercent: 7.1457 },
+        { key: "FORTY_FIVE", frequencyPercent: 18.1316 },
+        { key: "K", frequencyPercent: 21.1532 },
+        { key: "Q", frequencyPercent: 12.25 },
+        { key: "J", frequencyPercent: 19.7957 },
+        { key: "WILD", frequencyPercent: 1.8011 },
+      ],
+      symbolPayouts: {
+        LADY: { x3: 2, x4: 6, x5: 20 },
+        USA: { x3: 2, x4: 5, x5: 15 },
+        AEROPLANE: { x3: 2, x4: 4, x5: 12 },
+        FAKE: { x3: 1, x4: 4, x5: 10 },
+        FORTY_FIVE: { x3: 1, x4: 2, x5: 6 },
+        K: { x3: 1, x4: 2, x5: 5 },
+        Q: { x3: 1, x4: 2, x5: 4 },
+        J: { x3: 1, x4: 2, x5: 4 },
+      },
+      scatterRules: {
+        trumpChancePercent: 1.946,
+        jokerChancePercent: 1.5,
+        trumpFreeGames: 5,
+        jokerFreeGames: { x3: 20, x4: 50, x5: 100 },
+        trumpExtraFreeGames: 1,
+      },
+    }),
   // coin (free spins) 2.96% → 3.85%, small symbols weighted up — 85.0% RTP, loss 79.5% → 79.3%
   "life-of-luxury": () =>
     structuredClone({

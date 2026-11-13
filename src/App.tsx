@@ -57,6 +57,12 @@ const AdminLifeOfLuxuryRtpPage = lazy(() =>
 const AdminTheFinerThingRtpPage = lazy(() =>
   import("./admin/AdminTheFinerThingRtpPage").then((m) => ({ default: m.AdminTheFinerThingRtpPage }))
 );
+const AdminGeneralRtpPage = lazy(() =>
+  import("./admin/AdminGeneralRtpPage").then((m) => ({ default: m.AdminGeneralRtpPage }))
+);
+const AdminPresident45RtpPage = lazy(() =>
+  import("./admin/AdminPresident45RtpPage").then((m) => ({ default: m.AdminPresident45RtpPage }))
+);
 const AdminShamrockRtpPage = lazy(() =>
   import("./admin/AdminShamrockRtpPage").then((m) => ({ default: m.AdminShamrockRtpPage }))
 );
@@ -325,6 +331,24 @@ function AppShell() {
                 <Suspense fallback={<AdminFallback />}>
                   <RtpTableSwitcher gameId="the-finer-thing">
                     <AdminTheFinerThingRtpPage />
+                  </RtpTableSwitcher>
+                </Suspense>
+              }
+            />
+            <Route
+              path="general-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <AdminGeneralRtpPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="president-45-rtp"
+              element={
+                <Suspense fallback={<AdminFallback />}>
+                  <RtpTableSwitcher gameId="president-45">
+                    <AdminPresident45RtpPage />
                   </RtpTableSwitcher>
                 </Suspense>
               }

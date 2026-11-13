@@ -1,0 +1,389 @@
+import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
+import { useEffect, useRef, useState } from "react";
+import { AdminPageHeader } from "./AdminPageHeader";
+import {
+  President45RtpConfig,
+  President45Stats,
+  RegularSymbol,
+  TierKey,
+  REGULAR_SYMBOLS,
+  LINE_COUNT,
+  P45_SIMS,
+  DEFAULT_P45_TARGET_RTP_PERCENT,
+  computePresident45Stats,
+  getPresident45DefaultConfig,
+  getPresident45RtpConfig,
+  setPresident45RtpConfig,
+  solvePresident45Weights,
+  savePresident45RtpConfigToServer,
+  syncPresident45RtpConfigFromServer,
+} from "../games/President45/api";
+import { symbolUrl } from "../games/President45/pixi/symbols";
+
+const SYMBOL_LABELS: Record<RegularSymbol, string> = {
+  LADY: "First Lady",
+  USA: "USA",
+  AEROPLANE: "Air Force One",
+  FAKE: "Fake News",
+  FORTY_FIVE: "45th",
+  K: "K",
+  Q: "Q",
+  J: "J",
+};
+
+/** RTP is a simulation estimate (100-game Joker rounds make wins heavy-tailed). */
+const RTP_TOLERANCE = 1.0;
+
+type Run = { kind: "solve" | "measure"; fraction: number };
+
+function inputClass(invalid = false): string {
+  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${invalid ? "border-rose-500" : "border-slate-300"}`;
+}
+
+/**
+ * President 45 RTP — the 8 paying symbols' weights, their pays (x the line bet), and the Trump /
+ * Joker free games settings. The saved config is what every player's game loads (see
+ * games/President45/api.ts). RTP is measured by simulating the real game, free games included.
+ */
+export function AdminPresident45RtpPage() {
+  const [config, setConfig] = useState<President45RtpConfig>(() => getPresident45RtpConfig());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [loadingServer, setLoadingServer] = useState(true);
+  const [savedOk, setSavedOk] = useState(false);
+  const [stats, setStats] = useState<President45Stats | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const runId = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void syncPresident45RtpConfigFromServer().then(() => {
+      if (cancelled) return;
+      const next = getPresident45RtpConfig();
+      const changed = JSON.stringify(next) !== JSON.stringify(config);
+      if (changed) {
+        setConfig(next);
+        void measure(next);
+      }
+      setLoadingServer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
+  const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
+  const rtpValid = stats !== null && Math.abs(stats.rtpPercent - config.targetRtpPercent) <= RTP_TOLERANCE;
+  const targetInBand = isTargetRtpInBand(config.targetRtpPercent);
+  const scatterValid = config.scatterRules.trumpChancePercent + config.scatterRules.jokerChancePercent < 30;
+  const isValid = frequencyValid && rtpValid && run === null && targetInBand && scatterValid;
+
+  async function measure(target: President45RtpConfig) {
+    const id = ++runId.current;
+    setRun({ kind: "measure", fraction: 0 });
+    const result = await computePresident45Stats(target, {
+      onProgress: (fraction) => runId.current === id && setRun({ kind: "measure", fraction }),
+    });
+    if (runId.current !== id) return;
+    setStats(result);
+    setRun(null);
+  }
+
+  async function solve() {
+    const id = ++runId.current;
+    setSavedOk(false);
+    setRun({ kind: "solve", fraction: 0 });
+    const result = await solvePresident45Weights(config, config.targetRtpPercent, (fraction) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction });
+    });
+    if (runId.current !== id) return;
+    setConfig(result.config);
+    setStats(result.stats);
+    setRun(null);
+  }
+
+  useEffect(() => {
+    void measure(config);
+    return () => {
+      runId.current++;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function invalidate() {
+    runId.current++;
+    setRun(null);
+    setStats(null);
+    setSavedOk(false);
+  }
+
+  function updateTier(key: TierKey, frequencyPercent: number) {
+    invalidate();
+    setConfig((prev) => ({ ...prev, tiers: prev.tiers.map((t) => (t.key === key ? { ...t, frequencyPercent } : t)) }));
+  }
+
+  function updateSymbolPayout(symbol: RegularSymbol, patch: Partial<{ x3: number; x4: number; x5: number }>) {
+    invalidate();
+    setConfig((prev) => ({ ...prev, symbolPayouts: { ...prev.symbolPayouts, [symbol]: { ...prev.symbolPayouts[symbol], ...patch } } }));
+  }
+
+  function updateScatterRules(patch: Partial<President45RtpConfig["scatterRules"]>) {
+    invalidate();
+    setConfig((prev) => ({ ...prev, scatterRules: { ...prev.scatterRules, ...patch } }));
+  }
+
+  function updateJokerGames(patch: Partial<{ x3: number; x4: number; x5: number }>) {
+    invalidate();
+    setConfig((prev) => ({
+      ...prev,
+      scatterRules: { ...prev.scatterRules, jokerFreeGames: { ...prev.scatterRules.jokerFreeGames, ...patch } },
+    }));
+  }
+
+  async function save() {
+    if (!isValid || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await savePresident45RtpConfigToServer(config);
+    } catch (err) {
+      setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
+      return;
+    } finally {
+      setSaving(false);
+    }
+    setPresident45RtpConfig(config);
+    setSavedOk(true);
+    window.setTimeout(() => setSavedOk(false), 2000);
+  }
+
+  function resetToDefault() {
+    invalidate();
+    const next = getPresident45DefaultConfig();
+    setConfig(next);
+    void measure(next);
+  }
+
+  const numberField = (label: string, value: number, onChange: (v: number) => void, step = "1") => (
+    <div>
+      <label className="block text-xs text-slate-500">{label}</label>
+      <input
+        type="number"
+        step={step}
+        min={0}
+        value={value}
+        onChange={(e) => onChange(step === "1" ? parseWholeX(e.target.value) : Number(e.target.value))}
+        className={`${inputClass()} mt-1 w-28`}
+      />
+    </div>
+  );
+
+  return (
+    <div>
+      <AdminPageHeader
+        title="President 45 RTP"
+        gameSlugs={["president-45"]}
+        description="Saved to the server — every player's President 45 loads this config each time the game opens. Spins still resolve in the player's browser."
+      />
+
+      <div className="max-w-3xl space-y-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
+            <input
+              type="number"
+              step="0.01"
+              min={MIN_TARGET_RTP_PERCENT}
+              max={MAX_TARGET_RTP_PERCENT}
+              value={config.targetRtpPercent}
+              onChange={(e) => {
+                setSavedOk(false);
+                setConfig((prev) => ({ ...prev, targetRtpPercent: Math.min(MAX_TARGET_RTP_PERCENT, Number(e.target.value)) }));
+              }}
+              disabled={run !== null}
+              className={inputClass(stats !== null && !rtpValid)}
+            />
+            {!targetInBand && (
+              <span className="text-sm font-medium text-rose-600">
+                Must be {MIN_TARGET_RTP_PERCENT}-{MAX_TARGET_RTP_PERCENT}%
+              </span>
+            )}
+            <button
+              onClick={() => void solve()}
+              disabled={run !== null || !frequencyValid || !(config.targetRtpPercent > 0)}
+              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            >
+              Solve for target
+            </button>
+            <button
+              onClick={() => void measure(config)}
+              disabled={run !== null || !frequencyValid}
+              className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            >
+              Measure current
+            </button>
+          </div>
+
+          {run && (
+            <div className="mt-4">
+              <div className="text-xs text-slate-500">
+                {run.kind === "solve" ? "Solving" : "Measuring"} — simulating spins… {Math.round(run.fraction * 100)}%
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full bg-indigo-500 transition-all" style={{ width: `${run.fraction * 100}%` }} />
+              </div>
+            </div>
+          )}
+
+          {!run && stats && (
+            <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+              <div className={`font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>
+                Effective RTP: {stats.rtpPercent.toFixed(2)}%{rtpValid ? " ✓" : ""}
+              </div>
+              <div className="text-slate-600">Losing spins: {stats.lossPercent.toFixed(2)}%</div>
+              <div className="text-slate-600">
+                Free games start: {stats.freeGamesPercent.toFixed(2)}% of spins (1 in {Math.round(100 / Math.max(stats.freeGamesPercent, 0.0001))})
+              </div>
+              <div className="text-slate-600">Free games pay: {stats.freeGamesRtpPercent.toFixed(2)}% of the RTP</div>
+            </div>
+          )}
+          {!run && !stats && <p className="mt-3 text-sm text-amber-600">Changed since last measured — click "Solve for target" or "Measure current".</p>}
+          {!run && stats && !rtpValid && (
+            <p className="mt-2 text-sm text-rose-600">RTP is more than ±{RTP_TOLERANCE}% away from the target — click "Solve for target".</p>
+          )}
+
+          <p className="mt-3 text-xs text-slate-500">
+            RTP is measured by simulating {P45_SIMS.toLocaleString()} spins of the real game, every free games round included, so it can move by about 1%
+            between runs. "Solve for target" changes only the symbol weights below; pays and the Trump / Joker settings stay as you set them.
+          </p>
+          {!frequencyValid && <p className="mt-3 text-sm text-rose-600">Weights must sum to 100% — currently {frequencySum.toFixed(2)}%.</p>}
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-sm">
+            <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <tr>
+                <th className="px-3 py-2">Symbol</th>
+                <th className="px-3 py-2">Weight %</th>
+                <th className="px-3 py-2">X3</th>
+                <th className="px-3 py-2">X4</th>
+                <th className="px-3 py-2">X5</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white">
+              {REGULAR_SYMBOLS.map((symbol) => {
+                const tier = config.tiers.find((t) => t.key === symbol)!;
+                return (
+                  <tr key={symbol} className="border-t border-slate-200 even:bg-slate-50">
+                    <td className="px-3 py-2 font-medium text-slate-800">
+                      <div className="flex items-center gap-2">
+                        <img src={symbolUrl(symbol)} alt="" className="h-8 w-9 rounded bg-slate-100 object-contain" />
+                        {SYMBOL_LABELS[symbol]}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={tier.frequencyPercent}
+                        onChange={(e) => updateTier(symbol, Number(e.target.value))}
+                        className={inputClass(!frequencyValid)}
+                      />
+                    </td>
+                    {(["x3", "x4", "x5"] as const).map((field) => (
+                      <td key={field} className="px-3 py-2">
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          value={config.symbolPayouts[symbol][field]}
+                          onChange={(e) => updateSymbolPayout(symbol, { [field]: parseWholeX(e.target.value) })}
+                          className={`${inputClass()} w-20`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+              <tr className="border-t border-slate-200 bg-amber-50/60">
+                <td className="px-3 py-2 font-medium text-slate-800">
+                  <div className="flex items-center gap-2">
+                    <img src={symbolUrl("WILD")} alt="" className="h-8 w-9 rounded bg-slate-100 object-contain" />
+                    WILD
+                  </div>
+                </td>
+                <td className="px-3 py-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={config.tiers.find((t) => t.key === "WILD")?.frequencyPercent ?? 0}
+                    onChange={(e) => updateTier("WILD", Number(e.target.value))}
+                    className={inputClass(!frequencyValid)}
+                  />
+                </td>
+                <td colSpan={3} className="px-3 py-2 text-xs text-slate-500">
+                  Substitutes for every paying symbol (not Trump / Joker), reels 2–5 only, no pay of its own.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="border-t border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">
+            Pays are x the whole bet (win = bet × x, whole numbers), left to right on any of the {LINE_COUNT} lines; every winning line is added together.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+            <img src={symbolUrl("TRUMP")} alt="" className="h-9 w-10 rounded object-contain" />
+            Trump — 3+ anywhere start free games; each Trump during free games adds free games
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3">
+            {numberField("Chance % (per cell)", config.scatterRules.trumpChancePercent, (v) => updateScatterRules({ trumpChancePercent: v }), "0.01")}
+            {numberField("Free games (3+)", config.scatterRules.trumpFreeGames, (v) => updateScatterRules({ trumpFreeGames: v }))}
+            {numberField("+ per Trump in free games", config.scatterRules.trumpExtraFreeGames, (v) => updateScatterRules({ trumpExtraFreeGames: v }))}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center gap-3 text-sm font-semibold text-slate-800">
+            <img src={symbolUrl("JOKER")} alt="" className="h-9 w-10 rounded object-contain" />
+            Joker — 3 / 4 / 5+ anywhere start free games (never appears during free games)
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {numberField("Chance % (per cell)", config.scatterRules.jokerChancePercent, (v) => updateScatterRules({ jokerChancePercent: v }), "0.01")}
+            {numberField("3 Jokers", config.scatterRules.jokerFreeGames.x3, (v) => updateJokerGames({ x3: v }))}
+            {numberField("4 Jokers", config.scatterRules.jokerFreeGames.x4, (v) => updateJokerGames({ x4: v }))}
+            {numberField("5+ Jokers", config.scatterRules.jokerFreeGames.x5, (v) => updateJokerGames({ x5: v }))}
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            Trump and Joker are rolled on every cell at their own chance, before the symbol weights. Neither pays a prize. Trumps and Jokers on the same
+            spin add their free games together. Every free games round pays at least a random 2x–8x of the bet.
+          </p>
+          {!scatterValid && <p className="mt-2 text-sm text-rose-600">Trump + Joker chance must stay under 30%.</p>}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => void save()}
+            disabled={!isValid || saving || loadingServer}
+            className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+          >
+            {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
+          </button>
+          <button
+            onClick={resetToDefault}
+            disabled={run !== null}
+            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+          >
+            Reset to default ({DEFAULT_P45_TARGET_RTP_PERCENT}%)
+          </button>
+          {!isValid && run === null && <span className="text-xs text-slate-500">Save unlocks when the measured RTP is on target.</span>}
+          {savedOk && <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>}
+          {saveError && <div className="text-sm font-medium text-rose-600">{saveError}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

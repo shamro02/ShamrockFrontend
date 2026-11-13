@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, TrendingUp, Users, ReceiptText, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge, Fish, Trophy, LayoutGrid, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Users, ReceiptText, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge, Fish, Trophy, LayoutGrid, Scale, type LucideIcon } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { useAuth } from "../context/AuthContext";
 
@@ -21,11 +21,13 @@ const NAV: NavItem[] = [
   { to: "/admin/jackpot", label: "Jackpot", icon: Trophy },
   { to: "/admin/lobby-games", label: "Lobby Games", icon: LayoutGrid },
   { to: "/admin/rtp", label: "RTP Control", icon: Sliders },
+  { to: "/admin/general-rtp", label: "General RTP", icon: Scale },
   { to: "/admin/buffalo-rtp", label: "Buffalo 777 RTP", icon: Gauge, games: ["buffalo-777"] },
   { to: "/admin/fish-game", label: "Fish Game", icon: Fish, games: ["fish-game"] },
   { to: "/admin/sizzling-rtp", label: "Sizzling 7s RTP", icon: Gauge, games: ["sizzling-7s"] },
   { to: "/admin/life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"] },
   { to: "/admin/the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"] },
+  { to: "/admin/president-45-rtp", label: "President 45 RTP", icon: Gauge, games: ["president-45"] },
   { to: "/admin/shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"] },
   { to: "/admin/crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"] },
   { to: "/admin/5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"] },

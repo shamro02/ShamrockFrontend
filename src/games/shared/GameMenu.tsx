@@ -55,6 +55,19 @@ export const CASH_MACHINE_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** President 45 — the frame's deep red with its blue / gold title colours. */
+export const PRESIDENT45_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(122,18,54,0.97) 0%, rgba(77,10,38,0.97) 50%, rgba(30,4,16,0.98) 100%)",
+  panelBorder: "rgba(255,210,63,0.85)",
+  faceBorder: "rgba(255,235,170,0.9)",
+  iconShadow: "rgba(40,0,15,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #dbeafe 0%, #60a5fa 30%, #1d4ed8 65%, #172554 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd2da 0%, #f43f5e 30%, #be123c 65%, #4c0519 100%)",
+  },
+};
+
 /** 5x Rewind — the reels' magenta-to-gold frame colours on the control bar's deep maroon. */
 export const FIVE_X_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(110,15,70,0.97) 0%, rgba(65,1,23,0.97) 50%, rgba(25,0,10,0.98) 100%)",
