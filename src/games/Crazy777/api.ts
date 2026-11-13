@@ -136,9 +136,9 @@ export interface Crazy777RtpConfig {
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
 export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 86;
-/** Crazy 777's allowed target RTP band (agreed 2026-11-09: 85-87%, this game defaults to 86%). */
-export const CRAZY777_MIN_TARGET_RTP_PERCENT = 85;
-export const CRAZY777_MAX_TARGET_RTP_PERCENT = 87;
+/** Crazy 777's allowed target RTP band (80-92% since the General RTP page, 2026-11-12; default 86%). */
+export const CRAZY777_MIN_TARGET_RTP_PERCENT = 80;
+export const CRAZY777_MAX_TARGET_RTP_PERCENT = 92;
 
 /** Keeps a target inside the band. A target above it (a config saved under the old 90% rules)
  * moves to the default rather than the band's top, so the game lands on its agreed 86%. */

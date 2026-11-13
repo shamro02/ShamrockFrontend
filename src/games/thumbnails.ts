@@ -11,6 +11,7 @@ import mega10xPayThumbnail from "/symbols/mega10x/thumbnail.webp";
 import vegasHitsThumbnail from "/symbols/vegasHit/thumbnail.webp";
 import lifeOfLuxuryThumbnail from "/symbols/lifeOfLuxury/thumbnail.webp";
 import theFinerThingThumbnail from "/symbols/theFinerThing/thumbnail.webp";
+import president45Thumbnail from "/symbols/president45/thumbnail.webp";
 import rubberDuckThumbnail from "/symbols/rubberDuck/thumbnail.webp";
 // No dedicated thumbnail.png shipped for this game yet — reusing the Top Dollar logo medallion
 // as a reasonable stand-in until a real card thumbnail is provided.
@@ -39,6 +40,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "vegas-hits": vegasHitsThumbnail,
   "life-of-luxury": lifeOfLuxuryThumbnail,
   "the-finer-thing": theFinerThingThumbnail,
+  "president-45": president45Thumbnail,
   "rubber-duck": rubberDuckThumbnail,
   "top-dollar": topDollarThumbnail,
 

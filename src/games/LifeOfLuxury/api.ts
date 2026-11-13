@@ -264,7 +264,7 @@ export function getLifeOfLuxuryRtpConfig(): LifeOfLuxuryRtpConfig {
   }
 }
 
-/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target inside the 85-87% band.
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target inside the 80-92% band.
  * RTP here can only be measured by simulation (too slow to re-fit on every load), so a
  * saved config that breaks these rules is replaced by the default — which already follows them —
  * until the admin re-tunes it (Solve on the RTP page) and saves again. */

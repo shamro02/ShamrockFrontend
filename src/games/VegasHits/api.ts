@@ -297,7 +297,7 @@ export function getVegasHitsRtpConfig(): VegasHitsRtpConfig {
 }
 
 /** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet (stored in line
- * units — LINE_COST per 1x) and a target of 85-87%. RTP here can only be measured by
+ * units — LINE_COST per 1x) and a target of 80-92%. RTP here can only be measured by
  * simulation (too slow to re-fit on every load), so a saved config that breaks these rules is
  * replaced by the default — which already follows them — until the admin re-tunes it (Solve on
  * the RTP page) and saves again. */

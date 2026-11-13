@@ -255,7 +255,7 @@ export function getVegasHitsRtpConfig(): VegasHitsRtpConfig {
 }
 
 /** House rules (see shared/rtpRules.ts), same as VegasHits: every pay a whole-number x of the bet
- * (stored in line units — LINE_COST per 1x) and a target inside the 85-87% band. RTP here can
+ * (stored in line units — LINE_COST per 1x) and a target inside the 80-92% band. RTP here can
  * only be measured by simulation, so a saved config that breaks these rules is replaced by the
  * default, which already follows them. */
 function applyHouseRules(config: VegasHitsRtpConfig): VegasHitsRtpConfig {

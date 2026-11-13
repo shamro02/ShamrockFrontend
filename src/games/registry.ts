@@ -17,6 +17,7 @@ import { mega10xPayMeta } from "./Mega10XPay/meta";
 import { vegasHitsMeta } from "./VegasHits/meta";
 import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
 import { theFinerThingMeta } from "./TheFinerThing/meta";
+import { president45Meta } from "./President45/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 import { topDollarMeta } from "./TopDollar/meta";
 import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
@@ -173,6 +174,16 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     component: lazy(() =>
       import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
+    ),
+  },
+  {
+    slug: president45Meta.slug,
+    name: president45Meta.name,
+    description: president45Meta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./President45/President45Game").then((m) => ({ default: m.President45Game }))
     ),
   },
   {
