@@ -82,3 +82,63 @@ export function blendFrequencies<R extends { key: string; frequencyPercent: numb
   const sum = mixed.reduce((s, r) => s + r.frequencyPercent, 0) || 1;
   return mixed.map((r) => ({ ...r, frequencyPercent: Math.round(((r.frequencyPercent / sum) * 100) * 10000) / 10000 }));
 }
+
+export interface KnobSolveOptions<C> {
+  current: C;
+  /** Returns `config` with the knob set to `value`. RTP must fall as the knob rises (a loss share). */
+  set: (config: C, value: number) => C;
+  lo: number;
+  hi: number;
+  /** RTP % of a config, simulated on a fixed seed. */
+  measure: (config: C, onProgress?: (fraction: number) => void) => Promise<number>;
+  target: number;
+  steps?: number;
+  tolerance?: number;
+  onProgress?: (fraction: number) => void;
+}
+
+/**
+ * Finds the value of one "loss" knob (a forced-loss share) that puts a game on its target RTP,
+ * changing nothing else — used to pay for a bigger free spins minimum with more losing spins
+ * instead of rarer symbols. Bisects on a fixed seed. `reachable` is false when even the knob's
+ * low end pays under the target (the game needs its weights solved instead) or its high end still
+ * pays over it; `config` is then that end.
+ */
+export async function solveByKnob<C>(opts: KnobSolveOptions<C>): Promise<BlendSolveResult<C>> {
+  const steps = opts.steps ?? 12;
+  const tolerance = opts.tolerance ?? 0.15;
+  const total = steps + 2;
+  let done = 0;
+  const measure = (config: C) =>
+    opts.measure(config, (f) => opts.onProgress?.(Math.min(1, (done + f) / total))).then((rtp) => {
+      done++;
+      return rtp;
+    });
+
+  const low = opts.set(opts.current, opts.lo);
+  const lowRtp = await measure(low);
+  if (lowRtp <= opts.target + tolerance) {
+    opts.onProgress?.(1);
+    return { config: low, rtpPercent: lowRtp, reachable: Math.abs(lowRtp - opts.target) <= tolerance };
+  }
+  const high = opts.set(opts.current, opts.hi);
+  const highRtp = await measure(high);
+  if (highRtp > opts.target) {
+    opts.onProgress?.(1);
+    return { config: high, rtpPercent: highRtp, reachable: false };
+  }
+  let lo = opts.lo;
+  let hi = opts.hi;
+  let best = Math.abs(lowRtp - opts.target) < Math.abs(highRtp - opts.target) ? { config: low, rtpPercent: lowRtp } : { config: high, rtpPercent: highRtp };
+  for (let i = 0; i < steps; i++) {
+    const mid = (lo + hi) / 2;
+    const candidate = opts.set(opts.current, Math.round(mid * 100) / 100);
+    const rtp = await measure(candidate);
+    if (Math.abs(rtp - opts.target) < Math.abs(best.rtpPercent - opts.target)) best = { config: candidate, rtpPercent: rtp };
+    if (Math.abs(rtp - opts.target) <= tolerance) break;
+    if (rtp > opts.target) lo = mid;
+    else hi = mid;
+  }
+  opts.onProgress?.(1);
+  return { ...best, reachable: true };
+}

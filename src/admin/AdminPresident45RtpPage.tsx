@@ -18,6 +18,11 @@ import {
   savePresident45RtpConfigToServer,
   syncPresident45RtpConfigFromServer,
 } from "../games/President45/api";
+import { solvePresident45Loss } from "../games/President45/api";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveIncreasingAsync } from "./freeSpinsMath";
+import { eitherAtLeast, solveIncreasing } from "./freeSpinsMath";
+import type { MinRange } from "../games/shared/bonusRoundMinimum";
 import { symbolUrl } from "../games/President45/pixi/symbols";
 
 const SYMBOL_LABELS: Record<RegularSymbol, string> = {
@@ -53,6 +58,8 @@ export function AdminPresident45RtpPage() {
   const [savedOk, setSavedOk] = useState(false);
   const [stats, setStats] = useState<President45Stats | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  /** Result note of the last free spins range change. */
+  const [rangeNote, setRangeNote] = useState<{ text: string; error?: boolean } | null>(null);
   const runId = useRef(0);
 
   useEffect(() => {
@@ -142,6 +149,79 @@ export function AdminPresident45RtpPage() {
     }));
   }
 
+  /** Applies a change (built by `prepare`), then re-solves the losing share (forced losses) so the
+   * RTP stays on target — symbol weights and pays stay as set. */
+  async function applyKeepingTarget(
+    prepare: (onProgress: (fraction: number) => void) => Promise<President45RtpConfig> | President45RtpConfig,
+    doneText: string
+  ) {
+    setSavedOk(false);
+    setRangeNote(null);
+    const id = ++runId.current;
+    setRun({ kind: "solve", fraction: 0 });
+    const next = await prepare((f) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction: f * 0.4 });
+    });
+    if (runId.current !== id) return;
+    setConfig(next);
+    const result = await solvePresident45Loss(next, next.targetRtpPercent, (f) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction: 0.4 + f * 0.6 });
+    });
+    if (runId.current !== id) return;
+    setConfig(result.config);
+    setStats(result.stats);
+    setRun(null);
+    setRangeNote(
+      result.reachable
+        ? { text: `${doneText} — losing spins adjusted to keep ${next.targetRtpPercent}%. Press Save to keep it.` }
+        : {
+            text: "Losing spins alone can't reach the target here — lower the range or the free spins chance, or use \"Solve for target\".",
+            error: true,
+          }
+    );
+  }
+
+  function applyFreeSpinMinRange(freeSpinMinRange: MinRange) {
+    void applyKeepingTarget(() => ({ ...config, freeSpinMinRange }), `Range ${freeSpinMinRange.minX}x–${freeSpinMinRange.maxX}x applied`);
+  }
+
+  function applyFreeGamesPercent(percent: number) {
+    void applyKeepingTarget(() => {
+      // Trump and Joker chances scaled together so 3+ Trumps or 3+ Jokers comes on exactly `percent`.
+      const t = config.scatterRules.trumpChancePercent || 1;
+      const j = config.scatterRules.jokerChancePercent;
+      const k = solveIncreasing((x) => eitherAtLeast(15, 3, (t * x) / 100, (j * x) / 100) * 100, percent, 0, 29.9 / (t + j));
+      const round = (v: number) => Math.round(v * 1000) / 1000;
+      return { ...config, scatterRules: { ...config.scatterRules, trumpChancePercent: round(t * k), jokerChancePercent: round(j * k) } };
+    }, `Free spins set to ${percent}% of spins`);
+  }
+
+  /** "Free spins pay X% of the RTP": the Trump and Joker chances (scaled together) whose free games
+   * pay that part of the target RTP — found by quick simulations (more Trumps also make rounds
+   * longer, so it can't be worked out in one step; the losing spins only touch paid spins) — then
+   * the losing spins re-solved to keep the target as usual. */
+  function applyFreeSpinsShare(sharePercent: number) {
+    const wanted = (sharePercent / 100) * config.targetRtpPercent;
+    const t = config.scatterRules.trumpChancePercent || 1;
+    const j = config.scatterRules.jokerChancePercent;
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    const withScale = (k: number) => ({
+      ...config,
+      scatterRules: { ...config.scatterRules, trumpChancePercent: round(t * k), jokerChancePercent: round(j * k) },
+    });
+    void applyKeepingTarget(async (onProgress) => {
+      const k = await solveIncreasingAsync(
+        async (x) => (await computePresident45Stats(withScale(x), { sims: 200000, seed: 7 })).freeGamesRtpPercent,
+        wanted,
+        0.01,
+        29.9 / (t + j),
+        12,
+        onProgress
+      );
+      return withScale(k);
+    }, `Free spins set to ${sharePercent}% of the RTP`);
+  }
+
   async function save() {
     if (!isValid || saving) return;
     setSaving(true);
@@ -189,6 +269,18 @@ export function AdminPresident45RtpPage() {
       />
 
       <div className="max-w-3xl space-y-5">
+        <FreeSpinsPanel
+          frequencyPercent={stats?.freeGamesPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={applyFreeSpinMinRange}
+          onFrequencyApply={applyFreeGamesPercent}
+          sharePercent={stats ? freeSpinsSharePercent(stats.freeGamesRtpPercent, stats.rtpPercent) : null}
+          onShareApply={applyFreeSpinsShare}
+          shareNote="Found by simulation (takes a little while); if it lands a little off, press Apply again to fine-tune."
+          frequencyNote="the Trump and Joker chances per cell, scaled together"
+          disabled={run !== null}
+          note={rangeNote && <span className={rangeNote.error ? "font-medium text-rose-600" : "font-medium text-emerald-700"}>{rangeNote.text}</span>}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

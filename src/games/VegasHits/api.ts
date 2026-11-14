@@ -29,10 +29,10 @@
  * influences gameplay — the spin itself is fully decided above before this is called.
  */
 
-import { planBonusRound } from "../shared/bonusRoundMinimum";
+import { minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
-import { blendFrequencies, solveByBlend } from "../shared/rtpSolve";
+import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 
 export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | "RED_7" | "BLUE_7" | "WILD" | "BONUS";
@@ -206,6 +206,8 @@ export interface VegasHitsRtpConfig {
    * scales the whole RTP — free games included — by exactly (1 - share). Lets the game keep
    * generous pays (Any 7 mix at 2x) at the target with more losing spins. Omitted = 0. */
   forcedLossPercent?: number;
+  /** Free games round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-vegashits-rtp-config";
@@ -443,6 +445,10 @@ export interface VegasHitsStats {
   rtpPercent: number;
   /** Percent of base spins that pay nothing at all — informational. */
   lossPercent: number;
+  /** Percent of base spins that start free games. */
+  freeGamesPercent: number;
+  /** RTP (%) paid by the free spins rounds alone (the rest of rtpPercent is regular wins). */
+  freeGamesRtpPercent: number;
 }
 
 /** Runs `sims` simulated rounds (base spin + any free games it triggers) at a 1-unit line bet,
@@ -462,6 +468,8 @@ export async function computeVegasHitsStats(
 
   let total = 0;
   let lossCount = 0;
+  let triggers = 0;
+  let fgTotal = 0;
   for (let i = 0; i < sims; i++) {
     if (i > 0 && i % CHUNK === 0) {
       opts.onProgress?.(i / sims);
@@ -485,6 +493,7 @@ export async function computeVegasHitsStats(
     if (ev.finalWin === 0) lossCount++;
 
     if (ev.triggeredFreeGames) {
+      triggers++;
       let remaining = FREE_SPINS_PER_TRIGGER;
       let totalAwarded = FREE_SPINS_PER_TRIGGER;
       let played = 0;
@@ -499,6 +508,7 @@ export async function computeVegasHitsStats(
         const chili = planned?.chili ?? CHILI_MULTIPLIER_POOL[Math.floor(rng() * CHILI_MULTIPLIER_POOL.length)];
         const freeEv = simCalculateSpinWin(freeGrid, paytable, wildRules, chili, totalBetUnits);
         total += freeEv.finalWin;
+        fgTotal += freeEv.finalWin;
         if (freeEv.triggeredFreeGames && totalAwarded + FREE_SPINS_PER_TRIGGER <= MAX_TOTAL_FREE_SPINS) {
           remaining += FREE_SPINS_PER_TRIGGER;
           totalAwarded += FREE_SPINS_PER_TRIGGER;
@@ -508,7 +518,7 @@ export async function computeVegasHitsStats(
     }
   }
   opts.onProgress?.(1);
-  return { rtpPercent: (total / LINE_COST / sims) * 100, lossPercent: (lossCount / sims) * 100 };
+  return { rtpPercent: (total / LINE_COST / sims) * 100, lossPercent: (lossCount / sims) * 100, freeGamesPercent: (triggers / sims) * 100, freeGamesRtpPercent: (fgTotal / LINE_COST / sims) * 100 };
 }
 
 /** Weight shapes the solver slides toward (pays never change — house rule, see
@@ -594,6 +604,8 @@ interface PlannedFreeSpin {
 }
 
 const cloneGrid = (grid: Grid): Grid => grid.map((col) => [...col]);
+/** The payline's symbols (the middle row) — what a spin is seen to win with. */
+const lineKey = (grid: Grid): string => grid.map((col) => String(col[1])).join(",");
 
 /** Every top-up a spin can land: one winning middle-row line (every reel showing just its center
  * symbol, so no other line forms) at one Chili Multiplier, with its pay in x of the total bet. */
@@ -631,7 +643,19 @@ function planFreeGames(config: VegasHitsRtpConfig, rng: () => number): PlannedFr
       return { ...pick, grid: cloneGrid(pick.grid) };
     },
     (s) => !s.triggered,
-    rng
+    rng,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      // Varied top-ups: any guaranteed line (at any chili), never the same line twice in one top-up;
+      // no line wins 3 spins in a row.
+      wins: options.map((o) => ({ pay: o.pay, id: lineKey(o.grid) })),
+      build: (win) => {
+        const matches = options.filter((o) => Math.abs(o.pay - win.pay) < 1e-9 && lineKey(o.grid) === win.id);
+        const pick = matches[Math.floor(rng() * matches.length)];
+        return { ...pick, grid: cloneGrid(pick.grid) };
+      },
+      keyOf: (spin) => (spin.pay > 0 ? lineKey(spin.grid) : null),
+    }
   );
 }
 
@@ -882,4 +906,33 @@ export async function logSpinResult(params: {
   tier: WinTierName | null;
 }): Promise<void> {
   await apiClient.post("/api/games/vegas-hits/spin-log", params);
+}
+
+/**
+ * Keeps the target RTP by changing only the losing share (forcedLossPercent) — symbol weights,
+ * pays and the free spins chance stay exactly as set. Used when the free spins minimum range (or
+ * anything else) moves the RTP. `reachable` is false when the game already pays under the target
+ * with no forced losses at all (its weights need "Solve for target" instead).
+ */
+export async function solveVegasHitsLoss(
+  config: VegasHitsRtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: VegasHitsRtpConfig; stats: VegasHitsStats; reachable: boolean }> {
+  const solved = await solveByKnob({
+    current: config,
+    set: (c, value) => ({ ...c, forcedLossPercent: value }),
+    lo: 0,
+    hi: 90,
+    measure: async (c, progress) => (await computeVegasHitsStats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
+    target: targetRtpPercent,
+    tolerance: 0.3,
+    onProgress: (f) => onProgress?.(f * 0.75),
+  });
+  const result = { ...solved.config, targetRtpPercent };
+  const stats = await computeVegasHitsStats(result, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.75 + f * 0.25),
+  });
+  return { config: result, stats, reachable: solved.reachable };
 }

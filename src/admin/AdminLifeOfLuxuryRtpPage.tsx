@@ -14,6 +14,11 @@ import {
   saveLifeOfLuxuryRtpConfigToServer,
   syncLifeOfLuxuryRtpConfigFromServer,
 } from "../games/LifeOfLuxury/api";
+import { solveLifeOfLuxuryLoss } from "../games/LifeOfLuxury/api";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveIncreasingAsync } from "./freeSpinsMath";
+import { binomialAtLeast, solveIncreasing } from "./freeSpinsMath";
+import type { MinRange } from "../games/shared/bonusRoundMinimum";
 
 type RegularSymbol = Exclude<LifeOfLuxurySymbol, "COIN" | "WILD">;
 
@@ -106,6 +111,8 @@ export function AdminLifeOfLuxuryRtpPage() {
   const [savedOk, setSavedOk] = useState(false);
   const [stats, setStats] = useState<LifeOfLuxuryStats | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  /** Result note of the last free spins range change. */
+  const [rangeNote, setRangeNote] = useState<{ text: string; error?: boolean } | null>(null);
   /** Bumped to abandon a running simulation (on unmount, on edit, or when a new one starts). */
   const runId = useRef(0);
 
@@ -185,6 +192,69 @@ export function AdminLifeOfLuxuryRtpPage() {
   }
 
   /** Saves to the database (every player's game loads it from there) and to this browser. */
+  /** Applies a change (built by `prepare`), then re-solves the losing share (forced losses) so the
+   * RTP stays on target — symbol weights and pays stay as set. */
+  async function applyKeepingTarget(
+    prepare: (onProgress: (fraction: number) => void) => Promise<LifeOfLuxuryRtpConfig> | LifeOfLuxuryRtpConfig,
+    doneText: string
+  ) {
+    setSavedOk(false);
+    setRangeNote(null);
+    const id = ++runId.current;
+    setRun({ kind: "solve", fraction: 0 });
+    const next = await prepare((f) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction: f * 0.4 });
+    });
+    if (runId.current !== id) return;
+    setConfig(next);
+    const result = await solveLifeOfLuxuryLoss(next, next.targetRtpPercent, (f) => {
+      if (runId.current === id) setRun({ kind: "solve", fraction: 0.4 + f * 0.6 });
+    });
+    if (runId.current !== id) return;
+    setConfig(result.config);
+    setStats(result.stats);
+    setRun(null);
+    setRangeNote(
+      result.reachable
+        ? { text: `${doneText} — losing spins adjusted to keep ${next.targetRtpPercent}%. Press Save to keep it.` }
+        : {
+            text: "Losing spins alone can't reach the target here — lower the range or the free spins chance, or use \"Solve for target\".",
+            error: true,
+          }
+    );
+  }
+
+  function applyFreeSpinMinRange(freeSpinMinRange: MinRange) {
+    void applyKeepingTarget(() => ({ ...config, freeSpinMinRange }), `Range ${freeSpinMinRange.minX}x–${freeSpinMinRange.maxX}x applied`);
+  }
+
+  function applyFreeGamesPercent(percent: number) {
+    void applyKeepingTarget(() => {
+      // The Coin chance per cell whose 3+ on the 15 cells is exactly `percent`.
+      const chance = solveIncreasing((c) => binomialAtLeast(15, 3, c / 100) * 100, percent, 0, 60);
+      return { ...config, scatterRules: { ...config.scatterRules, chancePercent: Math.round(chance * 1000) / 1000 } };
+    }, `Free spins set to ${percent}% of spins`);
+  }
+
+  /** "Free spins pay X% of the RTP": the Coin chance per cell whose free spins pay that part of the
+   * target RTP — found by quick simulations (the losing spins only touch paid spins, so they don't
+   * change it) — then the losing spins re-solved to keep the target as usual. */
+  function applyFreeSpinsShare(sharePercent: number) {
+    const wanted = (sharePercent / 100) * config.targetRtpPercent;
+    const withChance = (c: number) => ({ ...config, scatterRules: { ...config.scatterRules, chancePercent: Math.round(c * 1000) / 1000 } });
+    void applyKeepingTarget(async (onProgress) => {
+      const chance = await solveIncreasingAsync(
+        async (c) => (await computeLifeOfLuxuryStats(withChance(c), { sims: 200000, seed: 7 })).freeGamesRtpPercent,
+        wanted,
+        0.01,
+        30,
+        10,
+        onProgress
+      );
+      return withChance(chance);
+    }, `Free spins set to ${sharePercent}% of the RTP`);
+  }
+
   async function save() {
     if (!isValid) return;
     if (saving) return;
@@ -218,6 +288,18 @@ export function AdminLifeOfLuxuryRtpPage() {
       />
 
       <div className="max-w-3xl space-y-5">
+        <FreeSpinsPanel
+          frequencyPercent={stats?.freeGamesPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={applyFreeSpinMinRange}
+          onFrequencyApply={applyFreeGamesPercent}
+          sharePercent={stats ? freeSpinsSharePercent(stats.freeGamesRtpPercent, stats.rtpPercent) : null}
+          onShareApply={applyFreeSpinsShare}
+          shareNote="Found by simulation (takes a little while); if it lands a little off, press Apply again to fine-tune."
+          frequencyNote="the Coin chance per cell (3+ Coins anywhere)"
+          disabled={run !== null}
+          note={rangeNote && <span className={rangeNote.error ? "font-medium text-rose-600" : "font-medium text-emerald-700"}>{rangeNote.text}</span>}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

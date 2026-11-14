@@ -20,9 +20,10 @@
  * It never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
-import { rollBonusRoundMinimum } from "../shared/bonusRoundMinimum";
+import { minimumWeights, rollBonusRoundMinimum, type MinRange } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
+import { solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
 import {
   SizzlingSymbol,
@@ -140,6 +141,8 @@ export interface SizzlingRtpConfig {
   /** Natural loss rate (%) of these weights/pays without any forcing — measured by the admin's
    * simulation and saved with the config, since the forcing chance is derived from it. */
   naturalLossPercent?: number;
+  /** Free Games round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 /** Chance that a paid spin is forced to lose so the total loss rate hits `lossPercent`:
@@ -221,6 +224,7 @@ export function getSizzlingRtpConfig(): SizzlingRtpConfig {
       mixedPays: parsed.mixedPays,
       lossPercent: parsed.lossPercent,
       naturalLossPercent: parsed.naturalLossPercent,
+      freeSpinMinRange: parsed.freeSpinMinRange,
     });
   } catch {
     return getSizzlingDefaultConfig();
@@ -359,16 +363,21 @@ export function makeFreeSpinWinOf(betLevel: number, multiplier: number): (grid: 
 }
 
 /** `natural` if it already covers `need` (or retriggers); otherwise the lowest-paying of up to
- * GUARANTEE_ATTEMPTS fresh draws that covers it — or the best draw seen if none does. */
+ * GUARANTEE_ATTEMPTS fresh draws that covers it — preferring one that doesn't win with `avoidKey`
+ * (the previous spin's look, so the covering win never repeats it) — or the best draw seen if none
+ * covers. */
 export function pickCoveringGrid(
   natural: Grid,
   draw: () => Grid,
   winOf: (grid: Grid) => { win: number; triggers: boolean },
-  need: number
+  need: number,
+  keyOf?: (grid: Grid) => string | null,
+  avoidKey?: string | null
 ): Grid {
   const own = winOf(natural);
   if (own.triggers || own.win >= need - 1e-9) return natural;
   let cover: { grid: Grid; win: number } | null = null;
+  let fresh: { grid: Grid; win: number } | null = null;
   let best = { grid: natural, win: own.win };
   for (let i = 0; i < GUARANTEE_ATTEMPTS; i++) {
     const grid = draw();
@@ -376,16 +385,47 @@ export function pickCoveringGrid(
     if (r.triggers) continue;
     if (r.win >= need - 1e-9) {
       if (!cover || r.win < cover.win) cover = { grid, win: r.win };
+      if (keyOf && avoidKey && keyOf(grid) !== avoidKey && (!fresh || r.win < fresh.win)) fresh = { grid, win: r.win };
     } else if (r.win > best.win) {
       best = { grid, win: r.win };
     }
   }
-  return (cover ?? best).grid;
+  return (fresh ?? cover ?? best).grid;
 }
 
-/** The round's floor, in money — a random 2x-8x of the bet, drawn once per round. */
-export function drawFreeGamesFloor(betLevel: number, rng: () => number = Math.random): number {
-  return rollBonusRoundMinimum(rng) * betLevel;
+/** What a free spin is seen to win with: its biggest line's symbol (or ANY_BAR / ANY_SEVEN for a
+ * mixed line); null if it has no line win. */
+export function makeFreeSpinKeyOf(config: SizzlingRtpConfig = getSizzlingRtpConfig()): (grid: Grid) => string | null {
+  const paytable = paytableFrom(config);
+  const pureWildPayout = pureWildPayoutFrom(config.tiers);
+  return (grid) => {
+    const e = calculateSpinWin(grid, paytable, 1, 1, pureWildPayout);
+    let best: (typeof e.lineWins)[number] | null = null;
+    for (const w of e.lineWins) if (!best || w.finalWin > best.finalWin) best = w;
+    return best ? best.mixed ?? best.symbol : null;
+  };
+}
+
+/** No look may win 3 free spins in a row: when the last two spins (`lastTwo`) both won with the
+ * same look and `grid` would too, a fresh landing with a different look is used instead. */
+export function avoidStreak(grid: Grid, draw: () => Grid, keyOf: (grid: Grid) => string | null, lastTwo: (string | null)[]): Grid {
+  const [a, b] = lastTwo.slice(-2);
+  if (lastTwo.length < 2 || a === null || a !== b || keyOf(grid) !== a) return grid;
+  for (let i = 0; i < 40; i++) {
+    const next = draw();
+    if (keyOf(next) !== a) return next;
+  }
+  return grid;
+}
+
+/** The round's floor, in money — a random amount from the config's minimum range (default
+ * 2x-8x) of the bet, drawn once per round. */
+export function drawFreeGamesFloor(
+  betLevel: number,
+  rng: () => number = Math.random,
+  range: MinRange | undefined = getSizzlingRtpConfig().freeSpinMinRange
+): number {
+  return rollBonusRoundMinimum(rng, minimumWeights(range)) * betLevel;
 }
 
 /** Whether this starting spin lands the covering board, given `startingSpinsLeft` (this one
@@ -441,6 +481,10 @@ export interface SizzlingStats {
   lossPercent: number;
   /** Same two figures with the reels playing naturally (no forced losses). */
   naturalRtpPercent: number;
+  /** Percent of paid spins that start Free Games (after forced losses). */
+  freeGamesPercent: number;
+  /** RTP (%) paid by the free spins rounds alone (the rest of rtpPercent is regular wins). */
+  freeGamesRtpPercent: number;
   naturalLossPercent: number;
   /** Share (%) of paid spins whose biggest win is each combo — a symbol key (3 matching), "ANY_BAR",
    * "ANY_SEVEN", "WILD_2X" (pure Wild) or "BONUS" (scatter) — reels playing naturally. Together with
@@ -471,9 +515,12 @@ export async function computeSizzlingStats(
   const paytable = paytableFrom(config);
   const pureWildPayout = pureWildPayoutFrom(config.tiers);
   const totalWeight = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
+  const keyOf = makeFreeSpinKeyOf(config);
   const betMultiplier = 1 / LINE_COST;
   let total = 0;
   let losses = 0;
+  let triggers = 0;
+  let fgTotal = 0;
   const hits: Record<string, number> = {};
   for (let i = 0; i < sims; i++) {
     if (i > 0 && i % CHUNK === 0) {
@@ -488,12 +535,14 @@ export async function computeSizzlingStats(
       if (key) hits[key] = (hits[key] ?? 0) + 1;
     }
     if (!base.triggeredFreeGames) continue;
+    triggers++;
 
     let award = triggerFreeGames(rng);
     let remaining = award.freeSpins;
     let startingLeft = award.freeSpins;
-    const floor = drawFreeGamesFloor(1, rng);
+    const floor = drawFreeGamesFloor(1, rng, config.freeSpinMinRange);
     let roundWin = 0;
+    const keys: (string | null)[] = [];
     for (let played = 0; remaining > 0 && played < MAX_FREE_SPINS_PER_ROUND; played++) {
       const multiplier = pickFreeSpinMultiplier(award.multiplierPool, rng);
       let grid = simGrid(config.tiers, totalWeight, rng);
@@ -504,9 +553,13 @@ export async function computeSizzlingStats(
       // A starting spin while the round is still short: maybe land the covering board now, as the game does.
       const starting = startingLeft > 0;
       const lastStarting = startingLeft === 1;
+      const redraw = () => simGrid(config.tiers, totalWeight, rng);
       if (starting && roundWin < floor - 1e-9 && shouldForceCoverNow(startingLeft, rng)) {
-        grid = pickCoveringGrid(grid, () => simGrid(config.tiers, totalWeight, rng), winOf, floor - roundWin);
+        grid = pickCoveringGrid(grid, redraw, winOf, floor - roundWin, keyOf, keys[keys.length - 1] ?? null);
+      } else {
+        grid = avoidStreak(grid, redraw, keyOf, keys);
       }
+      keys.push(keyOf(grid));
       if (starting) startingLeft--;
       const spin = calculateSpinWin(grid, paytable, betMultiplier, multiplier, pureWildPayout);
       roundWin += spin.finalWin;
@@ -520,6 +573,7 @@ export async function computeSizzlingStats(
       }
     }
     total += roundWin;
+    fgTotal += roundWin;
   }
   opts.onProgress?.(1);
   const naturalRtpPercent = (total / sims) * 100;
@@ -532,6 +586,9 @@ export async function computeSizzlingStats(
     lossPercent: naturalLossPercent + (100 - naturalLossPercent) * chance,
     naturalRtpPercent,
     naturalLossPercent,
+    // Forced losses zero a random share of would-be wins, Free Games triggers included.
+    freeGamesPercent: (triggers / sims) * 100 * (1 - chance),
+    freeGamesRtpPercent: (fgTotal / sims) * 100 * (1 - chance),
     naturalHitPercent: Object.fromEntries(Object.entries(hits).map(([k, n]) => [k, (n / sims) * 100])),
   };
 }
@@ -709,4 +766,36 @@ export async function logSpinResult(params: {
   const reelSymbols = params.reelSymbols.map((reel) => reel.map((s) => s ?? "EMPTY"));
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/sizzling-7s/spin-log", { ...params, reelSymbols, tier: null });
+}
+
+/**
+ * Keeps the target RTP by changing only the losing share (Loss %) — the reel weights, pays and
+ * Free Games odds stay exactly as set. Used when the Free Games minimum range (or anything else)
+ * moves the RTP. The natural loss rate the forcing is based on is re-measured and saved with it.
+ * `reachable` is false when the game already pays under the target with no forced losses.
+ */
+export async function solveSizzlingLoss(
+  config: SizzlingRtpConfig,
+  targetRtpPercent: number,
+  onProgress?: (fraction: number) => void
+): Promise<{ config: SizzlingRtpConfig; stats: SizzlingStats; reachable: boolean }> {
+  const solved = await solveByKnob({
+    current: config,
+    set: (c, value) => ({ ...c, lossPercent: value }),
+    lo: 0,
+    hi: 99,
+    measure: async (c, progress) => (await computeSizzlingStats(c, { sims: 400_000, onProgress: progress })).rtpPercent,
+    target: targetRtpPercent,
+    tolerance: 0.3,
+    onProgress: (f) => onProgress?.(f * 0.75),
+  });
+  const stats = await computeSizzlingStats(solved.config, {
+    seed: Math.floor(Math.random() * 2 ** 31),
+    onProgress: (f) => onProgress?.(0.75 + f * 0.25),
+  });
+  return {
+    config: { ...solved.config, targetRtpPercent, naturalLossPercent: Math.round(stats.naturalLossPercent * 100) / 100 },
+    stats,
+    reachable: solved.reachable,
+  };
 }

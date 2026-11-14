@@ -1,5 +1,7 @@
 import { parseWholeX } from "../games/shared/rtpRules";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveChanceForShare } from "./freeSpinsMath";
 import { SymbolLabel } from "./SymbolLabel";
 import {
   Crazy777RtpConfig,
@@ -17,6 +19,7 @@ import {
   saveCrazy777RtpConfigToServer,
   syncCrazy777RtpConfigFromServer,
 } from "../games/Crazy777/api";
+import { computeCrazy777RespinRtpPercent } from "../games/Crazy777/api";
 import { useEffect, useState } from "react";
 
 const LINE_TIER_LABELS: Record<LineTierKey, string> = {
@@ -132,6 +135,65 @@ export function AdminCrazy777RtpPage() {
     }));
   }
 
+  /** A new respin minimum range, re-fitted to the same target: the line rows move, the loss row
+   * absorbs the difference (the RESPIN chance and every pay stay as set). */
+  function applyRespinMinRange(freeSpinMinRange: Crazy777RtpConfig["freeSpinMinRange"]) {
+    setSavedOk(false);
+    setConfig((prev) => {
+      const next = { ...prev, freeSpinMinRange };
+      let tiers = next.tiers;
+      for (let i = 0; i < 40; i++) {
+        const current = computeCrazy777RtpPercent({ ...next, tiers });
+        if (!Number.isFinite(current) || current <= 0 || Math.abs(current - next.targetRtpPercent) < 0.005) break;
+        tiers = rescaleCrazy777Tiers(tiers, next.targetRtpPercent / current);
+      }
+      return { ...next, tiers };
+    });
+  }
+
+  /** A new RESPIN chance on the special reel — the special reel's empty share absorbs the
+   * difference — then the line rows re-fitted to the same target (the loss row absorbs it). */
+  function applyRespinPercent(percent: number) {
+    setSavedOk(false);
+    setConfig((prev) => withRespinPercent(prev, percent));
+  }
+
+  /** Re-spins' share of the RTP (%), for any config. */
+  const shareOf = (c: Crazy777RtpConfig) => freeSpinsSharePercent(computeCrazy777RespinRtpPercent(c), computeCrazy777RtpPercent(c));
+
+  /** "Re-spins pay X% of the RTP": the RESPIN chance that does it (target RTP unchanged). */
+  function applyRespinShare(sharePercent: number) {
+    setSavedOk(false);
+    setConfig((prev) => {
+      const most =
+        (prev.specialReelTiers.find((t) => t.key === "respin")?.frequencyPercent ?? 0) +
+        (prev.specialReelTiers.find((t) => t.key === "specialEmpty")?.frequencyPercent ?? 0);
+      return solveChanceForShare((p) => withRespinPercent(prev, p), shareOf, sharePercent, most, (c) => Math.abs(computeCrazy777RtpPercent(c) - c.targetRtpPercent) < 0.1);
+    });
+  }
+
+  /** `prev` with a new RESPIN chance (see applyRespinPercent). */
+  function withRespinPercent(prev: Crazy777RtpConfig, percent: number): Crazy777RtpConfig {
+    const respin = prev.specialReelTiers.find((t) => t.key === "respin")?.frequencyPercent ?? 0;
+    const empty = prev.specialReelTiers.find((t) => t.key === "specialEmpty")?.frequencyPercent ?? 0;
+    const allowed = Math.min(percent, respin + empty);
+    const specialReelTiers = prev.specialReelTiers.map((t) =>
+      t.key === "respin"
+        ? { ...t, frequencyPercent: allowed }
+        : t.key === "specialEmpty"
+          ? { ...t, frequencyPercent: Math.round((empty - (allowed - respin)) * 10000) / 10000 }
+          : t
+    );
+    const next = { ...prev, specialReelTiers };
+    let tiers = next.tiers;
+    for (let i = 0; i < 40; i++) {
+      const current = computeCrazy777RtpPercent({ ...next, tiers });
+      if (!Number.isFinite(current) || current <= 0 || Math.abs(current - next.targetRtpPercent) < 0.005) break;
+      tiers = rescaleCrazy777Tiers(tiers, next.targetRtpPercent / current);
+    }
+    return { ...next, tiers };
+  }
+
   // Same mechanism as AdminRtpPage.tsx's own setTargetRtp for this game: rescale, then re-check
   // and rescale again a few times, since a single pass only lands close (not exact) here.
   function setTargetRtp(newTarget: number) {
@@ -185,6 +247,18 @@ export function AdminCrazy777RtpPage() {
       />
 
       <div className="max-w-4xl space-y-5">
+        <FreeSpinsPanel
+          label="Re-spins (RESPIN)"
+          frequencyPercent={[...config.tiers, ...config.specialReelTiers].find((t) => t.key === "respin")?.frequencyPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={applyRespinMinRange}
+          onFrequencyApply={applyRespinPercent}
+          sharePercent={shareOf(config)}
+          onShareApply={applyRespinShare}
+          frequencyNote="the RESPIN chance on the special reel (its empty share makes room — at most respin + empty)"
+          rtpPercent={computedRtp}
+          targetRtpPercent={config.targetRtpPercent}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

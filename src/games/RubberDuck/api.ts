@@ -28,7 +28,7 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
-import { BONUS_ROUND_MIN_HIGH_X, distinctPays, expectedBonusRoundTopUpX, planBonusRound } from "../shared/bonusRoundMinimum";
+import { distinctPays, expectedBonusRoundTopUpX, minimumHighX, minimumWeights, planBonusRound, type MinRange, type MinWeights } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type PayingSymbol =
@@ -196,6 +196,8 @@ export interface RubberDuckTierRow {
 export interface RubberDuckRtpConfig {
   targetRtpPercent: number;
   tiers: RubberDuckTierRow[];
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-rubberduck-rtp-config";
@@ -230,7 +232,7 @@ function applyHouseRules(input: RubberDuckRtpConfig): RubberDuckRtpConfig {
   };
   const rtp = computeRubberDuckRtpPercent(config);
   if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
-  return { ...config, tiers: fitRubberDuckTiersToTarget(config.tiers, config.targetRtpPercent) };
+  return { ...config, tiers: fitRubberDuckTiersToTarget(config.tiers, config.targetRtpPercent, config.freeSpinMinRange) };
 }
 
 function isValidConfig(value: unknown): value is RubberDuckRtpConfig {
@@ -315,6 +317,16 @@ function nChooseK(n: number, k: number): number {
  * this small by construction, higher-order retrigger-of-a-retrigger chains are negligible. Ported
  * verbatim from paytableConfig.ts's computeRubberDuckRtpPercent.
  */
+/** Chance (0-1) that a paid spin starts free spins (3+ BONUS on the 5 reels). */
+export function rubberDuckFreeSpinChance(config: RubberDuckRtpConfig): number {
+  const pBonus = (config.tiers.find((t) => t.key === BONUS_SYMBOL)?.frequencyPercent ?? 0) / 100;
+  let pTrig = 0;
+  for (let k = FREE_SPIN_TRIGGER_COUNT; k <= REEL_COUNT; k++) {
+    pTrig += nChooseK(REEL_COUNT, k) * Math.pow(pBonus, k) * Math.pow(1 - pBonus, REEL_COUNT - k);
+  }
+  return pTrig;
+}
+
 export function computeRubberDuckRtpPercent(config: RubberDuckRtpConfig): number {
   const weightOf = (symbol: string): number => config.tiers.find((t) => t.key === symbol)?.frequencyPercent ?? 0;
   const payoutOf = (symbol: string): number =>
@@ -335,9 +347,18 @@ export function computeRubberDuckRtpPercent(config: RubberDuckRtpConfig): number
   // Round minimum: each round pays at least a random 2x-8x — the exact expected top-up over its
   // natural wins (see shared/bonusRoundMinimum.ts). Computed on the base 15 spins: a retriggered
   // round has 25+ spins at 3x pays and is never short in practice.
-  const minimumRtp = pTrig * freeRoundTopUpX(weightOf, payoutOf);
+  const minimumRtp = pTrig * freeRoundTopUpX(weightOf, payoutOf, minimumWeights(config.freeSpinMinRange));
 
   return (baseRtp + freeSpinRtp + minimumRtp) * 100;
+}
+
+/** RTP (%) paid by the free spins rounds alone (computeRubberDuckRtpPercent minus the base reels). */
+export function computeRubberDuckFreeSpinsRtpPercent(config: RubberDuckRtpConfig): number {
+  const weightOf = (symbol: string): number => config.tiers.find((t) => t.key === symbol)?.frequencyPercent ?? 0;
+  const payoutOf = (symbol: string): number =>
+    config.tiers.find((t) => t.key === symbol)?.payoutMultiplier ?? (DEFAULT_PAYOUTS as Record<string, number | undefined>)[symbol] ?? 0;
+  const baseRtp = REEL_COUNT * PAYING_SYMBOLS.reduce((sum, symbol) => sum + (weightOf(symbol) / 100) * payoutOf(symbol), 0);
+  return computeRubberDuckRtpPercent(config) - baseRtp * 100;
 }
 
 // --- Free-spin round minimum -----------------------------------------------------------------
@@ -352,8 +373,8 @@ function freeTopUpPays(payoutOf: (symbol: string) => number): number[] {
 /** Exact expected top-up of one round (x of the bet). A free spin's pay is the sum of 5
  * independent reels; anything at or above the highest minimum is lumped together (it can never
  * need a top-up — see expectedBonusRoundTopUpX). */
-function freeRoundTopUpX(weightOf: (symbol: string) => number, payoutOf: (symbol: string) => number): number {
-  const ceiling = BONUS_ROUND_MIN_HIGH_X;
+function freeRoundTopUpX(weightOf: (symbol: string) => number, payoutOf: (symbol: string) => number, weights: MinWeights): number {
+  const ceiling = minimumHighX(weights);
   const totalWeight = [...PAYING_SYMBOLS, BONUS_SYMBOL, ...FRUIT_SYMBOLS].reduce((sum, s) => sum + weightOf(s), 0);
   if (totalWeight <= 0) return 0;
   const reel = new Map<number, number>();
@@ -374,7 +395,7 @@ function freeRoundTopUpX(weightOf: (symbol: string) => number, payoutOf: (symbol
     spin = next;
   }
   const outcomes = [...spin].map(([pay, p]) => ({ pay, p }));
-  return expectedBonusRoundTopUpX(outcomes, freeTopUpPays(payoutOf), [FREE_SPINS_BASE]);
+  return expectedBonusRoundTopUpX(outcomes, freeTopUpPays(payoutOf), [FREE_SPINS_BASE], weights);
 }
 
 /** One planned free spin. `pay` is in x of the bet (free-spin 3x included). */
@@ -391,8 +412,13 @@ function plannedSpin(reels: RubberDuckSymbol[], paytable: Partial<Record<PayingS
 
 /** The same spin's reels rebuilt to pay exactly `pay`: its paying reels turn to fruit, then one
  * fruit reel shows the symbol worth `pay` (BONUS reels are left alone — it had under 3). */
-function topUpSpin(replaced: PlannedFreeSpin, pay: number, paytable: Partial<Record<PayingSymbol, number>>): PlannedFreeSpin {
-  const symbol = PAYING_SYMBOLS.find((s) => (paytable[s] ?? 0) * FREE_SPIN_WIN_MULTIPLIER === pay);
+function topUpSpin(
+  replaced: PlannedFreeSpin,
+  pay: number,
+  paytable: Partial<Record<PayingSymbol, number>>,
+  only?: PayingSymbol
+): PlannedFreeSpin {
+  const symbol = PAYING_SYMBOLS.find((s) => (!only || s === only) && (paytable[s] ?? 0) * FREE_SPIN_WIN_MULTIPLIER === pay);
   if (!symbol) return replaced;
   const randomFruit = () => FRUIT_SYMBOLS[Math.floor(Math.random() * FRUIT_SYMBOLS.length)];
   const reels = replaced.reels.map((s) => ((PAYING_SYMBOLS as string[]).includes(s) ? randomFruit() : s));
@@ -418,16 +444,31 @@ function planFreeRound(config: RubberDuckRtpConfig, paytable: Partial<Record<Pay
     (s) => s.pay,
     freeTopUpPays(payoutOf),
     (pay, replaced) => topUpSpin(replaced, pay, paytable),
-    (s) => !s.triggered
+    (s) => !s.triggered,
+    undefined,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      // Varied top-ups: any paying symbol, never the same symbol twice; none wins 3 spins in a row.
+      wins: PAYING_SYMBOLS.map((s) => ({ pay: (paytable[s] ?? 0) * FREE_SPIN_WIN_MULTIPLIER, id: s })).filter((w) => w.pay > 0),
+      build: (win, replaced) => topUpSpin(replaced, win.pay, paytable, win.id as PayingSymbol),
+      keyOf: (spin) => {
+        let best: PayingSymbol | null = null;
+        for (const s of spin.reels) {
+          const pay = (PAYING_SYMBOLS as string[]).includes(s) ? paytable[s as PayingSymbol] ?? 0 : 0;
+          if (pay > 0 && (!best || pay > (paytable[best] ?? 0))) best = s as PayingSymbol;
+        }
+        return best;
+      },
+    }
   );
 }
 
 /** Repeatedly rescales the paying rows until the RTP lands on `target` — the round-minimum term
  * isn't linear in the scale, so one proportional pass can miss slightly. */
-export function fitRubberDuckTiersToTarget(tiers: RubberDuckTierRow[], target: number): RubberDuckTierRow[] {
+export function fitRubberDuckTiersToTarget(tiers: RubberDuckTierRow[], target: number, freeSpinMinRange?: MinRange): RubberDuckTierRow[] {
   let current = tiers;
   for (let i = 0; i < 30; i++) {
-    const rtp = computeRubberDuckRtpPercent({ targetRtpPercent: target, tiers: current });
+    const rtp = computeRubberDuckRtpPercent({ targetRtpPercent: target, tiers: current, freeSpinMinRange });
     if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - target) < 0.005) break;
     current = rescaleRubberDuckTiers(current, target / rtp);
   }

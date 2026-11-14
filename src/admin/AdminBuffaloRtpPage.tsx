@@ -1,4 +1,7 @@
-import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
+import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, fitFrequencies, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
+import { FreeSpinsPanel } from "./FreeSpinsPanel";
+import { freeSpinsSharePercent, solveChanceForShare } from "./freeSpinsMath";
+import type { MinRange } from "../games/shared/bonusRoundMinimum";
 import { useEffect, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import {
@@ -13,6 +16,7 @@ import {
   saveBuffaloRtpConfigToServer,
   syncBuffaloRtpConfigFromServer,
 } from "../games/Buffalo777/api";
+import { computeBuffaloFreeSpinsRtpPercent } from "../games/Buffalo777/api";
 
 const TIER_LABELS: Record<Buffalo777TierKey, string> = {
   loss: "Loss",
@@ -84,7 +88,7 @@ export function AdminBuffaloRtpPage() {
   }, []);
   const [savedOk, setSavedOk] = useState(false);
 
-  const computedRtp = computeBuffaloRtpPercent(config.tiers);
+  const computedRtp = computeBuffaloRtpPercent(config.tiers, config.freeSpinMinRange);
   const frequencySum = config.tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   const frequencyValid = Math.abs(frequencySum - 100) <= 0.01;
   const rtpValid = Math.abs(computedRtp - config.targetRtpPercent) <= 0.5;
@@ -104,13 +108,51 @@ export function AdminBuffaloRtpPage() {
   // multipliers and the freeSpin-less shape here are left untouched.
   function setTargetRtp(newTarget: number) {
     setSavedOk(false);
-    const oldRtp = computeBuffaloRtpPercent(config.tiers);
+    const oldRtp = computeBuffaloRtpPercent(config.tiers, config.freeSpinMinRange);
     if (!Number.isFinite(oldRtp) || oldRtp <= 0) {
       setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget }));
       return;
     }
-    const tiers = rescaleBuffaloTiers(config.tiers, newTarget / oldRtp);
-    setConfig({ targetRtpPercent: newTarget, tiers });
+    const tiers = fitFrequencies(config.tiers, (t) => computeBuffaloRtpPercent(t, config.freeSpinMinRange), rescaleBuffaloTiers, newTarget);
+    setConfig((prev) => ({ ...prev, targetRtpPercent: newTarget, tiers }));
+  }
+
+  /** A new free spins minimum range, re-fitted to the same target: the paying rows move, the loss
+   * row absorbs the difference (the free games chance and every pay stay as set). */
+  function applyFreeSpinMinRange(freeSpinMinRange: MinRange) {
+    setSavedOk(false);
+    setConfig((prev) => ({
+      ...prev,
+      freeSpinMinRange,
+      tiers: fitFrequencies(prev.tiers, (t) => computeBuffaloRtpPercent(t, freeSpinMinRange), rescaleBuffaloTiers, prev.targetRtpPercent),
+    }));
+  }
+
+  /** `prev` with a new free games chance (the 3x Gold Coin row), re-fitted to the same target the same way. */
+  function withFreeGamesPercent(prev: Buffalo777RtpConfig, percent: number): Buffalo777RtpConfig {
+    const tiers = rescaleBuffaloTiers(
+      prev.tiers.map((t) => (t.key === "coin" ? { ...t, frequencyPercent: percent } : t)),
+      1
+    );
+    return {
+      ...prev,
+      tiers: fitFrequencies(tiers, (t) => computeBuffaloRtpPercent(t, prev.freeSpinMinRange), rescaleBuffaloTiers, prev.targetRtpPercent),
+    };
+  }
+
+  function applyFreeGamesPercent(percent: number) {
+    setSavedOk(false);
+    setConfig((prev) => withFreeGamesPercent(prev, percent));
+  }
+
+  /** Free spins' share of the RTP (%), for any config. */
+  const shareOf = (c: Buffalo777RtpConfig) =>
+    freeSpinsSharePercent(computeBuffaloFreeSpinsRtpPercent(c.tiers, c.freeSpinMinRange), computeBuffaloRtpPercent(c.tiers, c.freeSpinMinRange));
+
+  /** "Free spins pay X% of the RTP": the free games chance that does it (target RTP unchanged). */
+  function applyFreeSpinsShare(sharePercent: number) {
+    setSavedOk(false);
+    setConfig((prev) => solveChanceForShare((p) => withFreeGamesPercent(prev, p), shareOf, sharePercent, 50, (c) => Math.abs(computeBuffaloRtpPercent(c.tiers, c.freeSpinMinRange) - c.targetRtpPercent) < 0.1));
   }
 
   /** Saves to the database (every player's game loads it from there) and to this browser. */
@@ -146,6 +188,18 @@ export function AdminBuffaloRtpPage() {
       />
 
       <div className="max-w-3xl space-y-5">
+        <FreeSpinsPanel
+          label="Free games (3x Gold Coin)"
+          frequencyPercent={config.tiers.find((t) => t.key === "coin")?.frequencyPercent ?? null}
+          range={config.freeSpinMinRange}
+          onApply={applyFreeSpinMinRange}
+          onFrequencyApply={applyFreeGamesPercent}
+          frequencyNote="the 3x Gold Coin row"
+          sharePercent={shareOf(config)}
+          onShareApply={applyFreeSpinsShare}
+          rtpPercent={computedRtp}
+          targetRtpPercent={config.targetRtpPercent}
+        />
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>

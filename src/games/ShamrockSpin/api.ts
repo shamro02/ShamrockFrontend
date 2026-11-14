@@ -26,7 +26,17 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
-import { BONUS_ROUND_MIN_HIGH_X, BONUS_ROUND_MIN_LOW_X, distinctPays, expectedTopUpAtRoundEndX, planBonusRound } from "../shared/bonusRoundMinimum";
+import {
+  BONUS_ROUND_MIN_LOW_X,
+  BONUS_ROUND_MIN_WEIGHTS,
+  distinctPays,
+  expectedTopUpAtRoundEndX,
+  minimumHighX,
+  minimumWeights,
+  planBonusRound,
+  type MinRange,
+  type MinWeights,
+} from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 
 export type SlotSymbol =
@@ -157,6 +167,8 @@ export interface ShamrockRtpConfig {
   targetRtpPercent: number;
   freeSpinsGranted: number;
   outcomes: ShamrockOutcomeRow[];
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-shamrockspin-rtp-config";
@@ -251,9 +263,16 @@ function fitConfigToItsTarget(input: ShamrockRtpConfig): ShamrockRtpConfig {
       freeSpinPayoutMultiplier: wholeX(o.freeSpinPayoutMultiplier),
     })),
   };
-  const rtp = computeRtpFromOutcomes(config.outcomes, config.freeSpinsGranted, FREE_SPIN_MIN_WIN_MULTIPLIER);
+  const weights = minimumWeights(config.freeSpinMinRange);
+  const rtp = computeRtpFromOutcomes(config.outcomes, config.freeSpinsGranted, FREE_SPIN_MIN_WIN_MULTIPLIER, weights);
   if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
-  const outcomes = fitShamrockOutcomesToTarget(config.outcomes, config.freeSpinsGranted, FREE_SPIN_MIN_WIN_MULTIPLIER, config.targetRtpPercent);
+  const outcomes = fitShamrockOutcomesToTarget(
+    config.outcomes,
+    config.freeSpinsGranted,
+    FREE_SPIN_MIN_WIN_MULTIPLIER,
+    config.targetRtpPercent,
+    weights
+  );
   return { ...config, outcomes };
 }
 
@@ -410,11 +429,12 @@ function freeSpinRoundOutcomes(
 function expectedTopUpPerPaidSpin(
   outcomes: ShamrockOutcomeRow[],
   freeSpinsGranted: number,
-  startMass: Map<number, number>
+  startMass: Map<number, number>,
+  weights: MinWeights
 ): number {
   const spinOutcomes = freeSpinRoundOutcomes(outcomes, freeSpinsGranted);
   const topUpPays = freeTopUpPays(outcomes);
-  const ceiling = BONUS_ROUND_MIN_HIGH_X;
+  const ceiling = minimumHighX(weights);
   type State = { total: number; losses: number; minWin: number; remaining: number; awarded: number; p: number };
   let states = new Map<string, State>();
   const add = (map: Map<string, State>, st: State) => {
@@ -430,7 +450,7 @@ function expectedTopUpPerPaidSpin(
   const endCache = new Map<string, number>();
   const endTopUp = (total: number, losses: number, minWin: number) => {
     const key = `${total}|${losses}|${minWin}`;
-    if (!endCache.has(key)) endCache.set(key, expectedTopUpAtRoundEndX(topUpPays, total, losses, minWin));
+    if (!endCache.has(key)) endCache.set(key, expectedTopUpAtRoundEndX(topUpPays, total, losses, minWin, weights));
     return endCache.get(key)!;
   };
   let expected = 0;
@@ -466,7 +486,12 @@ function freeTopUpPays(outcomes: ShamrockOutcomeRow[]): number[] {
  * ignored there, so it slightly overestimates when retriggers are frequent), and — when a minimum
  * is on (`freeSpinMinWin` > 0) — the exact expected top-up to the random 2x-8x minimum over the
  * whole round as planFreeRound builds it (expectedTopUpPerPaidSpin). */
-function computeRtpFromOutcomes(outcomes: ShamrockOutcomeRow[], freeSpinsGranted: number, freeSpinMinWin: number): number {
+function computeRtpFromOutcomes(
+  outcomes: ShamrockOutcomeRow[],
+  freeSpinsGranted: number,
+  freeSpinMinWin: number,
+  weights: MinWeights = BONUS_ROUND_MIN_WEIGHTS
+): number {
   const base = expectedFreeSpinsPerSpin(outcomes, freeSpinsGranted, 1);
   const free = expectedFreeSpinsPerSpin(outcomes, freeSpinsGranted, 0.5);
   const freeWeight = (o: ShamrockOutcomeRow) => (o.key === "freeSpin" ? o.frequencyPercent * 0.5 : o.frequencyPercent);
@@ -500,12 +525,22 @@ function computeRtpFromOutcomes(outcomes: ShamrockOutcomeRow[], freeSpinsGranted
   }
   let roundsRtp = 0;
   for (const [k, p] of startMass) roundsRtp += p * k * perSpin;
-  if (freeSpinMinWin > 0) roundsRtp += expectedTopUpPerPaidSpin(outcomes, freeSpinsGranted, startMass);
+  if (freeSpinMinWin > 0) roundsRtp += expectedTopUpPerPaidSpin(outcomes, freeSpinsGranted, startMass, weights);
+  lastRoundsRtp = roundsRtp * 100;
   return (baseRtp + roundsRtp) * 100;
 }
 
+/** The free spins part of the last computeRtpFromOutcomes call (see computeShamrockFreeSpinsRtpPercent). */
+let lastRoundsRtp = 0;
+
+/** RTP (%) paid by the free spins rounds alone — Free Spin triggers and wild line wins' rounds. */
+export function computeShamrockFreeSpinsRtpPercent(config: ShamrockRtpConfig): number {
+  computeShamrockRtpPercent(config);
+  return lastRoundsRtp;
+}
+
 export function computeShamrockRtpPercent(config: ShamrockRtpConfig): number {
-  return computeRtpFromOutcomes(config.outcomes, config.freeSpinsGranted, getFreeSpinMinWin(config));
+  return computeRtpFromOutcomes(config.outcomes, config.freeSpinsGranted, getFreeSpinMinWin(config), minimumWeights(config.freeSpinMinRange));
 }
 
 /** Scales every winning row's frequency by `scale` (clamped at 0; `freeSpin` is untouched), then
@@ -524,11 +559,12 @@ export function fitShamrockOutcomesToTarget(
   outcomes: ShamrockOutcomeRow[],
   freeSpinsGranted: number,
   freeSpinMinWin: number,
-  target: number
+  target: number,
+  weights: MinWeights = BONUS_ROUND_MIN_WEIGHTS
 ): ShamrockOutcomeRow[] {
   let current = rescaleShamrockOutcomes(outcomes, 1);
   for (let i = 0; i < 30; i++) {
-    const rtp = computeRtpFromOutcomes(current, freeSpinsGranted, freeSpinMinWin);
+    const rtp = computeRtpFromOutcomes(current, freeSpinsGranted, freeSpinMinWin, weights);
     if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - target) < 0.01) break;
     current = rescaleShamrockOutcomes(current, target / rtp);
   }
@@ -879,7 +915,16 @@ function planFreeRound(config: ShamrockRtpConfig, count: number): PlannedFreeSpi
       const rule = matches[Math.floor(Math.random() * matches.length)];
       return plannedSpin(buildGuaranteedGrid(rule.id), config);
     },
-    (s) => s.spinsAwarded === 0
+    (s) => s.spinsAwarded === 0,
+    undefined,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      // Varied top-ups: any winning rule (Wild Jackpot, sevens, bars, wilds), never the same rule
+      // twice in one top-up; no rule wins 3 spins in a row.
+      wins: rules.map((r) => ({ pay: r.pay, id: r.id })),
+      build: (win) => plannedSpin(buildGuaranteedGrid(win.id as WinRuleId), config),
+      keyOf: (spin) => (spin.pay > 0 ? evaluateLine([spin.reels[0][1], spin.reels[1][1], spin.reels[2][1]]) : null),
+    }
   );
 }
 

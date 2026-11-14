@@ -16,6 +16,15 @@
  * never influences gameplay — the spin itself is fully decided above before this is called.
  */
 
+import {
+  distinctPays,
+  expectedBonusRoundTotalX,
+  minimumWeights,
+  planBonusRound,
+  rollBonusRoundMinimum,
+  type MinRange,
+  type MinWeights,
+} from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
@@ -53,8 +62,9 @@ export interface SpinResponse {
 /** Free spins awarded by the Gold Coin bonus. */
 export const BONUS_FREE_SPINS = 10;
 
-/** The free spins always pay at least this many x the bet in total (the last free spin makes up
- * any shortfall — see Buffalo777Game.tsx). */
+/** The lowest the free spins' minimum can be by default (x of the bet) — each round draws its own
+ * minimum from the config's freeSpinMinRange (default 2x-8x, see rollBuffaloRoundMinimum) and the
+ * last free spin makes up any shortfall (see Buffalo777Game.tsx). */
 export const BONUS_MIN_WIN_BET_MULTIPLE = 2;
 
 export interface Buffalo777ConfigResponse {
@@ -87,6 +97,8 @@ export interface Buffalo777TierRow {
 export interface Buffalo777RtpConfig {
   targetRtpPercent: number;
   tiers: Buffalo777TierRow[];
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  freeSpinMinRange?: MinRange;
 }
 
 const DISPLAY_SYMBOLS: BuffaloSymbol[] = [
@@ -151,52 +163,38 @@ const RTP_CONFIG_STORAGE_KEY = "texas-slots-buffalo777-rtp-config";
 export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /**
- * RTP %, exact: the line pays (Σ frequency x payout) plus the free spins bonus — 3x Gold Coin
- * (no prize of its own) starts BONUS_FREE_SPINS free spins, played without the coin row (it can't
- * retrigger), whose last spin tops the bonus up to BONUS_MIN_WIN_BET_MULTIPLE x the bet:
- *
- *   bonus = 9 x perSpin + P(first 9 total ≥ min) x perSpin + Σ_{s < min} P(first 9 total = s) x E[pay | pay ≥ min - s]
- *
- * (every pay is a whole number, so the first 9 spins' total below the minimum is tracked exactly).
+ * RTP %, exact: the line pays (Σ frequency x payout) plus the free spins bonus — 3x Gold Coin (no
+ * prize of its own) starts BONUS_FREE_SPINS free spins, played without the coin row (it can't
+ * retrigger). The round is planned up front like every other game's (planBuffaloFreeSpins): a
+ * round short of its random minimum (the config's range, default 2x-8x) gets real wins on random
+ * losing spins — counted exactly by the shared expectedBonusRoundTotalX.
  */
-export function computeBuffaloRtpPercent(tiers: TierRow[]): number {
+export function computeBuffaloRtpPercent(tiers: TierRow[], freeSpinMinRange?: MinRange): number {
   const pay = (t: TierRow) => (t.key === "coin" || t.key === "loss" ? 0 : t.payoutMultiplier ?? 0);
   const lineRtp = tiers.reduce((sum, t) => sum + (t.frequencyPercent / 100) * pay(t), 0);
   const coinP = (tiers.find((t) => t.key === "coin")?.frequencyPercent ?? 0) / 100;
   if (coinP <= 0 || coinP >= 1) return lineRtp * 100;
-  return (lineRtp + coinP * expectedBonusX(tiers)) * 100;
+  return (lineRtp + coinP * expectedBonusX(tiers, minimumWeights(freeSpinMinRange))) * 100;
+}
+
+/** RTP (%) paid by the free spins bonus alone (computeBuffaloRtpPercent minus the line pays). */
+export function computeBuffaloFreeSpinsRtpPercent(tiers: TierRow[], freeSpinMinRange?: MinRange): number {
+  const coinP = (tiers.find((t) => t.key === "coin")?.frequencyPercent ?? 0) / 100;
+  if (coinP <= 0 || coinP >= 1) return 0;
+  return coinP * expectedBonusX(tiers, minimumWeights(freeSpinMinRange)) * 100;
+}
+
+/** The winning rows a free spin can land (no coin, no loss) — what a top-up can use. */
+function freeSpinWinRows(tiers: TierRow[]): TierRow[] {
+  return tiers.filter((t) => t.key !== "coin" && t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
 }
 
 /** Expected total of the free spins bonus, in x the bet (see computeBuffaloRtpPercent). */
-function expectedBonusX(tiers: TierRow[]): number {
+function expectedBonusX(tiers: TierRow[], weights: MinWeights): number {
   const rows = tiers.filter((t) => t.key !== "coin");
-  const total = rows.reduce((s, t) => s + t.frequencyPercent, 0);
-  if (total <= 0) return 0;
-  const outcomes = rows.map((t) => ({ p: t.frequencyPercent / total, x: t.key === "loss" ? 0 : t.payoutMultiplier ?? 0 }));
-  const perSpin = outcomes.reduce((s, o) => s + o.p * o.x, 0);
-  const min = BONUS_MIN_WIN_BET_MULTIPLE;
-
-  // Distribution of the first (spins - 1) spins' total, exact below `min` (everything ≥ min lumped).
-  let dist = new Array<number>(min + 1).fill(0);
-  dist[0] = 1;
-  for (let i = 0; i < BONUS_FREE_SPINS - 1; i++) {
-    const next = new Array<number>(min + 1).fill(0);
-    dist.forEach((pr, s) => {
-      if (pr === 0) return;
-      for (const o of outcomes) next[Math.min(min, s + Math.round(o.x))] += pr * o.p;
-    });
-    dist = next;
-  }
-  // The last spin: a normal draw once the minimum is reached, else a draw among the wins that
-  // cover the shortfall (weighted by frequency, as rollTier does).
-  const coveringEv = (need: number) => {
-    const ok = outcomes.filter((o) => o.x >= need && o.x > 0);
-    const w = ok.reduce((s, o) => s + o.p, 0);
-    return w > 0 ? ok.reduce((s, o) => s + o.p * o.x, 0) / w : 0;
-  };
-  let last = dist[min] * perSpin;
-  for (let s = 0; s < min; s++) last += dist[s] * coveringEv(min - s);
-  return (BONUS_FREE_SPINS - 1) * perSpin + last;
+  const outcomes = rows.map((t) => ({ pay: t.key === "loss" ? 0 : t.payoutMultiplier ?? 0, p: t.frequencyPercent }));
+  const topUpPays = distinctPays(freeSpinWinRows(tiers).map((t) => t.payoutMultiplier ?? 0));
+  return expectedBonusRoundTotalX(outcomes, topUpPays, [BONUS_FREE_SPINS], weights);
 }
 
 /** Rescales `tiers` to land on `targetRtpPercent` — identical technique to AdminRtpPage.tsx's
@@ -250,7 +248,7 @@ export function getBuffaloRtpConfig(): Buffalo777RtpConfig {
     ) {
       return getBuffaloDefaultConfig();
     }
-    return applyHouseRules({ targetRtpPercent: parsed.targetRtpPercent, tiers: parsed.tiers });
+    return applyHouseRules({ targetRtpPercent: parsed.targetRtpPercent, tiers: parsed.tiers, freeSpinMinRange: parsed.freeSpinMinRange });
   } catch {
     return getBuffaloDefaultConfig();
   }
@@ -271,11 +269,10 @@ function applyHouseRules(config: Buffalo777RtpConfig): Buffalo777RtpConfig {
     ? coinRows
     : [...coinRows, { key: "coin" as const, frequencyPercent: DEFAULT_FREE_GAMES_PERCENT, payoutMultiplier: null }];
   const whole = withCoin.map((t) => (t.payoutMultiplier === null ? t : { ...t, payoutMultiplier: wholeX(t.payoutMultiplier) }));
+  const rtpOf = (t: TierRow[]) => computeBuffaloRtpPercent(t, config.freeSpinMinRange);
   const tiers =
-    Math.abs(computeBuffaloRtpPercent(whole) - targetRtpPercent) < 0.05
-      ? whole
-      : fitFrequencies(whole, computeBuffaloRtpPercent, rescaleBuffaloTiers, targetRtpPercent);
-  return { targetRtpPercent, tiers };
+    Math.abs(rtpOf(whole) - targetRtpPercent) < 0.05 ? whole : fitFrequencies(whole, rtpOf, rescaleBuffaloTiers, targetRtpPercent);
+  return { targetRtpPercent, tiers, ...(config.freeSpinMinRange ? { freeSpinMinRange: config.freeSpinMinRange } : {}) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (rollTier() re-reads this
@@ -396,13 +393,14 @@ export const FORCE_COIN_BONUS = false;
  * fresh on every call, so a change saved from the "Buffalo RTP" admin tab takes effect on the
  * very next spin. */
 function rollTier(freeSpin: boolean, minMultiplier = 0, forceBonus = false): TierRow {
-  const configTiers = getBuffaloRtpConfig().tiers;
+  const liveConfig = getBuffaloRtpConfig();
+  const configTiers = liveConfig.tiers;
   if (forceBonus && !freeSpin) {
     const coin = configTiers.find((t) => t.key === "coin");
     if (coin) return coin;
   }
   // While this game is in the jackpot pool, the base game gives up the pool's contribution %.
-  const jackpotScale = getJackpotRtpScale("buffalo-777", computeBuffaloRtpPercent(configTiers));
+  const jackpotScale = getJackpotRtpScale("buffalo-777", computeBuffaloRtpPercent(configTiers, liveConfig.freeSpinMinRange));
   const liveTiers = jackpotScale < 1 ? rescaleBuffaloTiers(configTiers, jackpotScale) : configTiers;
   // Coins can't retrigger the bonus during free spins — the coin tier is left out of the draw.
   let tiers = liveTiers.filter((t) => !freeSpin || t.key !== "coin");
@@ -446,10 +444,12 @@ export async function spinRequest(
   betAmount: number,
   freeSpin = false,
   minWinAmount = 0,
-  forceBonus = false
+  forceBonus = false,
+  /** A free spin's row decided up front (see planBuffaloFreeSpins). */
+  plannedTier?: TierRow
 ): Promise<SpinResponse> {
   const minMultiplier = minWinAmount > 0 && betAmount > 0 ? minWinAmount / betAmount : 0;
-  const tier = rollTier(freeSpin, minMultiplier, forceBonus);
+  const tier = plannedTier ?? rollTier(freeSpin, minMultiplier, forceBonus);
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const multiplier = tier.key === "loss" || (forceBonus && !freeSpin) ? 0 : (tier.payoutMultiplier ?? 0);
   const winAmount = Math.round(multiplier * betAmount * 100) / 100;
@@ -493,4 +493,40 @@ export async function logSpinResult(params: {
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/buffalo-777/spin-log", { ...params, tier: null });
+}
+
+/**
+ * Decides a whole free spins round up front — BONUS_FREE_SPINS rows, in play order. A round short
+ * of its random minimum (the config's range, default 2x-8x) gets real wins on random losing spins,
+ * as 1-3 different symbols, and the round is re-ordered so no symbol wins 3 spins in a row (see
+ * planBonusRound). Buffalo777Game.tsx plays them one by one through spinRequest.
+ */
+export function planBuffaloFreeSpins(): TierRow[] {
+  const config = getBuffaloRtpConfig();
+  const rolled = Array.from({ length: BONUS_FREE_SPINS }, () => rollTier(true));
+  const wins = freeSpinWinRows(config.tiers);
+  const payOf = (t: TierRow) => (t.key === "loss" || t.key === "coin" ? 0 : t.payoutMultiplier ?? 0);
+  return planBonusRound(
+    rolled,
+    payOf,
+    wins.map((t) => t.payoutMultiplier ?? 0),
+    (pay) => {
+      const matches = wins.filter((t) => t.payoutMultiplier === pay);
+      return matches[Math.floor(Math.random() * matches.length)];
+    },
+    () => true,
+    Math.random,
+    minimumWeights(config.freeSpinMinRange),
+    {
+      wins: wins.map((t) => ({ pay: t.payoutMultiplier ?? 0, id: t.key })),
+      build: (win) => wins.find((t) => t.key === win.id)!,
+      keyOf: (t) => (payOf(t) > 0 ? t.key : null),
+    }
+  );
+}
+
+/** A free spins round's minimum (x of the bet), drawn when the round starts from the config's
+ * range (default 2x-8x, lower amounts more often). */
+export function rollBuffaloRoundMinimum(): number {
+  return rollBonusRoundMinimum(Math.random, minimumWeights(getBuffaloRtpConfig().freeSpinMinRange));
 }
