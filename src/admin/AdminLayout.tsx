@@ -1,124 +1,510 @@
-import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, TrendingUp, Users, ReceiptText, Zap, Sliders, Radio, ArrowLeft, LogOut, Gauge, Fish, Trophy, LayoutGrid, Scale, type LucideIcon } from "lucide-react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
+import { NavLink, Navigate, Outlet, Link, useLocation } from "react-router-dom";
+import {
+  LayoutDashboard,
+  TrendingUp,
+  Users,
+  ReceiptText,
+  Zap,
+  Sliders,
+  Radio,
+  ArrowLeft,
+  LogOut,
+  Gauge,
+  Fish,
+  Trophy,
+  LayoutGrid,
+  Scale,
+  Store,
+  ChevronDown,
+  UserPlus,
+  FileBarChart,
+  Gamepad2,
+  Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
+  UserCircle,
+  type LucideIcon,
+} from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { useAuth } from "../context/AuthContext";
+import { DashboardContext, type Dashboard } from "./dashboardContext";
+import { vendorBase } from "./vendorPath";
+
+/**
+ * The dashboard shell — one layout for two dashboards:
+ *  - /admin  — the admin (Super Admin): every page.
+ *  - /vendor — a Vendor's own dashboard: the same pages in a different colour scheme, only the ones
+ *    the admin gave it (Vendor → Add Vendor → Dashboard access), showing only its own players.
+ * The server enforces the same permissions on every request.
+ */
 
 type NavItem = {
-  to: string;
+  /** Path inside the dashboard ("" = the Overview). */
+  path: string;
   label: string;
   icon: LucideIcon;
   end?: boolean;
   /** Game(s) the page controls — their thumbnails replace the icon. */
   games?: string[];
+  /** The Vendor permission that shows this page. */
+  perm: string;
 };
 
 const NAV: NavItem[] = [
-  { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/admin/earnings", label: "Earnings", icon: TrendingUp },
-  { to: "/admin/users", label: "Players", icon: Users },
-  { to: "/admin/balance-report", label: "Balance Report", icon: ReceiptText },
-  { to: "/admin/force-outcome", label: "Force Outcome", icon: Zap },
-  { to: "/admin/jackpot", label: "Jackpot", icon: Trophy },
-  { to: "/admin/lobby-games", label: "Lobby Games", icon: LayoutGrid },
-  { to: "/admin/rtp", label: "RTP Control", icon: Sliders },
-  { to: "/admin/general-rtp", label: "General RTP", icon: Scale },
-  { to: "/admin/buffalo-rtp", label: "Buffalo 777 RTP", icon: Gauge, games: ["buffalo-777"] },
-  { to: "/admin/fish-game", label: "Fish Game", icon: Fish, games: ["fish-game"] },
-  { to: "/admin/sizzling-rtp", label: "Sizzling 7s RTP", icon: Gauge, games: ["sizzling-7s"] },
-  { to: "/admin/life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"] },
-  { to: "/admin/the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"] },
-  { to: "/admin/president-45-rtp", label: "President 45 RTP", icon: Gauge, games: ["president-45"] },
-  { to: "/admin/shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"] },
-  { to: "/admin/crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"] },
-  { to: "/admin/5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"] },
-  { to: "/admin/cash-machine-rtp", label: "Cash Machine RTP", icon: Gauge, games: ["cash-machine"] },
-  { to: "/admin/crystal-clover-rtp", label: "7 Crystal Clover RTP", icon: Gauge, games: ["crystal-clover"] },
-  { to: "/admin/fruity-777-rtp", label: "777 Fruity RTP", icon: Gauge, games: ["fruity-777"] },
-  { to: "/admin/gems-deluxe-rtp", label: "Gems Deluxe RTP", icon: Gauge, games: ["gems-deluxe"] },
-  { to: "/admin/mega-10x-pay-rtp", label: "Mega 10X Pay RTP", icon: Gauge, games: ["mega-10x-pay"] },
-  { to: "/admin/rubber-duck-rtp", label: "Rubber Duck RTP", icon: Gauge, games: ["rubber-duck"] },
-  { to: "/admin/vegas-hits-rtp", label: "Vegas Hits RTP", icon: Gauge, games: ["vegas-hits"] },
-  { to: "/admin/top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge, games: ["top-dollar"] },
-  { to: "/admin/zeus-vs-hades-rtp", label: "Zeus vs Hades RTP", icon: Gauge, games: ["zeus-vs-hades"] },
-  { to: "/admin/keno-rtp", label: "Keno RTP", icon: Gauge, games: ["hexa-keno", "super-keno-balls"] },
-  { to: "/admin/live-feed", label: "Live Feed", icon: Radio },
+  { path: "", label: "Overview", icon: LayoutDashboard, end: true, perm: "overview.view" },
+  { path: "earnings", label: "Earnings", icon: TrendingUp, perm: "earnings.view" },
+  { path: "users", label: "Players", icon: Users, perm: "players.view" },
+  { path: "balance-report", label: "Balance Report", icon: ReceiptText, perm: "balance_report.view" },
+  { path: "force-outcome", label: "Force Outcome", icon: Zap, perm: "force_outcome.manage" },
+  { path: "jackpot", label: "Jackpot", icon: Trophy, perm: "jackpot.manage" },
+  { path: "lobby-games", label: "Lobby Games", icon: LayoutGrid, perm: "lobby_games.manage" },
+  { path: "rtp", label: "RTP Control", icon: Sliders, perm: "rtp_control.manage" },
+  { path: "general-rtp", label: "General RTP", icon: Scale, perm: "general_rtp.manage" },
+  { path: "buffalo-rtp", label: "Buffalo 777 RTP", icon: Gauge, games: ["buffalo-777"], perm: "game_rtp.manage" },
+  { path: "fish-game", label: "Fish Game", icon: Fish, games: ["fish-game"], perm: "fish_game.manage" },
+  { path: "sizzling-rtp", label: "Sizzling 7s RTP", icon: Gauge, games: ["sizzling-7s"], perm: "game_rtp.manage" },
+  { path: "life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"], perm: "game_rtp.manage" },
+  { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], perm: "game_rtp.manage" },
+  { path: "president-45-rtp", label: "President 45 RTP", icon: Gauge, games: ["president-45"], perm: "game_rtp.manage" },
+  { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], perm: "game_rtp.manage" },
+  { path: "crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"], perm: "game_rtp.manage" },
+  { path: "5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"], perm: "game_rtp.manage" },
+  { path: "cash-machine-rtp", label: "Cash Machine RTP", icon: Gauge, games: ["cash-machine"], perm: "game_rtp.manage" },
+  { path: "crystal-clover-rtp", label: "7 Crystal Clover RTP", icon: Gauge, games: ["crystal-clover"], perm: "game_rtp.manage" },
+  { path: "fruity-777-rtp", label: "777 Fruity RTP", icon: Gauge, games: ["fruity-777"], perm: "game_rtp.manage" },
+  { path: "gems-deluxe-rtp", label: "Gems Deluxe RTP", icon: Gauge, games: ["gems-deluxe"], perm: "game_rtp.manage" },
+  { path: "mega-10x-pay-rtp", label: "Mega 10X Pay RTP", icon: Gauge, games: ["mega-10x-pay"], perm: "game_rtp.manage" },
+  { path: "rubber-duck-rtp", label: "Rubber Duck RTP", icon: Gauge, games: ["rubber-duck"], perm: "game_rtp.manage" },
+  { path: "vegas-hits-rtp", label: "Vegas Hits RTP", icon: Gauge, games: ["vegas-hits"], perm: "game_rtp.manage" },
+  { path: "top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge, games: ["top-dollar"], perm: "game_rtp.manage" },
+  { path: "zeus-vs-hades-rtp", label: "Zeus vs Hades RTP", icon: Gauge, games: ["zeus-vs-hades"], perm: "game_rtp.manage" },
+  { path: "keno-rtp", label: "Keno RTP", icon: Gauge, games: ["hexa-keno", "super-keno-balls"], perm: "game_rtp.manage" },
+  { path: "live-feed", label: "Live Feed", icon: Radio, perm: "live_feed.view" },
 ];
 
-/** Longest-`to`-first match against the current path, so e.g. "/admin/users/123" still
- * resolves to the "Players" nav entry rather than falling through to nothing. */
-function currentSectionLabel(pathname: string): string {
-  const match = [...NAV].sort((a, b) => b.to.length - a.to.length).find((item) => pathname.startsWith(item.to));
+/** The "Vendor" accordion's submenu (admin only, shown right after "Players"). */
+const VENDOR_MENU: { path: string; label: string; icon: LucideIcon }[] = [
+  { path: "vendors/add", label: "Add Vendor", icon: UserPlus },
+  { path: "vendors/report", label: "Vendor Report", icon: FileBarChart },
+];
+
+/** Colours: the admin's sky blue; a Vendor's dashboard the same in emerald. */
+interface Theme {
+  title: string;
+  crumbBar: string;
+  sidebar: string;
+  active: string;
+  idle: string;
+  accordionActive: string;
+  accordionLine: string;
+  footerHover: string;
+}
+
+const ADMIN_THEME: Theme = {
+  title: "Admin",
+  crumbBar: "border-slate-300 bg-[#D9D9D9] text-slate-700",
+  sidebar: "border-slate-200 bg-sky-50",
+  active: "bg-sky-200 font-medium text-sky-800",
+  idle: "text-slate-600 hover:bg-sky-100 hover:text-slate-800",
+  accordionActive: "font-medium text-sky-800",
+  accordionLine: "border-sky-200",
+  footerHover: "hover:bg-sky-100",
+};
+
+const VENDOR_THEME: Theme = {
+  title: "Vendor",
+  crumbBar: "border-emerald-200 bg-emerald-100 text-emerald-900",
+  sidebar: "border-emerald-200 bg-emerald-50",
+  active: "bg-emerald-200 font-medium text-emerald-900",
+  idle: "text-slate-600 hover:bg-emerald-100 hover:text-slate-800",
+  accordionActive: "font-medium text-emerald-900",
+  accordionLine: "border-emerald-200",
+  footerHover: "hover:bg-emerald-100",
+};
+
+/** The page's path inside the dashboard ("/jhon-6dd9/users/123" → "users/123"). */
+function innerPath(pathname: string, base: string): string {
+  return pathname.slice(base.length).replace(/^\/+|\/+$/g, "");
+}
+
+/** The nav entry a dashboard path belongs to ("users/123" → Players). */
+function itemFor(inner: string): NavItem | undefined {
+  if (inner === "") return NAV[0];
+  return NAV.find((item) => item.path && (inner === item.path || inner.startsWith(`${item.path}/`)));
+}
+
+/** Dashboard → Profile: every Super Admin and Vendor has it (no permission needed). */
+const PROFILE_PATH = "profile";
+
+function currentSectionLabel(inner: string): string {
+  if (inner === PROFILE_PATH) return "Profile";
+  const sub = VENDOR_MENU.find((item) => inner.startsWith(item.path));
+  if (sub) return `Vendor / ${sub.label}`;
+  const match = itemFor(inner);
+  if (match?.games) return `All Games / ${match.label}`;
   return match?.label ?? "Overview";
+}
+
+/** A sidebar accordion: a header that opens / closes its submenu. It opens by itself while one of
+ * its pages is shown. With the sidebar collapsed (icons only) it's just its icon: a click widens the
+ * sidebar and opens the submenu. */
+function SidebarAccordion({
+  id,
+  label,
+  icon: Icon,
+  inside,
+  theme,
+  collapsed,
+  onExpandSidebar,
+  children,
+}: {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  /** One of its pages is the current page. */
+  inside: boolean;
+  theme: Theme;
+  /** The sidebar shows icons only. */
+  collapsed: boolean;
+  onExpandSidebar: () => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(inside);
+  useEffect(() => {
+    if (inside) setOpen(true);
+  }, [inside]);
+
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        onClick={() => {
+          setOpen(true);
+          onExpandSidebar();
+        }}
+        className={`mx-auto flex h-9 w-10 items-center justify-center rounded-lg ${inside ? theme.active : theme.idle}`}
+      >
+        <Icon size={18} />
+      </button>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={id}
+        className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm ${inside ? theme.accordionActive : theme.idle}`}
+      >
+        <Icon size={16} className="flex-shrink-0" />
+        <span className="flex-1 truncate">{label}</span>
+        <ChevronDown size={15} className={`flex-shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div id={id} className={`ml-4 mt-0.5 flex flex-col gap-0.5 border-l pl-2 ${theme.accordionLine}`}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Desktop = 1024px and wider (Tailwind's `lg`): the sidebar sits beside the page. Narrower (tablet,
+ * phone): it starts as icons only and opens over the page. */
+const DESKTOP_QUERY = "(min-width: 1024px)";
+/** The desktop choice (open / icons only) is remembered in this browser. */
+const SIDEBAR_KEY = "texas-dashboard-sidebar";
+
+function readDesktopPref(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) !== "collapsed";
+  } catch {
+    return true;
+  }
+}
+
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() => typeof window !== "undefined" && window.matchMedia(DESKTOP_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(DESKTOP_QUERY);
+    const onChange = () => setDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return desktop;
+}
+
+function GameThumbs({ games }: { games: string[] }) {
+  return (
+    <span className="flex flex-shrink-0 -space-x-1.5">
+      {games.map((slug) => (
+        <img key={slug} src={GAME_THUMBNAILS[slug]} alt="" className="h-6 w-6 rounded-md border border-white bg-slate-800 object-cover" />
+      ))}
+    </span>
+  );
+}
+
+/** Shown in place of a page the Vendor wasn't given. */
+function NoAccess({ hasAny }: { hasAny: boolean }) {
+  return (
+    <div className="mx-auto mt-16 max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <Lock className="mx-auto mb-3 text-slate-400" size={32} />
+      <h1 className="text-lg font-semibold text-slate-800">{hasAny ? "No access to this page" : "No access yet"}</h1>
+      <p className="mt-1 text-sm text-slate-500">
+        {hasAny
+          ? "This page isn't part of your dashboard. Pick one from the menu on the left."
+          : "Your account hasn't been given any dashboard features yet. Please contact the administrator."}
+      </p>
+    </div>
+  );
 }
 
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const isVendor = user?.role === "vendor";
+  // the admin: /admin · a Vendor: /<name>-<last 4 of its id> (admin/vendorPath.ts)
+  const base = isVendor && user ? vendorBase(user) : "/admin";
+  const theme = isVendor ? VENDOR_THEME : ADMIN_THEME;
+  const permissions = user?.permissions ?? [];
+
+  const dashboard = useMemo<Dashboard>(
+    () => ({
+      base,
+      isVendor,
+      can: (...perms: string[]) => !isVendor || perms.some((p) => permissions.includes(p)),
+    }),
+    [base, isVendor, permissions]
+  );
+
+  // ---- sidebar drawer: open (icons + names) or collapsed (icons only) ----
+  const isDesktop = useIsDesktop();
+  const [sidebarOpen, setSidebarOpen] = useState(() => isDesktop && readDesktopPref());
+  // crossing the desktop breakpoint: desktop → the remembered choice; tablet / phone → icons only
+  useEffect(() => {
+    setSidebarOpen(isDesktop && readDesktopPref());
+  }, [isDesktop]);
+  const toggleSidebar = (next: boolean) => {
+    setSidebarOpen(next);
+    if (isDesktop) {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, next ? "open" : "collapsed");
+      } catch {
+        /* storage blocked — just not remembered */
+      }
+    }
+  };
+  // tablet / phone: the open menu floats over the page — it closes after picking a page, or on Esc
+  const overlay = !isDesktop && sidebarOpen;
+  useEffect(() => {
+    if (!isDesktop) setSidebarOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!overlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlay]);
+  const collapsed = !sidebarOpen;
+
+  const visible = NAV.filter((item) => dashboard.can(item.perm));
+  const games = visible.filter((item) => item.games);
+  const inner = innerPath(location.pathname, base);
+  const current = itemFor(inner);
+  const isGamePage = Boolean(current?.games);
+  const href = (path: string) => (path ? `${base}/${path}` : base);
+  const navClass = ({ isActive }: { isActive: boolean }) =>
+    collapsed
+      ? `mx-auto flex h-9 w-10 items-center justify-center rounded-lg ${isActive ? theme.active : theme.idle}`
+      : `flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${isActive ? theme.active : theme.idle}`;
+
+  // A Vendor may only open the pages it was given (admin-only pages — Vendors — never).
+  // (its own Profile is always allowed)
+  const vendorBlocked =
+    isVendor && inner !== PROFILE_PATH && (inner.startsWith("vendors") || !current || !dashboard.can(current.perm));
+  // A Vendor without the Overview lands on its first allowed page instead.
+  if (isVendor && inner === "" && !dashboard.can("overview.view") && visible.length > 0) {
+    return <Navigate to={href(visible[0].path)} replace />;
+  }
 
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-100">
-      <div className="flex-shrink-0 border-b border-slate-300 bg-[#D9D9D9] px-6 py-2 text-sm font-medium text-slate-700">
-        Admin / {currentSectionLabel(location.pathname)}
-      </div>
+    <DashboardContext.Provider value={dashboard}>
+      <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-100">
+        <div className={`flex flex-shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-sm font-medium sm:px-6 ${theme.crumbBar}`}>
+          <span>
+            {theme.title} / {currentSectionLabel(inner)}
+          </span>
+          {isVendor && (
+            <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">Vendor dashboard</span>
+          )}
+        </div>
 
-      <div className="flex flex-1 overflow-hidden">
-        <aside className="flex w-56 flex-shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-sky-50 py-4">
-          <nav className="flex flex-1 flex-col gap-1 px-3">
-            {NAV.map(({ to, label, icon: Icon, end, games }) => (
+        <div className="relative flex flex-1 overflow-hidden">
+          {/* tablet / phone with the menu open: the icon strip keeps its place, the menu floats over
+              the page, and a tap on the dimmed page closes it */}
+          {overlay && (
+            <>
+              <div className="w-16 flex-shrink-0" aria-hidden="true" />
+              <button
+                type="button"
+                aria-label="Close menu"
+                onClick={() => setSidebarOpen(false)}
+                className="absolute inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px]"
+              />
+            </>
+          )}
+
+          <aside
+            aria-label="Dashboard menu"
+            className={`flex flex-shrink-0 flex-col border-r transition-[width] duration-200 ease-out ${theme.sidebar} ${
+              sidebarOpen ? "w-60" : "w-16"
+            } ${overlay ? "absolute inset-y-0 left-0 z-40 shadow-2xl" : "relative"}`}
+          >
+            {/* the drawer button */}
+            <div className={`flex flex-shrink-0 items-center border-b px-3 py-2 ${theme.accordionLine} ${collapsed ? "justify-center" : "justify-between"}`}>
+              {!collapsed && <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Menu</span>}
+              <button
+                type="button"
+                onClick={() => toggleSidebar(!sidebarOpen)}
+                aria-expanded={sidebarOpen}
+                aria-label={sidebarOpen ? "Collapse menu" : "Expand menu"}
+                title={sidebarOpen ? "Collapse menu" : "Expand menu"}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 ${theme.footerHover}`}
+              >
+                {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+              </button>
+            </div>
+
+            <nav className={`flex flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? "px-1" : "px-3"}`}>
+              {visible.flatMap(({ path, label, icon: Icon, end, games: thumbs }) => {
+                // game pages live in the "All Games" accordion, shown where the first one was
+                if (thumbs) {
+                  return path === games[0]?.path
+                    ? [
+                        <SidebarAccordion
+                          key="games-accordion"
+                          id="admin-games-menu"
+                          label="All Games"
+                          icon={Gamepad2}
+                          inside={isGamePage}
+                          theme={theme}
+                          collapsed={collapsed}
+                          onExpandSidebar={() => toggleSidebar(true)}
+                        >
+                          {games.map((g) => (
+                            <NavLink key={g.path} to={href(g.path)} className={navClass}>
+                              <GameThumbs games={g.games!} />
+                              <span className="truncate">{g.label}</span>
+                            </NavLink>
+                          ))}
+                        </SidebarAccordion>,
+                      ]
+                    : [];
+                }
+                return [
+                  <NavLink
+                    key={path || "overview"}
+                    to={href(path)}
+                    end={end}
+                    className={navClass}
+                    title={collapsed ? label : undefined}
+                    aria-label={collapsed ? label : undefined}
+                  >
+                    <Icon size={collapsed ? 18 : 16} className="flex-shrink-0" />
+                    {!collapsed && <span className="truncate">{label}</span>}
+                  </NavLink>,
+                  // the Vendor accordion (admin only) sits right after "Players"
+                  ...(path === "users" && !isVendor
+                    ? [
+                        <SidebarAccordion
+                          key="vendor-accordion"
+                          id="admin-vendor-menu"
+                          label="Vendor"
+                          icon={Store}
+                          inside={inner.startsWith("vendors")}
+                          theme={theme}
+                          collapsed={collapsed}
+                          onExpandSidebar={() => toggleSidebar(true)}
+                        >
+                          {VENDOR_MENU.map((m) => (
+                            <NavLink key={m.path} to={href(m.path)} className={navClass}>
+                              <m.icon size={15} className="flex-shrink-0" />
+                              <span className="truncate">{m.label}</span>
+                            </NavLink>
+                          ))}
+                        </SidebarAccordion>,
+                      ]
+                    : []),
+                ];
+              })}
+              {visible.length === 0 && !collapsed && <p className="px-3 py-2 text-xs text-slate-500">No dashboard features yet.</p>}
+            </nav>
+
+            <div className={`flex flex-shrink-0 flex-col gap-0.5 border-t py-3 ${theme.accordionLine} ${collapsed ? "items-center px-1" : "px-3"}`}>
+              {!isVendor && (
+                <Link
+                  to="/"
+                  title={collapsed ? "Back to lobby" : undefined}
+                  aria-label={collapsed ? "Back to lobby" : undefined}
+                  className={`flex items-center gap-2 rounded-lg text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${
+                    collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
+                  }`}
+                >
+                  <ArrowLeft size={collapsed ? 18 : 16} className="flex-shrink-0" />
+                  {!collapsed && "Back to lobby"}
+                </Link>
+              )}
+              {!collapsed && (
+                <div className="truncate px-3 py-1 text-xs text-slate-500">
+                  {user?.username}
+                  {isVendor && <span className="ml-1 text-emerald-700">(vendor)</span>}
+                </div>
+              )}
+              {/* the account's own Profile page — its picture (or first letter) as the icon */}
               <NavLink
-                key={to}
-                to={to}
-                end={end}
+                to={href(PROFILE_PATH)}
+                title={collapsed ? `Profile — ${user?.username ?? ""}` : undefined}
+                aria-label={collapsed ? "Profile" : undefined}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${
-                    isActive
-                      ? "bg-sky-200 font-medium text-sky-800"
-                      : "text-slate-600 hover:bg-sky-100 hover:text-slate-800"
+                  `flex items-center gap-2 rounded-lg text-sm ${isActive ? theme.active : `text-slate-600 hover:text-slate-800 ${theme.footerHover}`} ${
+                    collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
                   }`
                 }
               >
-                {games ? (
-                  <span className="flex flex-shrink-0 -space-x-1.5">
-                    {games.map((slug) => (
-                      <img
-                        key={slug}
-                        src={GAME_THUMBNAILS[slug]}
-                        alt=""
-                        className="h-6 w-6 rounded-md border border-white bg-slate-800 object-cover"
-                      />
-                    ))}
-                  </span>
+                {user?.avatarUrl ? (
+                  <img src={user.avatarUrl} alt="" className="h-6 w-6 flex-shrink-0 rounded-full object-cover" />
                 ) : (
-                  <Icon size={16} />
+                  <UserCircle size={collapsed ? 20 : 18} className="flex-shrink-0" />
                 )}
-                {label}
+                {!collapsed && "Profile"}
               </NavLink>
-            ))}
-          </nav>
+              <button
+                onClick={logout}
+                title={collapsed ? "Log out" : undefined}
+                aria-label={collapsed ? "Log out" : undefined}
+                className={`flex items-center gap-2 rounded-lg text-left text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${
+                  collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
+                }`}
+              >
+                <LogOut size={collapsed ? 18 : 16} className="flex-shrink-0" />
+                {!collapsed && "Log out"}
+              </button>
+            </div>
+          </aside>
 
-          <div className="mt-4 flex flex-col gap-1 border-t border-slate-200 px-3 pt-4">
-            <Link
-              to="/"
-              className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-sky-100 hover:text-slate-800"
-            >
-              <ArrowLeft size={16} />
-              Back to lobby
-            </Link>
-            <div className="px-3 py-1 text-xs text-slate-500">{user?.username}</div>
-            <button
-              onClick={logout}
-              className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-600 hover:bg-sky-100 hover:text-slate-800"
-            >
-              <LogOut size={16} />
-              Log out
-            </button>
-          </div>
-        </aside>
-
-        <main className="flex-1 overflow-y-auto overflow-x-auto p-6">
-          <Outlet />
-        </main>
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-6">
+            {vendorBlocked ? <NoAccess hasAny={visible.length > 0} /> : <Outlet />}
+          </main>
+        </div>
       </div>
-    </div>
+    </DashboardContext.Provider>
   );
 }

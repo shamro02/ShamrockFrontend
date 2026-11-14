@@ -317,16 +317,27 @@ export function DailyBonusModal({
   const collecting = phase === "collecting";
   const locked = phase === "cooldown";
 
+  // ✕ or a click outside the panel closes the popup at any time (except while COLLECT is being
+  // saved). Nothing is lost: the server keeps today's round, and a won-but-not-collected prize comes
+  // back the next time the popup opens.
+  const canClose = !collecting;
+
   return (
-    <div className="db-overlay" role="dialog" aria-modal="true" aria-label="Daily bonus">
+    <div
+      className="db-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Daily bonus"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget && canClose) onClose();
+      }}
+    >
       <div className="db-panel">
         <div className="db-rays" />
         <div className="db-bulbs" />
         {showConfetti && <Confetti />}
 
-        {/* No closing while a round is being played or waiting to be collected — only COLLECT /
-            CLOSE at the end does that. (A locked or failed popup can be closed.) */}
-        {(phase === "cooldown" || phase === "error") && (
+        {canClose && (
           <button type="button" className="db-close" onClick={onClose} aria-label="Close">
             ✕
           </button>

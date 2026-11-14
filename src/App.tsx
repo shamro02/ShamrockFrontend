@@ -1,9 +1,6 @@
 import { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { MaintenanceProvider, useMaintenance } from "./context/MaintenanceContext";
-import { MaintenancePage } from "./pages/MaintenancePage";
-import { RegionBlockedPage } from "./pages/RegionBlockedPage";
 import { Navbar } from "./components/Navbar";
 import { FullscreenHelper } from "./components/FullscreenHelper";
 import { RotatePhone } from "./components/RotatePhone";
@@ -12,7 +9,8 @@ import { AndroidChromeFullscreen } from "./components/AndroidChromeFullscreen";
 import { IS_ANDROID_CHROME, IS_IOS, IS_NATIVE, USES_ROTATE_SCREEN } from "./platform";
 import { NativeAppBridge } from "./native/NativeAppBridge";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { RequireAdmin } from "./components/RequireAdmin";
+import { RequireAdmin, RequireVendor } from "./components/RequireAdmin";
+import { firstSegment, looksLikeVendorSlug, vendorBase } from "./admin/vendorPath";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
@@ -27,6 +25,13 @@ const AdminEarningsPage = lazy(() =>
   import("./admin/AdminEarningsPage").then((m) => ({ default: m.AdminEarningsPage }))
 );
 const AdminUsersPage = lazy(() => import("./admin/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage })));
+const AdminAddVendorPage = lazy(() =>
+  import("./admin/AdminAddVendorPage").then((m) => ({ default: m.AdminAddVendorPage }))
+);
+const AdminVendorReportPage = lazy(() =>
+  import("./admin/AdminVendorReportPage").then((m) => ({ default: m.AdminVendorReportPage }))
+);
+const AdminProfilePage = lazy(() => import("./admin/AdminProfilePage").then((m) => ({ default: m.AdminProfilePage })));
 const AdminPlayerDetailPage = lazy(() =>
   import("./admin/AdminPlayerDetailPage").then((m) => ({ default: m.AdminPlayerDetailPage }))
 );
@@ -120,27 +125,25 @@ function AdminFallback() {
 
 function AppShell() {
   const location = useLocation();
-  const inAdmin = location.pathname.startsWith("/admin");
   const { user } = useAuth();
-  const { maintenance, geoBlocked, ready: maintenanceKnown } = useMaintenance();
-  const isAdmin = user?.role === "admin";
-  // Maintenance mode (admin dashboard): everyone except admins gets the maintenance page — on every
-  // URL, instead of the whole site. /admin itself redirects non-admins (RequireAdmin) and so lands
-  // here too.
-  //
+  const isVendor = user?.role === "vendor";
+  // a dashboard page — the admin's (/admin) or a Vendor's (/<name>-<id end>; a Vendor is only
+  // ever in its dashboard)
+  const inAdmin = location.pathname.startsWith("/admin") || isVendor;
+  // A Vendor works in its own dashboard, at /<name>-<last 4 of its id> (e.g. /jhon-6dd9):
+  // logging in, or opening the home page / a game, sends it there (instead of the lobby). An old
+  // /vendor/... address keeps its page. (Another vendor-looking address is fixed by RequireVendor.)
+  if (isVendor && location.pathname !== "/login") {
+    const segment = firstSegment(location.pathname);
+    if (segment === "vendor") {
+      const rest = location.pathname.split("/").slice(2).join("/");
+      return <Navigate to={`${vendorBase(user)}${rest ? `/${rest}` : ""}`} replace />;
+    }
+    if (!looksLikeVendorSlug(segment)) return <Navigate to={vendorBase(user)} replace />;
+  }
   // There is no login page — login is a popup (LoginModalContext). Old /login links and bookmarks
-  // open it over the home page; that also works over the maintenance / region-blocked screens, so an
-  // admin can still sign in (go to /login or /admin).
+  // open it over the home page.
   if (location.pathname === "/login") return <LoginRedirect />;
-  if (!maintenanceKnown) return null; // one quick status request — nothing is routed before it answers
-  // Country block (admin dashboard): visitors from a blocked country get the "not available in your
-  // region" page on every URL.
-  if (geoBlocked && !isAdmin) {
-    return <RegionBlockedPage />;
-  }
-  if (maintenance && !isAdmin) {
-    return <MaintenancePage />;
-  }
   // "/" (HomePage) has its own complete chrome (Sidebar + TopBar, both already mobile-responsive
   // and already showing the same balance/account/logo Navbar would) — stacking Navbar on top of
   // that duplicated the balance pill and, since Navbar itself never wraps/shrinks, forced the
@@ -150,18 +153,311 @@ function AppShell() {
     location.pathname.startsWith("/games/") ||
     location.pathname === "/home2";
 
+  // The dashboard pages — shared by the admin's dashboard (/admin) and a Vendor's (/vendor).
+  const dashboardPages = (
+    <>
+      <Route
+        index
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminOverviewPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="earnings"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminEarningsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="users"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminUsersPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="vendors/add"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminAddVendorPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="profile"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminProfilePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="vendors/report"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminVendorReportPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="users/:id"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminPlayerDetailPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="balance-report"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminBalanceReportPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="force-outcome"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminForceOutcomePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminRtpPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="buffalo-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="buffalo-777">
+              <AdminBuffaloRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="fish-game"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminFishGamePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="sizzling-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="sizzling-7s">
+              <AdminSizzlingRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="life-of-luxury-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="life-of-luxury">
+              <AdminLifeOfLuxuryRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="the-finer-thing-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="the-finer-thing">
+              <AdminTheFinerThingRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="general-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminGeneralRtpPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="president-45-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="president-45">
+              <AdminPresident45RtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="shamrock-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="shamrock-spin">
+              <AdminShamrockRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="crazy777-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="crazy-777">
+              <AdminCrazy777RtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="5x-rewind-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="5x-rewind">
+              <AdminFiveXRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="cash-machine-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="cash-machine">
+              <AdminCashMachineRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="crystal-clover-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="crystal-clover">
+              <AdminCrystalCloverRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="fruity-777-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="fruity-777">
+              <AdminFruity777RtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="gems-deluxe-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="gems-deluxe">
+              <AdminGemsDeluxeRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="mega-10x-pay-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="mega-10x-pay">
+              <AdminMega10XPayRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="rubber-duck-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="rubber-duck">
+              <AdminRubberDuckRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="vegas-hits-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="vegas-hits">
+              <AdminVegasHitsRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="top-dollar-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <RtpTableSwitcher gameId="top-dollar">
+              <AdminTopDollarRtpPage />
+            </RtpTableSwitcher>
+          </Suspense>
+        }
+      />
+      <Route
+        path="zeus-vs-hades-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminZeusVsHadesRtpPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="keno-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminKenoRtpPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="jackpot"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminJackpotPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="lobby-games"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminLobbyGamesPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="live-feed"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminLiveFeedPage />
+          </Suspense>
+        }
+      />
+    </>
+  );
+
   return (
     <>
       {!hideNavbar && <Navbar />}
-      {/* admins browsing the site while it's in maintenance: a small reminder that players can't get in */}
-      {maintenance && isAdmin && !inAdmin && (
-        <a
-          href="/admin"
-          className="fixed bottom-3 left-3 z-[60] rounded-full bg-red-600/90 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
-        >
-          Maintenance mode ON — players see the maintenance page
-        </a>
-      )}
       {/* full screen on phones / tablets (tap anywhere on Android/iPad, Home Screen guide on iPhone) */}
       <FullscreenHelper />
       {/* iPhone / iPad (any browser) and Android Chrome, every page except admin: "Please rotate your
@@ -217,278 +513,21 @@ function AppShell() {
               </RequireAdmin>
             }
           >
-            <Route
-              index
-              element={
+            {dashboardPages}
+          </Route>
+          {/* a Vendor's own dashboard, at /<name>-<last 4 of its id> (e.g. /jhon-6dd9): the same
+              pages, only what the admin gave it (AdminLayout). Fixed routes above always win. */}
+          <Route
+            path="/:vendorSlug"
+            element={
+              <RequireVendor>
                 <Suspense fallback={<AdminFallback />}>
-                  <AdminOverviewPage />
+                  <AdminLayout />
                 </Suspense>
-              }
-            />
-            <Route
-              path="earnings"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminEarningsPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="users"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminUsersPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="users/:id"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminPlayerDetailPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="balance-report"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminBalanceReportPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="force-outcome"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminForceOutcomePage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminRtpPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="buffalo-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="buffalo-777">
-                    <AdminBuffaloRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="fish-game"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminFishGamePage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="sizzling-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="sizzling-7s">
-                    <AdminSizzlingRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="life-of-luxury-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="life-of-luxury">
-                    <AdminLifeOfLuxuryRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="the-finer-thing-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="the-finer-thing">
-                    <AdminTheFinerThingRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="general-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminGeneralRtpPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="president-45-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="president-45">
-                    <AdminPresident45RtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="shamrock-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="shamrock-spin">
-                    <AdminShamrockRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="crazy777-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="crazy-777">
-                    <AdminCrazy777RtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="5x-rewind-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="5x-rewind">
-                    <AdminFiveXRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="cash-machine-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="cash-machine">
-                    <AdminCashMachineRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="crystal-clover-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="crystal-clover">
-                    <AdminCrystalCloverRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="fruity-777-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="fruity-777">
-                    <AdminFruity777RtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="gems-deluxe-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="gems-deluxe">
-                    <AdminGemsDeluxeRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="mega-10x-pay-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="mega-10x-pay">
-                    <AdminMega10XPayRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="rubber-duck-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="rubber-duck">
-                    <AdminRubberDuckRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="vegas-hits-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="vegas-hits">
-                    <AdminVegasHitsRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="top-dollar-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <RtpTableSwitcher gameId="top-dollar">
-                    <AdminTopDollarRtpPage />
-                  </RtpTableSwitcher>
-                </Suspense>
-              }
-            />
-            <Route
-              path="zeus-vs-hades-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminZeusVsHadesRtpPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="keno-rtp"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminKenoRtpPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="jackpot"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminJackpotPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="lobby-games"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminLobbyGamesPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="live-feed"
-              element={
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminLiveFeedPage />
-                </Suspense>
-              }
-            />
+              </RequireVendor>
+            }
+          >
+            {dashboardPages}
           </Route>
       </Routes>
     </>
@@ -498,17 +537,14 @@ function AppShell() {
 export function App() {
   return (
     <AuthProvider>
-      <MaintenanceProvider>
-        <BrowserRouter>
-          {/* the login popup — outside AppShell so it also opens over the maintenance / region-blocked screens */}
-          <LoginModalProvider>
-            {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website).
-                Outside AppShell so it also runs on the maintenance / region-blocked screens. */}
-            {IS_NATIVE && <NativeAppBridge />}
-            <AppShell />
-          </LoginModalProvider>
-        </BrowserRouter>
-      </MaintenanceProvider>
+      <BrowserRouter>
+        {/* the login popup */}
+        <LoginModalProvider>
+          {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website). */}
+          {IS_NATIVE && <NativeAppBridge />}
+          <AppShell />
+        </LoginModalProvider>
+      </BrowserRouter>
     </AuthProvider>
   );
 }

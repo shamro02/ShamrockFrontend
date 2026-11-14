@@ -16,6 +16,63 @@ export interface AdminUser {
   deletedAt: string | null;
   createdAt: string;
   online?: boolean;
+  /** The Vendor this player belongs to (players list only). */
+  vendorUsername?: string | null;
+  /** The Vendor this player belongs to (id). */
+  vendorId?: string | null;
+}
+
+/** A Vendor account (dashboard → Vendor → Add Vendor). */
+export interface Vendor {
+  _id: string;
+  username: string;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  /** Dashboard features the Vendor may use (admin/vendorPermissions.ts). */
+  permissions: string[];
+  /** Current password (admin view). Null for vendors added before passwords were stored. */
+  password: string | null;
+  disabled: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  /** Players (not deleted) that belong to this Vendor — in the vendors list. */
+  playerCount?: number;
+}
+
+export type VendorStatusFilter = "active" | "deleted" | "all";
+
+/** Totals for a Vendor's players (or all players) in the Vendor Report. */
+export interface VendorReportTotals {
+  players: number;
+  activePlayers: number;
+  onlinePlayers: number;
+  balance: number;
+  moneyAdded: number;
+  moneyRemoved: number;
+  wagered: number;
+  won: number;
+  profit: number;
+  wageredToday: number;
+  wonToday: number;
+  profitToday: number;
+}
+
+export interface VendorReport {
+  vendors: (VendorReportTotals & { vendorId: string; username: string; fullName: string | null; disabled: boolean; createdAt: string })[];
+  /** Players without an (active) Vendor, or null when there are none. */
+  unassigned: VendorReportTotals | null;
+  totals: VendorReportTotals;
+}
+
+export interface NewVendor {
+  fullName: string;
+  username: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  confirmPassword: string;
+  permissions: string[];
 }
 
 export interface BalanceAdjustmentEntry {
@@ -93,30 +150,23 @@ export interface ForcedOutcomeEntry {
   createdAt: string;
 }
 
-/** Maintenance mode (admin dashboard → Overview). */
-export interface MaintenanceState {
-  enabled: boolean;
-  message: string;
-  updatedAt: string | null;
-}
-
-/** Country block (admin dashboard → Overview). */
-export interface GeoBlockState {
-  enabled: boolean;
-  /** ISO 3166 alpha-2 codes, e.g. "PK" */
-  countries: string[];
-  /** IPs that are never blocked */
-  allowIps: string[];
-  updatedAt: string | null;
-  updatedBy: string | null;
-  /** GEOBLOCK_FORCE_OFF=true on the server overrides the dashboard */
-  forcedOff: boolean;
-  database: { loaded: boolean; buildDate: string | null; error: string | null; autoUpdate: boolean };
-  /** the admin's own connection */
-  you: { ip: string; country: string | null };
+/** The logged-in Super Admin's / Vendor's own profile (dashboard → Profile). */
+export interface StaffProfile {
+  id: string;
+  username: string;
+  role: "admin" | "vendor" | "user";
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  /** Profile picture (data URL), or null. */
+  avatarUrl: string | null;
+  createdAt: string;
+  permissions: string[];
 }
 
 export interface AdminStats {
+  /** Super Admin only: Vendors (not deleted). */
+  totalVendors?: number;
   totalPlayers: number;
   onlineNow: number;
   totalBalance: number;
@@ -1374,21 +1424,44 @@ export function computeRtpPercent(config: PaytableConfig): number {
 export const adminApi = {
   stats: async (): Promise<AdminStats> => (await apiClient.get("/api/admin/stats")).data,
 
-  getMaintenance: async (): Promise<MaintenanceState> => (await apiClient.get("/api/admin/maintenance")).data,
+  getProfile: async (): Promise<StaffProfile> => (await apiClient.get("/api/admin/profile")).data.profile,
 
-  setMaintenance: async (enabled: boolean, message: string): Promise<MaintenanceState> =>
-    (await apiClient.put("/api/admin/maintenance", { enabled, message })).data,
+  /** Empty strings clear a field. */
+  updateProfile: async (payload: { fullName: string; email: string; phone: string }): Promise<StaffProfile> =>
+    (await apiClient.patch("/api/admin/profile", payload)).data.profile,
 
-  getGeoBlock: async (): Promise<GeoBlockState> => (await apiClient.get("/api/admin/geo-block")).data,
+  /** `image`: a data URL (PNG / JPEG / WebP), already resized. */
+  setAvatar: async (image: string): Promise<StaffProfile> => (await apiClient.put("/api/admin/profile/avatar", { image })).data.profile,
 
-  setGeoBlock: async (update: { enabled?: boolean; countries?: string[]; allowIps?: string[] }): Promise<GeoBlockState> =>
-    (await apiClient.put("/api/admin/geo-block", update)).data,
+  removeAvatar: async (): Promise<StaffProfile> => (await apiClient.delete("/api/admin/profile/avatar")).data.profile,
 
-  updateGeoDatabase: async (): Promise<GeoBlockState> =>
-    (await apiClient.post("/api/admin/geo-block/update-database")).data,
+  listVendors: async (status: VendorStatusFilter = "active"): Promise<Vendor[]> =>
+    (await apiClient.get("/api/admin/vendors", { params: { status } })).data.vendors,
 
-  listUsers: async (status: "active" | "deleted" | "all" = "active"): Promise<AdminUser[]> =>
-    (await apiClient.get("/api/admin/users", { params: { status } })).data.users,
+  createVendor: async (payload: NewVendor): Promise<Vendor> =>
+    (await apiClient.post("/api/admin/vendors", payload)).data.vendor,
+
+  updateVendor: async (id: string, payload: { fullName: string; email: string; phone: string }): Promise<Vendor> =>
+    (await apiClient.patch(`/api/admin/vendors/${id}`, payload)).data.vendor,
+
+  updateVendorPermissions: async (id: string, permissions: string[]): Promise<Vendor> =>
+    (await apiClient.patch(`/api/admin/vendors/${id}/permissions`, { permissions })).data.vendor,
+
+  resetVendorPassword: async (id: string): Promise<{ credentials: { username: string; password: string }; vendor: Vendor }> =>
+    (await apiClient.post(`/api/admin/vendors/${id}/reset-password`)).data,
+
+  deleteVendor: async (id: string): Promise<Vendor> => (await apiClient.patch(`/api/admin/vendors/${id}/delete`)).data.vendor,
+
+  purgeVendor: async (id: string): Promise<void> => {
+    await apiClient.delete(`/api/admin/vendors/${id}/purge`);
+  },
+
+  /** `vendorId` (admin only): just that Vendor's players. */
+  listUsers: async (status: "active" | "deleted" | "all" = "active", vendorId?: string): Promise<AdminUser[]> =>
+    (await apiClient.get("/api/admin/users", { params: { status, ...(vendorId ? { vendorId } : {}) } })).data.users,
+
+  /** The Super Admin's Vendor Report: every Vendor with totals for the players under it. */
+  vendorReport: async (): Promise<VendorReport> => (await apiClient.get("/api/admin/vendors/report")).data,
 
   onlineNow: async (): Promise<AdminUser[]> =>
     (await apiClient.get("/api/admin/users/online-now")).data.users,
@@ -1398,6 +1471,8 @@ export const adminApi = {
     phone?: string;
     email?: string;
     startingBalance?: number;
+    /** Admin only (required): the Vendor the new player belongs to. A Vendor's player is its own. */
+    vendorId?: string;
   }): Promise<{ user: AdminUser; credentials: { username: string; password: string } }> =>
     (await apiClient.post("/api/admin/users", payload)).data,
 

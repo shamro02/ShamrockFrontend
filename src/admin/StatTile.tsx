@@ -16,8 +16,9 @@ const ACCENT_CLASSES: Record<NonNullable<StatTileProps["accent"]>, string> = {
 
 export function StatTile({ label, value, icon: Icon, accent = "indigo" }: StatTileProps) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
-      <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${ACCENT_CLASSES[accent]}`}>
+    // h-full: every tile in a row is as tall as the tallest (also when wrapped in a link)
+    <div className="flex h-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg ${ACCENT_CLASSES[accent]}`}>
         <Icon size={20} />
       </div>
       <div>

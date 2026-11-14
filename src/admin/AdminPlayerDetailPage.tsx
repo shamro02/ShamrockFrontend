@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, AdminUser, BalanceAdjustmentEntry, SpinEntry, ForcedOutcomeEntry } from "./adminApi";
 import { formatBalance, formatFullDateTime, formatRelativeTime } from "./format";
-import { Coins, Wifi, WifiOff } from "lucide-react";
+import { ArrowLeft, Coins, Wifi, WifiOff } from "lucide-react";
+import { useDashboard } from "./dashboardContext";
 
 const swalStyle = {
   background: "#ffffff",
@@ -32,13 +33,40 @@ function historyLabel(b: BalanceAdjustmentEntry): string {
   }
 }
 
+/**
+ * Back to where the player was opened from (Players, Vendor Report, Balance Report, Live Feed…) —
+ * or to the Players list when the page was opened directly (a link, a bookmark, a refresh).
+ */
+function BackButton({ base }: { base: string }) {
+  const navigate = useNavigate();
+  const goBack = () => {
+    // React Router counts in-app pages in history.state.idx; 0 / missing = nothing to go back to
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else navigate(`${base}/users`);
+  };
+  return (
+    <button
+      type="button"
+      onClick={goBack}
+      className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 shadow-sm hover:bg-slate-50 hover:text-slate-800"
+    >
+      <ArrowLeft size={16} />
+      Back
+    </button>
+  );
+}
+
 export function AdminPlayerDetailPage() {
   const { id } = useParams();
+  const { base, isVendor, can } = useDashboard();
+  // Money is managed by the player's Vendor only (the Super Admin views), within its permissions
+  const actions = (["add", "remove"] as const).filter((a) => isVendor && can(a === "add" ? "balance.add" : "balance.remove"));
   const [user, setUser] = useState<AdminUser | null>(null);
   const [balanceHistory, setBalanceHistory] = useState<BalanceAdjustmentEntry[]>([]);
   const [spins, setSpins] = useState<SpinEntry[]>([]);
   const [pending, setPending] = useState<ForcedOutcomeEntry[]>([]);
-  const [action, setAction] = useState<"add" | "remove">("add");
+  const [action, setAction] = useState<"add" | "remove">(actions[0] ?? "add");
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +83,13 @@ export function AdminPlayerDetailPage() {
 
   useEffect(load, [id]);
 
-  if (!user) return <div className="text-slate-500">Loading...</div>;
+  if (!user)
+    return (
+      <div>
+        <BackButton base={base} />
+        <div className="text-slate-500">Loading...</div>
+      </div>
+    );
 
   const amountValue = Number(amount);
   const amountValid = Number.isFinite(amountValue) && amountValue > 0;
@@ -88,6 +122,7 @@ export function AdminPlayerDetailPage() {
 
   return (
     <div>
+      <BackButton base={base} />
       <AdminPageHeader title={user.username} description={user.fullName ?? undefined} />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -101,11 +136,14 @@ export function AdminPlayerDetailPage() {
         <StatTile label="Pending forced outcomes" value={String(pending.length)} icon={Coins} accent="indigo" />
       </div>
 
+      {actions.length > 0 && (
       <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800">Add or remove balance</h2>
+        <h2 className="mb-3 text-sm font-semibold text-slate-800">
+          {actions.length === 2 ? "Add or remove balance" : actions[0] === "add" ? "Add balance" : "Remove balance"}
+        </h2>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
-            {(["add", "remove"] as const).map((a) => (
+            {actions.map((a) => (
               <button
                 key={a}
                 onClick={() => setAction(a)}
@@ -144,17 +182,20 @@ export function AdminPlayerDetailPage() {
         )}
         {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
       </div>
+      )}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <h2 className="text-sm font-semibold text-slate-800">Balance history</h2>
-            <Link
-              to={`/admin/balance-report?player=${encodeURIComponent(user.username)}`}
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-500"
-            >
-              Full report
-            </Link>
+            {can("balance_report.view") && (
+              <Link
+                to={`${base}/balance-report?player=${encodeURIComponent(user.username)}`}
+                className="text-xs font-medium text-indigo-600 hover:text-indigo-500"
+              >
+                Full report
+              </Link>
+            )}
           </div>
           <div className="divide-y divide-slate-200">
             {balanceHistory.map((b) => (

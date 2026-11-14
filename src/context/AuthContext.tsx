@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import axios from "axios";
-import { AuthUser, loginRequest, meRequest, registerRequest } from "../api/authApi";
+import { AuthUser, loginRequest, meRequest } from "../api/authApi";
 import { clearToken, getToken, setToken } from "../api/client";
 
 interface AuthContextValue {
@@ -12,9 +12,11 @@ interface AuthContextValue {
   authError: string | null;
   retryAuthCheck: () => void;
   login: (identifier: string, password: string) => Promise<void>;
-  register: (email: string, username: string, password: string) => Promise<void>;
+  // (no register: nobody signs up — accounts are created from the dashboard)
   logout: () => void;
   setBalance: (balance: number) => void;
+  /** Updates the logged-in account's details here after they changed (e.g. dashboard → Profile). */
+  updateUser: (changes: Partial<AuthUser>) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -60,12 +62,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(loggedInUser);
   }, []);
 
-  const register = useCallback(async (email: string, username: string, password: string) => {
-    const { token, user: newUser } = await registerRequest(email, username, password);
-    setToken(token);
-    setUser(newUser);
-  }, []);
-
   const logout = useCallback(() => {
     clearToken();
     setUser(null);
@@ -75,9 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser((prev) => (prev ? { ...prev, balance } : prev));
   }, []);
 
+  const updateUser = useCallback((changes: Partial<AuthUser>) => {
+    setUser((prev) => (prev ? { ...prev, ...changes } : prev));
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, authError, retryAuthCheck, login, register, logout, setBalance }),
-    [user, loading, authError, retryAuthCheck, login, register, logout, setBalance]
+    () => ({ user, loading, authError, retryAuthCheck, login, logout, setBalance, updateUser }),
+    [user, loading, authError, retryAuthCheck, login, logout, setBalance, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

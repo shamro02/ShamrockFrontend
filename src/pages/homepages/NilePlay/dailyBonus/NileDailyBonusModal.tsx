@@ -183,8 +183,10 @@ export function NileDailyBonusModal({ onClose, onClaimed }: NileDailyBonusModalP
     [later, onClose]
   );
 
-  /** Closing is allowed only while nothing is at stake: before / between picks, locked, or failed. */
-  const canDismiss = phase === "pick" || phase === "cooldown" || phase === "error" || phase === "loading";
+  /** ✕, Esc or a click outside close the popup at any time (except while COLLECT is being saved).
+   * Nothing is lost: the server keeps today's round, and a won-but-not-collected prize comes back
+   * the next time the popup opens. */
+  const canDismiss = phase !== "collecting" && phase !== "closing";
 
   // Escape closes when allowed. Arrow keys stay inside the popup (the lobby carousel listens too).
   useEffect(() => {

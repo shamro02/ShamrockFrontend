@@ -1,13 +1,18 @@
 import { apiClient } from "./client";
 
-export type UserRole = "user" | "admin";
+/** user = player · admin = Super Admin (the dashboard) · vendor = created by an admin. */
+export type UserRole = "user" | "admin" | "vendor";
 
 export interface AuthUser {
   id: string;
   email: string | null;
   username: string;
+  /** Full name (a Vendor's dashboard address is built from it — admin/vendorPath.ts). */
+  fullName?: string | null;
   balance: number;
   role: UserRole;
+  /** Vendors: the dashboard features the admin gave them (their dashboard shows only these). */
+  permissions?: string[];
   /** profile picture URL, when the account has one */
   avatarUrl?: string | null;
 }
@@ -17,16 +22,9 @@ interface AuthResponse {
   user: AuthUser;
 }
 
-export async function registerRequest(email: string, username: string, password: string) {
-  const { data } = await apiClient.post<AuthResponse>("/api/auth/register", {
-    email,
-    username,
-    password,
-  });
-  return data;
-}
+// There is no sign-up: accounts are only created from the dashboard (players by their Vendor).
 
-/** identifier can be either an email (self-registered players) or a username (admin-generated players). */
+/** identifier: the account's username or email. */
 export async function loginRequest(identifier: string, password: string) {
   const { data } = await apiClient.post<AuthResponse>("/api/auth/login", { identifier, password });
   return data;

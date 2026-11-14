@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDownCircle, ArrowUpCircle, Download, Scale } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { useDashboard } from "./dashboardContext";
 import { StatTile } from "./StatTile";
 import { adminApi, BalanceReportFilters, BalanceReportResponse, BalanceReportType } from "./adminApi";
 import { formatBalance, formatCount, formatFullDateTime } from "./format";
@@ -51,6 +52,8 @@ async function errorMessage(err: unknown, fallback: string): Promise<string> {
 }
 
 export function AdminBalanceReportPage() {
+  // links stay inside the current dashboard (/admin or /vendor)
+  const { base } = useDashboard();
   const [searchParams] = useSearchParams();
   const [form, setForm] = useState<FilterForm>({
     type: "admin",
@@ -208,7 +211,7 @@ export function AdminBalanceReportPage() {
                     <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatFullDateTime(r.createdAt)}</td>
                     <td className="px-3 py-2">
                       {r.playerExists ? (
-                        <Link to={`/admin/users/${r.userId}`} className="font-medium text-indigo-600 hover:text-indigo-500">
+                        <Link to={`${base}/users/${r.userId}`} className="font-medium text-indigo-600 hover:text-indigo-500">
                           {r.username}
                         </Link>
                       ) : (
