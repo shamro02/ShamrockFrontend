@@ -19,7 +19,7 @@ const f = (x: number, y: number, w: number, h: number): Frame => ({ x, y, w, h }
 /** Symbol ids that have art: 1 scatter, 2 wild, 3-12 paying symbols, 13 expanding wild. */
 export const SYMBOL_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
 
-export const symbolUrl = (symbol: number, profile: Profile) => `${GAME_ART}/sym/${profile}-${symbol}.png`;
+export const symbolUrl = (symbol: number, profile: Profile) => `${GAME_ART}/sym/${profile}-${symbol}.webp`;
 
 /** Display names, used by the paytable/info screen. */
 export const SYMBOL_NAMES: Record<Profile, Record<number, string>> = {
@@ -32,21 +32,21 @@ export const SYMBOL_NAMES: Record<Profile, Record<number, string>> = {
     8: "Ace", 9: "King", 10: "Queen", 11: "Jack", 12: "Ten", 13: "Expanding Wild",
   },
 };
-export const blurUrl = (symbol: number, profile: Profile) => `${GAME_ART}/blur/${profile}-${symbol}.png`;
+export const blurUrl = (symbol: number, profile: Profile) => `${GAME_ART}/blur/${profile}-${symbol}.webp`;
 
 export const BACKGROUNDS = {
-  olympusSky: `${GAME_ART}/bg/olympus-sky.jpg`,
-  olympusTemple: `${GAME_ART}/bg/olympus-temple.png`,
-  hades: `${GAME_ART}/bg/hades.jpg`,
+  olympusSky: `${GAME_ART}/bg/olympus-sky.webp`,
+  olympusTemple: `${GAME_ART}/bg/olympus-temple.webp`,
+  hades: `${GAME_ART}/bg/hades.webp`,
 };
 
 /** Reel frames; `hole` is the transparent window the 5x5 board sits in. */
 export const REEL_FRAMES: Record<Profile, { src: string; hole: Frame }> = {
-  olympus: { src: `${GAME_ART}/frame-olympus.png`, hole: f(62, 92, 991, 754) },
-  hades: { src: `${GAME_ART}/frame-hades.png`, hole: f(50, 88, 989, 754) },
+  olympus: { src: `${GAME_ART}/frame-olympus.webp`, hole: f(62, 92, 991, 754) },
+  hades: { src: `${GAME_ART}/frame-hades.webp`, hole: f(50, 88, 989, 754) },
 };
 
-export const LOGO = `${GAME_ART}/logo.png`;
+export const LOGO = `${GAME_ART}/logo.webp`;
 
 /**
  * Animated frame drawn around each winning symbol: crackling lightning (Olympus) and a burning
@@ -55,14 +55,14 @@ export const LOGO = `${GAME_ART}/logo.png`;
  */
 export const WIN_FRAMES: Record<Profile, { srcs: string[]; scaleX: number; scaleY: number; liftY: number; fps: number }> = {
   olympus: {
-    srcs: [1, 2, 3, 4, 5].map((n) => `${GAME_ART}/fx/winframe-lightning-${n}.png`),
+    srcs: [1, 2, 3, 4, 5].map((n) => `${GAME_ART}/fx/winframe-lightning-${n}.webp`),
     scaleX: 1.12,
     scaleY: 1.16,
     liftY: 0,
     fps: 14,
   },
   hades: {
-    srcs: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `${GAME_ART}/fx/winframe-fire-${n}.png`),
+    srcs: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `${GAME_ART}/fx/winframe-fire-${n}.webp`),
     scaleX: 1.16,
     scaleY: 1.3,
     liftY: 0.08,
@@ -73,11 +73,11 @@ export const WIN_FRAMES: Record<Profile, { srcs: string[]; scaleX: number; scale
 /** Full-reel burst played when an expanding wild expands: 12 tall frames per profile. */
 export const COLUMN_FX: Record<Profile, { src: string; frames: Frame[] }> = {
   olympus: {
-    src: `${GAME_ART}/fx/column-lightning.png`,
+    src: `${GAME_ART}/fx/column-lightning.webp`,
     frames: Array.from({ length: 12 }, (_, k) => f(k * 155, 155, 153, 608)),
   },
   hades: {
-    src: `${GAME_ART}/fx/column-fire.png`,
+    src: `${GAME_ART}/fx/column-fire.webp`,
     frames: Array.from({ length: 12 }, (_, k) => f(1 + k * 157, 160, 154, 608)),
   },
 };
@@ -187,7 +187,7 @@ export function wildVideoFor(multiplier: number, profile: Profile): { clip: Wild
 export const RELABEL_TEXT_SCALE = 1.45;
 
 /** Gold digit sheet (0-9 and x) used to write the replacement multipliers. */
-export const DIGIT_SHEET = `${GAME_ART}/fx/digits.png`;
+export const DIGIT_SHEET = `${GAME_ART}/fx/digits.webp`;
 export const DIGIT_FRAMES: Record<string, Frame> = {
   "0": f(283, 20, 66, 83),
   "1": f(376, 135, 19, 82),
@@ -203,15 +203,15 @@ export const DIGIT_FRAMES: Record<string, Frame> = {
 };
 
 /** Expanded-wild column backing (Olympus stone; Hades uses the same stone tinted). */
-export const COLUMN_STONE = `${GAME_ART}/fx/column-stone.png`;
-export const COLUMN_BORDER = `${GAME_ART}/fx/column-border.png`;
+export const COLUMN_STONE = `${GAME_ART}/fx/column-stone.webp`;
+export const COLUMN_BORDER = `${GAME_ART}/fx/column-border.webp`;
 
 /** Celebration pieces (shared sheet 572c31e6): light burst behind big-win words and the
  * free-spins panel, the cloud band they sit on, and lightning bolts around them. */
 export const CELEBRATION_FX = {
-  lightBurst: `${GAME_ART}/fx/light-burst.png`,
-  clouds: `${GAME_ART}/fx/clouds.png`,
-  bolts: [1, 2, 3, 4].map((n) => `${GAME_ART}/fx/bolt-${n}.png`),
+  lightBurst: `${GAME_ART}/fx/light-burst.webp`,
+  clouds: `${GAME_ART}/fx/clouds.webp`,
+  bolts: [1, 2, 3, 4].map((n) => `${GAME_ART}/fx/bolt-${n}.webp`),
 };
 
 /**
@@ -245,7 +245,7 @@ export interface SymbolAnimMeta {
  * (padded to keep each bolt's glow). Bolt order: the strike (bottom row) then it fading (top row).
  */
 export const SYMBOL_LIGHTNING = {
-  src: `${GAME_ART}/fx/symbol-lightning.png`,
+  src: `${GAME_ART}/fx/symbol-lightning.webp`,
   bolts: [
     f(0, 252, 310, 200),
     f(311, 250, 310, 196),
@@ -266,7 +266,7 @@ export const SYMBOL_LIGHTNING = {
  * stored sideways by the packer and are turned upright when shown.
  */
 export const TEN_HADES = {
-  src: `${GAME_ART}/fx/ten-hades.png`,
+  src: `${GAME_ART}/fx/ten-hades.webp`,
   fire: [
     [426, 4, 82, 75, 0], [516, 27, 82, 64, 0], [665, 18, 75, 82, 1], [749, 68, 76, 83, 1],
     [833, 75, 83, 75, 0], [923, 74, 82, 74, 0], [1012, 70, 73, 82, 1], [503, 114, 82, 67, 0],
@@ -295,7 +295,7 @@ const upright = (rects: number[][]) => rects.map(([x, y, w, h]) => ({ frame: f(x
 export const LETTER_FIRE_HADES: Record<number, { src: string; fire: { frame: Frame; rot: boolean }[]; shape: Frame | null }> = {
   12: { src: TEN_HADES.src, fire: TEN_HADES.fire, shape: TEN_HADES.fireTen },
   11: {
-    src: `${GAME_ART}/fx/j-hades.png`,
+    src: `${GAME_ART}/fx/j-hades.webp`,
     fire: upright([
       [7, 52, 121, 156], [144, 57, 121, 148], [280, 72, 121, 152], [417, 72, 121, 149], [555, 74, 120, 149],
       [691, 77, 121, 144], [827, 77, 121, 145], [8, 223, 121, 152], [144, 225, 121, 148], [280, 238, 121, 150],
@@ -304,7 +304,7 @@ export const LETTER_FIRE_HADES: Record<number, { src: string; fire: { frame: Fra
     shape: f(16, 396, 136, 125),
   },
   10: {
-    src: `${GAME_ART}/fx/q-hades.png`,
+    src: `${GAME_ART}/fx/q-hades.webp`,
     fire: upright([
       [5, 142, 147, 141], [162, 139, 146, 144], [319, 138, 147, 143], [476, 140, 147, 144], [632, 137, 149, 148],
       [790, 138, 147, 149], [947, 141, 148, 145], [1103, 139, 149, 148], [1260, 136, 149, 151], [1417, 138, 149, 152],
@@ -316,7 +316,7 @@ export const LETTER_FIRE_HADES: Record<number, { src: string; fire: { frame: Fra
   /** Helmet: no sheet of its own — reuses the 10's fire, with a glowing copy of the helmet behind. */
   6: { src: TEN_HADES.src, fire: TEN_HADES.fire, shape: null },
   9: {
-    src: `${GAME_ART}/fx/k-hades.png`,
+    src: `${GAME_ART}/fx/k-hades.webp`,
     fire: upright([
       [4, 24, 135, 151], [152, 32, 136, 152], [303, 45, 132, 150], [449, 73, 135, 150], [598, 75, 134, 147],
       [5, 202, 133, 144], [303, 205, 132, 150], [4, 364, 135, 145], [154, 368, 133, 148], [300, 366, 136, 153],
@@ -354,55 +354,55 @@ export function symbolFit(symbol: number, profile: Profile, texW: number, texH: 
  */
 export const LETTER_LIGHTNING_OLYMPUS: Record<number, { src: string; glow: Frame; bolt: Frame; shine: Frame[] }> = {
   8: {
-    src: `${GAME_ART}/fx/a-olympus.png`,
+    src: `${GAME_ART}/fx/a-olympus.webp`,
     glow: f(38, 177, 124, 124),
     bolt: f(20, 27, 105, 100),
     shine: [f(469, 209, 89, 104), f(571, 211, 111, 102), f(833, 218, 113, 95), f(1089, 226, 114, 88)],
   },
   9: {
-    src: `${GAME_ART}/fx/k-olympus.png`,
+    src: `${GAME_ART}/fx/k-olympus.webp`,
     glow: f(30, 93, 113, 113),
     bolt: f(191, 74, 101, 155),
     shine: [f(943, 10, 105, 103), f(1064, 9, 105, 104), f(969, 134, 109, 103), f(1094, 134, 101, 108)],
   },
   11: {
-    src: `${GAME_ART}/fx/j-olympus.png`,
+    src: `${GAME_ART}/fx/j-olympus.webp`,
     glow: f(189, 102, 81, 77),
     bolt: f(14, 56, 104, 155),
     shine: [f(1341, 4, 80, 102)],
   },
-  10: { src: `${GAME_ART}/fx/j-olympus.png`, glow: f(189, 102, 81, 77), bolt: f(14, 56, 104, 155), shine: [] },
-  6: { src: `${GAME_ART}/fx/j-olympus.png`, glow: f(189, 102, 81, 77), bolt: f(14, 56, 104, 155), shine: [] },
+  10: { src: `${GAME_ART}/fx/j-olympus.webp`, glow: f(189, 102, 81, 77), bolt: f(14, 56, 104, 155), shine: [] },
+  6: { src: `${GAME_ART}/fx/j-olympus.webp`, glow: f(189, 102, 81, 77), bolt: f(14, 56, 104, 155), shine: [] },
 };
 
 /** Big-win words, smallest tier first. */
 export const WIN_WORDS = {
-  nice: `${GAME_ART}/words/nice.png`,
-  mega: `${GAME_ART}/words/mega.png`,
-  superb: `${GAME_ART}/words/superb.png`,
-  sensational: `${GAME_ART}/words/sensational.png`,
-  bar: `${GAME_ART}/words/bar.png`,
+  nice: `${GAME_ART}/words/nice.webp`,
+  mega: `${GAME_ART}/words/mega.webp`,
+  superb: `${GAME_ART}/words/superb.webp`,
+  sensational: `${GAME_ART}/words/sensational.webp`,
+  bar: `${GAME_ART}/words/bar.webp`,
 };
 
 /** DOM UI pieces. */
 export const UI = {
-  volatilityBanner: `${GAME_ART}/ui/volatility-banner.png`,
-  rodRed: `${GAME_ART}/ui/rod-red.png`,
-  buyButton: `${GAME_ART}/ui/buy-button.png`,
-  bannerOrange: `${GAME_ART}/ui/banner-orange.png`,
-  bannerPurple: `${GAME_ART}/ui/banner-purple.png`,
-  rodOrange: `${GAME_ART}/ui/rod-orange.png`,
-  rodPurple: `${GAME_ART}/ui/rod-purple.png`,
-  ribbonRed: `${GAME_ART}/ui/ribbon-red.png`,
-  closeBig: `${GAME_ART}/ui/btn-close-big.png`,
-  panelOrange: `${GAME_ART}/ui/panel-orange.png`,
-  btnX: `${GAME_ART}/ui/btn-x.png`,
-  btnCheck: `${GAME_ART}/ui/btn-check.png`,
-  btnGreen: `${GAME_ART}/ui/btn-green.png`,
-  spinArrows: `${GAME_ART}/ui/spin-arrows.png`,
+  volatilityBanner: `${GAME_ART}/ui/volatility-banner.webp`,
+  rodRed: `${GAME_ART}/ui/rod-red.webp`,
+  buyButton: `${GAME_ART}/ui/buy-button.webp`,
+  bannerOrange: `${GAME_ART}/ui/banner-orange.webp`,
+  bannerPurple: `${GAME_ART}/ui/banner-purple.webp`,
+  rodOrange: `${GAME_ART}/ui/rod-orange.webp`,
+  rodPurple: `${GAME_ART}/ui/rod-purple.webp`,
+  ribbonRed: `${GAME_ART}/ui/ribbon-red.webp`,
+  closeBig: `${GAME_ART}/ui/btn-close-big.webp`,
+  panelOrange: `${GAME_ART}/ui/panel-orange.webp`,
+  btnX: `${GAME_ART}/ui/btn-x.webp`,
+  btnCheck: `${GAME_ART}/ui/btn-check.webp`,
+  btnGreen: `${GAME_ART}/ui/btn-green.webp`,
+  spinArrows: `${GAME_ART}/ui/spin-arrows.webp`,
   volatilityIcon: {
-    olympus: `${GAME_ART}/ui/volatility-olympus.png`,
-    hades: `${GAME_ART}/ui/volatility-hades.png`,
+    olympus: `${GAME_ART}/ui/volatility-olympus.webp`,
+    hades: `${GAME_ART}/ui/volatility-hades.webp`,
   } as Record<Profile, string>,
-  chooserBg: `${GAME_ART}/bg/chooser.jpg`,
+  chooserBg: `${GAME_ART}/bg/chooser.webp`,
 };

@@ -25,7 +25,7 @@ import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.png";
 import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
 
 import fishGameThumbanail from "/symbols/fishGame/thumbnail.png";
-import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.png";
+import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
 
 export const GAME_THUMBNAILS: Record<string, string> = {
   "shamrock-spin": shamrockSpinThumbnail,

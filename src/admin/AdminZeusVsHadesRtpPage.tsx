@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../games/shared/rtpRules";
 import {
   DEFAULT_ZEUS_TARGET_RTP_PERCENT,
   ZeusRtpConfig,
@@ -55,6 +56,13 @@ const SPECIAL_SYMBOLS: { id: number; note: string }[] = [
 /** Measured RTP is a simulation estimate (the game's wins are heavy-tailed), so it's allowed a
  * wider band than the exact-math pages' ±0.5%. */
 const RTP_TOLERANCE = 2.0;
+/** The buy features are measured on far fewer rounds than spins (each costs 75x-300x the bet and
+ * can pay up to the 15,000x max win), so even millions of simulated rounds swing about ±2% —
+ * a correctly solved buy can't be checked any tighter than this in reasonable time. */
+const BUY_RTP_TOLERANCE = 3.0;
+/** "Max win per round" must be at least this many times the dearest price. */
+const MAX_WIN_PRICE_FACTOR = 10;
+const toleranceFor = (key: string) => (key.startsWith("buy") ? BUY_RTP_TOLERANCE : RTP_TOLERANCE);
 
 function inputClass(invalid = false, width = "w-24"): string {
   return `${width} rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
@@ -163,15 +171,21 @@ export function AdminZeusVsHadesRtpPage() {
   const progress = run ? JOB_KEYS.reduce((sum, k) => sum + run.fractions[k], 0) / JOB_KEYS.length : 0;
   const prices = [t.specialBetX.super1, t.specialBetX.super2, ...PROFILES.flatMap((p) => Object.values(t.buyCostX[p.id]))];
   const pays = PROFILES.flatMap((p) => Object.values(t.paysX[p.id]).flat());
+  const targetInBand = isTargetRtpInBand(config.targetRtpPercent);
+  /** The max win must be well above the dearest price (Super Spin 2), or that feature can never
+   * pay back its RTP — at a 150x cap a 300x spin returns at most half its price. */
+  const minMaxWinX = Math.max(...prices) * MAX_WIN_PRICE_FACTOR;
+  const maxWinOk = t.maxWinX >= minMaxWinX;
   const inputsValid =
-    config.targetRtpPercent > 0 &&
+    targetInBand &&
     prices.every((v) => v > 0) &&
     pays.every((v) => v >= 0) &&
     Number.isInteger(t.freeSpinsAwarded) &&
     t.freeSpinsAwarded >= 1 &&
-    t.maxWinX > 0;
+    t.maxWinX > 0 &&
+    maxWinOk;
   const offTarget = config.measured
-    ? MODE_KEYS.filter((k) => Math.abs(config.measured![k] - config.targetRtpPercent) > RTP_TOLERANCE)
+    ? MODE_KEYS.filter((k) => Math.abs(config.measured![k] - config.targetRtpPercent) > toleranceFor(k))
     : [];
 
   /** Any change to a price, pay or rule invalidates the measurement — RTP must be re-solved. */
@@ -287,14 +301,21 @@ export function AdminZeusVsHadesRtpPage() {
             <input
               type="number"
               step="0.01"
+              min={MIN_TARGET_RTP_PERCENT}
+              max={MAX_TARGET_RTP_PERCENT}
               value={config.targetRtpPercent}
               onChange={(e) => {
                 setSavedOk(false);
                 setConfig((prev) => ({ ...prev, targetRtpPercent: Number(e.target.value) }));
               }}
               disabled={running}
-              className={inputClass(!(config.targetRtpPercent > 0) || offTarget.length > 0)}
+              className={inputClass(!targetInBand || offTarget.length > 0)}
             />
+            {!targetInBand && (
+              <span className="text-sm font-medium text-rose-600">
+                Must be {MIN_TARGET_RTP_PERCENT}-{MAX_TARGET_RTP_PERCENT}%
+              </span>
+            )}
             <button
               onClick={() => start("solve")}
               disabled={running || !inputsValid}
@@ -312,7 +333,7 @@ export function AdminZeusVsHadesRtpPage() {
           </div>
           <p className="mt-2 text-xs text-slate-500">
             After changing the target or any price, pay or rule below, click "Solve for target" — it simulates millions of
-            spins to re-balance every feature to this RTP (about a minute). "Measure current" only re-checks the current
+            spins to re-balance every feature to this RTP (a few minutes). "Measure current" only re-checks the current
             setup.
           </p>
 
@@ -342,13 +363,19 @@ export function AdminZeusVsHadesRtpPage() {
           )}
           {!running && config.measured !== null && offTarget.length === 0 && (
             <p className="mt-3 text-sm font-medium text-emerald-600">
-              Every feature pays back within ±{RTP_TOLERANCE}% of the target ✓
+              Every feature pays back within ±{RTP_TOLERANCE}% of the target (buy features ±{BUY_RTP_TOLERANCE}%) ✓
+            </p>
+          )}
+          {!maxWinOk && (
+            <p className="mt-3 text-sm font-medium text-rose-600">
+              "Max win per round" is {t.maxWinX}x — it must be at least {minMaxWinX}x ({MAX_WIN_PRICE_FACTOR} × the dearest price,{" "}
+              {Math.max(...prices)}x). Below that the expensive features can never pay back the target. The default is 3000x.
             </p>
           )}
           {!running && offTarget.length > 0 && (
             <p className="mt-3 text-sm text-rose-600">
               {offTarget.length} feature{offTarget.length > 1 ? "s are" : " is"} more than ±{RTP_TOLERANCE}% away from
-              the target — click "Solve for target".
+              the target (buy features ±{BUY_RTP_TOLERANCE}%) — click "Solve for target".
             </p>
           )}
           {warnings.length > 0 && (
@@ -400,6 +427,18 @@ export function AdminZeusVsHadesRtpPage() {
               disabled={running}
               onChange={(v) => edit((n) => (n.maxWinX = v))}
             />
+            {PROFILES.map((p) => (
+              <NumberField
+                key={`loss-${p.id}`}
+                label={`${p.name} — losing share %`}
+                hint="Share of base-game wins under 1x the bet that land as a losing spin (like the other games' losing spins). Default 30%."
+                value={Math.round((t.smallWinLoss?.[p.id] ?? 0) * 1000) / 10}
+                step={1}
+                min={0}
+                disabled={running}
+                onChange={(v) => edit((n) => (n.smallWinLoss[p.id] = Math.min(100, Math.max(0, v)) / 100))}
+              />
+            ))}
             {PROFILES.flatMap((p) =>
               (["standard", "super"] as BuyOption[]).map((option) => (
                 <NumberField
@@ -506,7 +545,7 @@ export function AdminZeusVsHadesRtpPage() {
               <tbody className="bg-white">
                 {MODE_KEYS.map((key) => {
                   const measured = config.measured?.[key];
-                  const ok = measured !== undefined && Math.abs(measured - config.targetRtpPercent) <= RTP_TOLERANCE;
+                  const ok = measured !== undefined && Math.abs(measured - config.targetRtpPercent) <= toleranceFor(key);
                   return (
                     <tr key={key} className="border-t border-slate-200 even:bg-slate-50">
                       <td className="px-3 py-2 font-medium text-slate-800">{MODE_LABELS[key]}</td>

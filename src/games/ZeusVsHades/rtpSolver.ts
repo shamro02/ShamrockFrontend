@@ -25,6 +25,7 @@ import {
   type Profile,
   type Rng,
   type SpecialBet,
+  SMALL_WIN_LOSS,
 } from "./engine";
 
 /** [3, 4, 5 of a kind] pays in x total bet. */
@@ -41,6 +42,8 @@ export type ZeusTuning = {
   paysX: Record<Profile, Record<number, PaysX>>;
   freeSpinsAwarded: number;
   maxWinX: number;
+  /** Losing share (0-1): base-game small wins (under 1x) turned into losing spins. */
+  smallWinLoss: Record<Profile, number>;
   // RTP dials: chance a spin uses the hot reel set, per mode.
   base: Record<Profile, number>;
   freeSpins: Record<Profile, Record<BuyOption, number>>;
@@ -112,6 +115,8 @@ export function applyTuning(t: ZeusTuning): void {
   }
   RULES.freeSpinsAwarded = t.freeSpinsAwarded;
   RULES.maxWinX = t.maxWinX;
+  SMALL_WIN_LOSS.olympus = t.smallWinLoss.olympus;
+  SMALL_WIN_LOSS.hades = t.smallWinLoss.hades;
   TUNING.base = { ...t.base };
   TUNING.freeSpins = {
     olympus: { ...t.freeSpins.olympus },
@@ -136,6 +141,7 @@ export function readTuning(): ZeusTuning {
     paysX: { olympus: paysX("olympus"), hades: paysX("hades") },
     freeSpinsAwarded: RULES.freeSpinsAwarded,
     maxWinX: RULES.maxWinX,
+    smallWinLoss: { ...SMALL_WIN_LOSS },
   });
 }
 
@@ -184,13 +190,16 @@ export function baseRtpPercent(
   return (base.lineRtp + base.fsRate * fsValueX) * 100;
 }
 
-/** Sample sizes. Everything here is heavy-tailed — a 15,000x max win against a 10-15x buy price,
+/** Sample sizes. Everything here is heavy-tailed — a 3,000x max win against a 10-15x buy price,
  * and stacked wild-reel multipliers in the base game — so RTP swings ~12-16x the stake per
  * round and these sizes are what ~1-2% accuracy costs. */
-const BUY_N: Record<BuyOption, number> = { standard: 400_000, super: 300_000 };
+const BUY_N: Record<BuyOption, number> = { standard: 800_000, super: 600_000 };
 const SPIN_N = 2_000_000;
 const SPECIAL_N = 400_000;
 const MAX_ITERATIONS = 6;
+/** The honest re-measurement after solving uses this many times the solving sample — the final
+ * number is what's checked against the target (±2%), so it gets the biggest sample. */
+const FINAL_FACTOR = 3;
 /** Stop iterating once the solving sample is this close to the target (fraction). */
 const SOLVE_TOLERANCE = 0.002;
 
@@ -355,7 +364,7 @@ export function runJob(job: JobKey, targetPercent: number | null, onProgress: Pr
       );
       dials[mode] = TUNING.freeSpins[profile][option];
     }
-    measured[mode] = measureBuy(profile, option, n, seeded(freshSeed())) * 100;
+    measured[mode] = measureBuy(profile, option, n * FINAL_FACTOR, seeded(freshSeed())) * 100;
     tick();
     return { dials, measured, warnings };
   }
@@ -394,10 +403,10 @@ export function runJob(job: JobKey, targetPercent: number | null, onProgress: Pr
   }
 
   label = `${profile} measuring`;
-  const b = measureSpins(profile, SPIN_N, seeded(freshSeed()));
+  const b = measureSpins(profile, SPIN_N * FINAL_FACTOR, seeded(freshSeed()));
   tick();
   for (const special of ["super1", "super2"] as const) {
-    measured[`${special}.${profile}`] = measureSpins(profile, SPECIAL_N, seeded(freshSeed()), special).rtp * 100;
+    measured[`${special}.${profile}`] = measureSpins(profile, SPECIAL_N * FINAL_FACTOR, seeded(freshSeed()), special).rtp * 100;
     tick();
   }
   const buyStandardCostX = BUY_COST_X[profile].standard;

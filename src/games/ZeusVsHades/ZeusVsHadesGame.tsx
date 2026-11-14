@@ -27,7 +27,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
-const START_BG_URL = "/symbols/zeusVsHades/bgStart.gif";
+const START_BG_URL = "/symbols/zeusVsHades/bgStart.webp";
 const FONT = "'Lilita One', 'Arial Black', sans-serif";
 const AUTOPLAY_DELAY_MS = 400;
 const BANNER_AUTO_DISMISS_MS = 2600;
@@ -1049,7 +1049,7 @@ function HadesFreeSpinsPanel({ banner, onDismiss }: { banner: Banner; onDismiss:
   const fireWall = (style: CSSProperties) => (
     <div className="pointer-events-none absolute" style={style}>
       {[1, 2, 3].map((n) => (
-        <div key={n} className="zvh-fire-band h-1/3 w-full" style={{ backgroundImage: `url(${HFS}/fire-${n}.png)`, animationDelay: `${n * -0.4}s` }} />
+        <div key={n} className="zvh-fire-band h-1/3 w-full" style={{ backgroundImage: `url(${HFS}/fire-${n}.webp)`, animationDelay: `${n * -0.4}s` }} />
       ))}
     </div>
   );
@@ -1085,21 +1085,21 @@ function HadesFreeSpinsPanel({ banner, onDismiss }: { banner: Banner; onDismiss:
         style={{ transform: phase === "panel" ? "scale(1)" : "scale(1.35)", opacity: phase === "panel" ? 1 : 0 }}
       >
         {/* Lava background inside the frame. */}
-        <img src={`${HFS}/lava.png`} alt="" draggable={false} className="absolute left-[95px] top-[52px] h-[360px] w-[750px] max-w-none" />
+        <img src={`${HFS}/lava.webp`} alt="" draggable={false} className="absolute left-[95px] top-[52px] h-[360px] w-[750px] max-w-none" />
         {/* Silver horned frame: the right half and its mirror. */}
-        <img src={`${HFS}/frame-half.png`} alt="" draggable={false} className="absolute left-[470px] top-[0px] h-[440px] w-[480px] max-w-none" style={{ marginLeft: -84 }} />
-        <img src={`${HFS}/frame-half.png`} alt="" draggable={false} className="absolute left-[-10px] top-[0px] h-[440px] w-[480px] max-w-none -scale-x-100" style={{ marginLeft: 84 }} />
-        <img src={`${HFS}/gem-v.png`} alt="" draggable={false} className="absolute left-[442px] top-[378px] h-[78px] w-[58px]" />
-        <img src={`${HFS}/gem-v.png`} alt="" draggable={false} className="absolute left-[112px] top-[318px] h-[56px] w-[42px]" />
-        <img src={`${HFS}/gem-v.png`} alt="" draggable={false} className="absolute left-[786px] top-[318px] h-[56px] w-[42px]" />
+        <img src={`${HFS}/frame-half.webp`} alt="" draggable={false} className="absolute left-[470px] top-[0px] h-[440px] w-[480px] max-w-none" style={{ marginLeft: -84 }} />
+        <img src={`${HFS}/frame-half.webp`} alt="" draggable={false} className="absolute left-[-10px] top-[0px] h-[440px] w-[480px] max-w-none -scale-x-100" style={{ marginLeft: 84 }} />
+        <img src={`${HFS}/gem-v.webp`} alt="" draggable={false} className="absolute left-[442px] top-[378px] h-[78px] w-[58px]" />
+        <img src={`${HFS}/gem-v.webp`} alt="" draggable={false} className="absolute left-[112px] top-[318px] h-[56px] w-[42px]" />
+        <img src={`${HFS}/gem-v.webp`} alt="" draggable={false} className="absolute left-[786px] top-[318px] h-[56px] w-[42px]" />
 
         <div className="absolute inset-x-0 top-[78px] flex flex-col items-center">
           <div className="text-[48px] leading-none" style={title}>
             YOU HAVE WON
           </div>
-          <div className="relative mt-[22px] flex h-[96px] w-[540px] items-center justify-center" style={{ backgroundImage: `url(${HFS}/bar.png)`, backgroundSize: "100% 100%" }}>
-            <img src={`${HFS}/gem-h.png`} alt="" draggable={false} className="absolute left-[-46px] top-[24px] h-[48px] w-[66px]" />
-            <img src={`${HFS}/gem-h.png`} alt="" draggable={false} className="absolute right-[-46px] top-[24px] h-[48px] w-[66px]" />
+          <div className="relative mt-[22px] flex h-[96px] w-[540px] items-center justify-center" style={{ backgroundImage: `url(${HFS}/bar.webp)`, backgroundSize: "100% 100%" }}>
+            <img src={`${HFS}/gem-h.webp`} alt="" draggable={false} className="absolute left-[-46px] top-[24px] h-[48px] w-[66px]" />
+            <img src={`${HFS}/gem-h.webp`} alt="" draggable={false} className="absolute right-[-46px] top-[24px] h-[48px] w-[66px]" />
             <span className="text-[62px] leading-none" style={title}>
               {banner.kind === "fsIntro" ? RULES.freeSpinsAwarded : money(banner.amount)}
             </span>

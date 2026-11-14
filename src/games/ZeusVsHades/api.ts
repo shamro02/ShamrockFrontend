@@ -11,6 +11,7 @@
  * price lookup re-reads that, so a saved change takes effect on the next spin.
  */
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import {
   COINS_PER_BET,
@@ -65,7 +66,7 @@ export interface ZeusRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-zeusvshades-rtp-config";
-export const DEFAULT_ZEUS_TARGET_RTP_PERCENT = 95;
+export const DEFAULT_ZEUS_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 /** The dials and prices engine.ts ships with, captured before any saved config is applied. */
 const DEFAULT_TUNING = readTuning();
 
@@ -93,7 +94,9 @@ function isValidConfig(value: unknown): value is ZeusRtpConfig {
   const t = v.tuning as ZeusTuning;
   const dials = [t.base, t.super1, t.super2, t.freeSpins.olympus, t.freeSpins.hades].flatMap((o) => Object.values(o));
   const prices = [t.specialBetX, t.buyCostX.olympus, t.buyCostX.hades].flatMap((o) => Object.values(o));
-  return dials.every((d) => d <= 1) && prices.every((p) => p > 0) && t.freeSpinsAwarded >= 1 && t.maxWinX > 0;
+  // A max win below 10x the dearest price would leave that feature unable to pay its RTP.
+  const maxWinOk = t.maxWinX >= Math.max(...prices) * 10;
+  return dials.every((d) => d <= 1) && prices.every((p) => p > 0) && t.freeSpinsAwarded >= 1 && t.maxWinX > 0 && maxWinOk;
 }
 
 /** Reads the admin's saved RTP config from localStorage — falls back to the default if nothing's
@@ -103,7 +106,7 @@ export function getZeusRtpConfig(): ZeusRtpConfig {
     const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
     if (raw === null) return getZeusDefaultConfig();
     const parsed = JSON.parse(raw) as unknown;
-    return isValidConfig(parsed) ? parsed : getZeusDefaultConfig();
+    return isValidConfig(parsed) && isTargetRtpInBand(parsed.targetRtpPercent) ? parsed : getZeusDefaultConfig();
   } catch {
     return getZeusDefaultConfig();
   }

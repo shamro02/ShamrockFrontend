@@ -22,7 +22,7 @@ import {
   type Rng,
 } from "../src/games/ZeusVsHades/engine.ts";
 
-const TARGET_RTP = 0.95;
+const TARGET_RTP = 0.85;
 const PROFILES: Profile[] = ["olympus", "hades"];
 const BUYS: BuyOption[] = ["standard", "super"];
 
