@@ -106,11 +106,13 @@ const AdminLiveFeedPage = lazy(() =>
   import("./admin/AdminLiveFeedPage").then((m) => ({ default: m.AdminLiveFeedPage }))
 );
 
-// Ported from a separate project (GameFun) — each brings its own full-bleed header/chrome, so
-// they're excluded from the global Navbar below, same as /games/*.
-const Home1Page = lazy(() => import("./pages/homepages/Home1/Home1Page").then((m) => ({ default: m.Home1Page })));
+// The home page ("/"). Ported from a separate project (GameFun) — it brings its own full-bleed
+// header/chrome, so it's excluded from the global Navbar below, same as /games/*.
 const Home2Page = lazy(() => import("./pages/homepages/Home2/Home2Page").then((m) => ({ default: m.Home2Page })));
-const Home3Page = lazy(() => import("./pages/homepages/Home3/Home3Page").then((m) => ({ default: m.Home3Page })));
+// "/home2" — the Nile Play lobby (its own full-screen design and its own daily bonus popup design).
+const NilePlayHome = lazy(() =>
+  import("./pages/homepages/NilePlay/NilePlayHome").then((m) => ({ default: m.NilePlayHome }))
+);
 
 function AdminFallback() {
   return <div className="p-8 text-center text-slate-500">Loading admin panel...</div>;
@@ -146,7 +148,7 @@ function AppShell() {
   const hideNavbar =
     location.pathname === "/" ||
     location.pathname.startsWith("/games/") ||
-    ["/home1", "/home2", "/home3"].includes(location.pathname);
+    location.pathname === "/home2";
 
   return (
     <>
@@ -171,26 +173,10 @@ function AppShell() {
       <Routes>
           <Route path="/" element={<Home2Page />} />
           <Route
-            path="/home1"
-            element={
-              <Suspense fallback={null}>
-                <Home1Page />
-              </Suspense>
-            }
-          />
-          <Route
             path="/home2"
             element={
               <Suspense fallback={null}>
-                <Home2Page />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/home3"
-            element={
-              <Suspense fallback={null}>
-                <Home3Page />
+                <NilePlayHome />
               </Suspense>
             }
           />

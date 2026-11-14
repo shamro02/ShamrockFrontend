@@ -8,7 +8,7 @@ import {
 } from "react-icons/lu";
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
-import { SplashScreen } from "../Home1/SplashScreen";
+import { SplashScreen } from "../shared/SplashScreen";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
 import { GAME_TAGS } from "../../../games/registry";
@@ -378,7 +378,7 @@ export function Home2Page() {
   const allGames = useMemo(() => toHomeGames(lobbyGames), [lobbyGames]);
   const games = allGames;
 
-  /* Same splash screen as /home1 (loading image + gold progress bar, ~3s) before the page shows.
+  /* Splash screen (shared/SplashScreen: loading image + gold progress bar, ~3s) before the page shows.
    * Stable callback: SplashScreen restarts its timers whenever onFinish changes identity, so an
    * unrelated re-render (e.g. auth finishing loading) must not hand it a new function. */
   const [showSplash, setShowSplash] = useState(true);
@@ -429,7 +429,7 @@ export function Home2Page() {
     // (same rule as game pages + their loading screen; see index.css). The page is exactly one
     // screen tall: header pinned to the top edge, footer to the bottom edge, the cards in between.
     <>
-    {/* Same golden click pulse as /home1 (shared/ClickGlow). Deliberately OUTSIDE the rotated
+    {/* Golden click pulse (shared/ClickGlow). Deliberately OUTSIDE the rotated
         .force-landscape-page wrapper: it positions glows at the click's viewport coordinates,
         which would land in the wrong spot inside the CSS-rotated box on phones. */}
     <ClickGlow />

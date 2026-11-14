@@ -9,7 +9,7 @@ export default {
           "green-light": "#136b3f",
           gold: "#e8c15a",
         },
-        // /home1 /home2 /home3 (ported from a separate GameFun project) — kept under its own
+        // The home page (/ and /home2, ported from a separate GameFun project) — kept under its own
         // "brand" namespace so it can't collide with any of this app's existing color usage.
         brand: {
           green: "#8cc800",
@@ -20,14 +20,14 @@ export default {
         },
       },
       fontFamily: {
-        // Same reasoning as the `brand` colors above — scoped to /home1-3, not applied globally.
+        // Same reasoning as the `brand` colors above — scoped to the home page, not applied globally.
         ui: ['"Sora"', "ui-sans-serif", "system-ui", "sans-serif"],
         title: ['"Space Grotesk"', "ui-sans-serif", "system-ui", "sans-serif"],
         stats: ['"Rajdhani"', "ui-sans-serif", "system-ui", "sans-serif"],
         jackpot: ['"Orbitron"', "ui-sans-serif", "system-ui", "sans-serif"],
       },
       // The source GameFun project runs Tailwind v4, whose default spacing/max-width scales are
-      // denser than v3's — these fill in the specific extra steps its /home1-3 markup uses (v3's
+      // denser than v3's — these fill in the specific extra steps its home page markup uses (v3's
       // default scale skips straight from 14/16/20/24/28... with no 15/17/18/21/22/105) so those
       // classes resolve to the same pixel values here instead of silently doing nothing.
       spacing: {
@@ -107,6 +107,10 @@ export default {
     // a rotated page opt into the layout it would get on a phone actually turned sideways.
     function ({ addVariant }) {
       addVariant("forced-landscape", "@media screen and (orientation: portrait) and (hover: none) and (pointer: coarse)");
+      // `np-tall:` — the /home2 Nile Play lobby's narrow portrait layout: its stage gets the
+      // `np-tall` class (pages/homepages/NilePlay/useStageLayout.ts) and these styles apply to it
+      // and everything inside it.
+      addVariant("np-tall", ["&.np-tall", ".np-tall &"]);
     },
   ],
 };
