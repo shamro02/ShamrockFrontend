@@ -11,7 +11,8 @@ interface AuthContextValue {
    * instead of hanging on a bare loading state forever. */
   authError: string | null;
   retryAuthCheck: () => void;
-  login: (identifier: string, password: string) => Promise<void>;
+  /** Logs in and resolves with the account (so the caller can send a Vendor to its dashboard). */
+  login: (identifier: string, password: string) => Promise<AuthUser>;
   // (no register: nobody signs up — accounts are created from the dashboard)
   logout: () => void;
   setBalance: (balance: number) => void;
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { token, user: loggedInUser } = await loginRequest(identifier, password);
     setToken(token);
     setUser(loggedInUser);
+    return loggedInUser;
   }, []);
 
   const logout = useCallback(() => {

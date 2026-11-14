@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../platform";
 import { useAuth } from "../context/AuthContext";
+import { firstSegment, looksLikeVendorSlug } from "../admin/vendorPath";
 
 /**
  * Full screen on phones / tablets, the way each platform allows it:
@@ -74,8 +75,8 @@ export function FullscreenHelper() {
   const { pathname } = useLocation();
   // a dashboard page (the admin's or a Vendor's)
   const { user } = useAuth();
-  // (a Vendor is only ever in its dashboard, at /<name>-<id end>)
-  const inAdmin = pathname.startsWith("/admin") || user?.role === "vendor";
+  // (a Vendor's dashboard is at /<name>-<id end>; in the lobby it's treated like anyone else)
+  const inAdmin = pathname.startsWith("/admin") || (user?.role === "vendor" && looksLikeVendorSlug(firstSegment(pathname)));
   const inGame = pathname.startsWith("/games/");
   // pages that CSS-rotate into landscape on a phone held upright (see index.css)
   const rotatedPage = pathname === "/" || pathname === "/home2" || inGame;

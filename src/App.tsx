@@ -127,19 +127,21 @@ function AppShell() {
   const location = useLocation();
   const { user } = useAuth();
   const isVendor = user?.role === "vendor";
-  // a dashboard page — the admin's (/admin) or a Vendor's (/<name>-<id end>; a Vendor is only
-  // ever in its dashboard)
-  const inAdmin = location.pathname.startsWith("/admin") || isVendor;
-  // A Vendor works in its own dashboard, at /<name>-<last 4 of its id> (e.g. /jhon-6dd9):
-  // logging in, or opening the home page / a game, sends it there (instead of the lobby). An old
-  // /vendor/... address keeps its page. (Another vendor-looking address is fixed by RequireVendor.)
+  const segment = firstSegment(location.pathname);
+  // the lobby pages a Vendor may also open (its sidebar's "Back to lobby"): home page and games
+  const lobbyPage = location.pathname === "/" || location.pathname === "/home2" || segment === "games";
+  // a dashboard page — the admin's (/admin) or a Vendor's (/<name>-<id end>)
+  const inAdmin = location.pathname.startsWith("/admin") || (isVendor && looksLikeVendorSlug(segment));
+  // A Vendor works in its own dashboard, at /<name>-<last 4 of its id> (e.g. /jhon-6dd9): logging
+  // in sends it there (LoginModalContext); it can visit the lobby from the sidebar. An old
+  // /vendor/... address keeps its page; any other page goes to the dashboard. (Another
+  // vendor-looking address is fixed by RequireVendor.)
   if (isVendor && location.pathname !== "/login") {
-    const segment = firstSegment(location.pathname);
     if (segment === "vendor") {
       const rest = location.pathname.split("/").slice(2).join("/");
       return <Navigate to={`${vendorBase(user)}${rest ? `/${rest}` : ""}`} replace />;
     }
-    if (!looksLikeVendorSlug(segment)) return <Navigate to={vendorBase(user)} replace />;
+    if (!lobbyPage && !looksLikeVendorSlug(segment)) return <Navigate to={vendorBase(user)} replace />;
   }
   // There is no login page — login is a popup (LoginModalContext). Old /login links and bookmarks
   // open it over the home page.

@@ -344,7 +344,7 @@ function CountingBalance({ value, gain }: { value: number; gain: { amount: numbe
 }
 
 export function Home2Page() {
-  const { user, requireAuth, goToDashboard } = useHomeAuthActions();
+  const { user, requireAuth, goToDashboard, hasDashboard } = useHomeAuthActions();
   /** balance stays masked (*****) until a signed-in player taps it; signed out, a tap goes to login */
   const [showBalance, setShowBalance] = useState(false);
   useEffect(() => {
@@ -454,11 +454,13 @@ export function Home2Page() {
             <div className="flex items-center gap-2 xl:gap-5">
               <button
                 type="button"
-                onClick={requireAuth(() => setProfileOpen(true))}
-                aria-label={user ? "Open profile" : "Log in"}
+                // Super Admin / Vendor → straight to their dashboard; player → the profile popup
+                // (also the Super Admin in the Android app, which has no dashboard)
+                onClick={requireAuth(() => (hasDashboard ? goToDashboard() : setProfileOpen(true)))}
+                aria-label={user ? (hasDashboard ? "Open dashboard" : "Open profile") : "Log in"}
                 className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-sky-400/80 bg-gradient-to-b from-[#16244f] to-[#0a1230] font-title text-sm font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.55)] lg:h-11 lg:w-11 lg:text-base xl:h-14 xl:w-14 xl:rounded-xl xl:text-xl"
               >
-                {/* signed out: slot machine icon → login; signed in: picture or first letter → profile popup */}
+                {/* signed out: slot machine icon → login; signed in: picture or first letter → dashboard (staff) / profile popup (players) */}
                 {user ? (
                   // first letter of the player's Full Name (the username when no name was added)
                   <UserAvatar name={user.fullName?.trim() || user.username} src={user.avatarUrl} />
@@ -602,15 +604,6 @@ export function Home2Page() {
               setProfileOpen(false);
               logout();
             }}
-            // the admin dashboard (website only — it isn't part of the Android app)
-            onDashboard={
-              user.role === "admin" && !IS_NATIVE
-                ? () => {
-                    setProfileOpen(false);
-                    goToDashboard();
-                  }
-                : undefined
-            }
           />
         )}
       </div>

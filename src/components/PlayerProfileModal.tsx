@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LayoutDashboard, LogOut, X } from "lucide-react";
+import { LogOut, X } from "lucide-react";
 import { AuthUser } from "../api/authApi";
 
 /**
@@ -9,8 +9,9 @@ import { AuthUser } from "../api/authApi";
  * tap outside to close.
  *
  * Shows the profile picture (or the name's first letter), username, full name, email, phone,
- * balance and the date the account was made — "Not added yet" for anything missing. Buttons:
- * Log out, plus Dashboard for the admin (website only, like the old avatar shortcut).
+ * balance and the date the account was made — "Not added yet" for anything missing, and a Log out
+ * button. Players get this popup; the Super Admin and Vendors go straight to their dashboard
+ * instead (except the Super Admin in the Android app, which has no dashboard).
  *
  * Sizing: like the login popup, everything scales with the popup's own width (`cqw`), which follows
  * the screen and is capped by its height, so the proportions hold on a small phone in landscape,
@@ -24,8 +25,6 @@ interface Props {
   user: AuthUser;
   onClose: () => void;
   onLogout: () => void;
-  /** set for the admin: opens the admin dashboard */
-  onDashboard?: () => void;
 }
 
 function Avatar({ user }: { user: AuthUser }) {
@@ -65,7 +64,7 @@ function Row({ label, children, empty }: { label: string; children: ReactNode; e
 
 const NOT_ADDED = "Not added yet";
 
-export function PlayerProfileModal({ user, onClose, onLogout, onDashboard }: Props) {
+export function PlayerProfileModal({ user, onClose, onLogout }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const pressStartedOutside = useRef(false);
 
@@ -160,17 +159,6 @@ export function PlayerProfileModal({ user, onClose, onLogout, onDashboard }: Pro
 
             {/* ---- buttons ---- */}
             <div className="flex flex-wrap justify-center gap-[2.4cqw] pb-[0.6cqw] pt-[2.2cqw]">
-              {onDashboard && (
-                <button
-                  type="button"
-                  onClick={onDashboard}
-                  className={`${SERIF} relative flex h-[max(36px,6.6cqw)] min-w-[max(130px,24cqw)] items-center justify-center gap-[1cqw] overflow-hidden rounded-full border-[max(1.5px,0.3cqw)] border-sky-200/70 bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#075985] px-[3cqw] text-[max(13px,2.7cqw)] leading-none text-white shadow-[0_0.5cqw_0_#0c4a6e,0_0.8cqw_1.6cqw_rgba(0,0,0,0.5)] transition [text-shadow:0_0.25cqw_0_#0c4a6e] hover:brightness-110 active:translate-y-[0.3cqw] active:shadow-[0_0.2cqw_0_#0c4a6e]`}
-                >
-                  <span className="pointer-events-none absolute inset-x-[6%] top-[6%] h-[42%] rounded-full bg-gradient-to-b from-white/50 to-white/5" />
-                  <LayoutDashboard className="relative h-[max(15px,2.8cqw)] w-[max(15px,2.8cqw)]" />
-                  <span className="relative">Dashboard</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={onLogout}

@@ -2,6 +2,8 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { LoginModal } from "../components/LoginModal";
+import type { AuthUser } from "../api/authApi";
+import { vendorBase } from "../admin/vendorPath";
 
 /**
  * The login popup — the site has no separate login page. Anything that needs a signed-in player
@@ -25,10 +27,15 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
   const openLogin = useCallback((next?: string) => setState({ open: true, next }), []);
   const closeLogin = useCallback(() => setState({ open: false }), []);
 
-  const onLoggedIn = useCallback(() => {
-    if (state.next) navigate(state.next, { replace: true });
-    setState({ open: false });
-  }, [state.next, navigate]);
+  const onLoggedIn = useCallback(
+    (loggedIn: AuthUser) => {
+      // a Vendor starts in its own dashboard (it can still open the lobby from there afterwards)
+      if (loggedIn.role === "vendor") navigate(vendorBase(loggedIn), { replace: true });
+      else if (state.next) navigate(state.next, { replace: true });
+      setState({ open: false });
+    },
+    [state.next, navigate]
+  );
 
   // already signed in = nothing to show (e.g. a session restored in the background)
   const isOpen = state.open && !user;

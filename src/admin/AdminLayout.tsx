@@ -452,19 +452,18 @@ export function AdminLayout() {
             </nav>
 
             <div className={`flex flex-shrink-0 flex-col gap-0.5 border-t py-3 ${theme.accordionLine} ${collapsed ? "items-center px-1" : "px-3"}`}>
-              {!isVendor && (
-                <Link
-                  to="/"
-                  title={collapsed ? "Back to lobby" : undefined}
-                  aria-label={collapsed ? "Back to lobby" : undefined}
-                  className={`flex items-center gap-2 rounded-lg text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${
-                    collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
-                  }`}
-                >
-                  <ArrowLeft size={collapsed ? 18 : 16} className="flex-shrink-0" />
-                  {!collapsed && "Back to lobby"}
-                </Link>
-              )}
+              {/* the Super Admin and Vendors both get it (the lobby's avatar brings them back here) */}
+              <Link
+                to="/"
+                title={collapsed ? "Back to lobby" : undefined}
+                aria-label={collapsed ? "Back to lobby" : undefined}
+                className={`flex items-center gap-2 rounded-lg text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${
+                  collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
+                }`}
+              >
+                <ArrowLeft size={collapsed ? 18 : 16} className="flex-shrink-0" />
+                {!collapsed && "Back to lobby"}
+              </Link>
               {!collapsed && (
                 <div className="truncate px-3 py-1 text-xs text-slate-500">
                   {user?.username}
