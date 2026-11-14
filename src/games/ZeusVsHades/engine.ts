@@ -20,7 +20,7 @@
  * - Special bets: SUPER SPIN 1 (100 coins) guarantees one expanding wild with a random
  *   multiplier per spin; SUPER SPIN 2 (3000 coins) guarantees one with a 250x multiplier. The
  *   wild still only expands if that makes a win. No scatters while a special bet is active.
- * - Max win 15,000x total bet per round; free spins end immediately once it's reached.
+ * - Max win 3,000x total bet per round; free spins end immediately once it's reached.
  */
 
 export const REELS = 5;
@@ -30,7 +30,7 @@ export const COINS_PER_BET = 10;
 export const RULES = {
   freeSpinsAwarded: 10,
   /** Max win per round in x total bet. */
-  maxWinX: 15000,
+  maxWinX: 3000,
 };
 
 /**
@@ -170,18 +170,27 @@ export const MULTIPLIER_WEIGHTS: Record<Profile, number[]> = {
 };
 
 /**
+ * Losing share, like the other games' forced losses: the share (0-1) of normal base spins whose
+ * whole win is under 1x the bet (and that start nothing) which are re-landed as a losing board.
+ * Small wins are most of the hit rate but very little of the RTP, so this lifts the losing spins
+ * to the casino's usual level while the base dial keeps the RTP on target. Set per profile;
+ * saved with the admin's tuning (rtpSolver.ts).
+ */
+export const SMALL_WIN_LOSS: Record<"olympus" | "hades", number> = { olympus: 0.3, hades: 0.3 };
+
+/**
  * Probability that a spin uses the hot reel set instead of its cold partner, per mode. These
  * are the RTP dials the simulator solves for.
  */
 export const TUNING = {
-  base: { olympus: 0.6353, hades: 0.5447 },
+  base: { olympus: 0.8873, hades: 0.7215 },
   /** Free spins, per how the round was entered (natural trigger uses "standard"). */
   freeSpins: {
-    olympus: { standard: 0.4087, super: 0.4303 },
-    hades: { standard: 0.5338, super: 0.3797 },
+    olympus: { standard: 0.1197, super: 0.0024 },
+    hades: { standard: 0.1424, super: 0.0152 },
   } as Record<Profile, Record<BuyOption, number>>,
-  super1: { olympus: 0.787, hades: 0.6103 },
-  super2: { olympus: 0.4183, hades: 0.4183 },
+  super1: { olympus: 0.6865, hades: 0.5287 },
+  super2: { olympus: 0.3943, hades: 0.3943 },
 };
 
 // ---------------------------------------------------------------------------------------
@@ -549,6 +558,24 @@ export function playRound(profile: Profile, special: SpecialBet = "none", rng: R
       forcedWild: { multiplier: special === "super2" ? SUPER2_MULTIPLIER : null },
       rng,
     });
+  }
+
+  // Losing share (SMALL_WIN_LOSS): a small win that starts nothing becomes a losing board.
+  if (
+    special === "none" &&
+    base.coins > 0 &&
+    base.coins < COINS_PER_BET &&
+    base.scatterCells.length < 3 &&
+    rng() < SMALL_WIN_LOSS[profile]
+  ) {
+    const coldSet: ReelSetName = profile === "olympus" ? "olympusCold" : "hadesCold";
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const next = playSpin({ profile, setName: coldSet, sticky: [], alwaysExpand: false, rng });
+      if (next.coins === 0 && next.scatterCells.length < 3) {
+        base = next;
+        break;
+      }
+    }
   }
 
   let coins = Math.min(base.coins, maxWinCoins());
