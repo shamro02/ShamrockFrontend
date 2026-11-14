@@ -15,6 +15,10 @@ export interface AuthUser {
   permissions?: string[];
   /** profile picture URL, when the account has one */
   avatarUrl?: string | null;
+  /** phone number, when one was added */
+  phone?: string | null;
+  /** when the account was created (ISO date) */
+  createdAt?: string | null;
 }
 
 interface AuthResponse {

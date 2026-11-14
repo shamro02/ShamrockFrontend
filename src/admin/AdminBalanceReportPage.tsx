@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDownCircle, ArrowUpCircle, Download, Scale } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { useDashboard } from "./dashboardContext";
+import { useLiveRefresh } from "./liveEvents";
 import { StatTile } from "./StatTile";
 import { adminApi, BalanceReportFilters, BalanceReportResponse, BalanceReportType } from "./adminApi";
 import { formatBalance, formatCount, formatFullDateTime } from "./format";
@@ -68,10 +69,14 @@ export function AdminBalanceReportPage() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // live: a balance change (money added / removed, daily bonus…) reloads the report
+  const [liveTick, setLiveTick] = useState(0);
+  useLiveRefresh(() => setLiveTick((n) => n + 1), { types: ["balance"] });
 
   useEffect(() => {
     let current = true;
-    setLoading(true);
+    // (a live reload keeps the table on screen instead of flashing "loading")
+    if (liveTick === 0) setLoading(true);
     adminApi
       .getBalanceReport(applied, page)
       .then((response) => {
@@ -89,7 +94,7 @@ export function AdminBalanceReportPage() {
     return () => {
       current = false;
     };
-  }, [applied, page]);
+  }, [applied, page, liveTick]);
 
   const applyFilters = (e: React.FormEvent) => {
     e.preventDefault();

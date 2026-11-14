@@ -7,6 +7,7 @@ import { adminApi, AdminUser, BalanceAdjustmentEntry, SpinEntry, ForcedOutcomeEn
 import { formatBalance, formatFullDateTime, formatRelativeTime } from "./format";
 import { ArrowLeft, Coins, Wifi, WifiOff } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
+import { useLiveRefresh } from "./liveEvents";
 
 const swalStyle = {
   background: "#ffffff",
@@ -82,6 +83,8 @@ export function AdminPlayerDetailPage() {
   };
 
   useEffect(load, [id]);
+  // live: this player's balance, spins and balance history refresh as they play
+  useLiveRefresh(load, { filter: (e) => e.data.userId === id, delayMs: 600 });
 
   if (!user)
     return (

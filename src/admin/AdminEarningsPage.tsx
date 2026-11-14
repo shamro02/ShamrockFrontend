@@ -5,6 +5,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, EarningsResponse, EarningsRange } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
+import { useLiveRefresh } from "./liveEvents";
 import { slotGames } from "../games/registry";
 
 const RANGES: { value: EarningsRange; label: string }[] = [
@@ -22,6 +23,13 @@ export function AdminEarningsPage() {
   useEffect(() => {
     adminApi.getEarnings(range, gameId || undefined).then(setData);
   }, [range, gameId]);
+  // live: the figures refresh as players spin
+  useLiveRefresh(
+    () => {
+      adminApi.getEarnings(range, gameId || undefined).then(setData).catch(() => {});
+    },
+    { types: ["spin"], delayMs: 1500 }
+  );
 
   const chartData =
     data?.series.map((point) => ({

@@ -6,6 +6,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, AdminUser, Vendor } from "./adminApi";
 import { formatBalance } from "./format";
 import { useDashboard } from "./dashboardContext";
+import { patchPlayers, useLiveEvent } from "./liveEvents";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -109,6 +110,8 @@ export function AdminUsersPage() {
   };
 
   useEffect(load, [status, vendorFilter]);
+  // live: each player's balance and online dot update in place as they play (no reload)
+  useLiveEvent((e) => setUsers((list) => patchPlayers(list, e)));
 
   const submitCreate = async () => {
     if (!isVendor && !form.vendorId) {

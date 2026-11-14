@@ -6,6 +6,7 @@ import { StatTile } from "./StatTile";
 import { adminApi, AdminStats } from "./adminApi";
 import { formatBalance, formatCount, formatRelativeTime } from "./format";
 import { useLiveSpinFeed } from "./useLiveSpinFeed";
+import { useLiveRefresh } from "./liveEvents";
 import { useDashboard } from "./dashboardContext";
 
 /** The latest spins, live (needs the live feed — a Vendor sees only its own players'). */
@@ -44,6 +45,10 @@ export function AdminOverviewPage() {
   useEffect(() => {
     adminApi.stats().then(setStats);
   }, []);
+  // live: totals refresh as players spin, get money added / removed, or come online / go offline
+  useLiveRefresh(() => {
+    adminApi.stats().then(setStats).catch(() => {});
+  });
 
   return (
     <div>

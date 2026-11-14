@@ -110,7 +110,8 @@ export default {
       // `np-tall:` — the /home2 Nile Play lobby's narrow portrait layout: its stage gets the
       // `np-tall` class (pages/homepages/NilePlay/useStageLayout.ts) and these styles apply to it
       // and everything inside it.
-      addVariant("np-tall", ["&.np-tall", ".np-tall &"]);
+      // (commented out with the Nile Play lobby)
+      // addVariant("np-tall", ["&.np-tall", ".np-tall &"]);
     },
   ],
 };

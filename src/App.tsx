@@ -114,10 +114,10 @@ const AdminLiveFeedPage = lazy(() =>
 // The home page ("/"). Ported from a separate project (GameFun) — it brings its own full-bleed
 // header/chrome, so it's excluded from the global Navbar below, same as /games/*.
 const Home2Page = lazy(() => import("./pages/homepages/Home2/Home2Page").then((m) => ({ default: m.Home2Page })));
-// "/home2" — the Nile Play lobby (its own full-screen design and its own daily bonus popup design).
-const NilePlayHome = lazy(() =>
-  import("./pages/homepages/NilePlay/NilePlayHome").then((m) => ({ default: m.NilePlayHome }))
-);
+// "/home2" — the Nile Play lobby is COMMENTED OUT (pages/homepages/NilePlay); /home2 shows Home2Page.
+// const NilePlayHome = lazy(() =>
+//   import("./pages/homepages/NilePlay/NilePlayHome").then((m) => ({ default: m.NilePlayHome }))
+// );
 
 function AdminFallback() {
   return <div className="p-8 text-center text-slate-500">Loading admin panel...</div>;
@@ -472,7 +472,8 @@ function AppShell() {
             path="/home2"
             element={
               <Suspense fallback={null}>
-                <NilePlayHome />
+                {/* <NilePlayHome /> — Nile Play lobby, commented out */}
+                <Home2Page />
               </Suspense>
             }
           />

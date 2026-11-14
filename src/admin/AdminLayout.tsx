@@ -30,6 +30,7 @@ import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { useAuth } from "../context/AuthContext";
 import { DashboardContext, type Dashboard } from "./dashboardContext";
 import { vendorBase } from "./vendorPath";
+import { LiveEventsProvider } from "./liveEvents";
 
 /**
  * The dashboard shell — one layout for two dashboards:
@@ -337,6 +338,8 @@ export function AdminLayout() {
 
   return (
     <DashboardContext.Provider value={dashboard}>
+      {/* one live connection for every dashboard page (liveEvents.tsx) */}
+      <LiveEventsProvider>
       <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-100">
         <div className={`flex flex-shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-sm font-medium sm:px-6 ${theme.crumbBar}`}>
           <span>
@@ -505,6 +508,7 @@ export function AdminLayout() {
           </main>
         </div>
       </div>
+      </LiveEventsProvider>
     </DashboardContext.Provider>
   );
 }

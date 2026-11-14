@@ -5,6 +5,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, AdminUser, VendorReport, VendorReportTotals } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
+import { patchPlayers, useLiveEvent, useLiveRefresh } from "./liveEvents";
 
 /**
  * Vendor → Vendor Report (Super Admin): every Vendor and the players under it — players, balance in
@@ -42,6 +43,8 @@ function VendorPlayers({ vendorId }: { vendorId: string }) {
       .then(setPlayers)
       .catch(() => setPlayers([]));
   }, [vendorId]);
+  // live: balances and online dots update in place
+  useLiveEvent((e) => setPlayers((list) => (list ? patchPlayers(list, e) : list)));
 
   if (!players) return <p className="px-2 py-2 text-xs text-slate-500">Loading players…</p>;
   if (players.length === 0) return <p className="px-2 py-2 text-xs text-slate-500">No players under this vendor yet.</p>;
@@ -87,6 +90,13 @@ export function AdminVendorReportPage() {
       .then(setReport)
       .catch(() => setError("Couldn't load the report."));
   }, []);
+  // live: every total refreshes as players spin, get money, or come online / go offline
+  useLiveRefresh(
+    () => {
+      adminApi.vendorReport().then(setReport).catch(() => {});
+    },
+    { delayMs: 1200 }
+  );
 
   const head = ["Vendor", "Players (active / total)", "Online", "Balance", "Money added", "Money removed", "Wagered", "Won", "Profit", "Profit today"];
 

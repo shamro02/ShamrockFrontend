@@ -18,6 +18,7 @@ import { SlotFrame } from "../../../components/SlotFrame";
 import { useAuth } from "../../../context/AuthContext";
 import { useLoginModal } from "../../../context/LoginModalContext";
 import { DailyBonusModal } from "../../../components/dailyBonus/DailyBonusModal";
+import { PlayerProfileModal } from "../../../components/PlayerProfileModal";
 import { BonusClockIcon } from "../../../components/dailyBonus/BonusClockIcon";
 import { formatBonusCountdown, useDailyBonusTimer } from "../../../components/dailyBonus/useDailyBonusTimer";
 
@@ -281,8 +282,8 @@ function SlotMachineIcon({ className = "" }: { className?: string }) {
   );
 }
 
-/** Signed-in avatar: the profile picture if there is one (and it loads), else the name's first
- * letter in capitals. */
+/** Signed-in avatar: the profile picture if there is one (and it loads), else the first letter of
+ * the player's Full Name (or username) in capitals. */
 function UserAvatar({ name, src }: { name: string; src?: string | null }) {
   const [broken, setBroken] = useState(false);
   if (src && !broken) {
@@ -349,7 +350,13 @@ export function Home2Page() {
   useEffect(() => {
     if (!user) setShowBalance(false);
   }, [user]);
-  const { setBalance } = useAuth();
+  const { setBalance, logout } = useAuth();
+  // the profile popup (tap your picture in the header)
+  const [profileOpen, setProfileOpen] = useState(false);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  useEffect(() => {
+    if (!user) setProfileOpen(false);
+  }, [user]);
   const [bonusOpen, setBonusOpen] = useState(false);
   const [bonusGain, setBonusGain] = useState<{ amount: number; key: number } | null>(null);
   // The daily bonus clock: while it's locked the button shows the countdown and doesn't open.
@@ -447,13 +454,14 @@ export function Home2Page() {
             <div className="flex items-center gap-2 xl:gap-5">
               <button
                 type="button"
-                onClick={requireAuth(goToDashboard)}
-                aria-label={user ? "Open dashboard" : "Log in"}
+                onClick={requireAuth(() => setProfileOpen(true))}
+                aria-label={user ? "Open profile" : "Log in"}
                 className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-sky-400/80 bg-gradient-to-b from-[#16244f] to-[#0a1230] font-title text-sm font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.55)] lg:h-11 lg:w-11 lg:text-base xl:h-14 xl:w-14 xl:rounded-xl xl:text-xl"
               >
-                {/* signed out: slot machine icon → login; signed in: picture or first letter → dashboard */}
+                {/* signed out: slot machine icon → login; signed in: picture or first letter → profile popup */}
                 {user ? (
-                  <UserAvatar name={user.username} src={user.avatarUrl} />
+                  // first letter of the player's Full Name (the username when no name was added)
+                  <UserAvatar name={user.fullName?.trim() || user.username} src={user.avatarUrl} />
                 ) : (
                   <SlotMachineIcon className="h-5 w-5 lg:h-7 lg:w-7 xl:h-9 xl:w-9" />
                 )}
@@ -586,6 +594,25 @@ export function Home2Page() {
         </div>
 
         {bonusOpen && user && <DailyBonusModal onClose={closeDailyBonus} onClaimed={onBonusClaimed} />}
+        {profileOpen && user && (
+          <PlayerProfileModal
+            user={user}
+            onClose={closeProfile}
+            onLogout={() => {
+              setProfileOpen(false);
+              logout();
+            }}
+            // the admin dashboard (website only — it isn't part of the Android app)
+            onDashboard={
+              user.role === "admin" && !IS_NATIVE
+                ? () => {
+                    setProfileOpen(false);
+                    goToDashboard();
+                  }
+                : undefined
+            }
+          />
+        )}
       </div>
     </div>
     </>
