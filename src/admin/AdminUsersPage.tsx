@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
-import { UserPlus, Copy, Check } from "lucide-react";
+import { UserPlus, Copy, Check, ChevronDown, Store } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
-import { adminApi, AdminUser } from "./adminApi";
+import { adminApi, AdminUser, Vendor } from "./adminApi";
 import { formatBalance } from "./format";
+import { useDashboard } from "./dashboardContext";
+import { patchPlayers, useLiveEvent } from "./liveEvents";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -77,21 +79,45 @@ export function AdminUsersPage() {
   const [status, setStatus] = useState<StatusFilter>("active");
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const { base, isVendor, can } = useDashboard();
+  // a Vendor: passwords only with "View passwords"; the starting balance only with "Add money"
+  const showPasswords = can("players.view_password");
+  const defaultBalance = can("balance.add") ? "100" : "0";
+  // Managing players (reset password, disable, delete, purge) is their Vendor's job only — the
+  // Super Admin views them (the server refuses it too).
+  const manage = (permission: string) => isVendor && can(permission);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ fullName: "", phone: "", email: "", startingBalance: "100" });
+  const [form, setForm] = useState({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "" });
   const [creating, setCreating] = useState(false);
+  // Super Admin: the Vendors (for the filter, and to choose who a new player belongs to)
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [vendorFilter, setVendorFilter] = useState("");
+
+  useEffect(() => {
+    if (isVendor) return;
+    adminApi
+      .listVendors("active")
+      .then(setVendors)
+      .catch(() => setVendors([]));
+  }, [isVendor]);
 
   const load = () => {
     setLoading(true);
     adminApi
-      .listUsers(status)
+      .listUsers(status, vendorFilter || undefined)
       .then(setUsers)
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [status]);
+  useEffect(load, [status, vendorFilter]);
+  // live: each player's balance and online dot update in place as they play (no reload)
+  useLiveEvent((e) => setUsers((list) => patchPlayers(list, e)));
 
   const submitCreate = async () => {
+    if (!isVendor && !form.vendorId) {
+      await Swal.fire({ title: "Choose a vendor", text: "Every player belongs to a vendor — select one first.", icon: "info", ...swalStyle });
+      return;
+    }
     setCreating(true);
     try {
       const { credentials } = await adminApi.createUser({
@@ -99,9 +125,10 @@ export function AdminUsersPage() {
         phone: form.phone || undefined,
         email: form.email || undefined,
         startingBalance: Number(form.startingBalance) || 0,
+        ...(isVendor ? {} : { vendorId: form.vendorId }),
       });
       setShowCreate(false);
-      setForm({ fullName: "", phone: "", email: "", startingBalance: "100" });
+      setForm({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "" });
       load();
       await fireCredentialsDialog("Player created", credentials.username, credentials.password);
     } catch (err: unknown) {
@@ -166,20 +193,51 @@ export function AdminUsersPage() {
     <div>
       <AdminPageHeader
         title="Players"
-        description="Generate accounts, manage balances, and moderate players."
+        description={
+          isVendor
+            ? "Generate accounts, manage balances, and moderate your players."
+            : "Every player, by vendor. Players are managed by their vendor; you can add one for any vendor."
+        }
         actions={
-          <button
-            onClick={() => setShowCreate((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-purple-500"
-          >
-            <UserPlus size={16} />
-            Generate player
-          </button>
+          can("players.create") && (
+            <button
+              onClick={() => setShowCreate((v) => !v)}
+              className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-purple-500"
+            >
+              <UserPlus size={16} />
+              Generate player
+            </button>
+          )
         }
       />
 
       {showCreate && (
         <div className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-4">
+          {/* Super Admin: every player belongs to a vendor — choose which (required) */}
+          {!isVendor && (
+            <label className="sm:col-span-4">
+              <span className="mb-1 block text-xs font-medium text-slate-600">
+                Vendor <span className="text-rose-500">*</span>
+              </span>
+              <select
+                required
+                value={form.vendorId}
+                onChange={(e) => setForm({ ...form, vendorId: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 sm:w-80"
+              >
+                <option value="">Select the vendor this player belongs to…</option>
+                {vendors
+                  .filter((v) => !v.disabled)
+                  .map((v) => (
+                    <option key={v._id} value={v._id}>
+                      {v.username}
+                      {v.fullName ? ` — ${v.fullName}` : ""}
+                    </option>
+                  ))}
+              </select>
+              {vendors.length === 0 && <span className="mt-1 block text-xs text-amber-600">No vendors yet — add one under Vendor → Add Vendor first.</span>}
+            </label>
+          )}
           <input
             placeholder="Full name (optional)"
             value={form.fullName}
@@ -198,16 +256,21 @@ export function AdminUsersPage() {
             onChange={(e) => setForm({ ...form, email: e.target.value })}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400"
           />
-          <input
-            type="number"
-            placeholder="Starting balance"
-            value={form.startingBalance}
-            onChange={(e) => setForm({ ...form, startingBalance: e.target.value })}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400"
-          />
+          {/* a starting balance is money added — only with "Add money" */}
+          {can("balance.add") ? (
+            <input
+              type="number"
+              placeholder="Starting balance"
+              value={form.startingBalance}
+              onChange={(e) => setForm({ ...form, startingBalance: e.target.value })}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400"
+            />
+          ) : (
+            <span className="self-center text-xs text-slate-500">Starting balance: 0</span>
+          )}
           <button
             onClick={submitCreate}
-            disabled={creating}
+            disabled={creating || (!isVendor && !form.vendorId)}
             className="rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50 sm:col-span-4"
           >
             {creating ? "Creating..." : "Create player"}
@@ -215,28 +278,54 @@ export function AdminUsersPage() {
         </div>
       )}
 
-      <div className="mb-4 flex gap-1 rounded-lg border border-slate-200 bg-white p-1 w-fit">
-        {(["active", "deleted", "all"] as StatusFilter[]).map((s) => (
-          <button
-            key={s}
-            onClick={() => setStatus(s)}
-            className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
-              status === s ? "bg-indigo-500 text-white" : "text-slate-500 hover:text-slate-700"
-            }`}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1 w-fit">
+          {(["active", "deleted", "all"] as StatusFilter[]).map((s) => (
+            <button
+              key={s}
+              onClick={() => setStatus(s)}
+              className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
+                status === s ? "bg-indigo-500 text-white" : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        {/* Super Admin: one vendor's players */}
+        {!isVendor && (
+          <select
+            aria-label="Filter by vendor"
+            value={vendorFilter}
+            onChange={(e) => setVendorFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700"
           >
-            {s}
-          </button>
-        ))}
+            <option value="">All vendors</option>
+            {vendors.map((v) => (
+              <option key={v._id} value={v._id}>
+                {v.username}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
+      {/* Super Admin: every vendor with the players under it (a tree) */}
+      {!isVendor && (
+        <PlayerTree users={users} vendors={vendors} loading={loading} base={base} showPasswords={showPasswords} vendorFilter={vendorFilter} />
+      )}
+
+      {/* a Vendor: its own players */}
+      {isVendor && (
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full text-sm">
           <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
             <tr>
               <th className="px-3 py-2">Username</th>
-              <th className="px-3 py-2">Password</th>
+              {showPasswords && <th className="px-3 py-2">Password</th>}
               <th className="px-3 py-2">Name</th>
               <th className="px-3 py-2">Email</th>
+              {!isVendor && <th className="px-3 py-2">Vendor</th>}
               <th className="px-3 py-2">Balance</th>
               <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2"></th>
@@ -246,23 +335,34 @@ export function AdminUsersPage() {
             {users.map((u) => (
               <tr key={u._id} className="border-t border-slate-200 even:bg-slate-50 hover:bg-sky-50">
                 <td className="px-3 py-2">
-                  <Link to={`/admin/users/${u._id}`} className="text-indigo-600 hover:underline">
+                  <Link to={`${base}/users/${u._id}`} className="text-indigo-600 hover:underline">
                     {u.username}
                   </Link>
                   {u.online && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />}
                 </td>
-                <td className="px-3 py-2">
-                  {u.password ? (
-                    <span className="flex items-center gap-2">
-                      <span className="font-mono text-slate-700">{u.password}</span>
-                      <CopyButton text={u.password} />
-                    </span>
-                  ) : (
-                    <span className="text-slate-400">-</span>
-                  )}
-                </td>
+                {showPasswords && (
+                  <td className="px-3 py-2">
+                    {u.password ? (
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono text-slate-700">{u.password}</span>
+                        <CopyButton text={u.password} />
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">-</span>
+                    )}
+                  </td>
+                )}
                 <td className="px-3 py-2 text-slate-700">{u.fullName ?? "-"}</td>
                 <td className="px-3 py-2 text-slate-500">{u.email ?? "-"}</td>
+                {!isVendor && (
+                  <td className="px-3 py-2">
+                    {u.vendorUsername ? (
+                      <span className="rounded-full bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-700">{u.vendorUsername}</span>
+                    ) : (
+                      <span className="text-slate-400">-</span>
+                    )}
+                  </td>
+                )}
                 <td className="px-3 py-2 text-amber-600">{formatBalance(u.balance)}</td>
                 <td className="px-3 py-2">
                   {u.deletedAt ? (
@@ -277,27 +377,33 @@ export function AdminUsersPage() {
                   <div className="flex justify-end gap-1.5">
                     {!u.deletedAt && (
                       <>
-                        <button
-                          onClick={() => resetPassword(u)}
-                          className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-400"
-                        >
-                          Reset Password
-                        </button>
-                        <button
-                          onClick={() => toggleDisabled(u)}
-                          className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-400"
-                        >
-                          {u.disabled ? "Enable" : "Disable"}
-                        </button>
-                        <button
-                          onClick={() => softDelete(u)}
-                          className="rounded-md bg-rose-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-400"
-                        >
-                          Delete
-                        </button>
+                        {manage("players.reset_password") && (
+                          <button
+                            onClick={() => resetPassword(u)}
+                            className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-400"
+                          >
+                            Reset Password
+                          </button>
+                        )}
+                        {manage("players.disable") && (
+                          <button
+                            onClick={() => toggleDisabled(u)}
+                            className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-400"
+                          >
+                            {u.disabled ? "Enable" : "Disable"}
+                          </button>
+                        )}
+                        {manage("players.delete") && (
+                          <button
+                            onClick={() => softDelete(u)}
+                            className="rounded-md bg-rose-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-400"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </>
                     )}
-                    {u.deletedAt && (
+                    {u.deletedAt && manage("players.delete") && (
                       <button
                         onClick={() => purge(u)}
                         className="rounded-md bg-rose-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-400"
@@ -311,8 +417,189 @@ export function AdminUsersPage() {
             ))}
             {!loading && users.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
+                <td colSpan={6 + (showPasswords ? 1 : 0) + (isVendor ? 0 : 1)} className="px-3 py-6 text-center text-slate-500">
                   No players found.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      )}
+    </div>
+  );
+}
+
+const TREE_HEAD = ["Player", "Password", "Full name", "Email", "Phone", "Balance", "Status", "Online", "Joined"];
+
+/**
+ * The Super Admin's Players view: every vendor as an open / close row with its totals, and under it
+ * the full details of each of its players. Players without an active vendor are grouped last.
+ * View only — players are managed by their vendor.
+ */
+function PlayerTree({
+  users,
+  vendors,
+  loading,
+  base,
+  showPasswords,
+  vendorFilter,
+}: {
+  users: AdminUser[];
+  vendors: Vendor[];
+  loading: boolean;
+  base: string;
+  showPasswords: boolean;
+  vendorFilter: string;
+}) {
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const toggle = (id: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // the players under each vendor ("" = no active vendor)
+  const known = new Set(vendors.map((v) => v._id));
+  const byVendor = new Map<string, AdminUser[]>();
+  for (const u of users) {
+    const key = u.vendorId && known.has(u.vendorId) ? u.vendorId : "";
+    byVendor.set(key, [...(byVendor.get(key) ?? []), u]);
+  }
+  const groups = [
+    ...vendors
+      .filter((v) => !vendorFilter || v._id === vendorFilter)
+      .map((v) => ({ id: v._id, title: v.username, subtitle: v.fullName, disabled: v.disabled, players: byVendor.get(v._id) ?? [] })),
+    ...(byVendor.get("")?.length && !vendorFilter
+      ? [{ id: "", title: "No vendor", subtitle: "players without an active vendor", disabled: false, players: byVendor.get("") ?? [] }]
+      : []),
+  ];
+  const head = TREE_HEAD.filter((h) => h !== "Password" || showPasswords);
+  const allOpen = closed.size === 0;
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-xs text-slate-500">
+          {groups.length} vendor{groups.length === 1 ? "" : "s"} · {users.length} player{users.length === 1 ? "" : "s"} — view only, players are managed by their vendor.
+        </p>
+        <button
+          type="button"
+          onClick={() => setClosed(allOpen ? new Set(groups.map((g) => g.id)) : new Set())}
+          className="text-xs font-medium text-indigo-600 hover:text-indigo-500"
+        >
+          {allOpen ? "Collapse all" : "Expand all"}
+        </button>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <table className="w-full text-sm">
+          <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+            <tr>
+              {head.map((h) => (
+                <th key={h} className="whitespace-nowrap px-3 py-2">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="bg-white">
+            {groups.map((g) => {
+              const open = !closed.has(g.id);
+              const balance = g.players.reduce((sum, p) => sum + p.balance, 0);
+              const online = g.players.filter((p) => p.online).length;
+              return (
+                <Fragment key={g.id || "none"}>
+                  {/* the vendor */}
+                  <tr className={`border-t border-slate-300 ${g.id ? "bg-sky-50" : "bg-amber-50"}`}>
+                    <td colSpan={head.length} className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => toggle(g.id)}
+                        aria-expanded={open}
+                        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left"
+                      >
+                        <ChevronDown size={15} className={`text-slate-500 transition-transform ${open ? "" : "-rotate-90"}`} />
+                        <Store size={15} className={g.id ? "text-sky-700" : "text-amber-700"} />
+                        <span className="font-semibold text-slate-800">{g.title}</span>
+                        {g.subtitle && <span className="text-xs text-slate-500">{g.subtitle}</span>}
+                        {g.disabled && <span className="rounded bg-slate-400 px-1.5 text-[10px] font-medium text-white">disabled</span>}
+                        <span className="ml-auto flex flex-wrap gap-3 text-xs text-slate-600">
+                          <span>
+                            <b>{g.players.length}</b> player{g.players.length === 1 ? "" : "s"}
+                          </span>
+                          <span>
+                            <b>{online}</b> online
+                          </span>
+                          <span>
+                            balance <b className="text-amber-600">{formatBalance(balance)}</b>
+                          </span>
+                        </span>
+                      </button>
+                    </td>
+                  </tr>
+                  {/* its players */}
+                  {open &&
+                    g.players.map((u) => (
+                      <tr key={u._id} className="border-t border-slate-100 hover:bg-slate-50">
+                        <td className="whitespace-nowrap py-2 pl-10 pr-3">
+                          <span className="mr-1.5 text-slate-300">└</span>
+                          <Link to={`${base}/users/${u._id}`} className="text-indigo-600 hover:underline">
+                            {u.username}
+                          </Link>
+                        </td>
+                        {showPasswords && (
+                          <td className="px-3 py-2">
+                            {u.password ? (
+                              <span className="flex items-center gap-2">
+                                <span className="font-mono text-slate-700">{u.password}</span>
+                                <CopyButton text={u.password} />
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="px-3 py-2 text-slate-700">{u.fullName ?? "-"}</td>
+                        <td className="px-3 py-2 text-slate-500">{u.email ?? "-"}</td>
+                        <td className="px-3 py-2 text-slate-500">{u.phone ?? "-"}</td>
+                        <td className="px-3 py-2 text-amber-600">{formatBalance(u.balance)}</td>
+                        <td className="px-3 py-2">
+                          {u.deletedAt ? (
+                            <span className="rounded bg-rose-500 px-2 py-0.5 text-xs font-medium text-white">deleted</span>
+                          ) : u.disabled ? (
+                            <span className="rounded bg-slate-400 px-2 py-0.5 text-xs font-medium text-white">disabled</span>
+                          ) : (
+                            <span className="rounded bg-sky-500 px-2 py-0.5 text-xs font-medium text-white">active</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          {u.online ? (
+                            <span className="flex items-center gap-1 text-xs text-emerald-600">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> online
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">offline</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-slate-500">{new Date(u.createdAt).toLocaleDateString()}</td>
+                      </tr>
+                    ))}
+                  {open && g.players.length === 0 && (
+                    <tr className="border-t border-slate-100">
+                      <td colSpan={head.length} className="py-2 pl-10 pr-3 text-xs text-slate-400">
+                        No players under this vendor{loading ? "" : " for this filter"}.
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+            {!loading && groups.length === 0 && (
+              <tr>
+                <td colSpan={head.length} className="px-3 py-6 text-center text-slate-500">
+                  No vendors yet.
                 </td>
               </tr>
             )}

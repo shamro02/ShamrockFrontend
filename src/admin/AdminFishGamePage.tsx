@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Coins, Crosshair, Percent, TrendingUp } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { useDashboard } from "./dashboardContext";
 import { StatTile } from "./StatTile";
 import { adminApi, FishGameAdminConfig, FishGameSessionRow, FishGameStats, FishStatsRange } from "./adminApi";
 import { formatBalance, formatCount, formatDateTime } from "./format";
@@ -30,6 +31,8 @@ function inputClass(invalid = false): string {
  * not the game's RTP.
  */
 export function AdminFishGamePage() {
+  // links stay inside the current dashboard (/admin or /vendor)
+  const { base } = useDashboard();
   const [config, setConfig] = useState<FishGameAdminConfig | null>(null);
   const [rtpInput, setRtpInput] = useState("");
   const [multiplierInputs, setMultiplierInputs] = useState<Record<string, string>>({});
@@ -281,7 +284,7 @@ export function AdminFishGamePage() {
                 <tr key={s.id}>
                   <td className="px-4 py-2 font-medium text-slate-800">
                     {s.userId ? (
-                      <Link to={`/admin/users/${s.userId}`} className="hover:text-indigo-600 hover:underline">
+                      <Link to={`${base}/users/${s.userId}`} className="hover:text-indigo-600 hover:underline">
                         {s.username}
                       </Link>
                     ) : (

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import type { AuthUser } from "../api/authApi";
 
 /**
  * The login popup (opened through LoginModalContext — the site has no login page).
@@ -22,7 +23,7 @@ const SERIF = "[font-family:Ultra,Georgia,serif]";
 
 interface Props {
   onClose: () => void;
-  onLoggedIn: () => void;
+  onLoggedIn: (user: AuthUser) => void;
 }
 
 export function LoginModal({ onClose, onLoggedIn }: Props) {
@@ -54,8 +55,7 @@ export function LoginModal({ onClose, onLoggedIn }: Props) {
     setError(null);
     setLoading(true);
     try {
-      await login(identifier.trim(), password);
-      onLoggedIn();
+      onLoggedIn(await login(identifier.trim(), password));
     } catch (err: any) {
       setError(err?.response?.data?.error ?? "Something went wrong");
       setLoading(false);

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { IS_NATIVE } from "../../../platform";
 import { useLoginModal } from "../../../context/LoginModalContext";
+import { vendorBase } from "../../../admin/vendorPath";
 
 /**
  * Locked actions on the home pages: signed out → the login popup (LoginModalContext); signed in →
@@ -21,12 +22,18 @@ export function useHomeAuthActions() {
     [user, openLogin]
   );
 
+  /** Super Admin / Vendor on the website: their dashboard has a place to go (the dashboards aren't
+   * part of the Android app). Players: no dashboard. */
+  const hasDashboard = !!user && (user.role === "admin" || user.role === "vendor") && !IS_NATIVE;
+
   const goToDashboard = useCallback(() => {
-    // admin dashboard (website only — the admin panel isn't part of the Android app)
-    if (user?.role === "admin" && !IS_NATIVE) navigate("/admin");
+    if (!user || IS_NATIVE) return;
+    // Super Admin → /admin; Vendor → its own dashboard (/<name>-<last 4 of its id>)
+    if (user.role === "admin") navigate("/admin");
+    else if (user.role === "vendor") navigate(vendorBase(user));
     // user dashboard link — switched off for now (the /panel page itself still exists)
     // else navigate("/panel");
   }, [user, navigate]);
 
-  return { user, requireAuth, goToDashboard };
+  return { user, requireAuth, goToDashboard, hasDashboard };
 }

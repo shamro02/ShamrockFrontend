@@ -1,0 +1,238 @@
+/* NilePlay lobby — COMMENTED OUT (not used). /home2 renders Home2Page again.
+   (inner comment ends are written as *\/ while commented out)
+
+/* /home2 — Nile Play lobby (NilePlayHome). Everything here is prefixed `np-` so it can't affect
+ * any other page. Ported from the Nile Play design project (Tailwind v4 there, v3 here). *\/
+
+.np-root {
+  --np-ink: #170e26;
+  --np-panel: #20122f;
+  --np-gold: #e9c170;
+  --np-gold-hi: #f8dc9a;
+  --np-cream: #f7efdc;
+  --np-all-games: #3e0e59;
+  background: var(--np-ink);
+  color: var(--np-cream);
+}
+
+.np-root button,
+.np-modal button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.np-root button:disabled,
+.np-modal button:disabled {
+  cursor: default;
+}
+.np-root img,
+.np-modal img {
+  -webkit-user-drag: none;
+}
+.np-root :focus-visible,
+.np-modal :focus-visible {
+  outline: 2px solid var(--np-gold-hi);
+  outline-offset: 3px;
+}
+
+.np-serif {
+  font-family: "Crimson Pro", Georgia, serif;
+}
+.np-display {
+  font-family: "Cinzel", "Times New Roman", serif;
+}
+
+/* The layered 3D effects are too long to read well as inline Tailwind classes. *\/
+.np-header-3d {
+  background: linear-gradient(180deg, #452768 0, #2d1948 16%, #20112f 52%, #150a22 100%);
+  border-bottom: 2px solid #edc97f;
+  box-shadow:
+    inset 0 2px 0 #ffffff2e,
+    inset 0 12px 16px -10px #c9a0ff40,
+    inset 0 -8px 12px -6px #000c,
+    0 3px 0 #94682a,
+    0 5px 0 #3f2710,
+    0 16px 22px #000d;
+}
+.np-header-3d::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 44%;
+  background: linear-gradient(to bottom, #ffffff12, #ffffff00);
+}
+.np-header-3d > * {
+  position: relative;
+}
+
+.np-footer-3d {
+  filter: drop-shadow(0 3px 0 #94682a) drop-shadow(0 2px 0 #3f2710) drop-shadow(0 -8px 14px #000b);
+}
+.np-footer-3d::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -46px;
+  right: -46px;
+  clip-path: polygon(
+    30px 0,
+    calc(100% - 30px) 0,
+    100% 27px,
+    100% 85px,
+    calc(100% - 30px) 100%,
+    30px 100%,
+    0 85px,
+    0 27px
+  );
+  background: linear-gradient(180deg, #ffffff24 0, #ffffff0a 18%, #ffffff00 42%, #00000000 62%, #00000059 100%);
+}
+/* thin gold divider between footer buttons *\/
+.np-footer-item + .np-footer-item::before {
+  content: "";
+  position: absolute;
+  top: 8%;
+  bottom: 8%;
+  left: -1px;
+  width: 1px;
+  background: #c9a15a66;
+}
+
+.np-page-shade::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* dark shade over the temple backdrop — lighter than the original Nile Play design
+   * (was e0 / b8 / c2 / eb ≈ 88% / 72% / 76% / 92%) *\/
+  background: linear-gradient(#0f081a99, #0f081a59 32%, #0f081a66 75%, #0f081aa6);
+}
+
+/* Game cards: lift + pulsing gold/purple glow on hover (mouse devices only, so a tap on a phone
+ * doesn't leave a card stuck glowing). Locked "coming soon" cards and cards mid-drag don't glow. *\/
+.np-card {
+  transition: transform 0.22s ease-out;
+}
+.np-card.is-pressed {
+  transform: scale(0.94);
+  transition-duration: 0.14s;
+}
+.np-card-frame {
+  box-shadow: 0 0 8px #ffb84d55, inset 0 0 0 1px #3a2208;
+  transition: box-shadow 0.25s ease-out, border-color 0.25s ease-out;
+}
+.np-card-art {
+  transition: filter 0.25s ease-out, transform 0.4s ease-out;
+}
+@keyframes np-card-glow {
+  0%, 100% {
+    box-shadow: 0 0 18px #ffd36a, 0 0 40px #ffb84dcc, 0 0 75px #9b5cff99, inset 0 0 0 1px #3a2208, inset 0 0 24px #ffd36a77;
+  }
+  50% {
+    box-shadow: 0 0 26px #ffe08a, 0 0 60px #ffb84dee, 0 0 110px #9b5cffbb, inset 0 0 0 1px #3a2208, inset 0 0 34px #ffd36aaa;
+  }
+}
+@media (hover: hover) {
+  .np-card:not(.is-locked):not(.is-dragging):hover {
+    transform: translateY(-10px);
+  }
+  .np-card:not(.is-locked):not(.is-dragging):hover.is-pressed {
+    transform: translateY(-10px) scale(0.94);
+  }
+  .np-card:not(.is-locked):not(.is-dragging):hover .np-card-frame {
+    border-color: #f8dc9a;
+    animation: np-card-glow 1.6s ease-in-out infinite;
+  }
+  .np-card:not(.is-locked):not(.is-dragging):hover .np-card-art {
+    filter: brightness(1.12) saturate(1.1);
+    transform: scale(1.04);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-card:hover .np-card-frame {
+    animation: none !important;
+  }
+}
+
+/* Gold title text (DAILY BONUS) *\/
+.np-gold-text {
+  background: linear-gradient(180deg, #fff6d2 0%, #ffd36a 45%, #e9a23a 70%, #b8731c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Daily bonus animations *\/
+@keyframes db-fade-in { from { opacity: 0; } }
+@keyframes db-fade-out { to { opacity: 0; } }
+@keyframes db-pop-in {
+  0% { opacity: 0; transform: scale(0.82) translateY(24px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes db-pop-out { to { opacity: 0; transform: scale(0.86) translateY(12px); } }
+@keyframes db-spin { to { transform: rotate(360deg); } }
+@keyframes db-bulb {
+  0% { opacity: 1; }
+  50% { opacity: 0.3; box-shadow: none; }
+}
+@keyframes db-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes db-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1) rotate(45deg); }
+}
+@keyframes db-frame-in { from { opacity: 0; transform: scale(1.18); } }
+@keyframes db-lid-off {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  35% { transform: translate(-6px, -34px) rotate(-12deg); opacity: 1; }
+  100% { transform: translate(-40px, -120px) rotate(-38deg); opacity: 0; }
+}
+@keyframes db-coin-pop {
+  0% { opacity: 0; transform: translateY(46px) scale(0.2); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes db-coin-spin {
+  0%, 60%, 100% { transform: scaleX(1); }
+  70% { transform: scaleX(0.06); }
+  80% { transform: scaleX(1); }
+}
+@keyframes db-label-in { from { opacity: 0; transform: translateY(10px) scale(0.8); } }
+@keyframes db-collect-in { from { opacity: 0; transform: translateY(26px) scale(0.85); } }
+@keyframes db-shine {
+  0% { transform: translateX(-120px) skewX(-20deg); }
+  60%, 100% { transform: translateX(460px) skewX(-20deg); }
+}
+@keyframes db-gain {
+  0% { opacity: 0; transform: translateY(8px); }
+  12%, 75% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+/* the picked box rattles while the server answers *\/
+@keyframes np-box-wait {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-4deg); }
+  75% { transform: rotate(4deg); }
+}
+
+/* Hover shine across a gift box (v4 animated `translate`; here a transform transition). *\/
+.np-box-shine {
+  transform: translateX(0) skewX(-18deg);
+  opacity: 0;
+}
+.group:hover .np-box-shine {
+  transform: translateX(520%) skewX(-18deg);
+  opacity: 1;
+  transition: transform 0.7s ease-out, opacity 0.7s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-modal *,
+  .np-modal {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+*/
