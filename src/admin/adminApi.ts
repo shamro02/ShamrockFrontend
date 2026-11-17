@@ -171,6 +171,13 @@ export interface StaffProfile {
   permissions: string[];
 }
 
+/** Site-wide page protection (Super Admin → Overview → "Inspect lock"). */
+export interface SiteProtection {
+  /** on: the home page and games block right-click and the developer-tools shortcuts */
+  inspectLock: boolean;
+  updatedAt: string | null;
+}
+
 export interface AdminStats {
   /** Super Admin only: Vendors (not deleted). */
   totalVendors?: number;
@@ -1430,6 +1437,11 @@ export function computeRtpPercent(config: PaytableConfig): number {
 
 export const adminApi = {
   stats: async (): Promise<AdminStats> => (await apiClient.get("/api/admin/stats")).data,
+
+  /** Super Admin: the "Inspect lock" switch for the home page and games (Overview page). */
+  getSiteProtection: async (): Promise<SiteProtection> => (await apiClient.get("/api/admin/site-protection")).data,
+  setInspectLock: async (inspectLock: boolean): Promise<SiteProtection> =>
+    (await apiClient.put("/api/admin/site-protection", { inspectLock })).data,
 
   getProfile: async (): Promise<StaffProfile> => (await apiClient.get("/api/admin/profile")).data.profile,
 

@@ -8,6 +8,7 @@ import { formatBalance, formatCount, formatRelativeTime } from "./format";
 import { useLiveSpinFeed } from "./useLiveSpinFeed";
 import { useLiveRefresh } from "./liveEvents";
 import { useDashboard } from "./dashboardContext";
+import { InspectLockSwitch } from "./InspectLockSwitch";
 
 /** The latest spins, live (needs the live feed — a Vendor sees only its own players'). */
 function RecentActivity() {
@@ -55,6 +56,8 @@ export function AdminOverviewPage() {
       <AdminPageHeader
         title="Overview"
         description={isVendor ? "Your players' activity at a glance." : "Platform-wide activity at a glance."}
+        // Super Admin only: lock "Inspect" on the home page and games
+        actions={isVendor ? undefined : <InspectLockSwitch />}
       />
 
       {stats && (

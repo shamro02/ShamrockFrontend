@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   LuGift,
@@ -13,7 +13,8 @@ import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
 import { GAME_TAGS } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
-import { GAME_THUMBNAILS as THUMBNAILS } from "../../../games/thumbnails";
+import { useFavoriteGames } from "../../../api/favoritesApi";
+import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_IMAGES } from "../../../games/thumbnails";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { useAuth } from "../../../context/AuthContext";
 import { useLoginModal } from "../../../context/LoginModalContext";
@@ -46,7 +47,8 @@ function toHomeGames(lobbyGames: LobbyGameState[]) {
     title: g.name,
     category: g.category,
     tag,
-    image: THUMBNAILS[g.slug] as string | undefined,
+    // the animated SVG card art where a game has one, else its regular thumbnail
+    image: (HOME_CARD_IMAGES[g.slug] ?? THUMBNAILS[g.slug]) as string | undefined,
     icon: g.icon,
     gradient: g.thumbnailGradient,
     comingSoon: g.status === "coming-soon",
@@ -64,20 +66,49 @@ const HEADER_ICONS = [
   { src: HOME_IMAGES.notification, alt: "Announcements", dot: true },
 ];
 
-const FOOTER_ITEMS = [
-  { label: "Favorites", icon: HOME_IMAGES.fav },
-  { label: "All Games", icon: HOME_IMAGES.all, active: true },
-  { label: "Reels", icon: HOME_IMAGES.reels },
+/** Which games the card row shows — picked in the footer. */
+type GameTab = "favorites" | "all" | "reels" | "fish" | "other";
+
+/** Footer items. Those with a `tab` choose which games show (the selected one is highlighted);
+ * Share and Daily Bonus are actions, not tabs. */
+const FOOTER_ITEMS: { label: string; icon: string; tab?: GameTab; gold?: boolean; dailyBonus?: boolean }[] = [
+  { label: "Favorites", icon: HOME_IMAGES.fav, tab: "favorites" },
+  { label: "All Games", icon: HOME_IMAGES.all, tab: "all" },
+  { label: "Reels", icon: HOME_IMAGES.reels, tab: "reels" },
   { label: "Share", icon: HOME_IMAGES.share },
-  { label: "Fish", icon: HOME_IMAGES.fish },
-  { label: "Other", icon: HOME_IMAGES.others },
+  { label: "Fish", icon: HOME_IMAGES.fish, tab: "fish" },
+  { label: "Other", icon: HOME_IMAGES.others, tab: "other" },
   { label: "Daily Bonus", icon: HOME_IMAGES.dailyBonus, gold: true, dailyBonus: true },
 ];
+
+/** The games a footer tab shows: Reels = slot games, Fish = fishing games, Other = the rest (keno…). */
+function gamesForTab(games: HomeGame[], tab: GameTab, favorites: string[]): HomeGame[] {
+  switch (tab) {
+    case "favorites":
+      return games.filter((g) => favorites.includes(g.slug));
+    case "reels":
+      return games.filter((g) => g.category === "slots");
+    case "fish":
+      return games.filter((g) => g.category === "fishing");
+    case "other":
+      return games.filter((g) => g.category !== "slots" && g.category !== "fishing");
+    default:
+      return games;
+  }
+}
 
 /** Card box: fills the row's height (whatever is left between header and footer — so it's never cut
  * off on a short phone screen), width following the slot frame's visible shape (its empty sides
  * trimmed — see SlotFrame; 76:149), capped at the frame's natural size on large screens. */
-const CARD_BOX = "relative aspect-[76/149] h-full max-h-[596px] min-w-0 shrink-0 snap-start";
+const CARD_BOX = [
+  "relative aspect-[76/149] h-full max-h-[596px] min-w-0 shrink-0 snap-start",
+  // Desktop (lg+): exactly 5.5 cards across the row, but never taller than the row (then the height
+  // decides). `cq*` units = the row's inner box (GamesCarousel's scroller is the size container; its
+  // side padding p is outside them): visible width = 100cqw + 2p = p + 5.5 cards + 5 gaps, so
+  // card = (100cqw + p − 5·gap) / 5.5. lg: p 40px, gap 2px; xl: p 64px, gap 4px.
+  "lg:h-auto lg:max-h-none lg:w-[min(calc((100cqw+40px-10px)/5.5),calc(100cqh*76/149))]",
+  "xl:w-[min(calc((100cqw+64px-20px)/5.5),calc(100cqh*76/149))]",
+].join(" ");
 
 /** Each card's decorative jackpot counter starts at its own amount (stable per game). */
 function jackpotStart(slug: string): number {
@@ -92,7 +123,7 @@ function jackpotStart(slug: string): number {
 
 /** A game in the slot-machine frame (components/SlotFrame): jackpot sign + gold arch, the game's
  * picture in the window. No name / PLAY button — the whole card opens the game. */
-function GameCard({ game }: { game: HomeGame }) {
+function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favorite: boolean; onToggleFavorite: () => void }) {
   const { user } = useAuth();
   const { openLogin } = useLoginModal();
   const art = game.image ? (
@@ -130,24 +161,65 @@ function GameCard({ game }: { game: HomeGame }) {
   }
 
   return (
-    <Link
-      to={`/games/${game.slug}`}
-      aria-label={`Play ${game.title}`}
-      draggable={false}
-      // signed out: the login popup right here (then the game opens), instead of leaving the lobby
-      // (a drag never gets here — the carousel's click guard stops it first)
+    // the wrapper carries the hover lift, so the card and its ♥ move together
+    <div className={`${CARD_BOX} group transition-transform duration-200 hover:-translate-y-1`}>
+      <Link
+        to={`/games/${game.slug}`}
+        aria-label={`Play ${game.title}`}
+        draggable={false}
+        // signed out: the login popup right here (then the game opens), instead of leaving the lobby
+        // (a drag never gets here — the carousel's click guard stops it first)
+        onClick={(e) => {
+          if (user) return;
+          e.preventDefault();
+          openLogin(`/games/${game.slug}`);
+        }}
+        className="block h-full w-full"
+      >
+        <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
+          <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">{art}</div>
+          {badge}
+        </SlotFrame>
+      </Link>
+      <FavoriteHeart title={game.title} favorite={favorite} onToggle={onToggleFavorite} />
+    </div>
+  );
+}
+
+/** Favourite ♥ — yellow (#FBC227) when the game is a favourite, empty outline otherwise.
+ * Sits on the picture's top-right corner. The card box is the slot frame's visible area (304×596 of
+ * its 360×640 stage, picture at x 35–325 / y 162+), so % positions land on the same spot at any size. */
+function FavoriteHeart({ title, favorite, onToggle }: { title: string; favorite: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={favorite}
+      aria-label={favorite ? `Remove ${title} from favourites` : `Add ${title} to favourites`}
+      title={favorite ? "Remove from favourites" : "Add to favourites"}
       onClick={(e) => {
-        if (user) return;
         e.preventDefault();
-        openLogin(`/games/${game.slug}`);
+        e.stopPropagation();
+        onToggle();
       }}
-      className={`${CARD_BOX} group block transition-transform duration-200 hover:-translate-y-1`}
+      // no border — just a light, see-through black circle behind the heart
+      className="absolute right-[5.5%] top-[25.2%] z-10 flex aspect-square w-[13%] items-center justify-center rounded-full bg-black/30 transition-transform hover:scale-110 active:scale-90"
     >
-      <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
-        <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">{art}</div>
-        {badge}
-      </SlotFrame>
-    </Link>
+      <FaHeartIcon filled={favorite} />
+    </button>
+  );
+}
+
+function FaHeartIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-[58%] w-[58%] drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" aria-hidden>
+      <path
+        d="M12 20.6s-7.6-4.6-9.4-9.3C1.4 8 3.3 4.6 6.7 4.4c2.1-.1 3.6 1 5.3 3 1.7-2 3.2-3.1 5.3-3 3.4.2 5.3 3.6 4.1 6.9-1.8 4.7-9.4 9.3-9.4 9.3z"
+        fill={filled ? "#FBC227" : "none"}
+        stroke={filled ? "#FBC227" : "#ffffff"}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -158,7 +230,18 @@ function GameCard({ game }: { game: HomeGame }) {
 /** The game cards in a single horizontally scrolling row. Touch: native swipe. Mouse: drag to
  * scroll (a drag never counts as a click on a card) and wheel / touchpad scrolling while the
  * pointer is over the row (see below). No previous / next buttons. */
-function GamesCarousel({ games }: { games: HomeGame[] }) {
+function GamesCarousel({
+  games,
+  favorites,
+  onToggleFavorite,
+  empty,
+}: {
+  games: HomeGame[];
+  favorites: string[];
+  onToggleFavorite: (slug: string) => void;
+  /** shown instead of the row when there are no games to show (e.g. no favourites yet) */
+  empty?: ReactNode;
+}) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ active: false, startX: 0, startScrollLeft: 0, distance: 0 });
 
@@ -253,12 +336,16 @@ function GamesCarousel({ games }: { games: HomeGame[] }) {
         onPointerCancel={endDrag}
         onClickCapture={onClickCapture}
         onDragStart={(e) => e.preventDefault()}
-        className="homepages-scrollbar-hide flex h-full cursor-grab select-none snap-x snap-mandatory flex-nowrap items-center gap-0.5 overflow-x-auto scroll-px-10 px-10 py-1 active:cursor-grabbing xl:gap-1 xl:scroll-px-16 xl:px-16 xl:py-2"
+        // lg+: the size container the cards measure themselves against (5.5 across — see CARD_BOX)
+        className="homepages-scrollbar-hide flex h-full cursor-grab select-none lg:[container-type:size] snap-x snap-mandatory flex-nowrap items-center gap-0.5 overflow-x-auto scroll-px-10 px-10 py-1 active:cursor-grabbing xl:gap-1 xl:scroll-px-16 xl:px-16 xl:py-2"
       >
         {games.map((g) => (
-          <GameCard key={g.slug} game={g} />
+          <GameCard key={g.slug} game={g} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
         ))}
       </div>
+      {games.length === 0 && empty && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center">{empty}</div>
+      )}
     </div>
   );
 }
@@ -345,6 +432,7 @@ function CountingBalance({ value, gain }: { value: number; gain: { amount: numbe
 
 export function Home2Page() {
   const { user, requireAuth, goToDashboard, hasDashboard } = useHomeAuthActions();
+  const { openLogin } = useLoginModal();
   /** balance stays masked (*****) until a signed-in player taps it; signed out, a tap goes to login */
   const [showBalance, setShowBalance] = useState(false);
   useEffect(() => {
@@ -383,7 +471,37 @@ export function Home2Page() {
   );
   const lobbyGames = useVisibleLobbyGames();
   const allGames = useMemo(() => toHomeGames(lobbyGames), [lobbyGames]);
-  const games = allGames;
+  // Favourite games: saved on the player's account (server), not in the browser.
+  const { favorites, toggle: toggleFavorite } = useFavoriteGames(user?.id);
+  // footer tab: which games the row shows (All Games by default)
+  const [tab, setTab] = useState<GameTab>("all");
+  useEffect(() => {
+    if (!user) setTab("all");
+  }, [user]);
+  const games = useMemo(() => gamesForTab(allGames, tab, favorites), [allGames, tab, favorites]);
+  // ♥ on a card: signed out → the login popup
+  const onToggleFavorite = useCallback(
+    (slug: string) => {
+      if (!user) openLogin();
+      else toggleFavorite(slug);
+    },
+    [user, openLogin, toggleFavorite]
+  );
+  const selectTab = (next: GameTab) => {
+    // Favorites belong to an account: signed out → the login popup
+    if (next === "favorites" && !user) return openLogin();
+    setTab(next);
+  };
+  const emptyMessage =
+    tab === "favorites" ? (
+      <div className="rounded-xl border border-[#FBC227]/40 bg-[#070d24]/85 px-5 py-3 font-title text-sm text-slate-200 shadow-lg lg:text-lg xl:px-8 xl:py-5 xl:text-2xl">
+        No favourite games yet — tap the <span className="text-[#FBC227]">♥</span> on a game card to add it here.
+      </div>
+    ) : (
+      <div className="rounded-xl border border-sky-400/30 bg-[#070d24]/85 px-5 py-3 font-title text-sm text-slate-200 lg:text-lg xl:text-2xl">
+        No games here yet.
+      </div>
+    );
 
   /* Splash screen (shared/SplashScreen: loading image + gold progress bar, ~3s) before the page shows.
    * Stable callback: SplashScreen restarts its timers whenever onFinish changes identity, so an
@@ -547,20 +665,25 @@ export function Home2Page() {
 
           {/* ---------------- Cards ---------------- */}
           <main className="flex min-h-0 flex-1 items-center py-0.5 xl:py-2">
-            <GamesCarousel games={games} />
+            {/* key: switching tabs starts the row from its first card */}
+            <GamesCarousel key={tab} games={games} favorites={favorites} onToggleFavorite={onToggleFavorite} empty={emptyMessage} />
           </main>
 
           {/* ---------------- Footer ---------------- */}
-          <footer className="z-20 mx-2 mb-1.5 shrink-0 rounded-xl border border-sky-400/30 bg-gradient-to-b from-[#0d1838]/95 to-[#070d24]/95 shadow-[0_0_20px_rgba(56,189,248,0.2)] lg:mx-5 lg:mb-3 xl:mx-8 xl:mb-4 xl:rounded-2xl">
+          <footer className="z-20 mx-2 mb-1.5 shrink-0 overflow-hidden rounded-xl border border-sky-400/30 bg-gradient-to-b from-[#0d1838]/95 to-[#070d24]/95 shadow-[0_0_20px_rgba(56,189,248,0.2)] lg:mx-5 lg:mb-3 xl:mx-8 xl:mb-4 xl:rounded-2xl">
             <nav className="flex items-stretch divide-x divide-sky-400/15">
-              {FOOTER_ITEMS.map((item) => (
+              {FOOTER_ITEMS.map((item) => {
+                const selected = !!item.tab && item.tab === tab;
+                return (
                 <button
                   key={item.label}
                   type="button"
-                  onClick={item.dailyBonus ? openDailyBonus : requireAuth()}
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 transition-transform hover:scale-105 active:scale-95 lg:gap-1 lg:py-2 xl:gap-2 xl:py-3 ${
+                  aria-pressed={item.tab ? selected : undefined}
+                  onClick={item.dailyBonus ? openDailyBonus : item.tab ? () => selectTab(item.tab!) : requireAuth()}
+                  // the selected tab: a light #FBC227 (gold) background with a gold top line
+                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 transition-[transform,background-color] hover:scale-105 active:scale-95 lg:gap-1 lg:py-2 xl:gap-2 xl:py-3 ${
                     item.gold ? "!border-l-amber-400/60" : ""
-                  }`}
+                  } ${selected ? "bg-[#FBC227]/20 shadow-[inset_0_2px_0_#FBC227]" : ""}`}
                 >
                   {item.dailyBonus && user ? (
                     <BonusClockIcon
@@ -579,8 +702,8 @@ export function Home2Page() {
                     className={`whitespace-nowrap text-[9px] font-semibold lg:text-sm xl:text-lg ${
                       item.dailyBonus && bonusTimer.locked
                         ? "font-stats tabular-nums text-slate-300"
-                        : item.active
-                          ? "text-cyan-300"
+                        : selected
+                          ? "text-[#FBC227]"
                           : item.gold
                             ? "text-amber-300"
                             : "text-slate-200"
@@ -590,7 +713,8 @@ export function Home2Page() {
                     {item.dailyBonus && bonusTimer.locked ? formatBonusCountdown(bonusTimer.remainingMs) : item.label}
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </nav>
           </footer>
         </div>
