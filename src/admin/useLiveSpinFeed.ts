@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { adminApi, SpinEntry } from "./adminApi";
-import { useLiveConnected, useLiveEvent } from "./liveEvents";
+import { useLiveConnected, useLiveEvent, useOfflinePoll } from "./liveEvents";
 
 export interface LiveSpinEvent {
   userId: string;
@@ -88,6 +88,18 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
     const payload = event.data as LiveSpinEvent;
     if (!matchesFilter(payload, filterRef.current)) return;
     setSpins((prev) => [payload, ...prev].slice(0, MAX_ENTRIES));
+  });
+  // no live stream right now → quietly re-load the list every few seconds instead
+  useOfflinePoll(() => {
+    const f = filterRef.current;
+    adminApi
+      .recentSpins({
+        username: f.username || undefined,
+        gameId: f.gameId && f.gameId !== "all" ? f.gameId : undefined,
+        limit: MAX_ENTRIES,
+      })
+      .then((latest) => setSpins(latest.map(toLiveEvent)))
+      .catch(() => {});
   });
 
   return { spins, connected, loading };

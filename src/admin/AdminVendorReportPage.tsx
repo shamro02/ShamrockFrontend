@@ -5,7 +5,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, AdminUser, VendorReport, VendorReportTotals } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
-import { patchPlayers, useLiveEvent, useLiveRefresh } from "./liveEvents";
+import { patchPlayers, useLiveEvent, useLiveRefresh, useOfflinePoll } from "./liveEvents";
 
 /**
  * Vendor → Vendor Report (Super Admin): every Vendor and the players under it — players, balance in
@@ -45,6 +45,10 @@ function VendorPlayers({ vendorId }: { vendorId: string }) {
   }, [vendorId]);
   // live: balances and online dots update in place
   useLiveEvent((e) => setPlayers((list) => (list ? patchPlayers(list, e) : list)));
+  // no live stream right now → quietly re-load every few seconds instead
+  useOfflinePoll(() => {
+    adminApi.listUsers("all", vendorId).then(setPlayers).catch(() => {});
+  });
 
   if (!players) return <p className="px-2 py-2 text-xs text-slate-500">Loading players…</p>;
   if (players.length === 0) return <p className="px-2 py-2 text-xs text-slate-500">No players under this vendor yet.</p>;
