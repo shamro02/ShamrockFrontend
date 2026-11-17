@@ -9,6 +9,7 @@ import { useLiveSpinFeed } from "./useLiveSpinFeed";
 import { useLiveRefresh } from "./liveEvents";
 import { useDashboard } from "./dashboardContext";
 import { InspectLockSwitch } from "./InspectLockSwitch";
+import { ResetDataPanel } from "./ResetDataPanel";
 
 /** The latest spins, live (needs the live feed — a Vendor sees only its own players'). */
 function RecentActivity() {
@@ -91,6 +92,15 @@ export function AdminOverviewPage() {
       )}
 
       {can("live_feed.view") && <RecentActivity />}
+
+      {/* Super Admin only: reset every balance / history to 0 (accounts kept) */}
+      {!isVendor && (
+        <ResetDataPanel
+          onDone={() => {
+            adminApi.stats().then(setStats).catch(() => {});
+          }}
+        />
+      )}
     </div>
   );
 }
