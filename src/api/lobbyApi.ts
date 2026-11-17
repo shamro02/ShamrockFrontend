@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiClient, resolveApiBaseUrl } from "./client";
 import { gameRegistry, type GameRegistryEntry, type GameTag } from "../games/registry";
+import { useAuth } from "../context/AuthContext";
 
 /** Admin override for one lobby card. Games without one keep their registry defaults. */
 export interface LobbyGameOverride {
@@ -25,13 +26,39 @@ export async function updateLobbyGameRequest(slug: string, visible: boolean, tag
   await apiClient.put(`/api/admin/lobby/${slug}`, { visible, tag });
 }
 
-/** Every registry game with its admin overrides applied. */
-export function mergeLobbyOverrides(overrides: LobbyGameOverride[]): LobbyGameState[] {
+/** Every registry game with its admin overrides applied; `blocked` games (switched off for the
+ * player's Vendor) are hidden. */
+export function mergeLobbyOverrides(overrides: LobbyGameOverride[], blocked: readonly string[] = []): LobbyGameState[] {
   const bySlug = new Map(overrides.map((o) => [o.slug, o]));
   return gameRegistry.map((game) => {
     const o = bySlug.get(game.slug);
-    return { game, visible: o?.visible ?? true, tag: o ? o.tag : game.tag ?? null };
+    return { game, visible: (o?.visible ?? true) && !blocked.includes(game.slug), tag: o ? o.tag : game.tag ?? null };
   });
+}
+
+/** Games the admin switched off for this player's Vendor (empty when signed out / none). null while
+ * loading. */
+export async function fetchBlockedGames(): Promise<string[]> {
+  const { data } = await apiClient.get<{ blockedGames: string[] }>("/api/users/blocked-games", { timeout: 8000 });
+  return data?.blockedGames ?? [];
+}
+
+export function useBlockedGames(): string[] | null {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const [blocked, setBlocked] = useState<{ userId: string | null; games: string[] } | null>(null);
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    fetchBlockedGames()
+      .then((games) => !cancelled && setBlocked({ userId, games }))
+      .catch(() => !cancelled && setBlocked({ userId, games: [] }));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+  if (!userId) return [];
+  return blocked && blocked.userId === userId ? blocked.games : null;
 }
 
 /**
@@ -56,7 +83,8 @@ export function useLobbyGames(): LobbyGameState[] {
     return () => source.close();
   }, []);
 
-  return useMemo(() => mergeLobbyOverrides(overrides), [overrides]);
+  const blocked = useBlockedGames();
+  return useMemo(() => mergeLobbyOverrides(overrides, blocked ?? []), [overrides, blocked]);
 }
 
 /** Only the games the admin has left switched on, in registry order — what every lobby page shows. */

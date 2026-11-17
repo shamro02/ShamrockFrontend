@@ -17,6 +17,7 @@ import {
 import { getLifeOfLuxuryConfig, spinRequest, logSpinResult, Grid, syncLifeOfLuxuryRtpConfigFromServer, LifeOfLuxuryConfigResponse } from "./api";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
+import { watchPlayerReward } from "../shared/playerReward";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -215,6 +216,8 @@ export function LifeOfLuxuryGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncLifeOfLuxuryRtpConfigFromServer().then(() => {
@@ -516,6 +519,7 @@ export function LifeOfLuxuryGame() {
           winAmount: result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0),
           reelSymbols: result.grid,
           balanceAfter,
+          rewardId: result.rewardId,
         }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {

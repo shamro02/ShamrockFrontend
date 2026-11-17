@@ -406,6 +406,7 @@ const OFFLINE_GAME_SLUGS = new Set([
   "life-of-luxury",
   "the-finer-thing",
   "president-45",
+  "crazy-7",
   "shamrock-spin",
   "crazy-777",
   "5x-rewind",

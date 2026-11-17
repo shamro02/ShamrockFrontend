@@ -1,5 +1,12 @@
 import { apiClient } from "../api/client";
 import { UserRole } from "../api/authApi";
+import { RTP_TABLE_SAVED_EVENT, getAdminRtpVendor } from "../games/shared/serverRtpConfig";
+
+/** The Vendor picked on an RTP / fish page ("Settings for"), as query params. */
+const vendorScope = () => {
+  const vendorId = getAdminRtpVendor();
+  return vendorId ? { vendorId } : {};
+};
 
 export interface AdminUser {
   _id: string;
@@ -1553,14 +1560,46 @@ export const adminApi = {
   ): Promise<{ config: PaytableConfig; computedRtpPercent: number; valid: boolean }> =>
     (await apiClient.put(`/api/admin/paytable/${gameId}`, config)).data,
 
+  /** The picked Vendor's fish settings (VendorRtpScope), or the shared ones. */
   getFishGameConfig: async (): Promise<FishGameAdminConfig> =>
-    (await apiClient.get("/api/admin/fish-game/config")).data,
+    (await apiClient.get("/api/admin/fish-game/config", { params: vendorScope() })).data,
 
   updateFishGameConfig: async (
     rtpPercent: number,
     speciesMultipliers: Record<string, number>
   ): Promise<FishGameAdminConfig> =>
-    (await apiClient.put("/api/admin/fish-game/config", { rtpPercent, speciesMultipliers })).data,
+  {
+    const data = (await apiClient.put("/api/admin/fish-game/config", { rtpPercent, speciesMultipliers }, { params: vendorScope() })).data;
+    window.dispatchEvent(new Event(RTP_TABLE_SAVED_EVENT)); // the "Settings for" badge refreshes
+    return data;
+  },
+
+  /** Whether a Vendor has its own fish settings. */
+  vendorHasOwnFishConfig: async (vendorId: string): Promise<boolean> =>
+    Boolean((await apiClient.get("/api/admin/fish-game/config", { params: { vendorId } })).data?.custom),
+
+  /** "Back to default" for a Vendor's fish settings. */
+  resetVendorFishConfig: async (vendorId: string): Promise<void> => {
+    await apiClient.delete("/api/admin/fish-game/config", { params: { vendorId } });
+  },
+
+  getVendorGames: async (vendorId: string): Promise<string[]> =>
+    (await apiClient.get(`/api/admin/vendors/${vendorId}/games`)).data.blockedGames,
+
+  setVendorGames: async (vendorId: string, blockedGames: string[]): Promise<string[]> =>
+    (await apiClient.put(`/api/admin/vendors/${vendorId}/games`, { blockedGames })).data.blockedGames,
+
+  listPlayerRewards: async (status: PlayerRewardStatus | "all" = "all"): Promise<{ rewards: PlayerReward[]; games: string[] }> =>
+    (await apiClient.get("/api/admin/player-rewards", { params: { status } })).data,
+
+  createPlayerReward: async (payload: { userId: string; amount: number; note?: string }): Promise<PlayerReward> =>
+    (await apiClient.post("/api/admin/player-rewards", payload)).data.reward,
+
+  cancelPlayerReward: async (id: string): Promise<PlayerReward> =>
+    (await apiClient.patch(`/api/admin/player-rewards/${id}/cancel`)).data.reward,
+
+  vendorPools: async (range: FishStatsRange): Promise<VendorPools> =>
+    (await apiClient.get("/api/admin/vendors/pools", { params: { range } })).data,
 
   getFishGameStats: async (range: FishStatsRange): Promise<FishGameStats> =>
     (await apiClient.get("/api/admin/fish-game/stats", { params: { range } })).data,
@@ -1687,7 +1726,71 @@ export interface FishGameSessionRow {
   lastActivityAt: string;
 }
 
+export type PlayerRewardStatus = "pending" | "active" | "paid" | "cancelled";
+
+/** A one-time reward the Super Admin gave a player — paid as free spins on their next spin. */
+export interface PlayerReward {
+  id: string;
+  userId: string | null;
+  username: string;
+  amount: number;
+  /** Credited so far. */
+  paid: number;
+  note: string | null;
+  status: PlayerRewardStatus;
+  /** The game that paid (or is paying) it. */
+  gameId: string | null;
+  createdAt: string;
+  claimedAt: string | null;
+  paidAt: string | null;
+  cancelledAt: string | null;
+}
+
+export interface PoolNumbers {
+  wagered: number;
+  /** Game wins (Player Rewards not included). */
+  won: number;
+  /** Paid as Player Rewards. */
+  rewards: number;
+  net: number;
+  /** null when nothing was bet. */
+  rtpActual: number | null;
+  spins: number;
+  players: number;
+}
+
+export interface VendorPoolGame extends PoolNumbers {
+  gameId: string;
+  /** The Vendor has its own RTP settings for this game. */
+  custom: boolean;
+  /** The RTP the Vendor is set to for this game (null when unknown — the game's built-in default). */
+  targetRtpPercent: number | null;
+}
+
+export interface VendorPool {
+  totals: PoolNumbers;
+  games: VendorPoolGame[];
+}
+
+export interface VendorPools {
+  range: FishStatsRange;
+  vendors: (VendorPool & {
+    vendorId: string;
+    username: string;
+    fullName: string | null;
+    disabled: boolean;
+    deleted: boolean;
+    blockedGames: string[];
+    customRtpGames: string[];
+  })[];
+  /** Players without a Vendor. */
+  unassigned: VendorPool | null;
+  totals: PoolNumbers;
+}
+
 export interface FishGameAdminConfig {
+  /** Editing a Vendor: true when it has its own fish settings. */
+  custom?: boolean;
   rtpPercent: number;
   species: { id: string; name: string; multiplier: number; defaultMultiplier: number }[];
   limits: { minRtpPercent: number; maxRtpPercent: number; minMultiplier: number; maxMultiplier: number };

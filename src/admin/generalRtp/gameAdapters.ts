@@ -28,6 +28,7 @@ import { getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFiner
 import { getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights } from "../../games/SizzlingSevens/api";
 import { getVegasHitsRtpConfig, getVegasHitsDefaultConfig, solveVegasHitsWeights } from "../../games/VegasHits/api";
 import { getPresident45RtpConfig, getPresident45DefaultConfig, solvePresident45Weights } from "../../games/President45/api";
+import { getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss } from "../../games/Crazy7/api";
 
 type Config = { targetRtpPercent: number } & Record<string, unknown>;
 type Progress = (fraction: number) => void;
@@ -92,6 +93,8 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("sizzling-7s", "Sizzling 7s", "/admin/sizzling-rtp", "texas-slots-sizzling7s-rtp-config", getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights),
   solve("vegas-hits", "Vegas Hits", "/admin/vegas-hits-rtp", "texas-slots-vegashits-rtp-config", getVegasHitsRtpConfig, getVegasHitsDefaultConfig, solveVegasHitsWeights),
   solve("president-45", "President 45", "/admin/president-45-rtp", "texas-slots-president45-rtp-config", getPresident45RtpConfig, getPresident45DefaultConfig, solvePresident45Weights),
+  // Crazy 7's reels alone pay well over 100% on 30 lines, so its target is met with the losing share.
+  solve("crazy-7", "Crazy 7", "/admin/crazy-7-rtp", "texas-slots-crazy7-rtp-config", getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss),
   { gameId: "keno", name: "Hexa Keno + Super Keno Balls", kind: "own", spinIds: ["hexa-keno", "super-keno-balls"], page: "/admin/keno-rtp" },
   { gameId: "zeus-vs-hades", name: "Zeus vs Hades", kind: "own", spinIds: ["zeus-vs-hades"], page: "/admin/zeus-vs-hades-rtp" },
   { gameId: "fish-game", name: "Fish Game", kind: "own", spinIds: ["fish-game"], page: "/admin/fish-game" },

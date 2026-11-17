@@ -32,6 +32,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand, wholeX } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type LifeOfLuxurySymbol =
   | "AEROPLANE"
@@ -92,6 +93,8 @@ export interface SpinResponse {
   } | null;
   balance: number;
   meta: { forced: boolean };
+  /** A Player Reward round's free spin: the reward it pays (sent with the spin log). */
+  rewardId: string | null;
 }
 
 export interface SymbolPayoutRow {
@@ -749,7 +752,52 @@ function topUpGreedy(config: LifeOfLuxuryRtpConfig, grids: Grid[], target: numbe
  * own call site. Wiped on a page reload (no localStorage backing) — an abandoned round's
  * remaining free spins are lost on refresh instead of resuming, the same category of behavior
  * change as balance no longer persisting across refresh once a game goes fully client-side. */
-let activeRound: { remaining: number; wildCount: number; totalWin: number; plan: Grid[] } | null = null;
+let activeRound: {
+  remaining: number;
+  wildCount: number;
+  totalWin: number;
+  plan: Grid[];
+  /** A Player Reward round: the reward, and per spin the cents added to its win so the round pays
+   * exactly the reward (see shared/playerReward.ts). Its spins have no Wild and no Coin, so the
+   * end-of-round wild bonus is 0 and the wins add up exactly. */
+  reward?: { rewardId: string; extraCents: number[] };
+} | null = null;
+
+// --- Player Rewards ---------------------------------------------------------------------------
+
+/** A reward round's free spin, for the pool: a normal free spin without Wilds or Coins, or — half
+ * the time — one off richer reels (few symbols, so several lines win at once). */
+function rewardSample(config: LifeOfLuxuryRtpConfig): (rng: () => number) => RewardSample<Grid> {
+  const plain = config.tiers.filter((t) => t.key !== WILD_SYMBOL);
+  return (rng) => {
+    let tiers = plain;
+    if (rng() < 0.5) {
+      const few = [...REGULAR_SYMBOLS].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 4));
+      tiers = few.map((key) => ({ key: key as LifeOfLuxurySymbol, frequencyPercent: 1 + rng() * 9 }));
+    }
+    const grid = drawGrid(tiers, 0, rng);
+    const payX = calculateSpinWin(grid, config.symbolPayouts, 1, config.scatterRules).finalWin;
+    return { outcome: grid, payX: Number.isInteger(Math.round(payX * 1e6) / 1e6) ? Math.round(payX) : -1 };
+  };
+}
+
+/** The spin that starts a reward round: exactly 3 Coins (which pay no prize of their own by
+ * default) and no line win. */
+function rewardTrigger(config: LifeOfLuxuryRtpConfig): Grid {
+  const sample = rewardSample(config);
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const s = sample(Math.random);
+    if (s.payX !== 0) continue;
+    const grid = s.outcome.map((reel) => [...reel]);
+    const reels = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 3);
+    for (const reel of reels) grid[reel][Math.floor(Math.random() * ROW_COUNT)] = SCATTER_SYMBOL;
+    const ev = calculateSpinWin(grid, config.symbolPayouts, 1, config.scatterRules);
+    if (ev.scatter.triggered && ev.lineWins.length === 0) return grid;
+  }
+  const grid = drawGrid(config.tiers, 0);
+  for (const reel of [0, 2, 4]) grid[reel][1] = SCATTER_SYMBOL;
+  return grid;
+}
 
 /** Runs one local, server-equivalent spin. `isFreeSpin` is only a hint — like the old backend
  * ("authoritative, not the client's own isFreeSpin flag"), this derives the real answer from its
@@ -766,10 +814,21 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   }
 
   const config = getLifeOfLuxuryRtpConfig();
+  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
+  const reward = !actuallyFreeSpin && rewardWaiting() ? await claimPlayerReward("life-of-luxury") : null;
+  const rewardRound = actuallyFreeSpin && activeRound?.reward ? activeRound.reward : null;
+  const rewardId = rewardRound?.rewardId ?? null;
+  const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   // A free spin plays the next grid of its round's plan (decided at the trigger, see planFreeRound).
   const planned = actuallyFreeSpin && activeRound ? activeRound.plan.shift() : undefined;
-  const grid = planned ?? withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config);
+  const grid = planned ?? (reward ? rewardTrigger(config) : withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config));
   const evaluation = calculateSpinWin(grid, config.symbolPayouts, bet, config.scatterRules);
+  // The reward's cents that don't divide by the bet ride on this spin's biggest line.
+  if (extraCents !== 0 && evaluation.lineWins.length > 0) {
+    const top = evaluation.lineWins.reduce((a, b) => (b.finalWin > a.finalWin ? b : a));
+    top.finalWin = Math.round((top.finalWin + extraCents / 100) * 100) / 100;
+    evaluation.finalWin = Math.round((evaluation.finalWin + extraCents / 100) * 100) / 100;
+  }
   // No retriggering: a coin scatter during an already-active free-spins round still pays its
   // cash prize (already folded into evaluation.finalWin) but never awards more free spins.
   const freeSpinsAwarded = evaluation.scatter.triggered && !actuallyFreeSpin ? config.scatterRules.freeSpinsAwarded : null;
@@ -804,7 +863,23 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin + bonusWin) * 100) / 100;
 
   // A base spin's own Coin trigger starts the round others will play through.
-  if (!actuallyFreeSpin && freeSpinsAwarded) {
+  if (!actuallyFreeSpin && freeSpinsAwarded && reward) {
+    // The reward round: its free spins' wins add up to exactly the reward.
+    const plan = planRewardRound({
+      spins: freeSpinsAwarded,
+      amountCents: Math.round(reward.amount * 100),
+      betCents: Math.round(bet * 100),
+      sample: rewardSample(config),
+      keyOf: (g) => topWinSymbol(g, config),
+    });
+    activeRound = {
+      remaining: plan.length,
+      wildCount: 0,
+      totalWin: 0,
+      plan: plan.map((p) => p.outcome),
+      reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
+    };
+  } else if (!actuallyFreeSpin && freeSpinsAwarded) {
     activeRound = { remaining: freeSpinsAwarded, wildCount: 0, totalWin: 0, plan: planFreeRound(config, freeSpinsAwarded) };
   }
 
@@ -816,6 +891,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
     freeSpinRoundResult,
     balance,
     meta: { forced: false },
+    rewardId,
   };
 }
 
@@ -855,6 +931,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: LifeOfLuxurySymbol[][];
   balanceAfter: number;
+  /** A Player Reward round's free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/life-of-luxury/spin-log", { ...params, tier: null });

@@ -27,6 +27,7 @@ import { InfoScreen } from "./InfoScreen";
 import { FreeSpinIntro, type FreeGamesTrigger } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import * as sound from "../shared/sound/soundEngine";
+import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
@@ -157,6 +158,8 @@ export function President45Game() {
   const inFreeSpins = freeSpins !== null;
 
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncPresident45RtpConfigFromServer().then(() => {
@@ -361,6 +364,7 @@ export function President45Game() {
           winAmount: result.winAmount,
           reelSymbols: result.grid,
           balanceAfter,
+          rewardId: result.rewardId,
         }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0) {

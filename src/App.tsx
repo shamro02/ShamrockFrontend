@@ -15,6 +15,7 @@ import { firstSegment, looksLikeVendorSlug, vendorBase } from "./admin/vendorPat
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
+import { GameAccessGate } from "./components/GameAccessGate";
 import { FishGameGame } from "./games/FishGame/FishGameGame";
 
 const AdminLayout = lazy(() => import("./admin/AdminLayout").then((m) => ({ default: m.AdminLayout })));
@@ -27,6 +28,9 @@ const AdminEarningsPage = lazy(() =>
 const AdminUsersPage = lazy(() => import("./admin/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage })));
 const AdminAddVendorPage = lazy(() =>
   import("./admin/AdminAddVendorPage").then((m) => ({ default: m.AdminAddVendorPage }))
+);
+const AdminVendorPoolsPage = lazy(() =>
+  import("./admin/AdminVendorPoolsPage").then((m) => ({ default: m.AdminVendorPoolsPage }))
 );
 const AdminVendorReportPage = lazy(() =>
   import("./admin/AdminVendorReportPage").then((m) => ({ default: m.AdminVendorReportPage }))
@@ -46,6 +50,12 @@ const AdminForceOutcomePage = lazy(() =>
   import("./admin/AdminForceOutcomePage").then((m) => ({ default: m.AdminForceOutcomePage }))
 );
 const RtpTableSwitcher = lazy(() => import("./admin/RtpTableSwitcher").then((m) => ({ default: m.RtpTableSwitcher })));
+const VendorRtpScope = lazy(() => import("./admin/VendorRtpScope").then((m) => ({ default: m.VendorRtpScope })));
+/** The fish game keeps its per-Vendor settings on its own admin routes. */
+const FISH_VENDOR_SCOPE = {
+  isCustom: (vendorId: string) => import("./admin/adminApi").then((m) => m.adminApi.vendorHasOwnFishConfig(vendorId)),
+  reset: (vendorId: string) => import("./admin/adminApi").then((m) => m.adminApi.resetVendorFishConfig(vendorId)),
+};
 const AdminRtpPage = lazy(() => import("./admin/AdminRtpPage").then((m) => ({ default: m.AdminRtpPage })));
 const AdminBuffaloRtpPage = lazy(() =>
   import("./admin/AdminBuffaloRtpPage").then((m) => ({ default: m.AdminBuffaloRtpPage }))
@@ -68,6 +78,7 @@ const AdminGeneralRtpPage = lazy(() =>
 const AdminPresident45RtpPage = lazy(() =>
   import("./admin/AdminPresident45RtpPage").then((m) => ({ default: m.AdminPresident45RtpPage }))
 );
+const AdminCrazy7RtpPage = lazy(() => import("./admin/AdminCrazy7RtpPage").then((m) => ({ default: m.AdminCrazy7RtpPage })));
 const AdminShamrockRtpPage = lazy(() =>
   import("./admin/AdminShamrockRtpPage").then((m) => ({ default: m.AdminShamrockRtpPage }))
 );
@@ -199,6 +210,14 @@ function AppShell() {
         }
       />
       <Route
+        path="vendors/pools"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminVendorPoolsPage />
+          </Suspense>
+        }
+      />
+      <Route
         path="vendors/report"
         element={
           <Suspense fallback={<AdminFallback />}>
@@ -242,9 +261,11 @@ function AppShell() {
         path="buffalo-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="buffalo-777">
-              <AdminBuffaloRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="buffalo-777">
+              <RtpTableSwitcher gameId="buffalo-777">
+                <AdminBuffaloRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -252,7 +273,9 @@ function AppShell() {
         path="fish-game"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <AdminFishGamePage />
+            <VendorRtpScope gameId="fish-game" fishGame={FISH_VENDOR_SCOPE}>
+              <AdminFishGamePage />
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -260,9 +283,11 @@ function AppShell() {
         path="sizzling-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="sizzling-7s">
-              <AdminSizzlingRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="sizzling-7s">
+              <RtpTableSwitcher gameId="sizzling-7s">
+                <AdminSizzlingRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -270,9 +295,11 @@ function AppShell() {
         path="life-of-luxury-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="life-of-luxury">
-              <AdminLifeOfLuxuryRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="life-of-luxury">
+              <RtpTableSwitcher gameId="life-of-luxury">
+                <AdminLifeOfLuxuryRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -280,9 +307,11 @@ function AppShell() {
         path="the-finer-thing-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="the-finer-thing">
-              <AdminTheFinerThingRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="the-finer-thing">
+              <RtpTableSwitcher gameId="the-finer-thing">
+                <AdminTheFinerThingRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -295,12 +324,26 @@ function AppShell() {
         }
       />
       <Route
+        path="crazy-7-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="crazy-7">
+              <RtpTableSwitcher gameId="crazy-7">
+                <AdminCrazy7RtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
         path="president-45-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="president-45">
-              <AdminPresident45RtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="president-45">
+              <RtpTableSwitcher gameId="president-45">
+                <AdminPresident45RtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -308,9 +351,11 @@ function AppShell() {
         path="shamrock-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="shamrock-spin">
-              <AdminShamrockRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="shamrock-spin">
+              <RtpTableSwitcher gameId="shamrock-spin">
+                <AdminShamrockRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -318,9 +363,11 @@ function AppShell() {
         path="crazy777-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="crazy-777">
-              <AdminCrazy777RtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="crazy-777">
+              <RtpTableSwitcher gameId="crazy-777">
+                <AdminCrazy777RtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -328,9 +375,11 @@ function AppShell() {
         path="5x-rewind-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="5x-rewind">
-              <AdminFiveXRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="5x-rewind">
+              <RtpTableSwitcher gameId="5x-rewind">
+                <AdminFiveXRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -338,9 +387,11 @@ function AppShell() {
         path="cash-machine-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="cash-machine">
-              <AdminCashMachineRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="cash-machine">
+              <RtpTableSwitcher gameId="cash-machine">
+                <AdminCashMachineRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -348,9 +399,11 @@ function AppShell() {
         path="crystal-clover-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="crystal-clover">
-              <AdminCrystalCloverRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="crystal-clover">
+              <RtpTableSwitcher gameId="crystal-clover">
+                <AdminCrystalCloverRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -358,9 +411,11 @@ function AppShell() {
         path="fruity-777-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="fruity-777">
-              <AdminFruity777RtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="fruity-777">
+              <RtpTableSwitcher gameId="fruity-777">
+                <AdminFruity777RtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -368,9 +423,11 @@ function AppShell() {
         path="gems-deluxe-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="gems-deluxe">
-              <AdminGemsDeluxeRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="gems-deluxe">
+              <RtpTableSwitcher gameId="gems-deluxe">
+                <AdminGemsDeluxeRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -378,9 +435,11 @@ function AppShell() {
         path="mega-10x-pay-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="mega-10x-pay">
-              <AdminMega10XPayRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="mega-10x-pay">
+              <RtpTableSwitcher gameId="mega-10x-pay">
+                <AdminMega10XPayRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -388,9 +447,11 @@ function AppShell() {
         path="rubber-duck-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="rubber-duck">
-              <AdminRubberDuckRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="rubber-duck">
+              <RtpTableSwitcher gameId="rubber-duck">
+                <AdminRubberDuckRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -398,9 +459,11 @@ function AppShell() {
         path="vegas-hits-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="vegas-hits">
-              <AdminVegasHitsRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="vegas-hits">
+              <RtpTableSwitcher gameId="vegas-hits">
+                <AdminVegasHitsRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -408,9 +471,11 @@ function AppShell() {
         path="top-dollar-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <RtpTableSwitcher gameId="top-dollar">
-              <AdminTopDollarRtpPage />
-            </RtpTableSwitcher>
+            <VendorRtpScope gameId="top-dollar">
+              <RtpTableSwitcher gameId="top-dollar">
+                <AdminTopDollarRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -418,7 +483,9 @@ function AppShell() {
         path="zeus-vs-hades-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <AdminZeusVsHadesRtpPage />
+            <VendorRtpScope gameId="zeus-vs-hades">
+              <AdminZeusVsHadesRtpPage />
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -426,7 +493,9 @@ function AppShell() {
         path="keno-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <AdminKenoRtpPage />
+            <VendorRtpScope gameId="keno">
+              <AdminKenoRtpPage />
+            </VendorRtpScope>
           </Suspense>
         }
       />
@@ -494,7 +563,9 @@ function AppShell() {
             path="/games/fish-game"
             element={
               <ProtectedRoute>
-                <FishGameGame />
+                <GameAccessGate slug="fish-game">
+                  <FishGameGame />
+                </GameAccessGate>
               </ProtectedRoute>
             }
           />
@@ -502,7 +573,9 @@ function AppShell() {
             path="/games/:slug"
             element={
               <ProtectedRoute>
-                <GamePage />
+                <GameAccessGate>
+                  <GamePage />
+                </GameAccessGate>
               </ProtectedRoute>
             }
           />
