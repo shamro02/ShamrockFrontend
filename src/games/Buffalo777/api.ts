@@ -28,6 +28,7 @@ import {
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { planRewardRound } from "../shared/playerReward";
 import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
 
 export type BuffaloSymbol =
@@ -490,6 +491,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: BuffaloSymbol[][];
   balanceAfter: number;
+  /** A Player Reward round's free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/buffalo-777/spin-log", { ...params, tier: null });
@@ -523,6 +526,45 @@ export function planBuffaloFreeSpins(): TierRow[] {
       keyOf: (t) => (payOf(t) > 0 ? t.key : null),
     }
   );
+}
+
+/**
+ * A Player Reward's free spins round (BONUS_FREE_SPINS rows, in play order) whose wins add up to
+ * exactly `amount` at `bet`: real rows of the game's own pay ladder, plus per spin the cents added to
+ * its win (`extraCents`) — the part of the reward that doesn't divide by the bet (see
+ * shared/playerReward.ts).
+ */
+export function planBuffaloRewardSpins(bet: number, amount: number): { tiers: TierRow[]; extraCents: number[] } {
+  const config = getBuffaloRtpConfig();
+  const rows = config.tiers.filter((t) => t.key !== "coin");
+  const winning = rows.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
+  const payOf = (t: TierRow) => (t.key === "loss" ? 0 : t.payoutMultiplier ?? 0);
+  const plan = planRewardRound<TierRow>({
+    spins: BONUS_FREE_SPINS,
+    amountCents: Math.round(amount * 100),
+    betCents: Math.round(bet * 100),
+    sample: (rng) => {
+      // A normal free spin's row (by frequency), or — for bigger rewards — any winning row.
+      let row: TierRow;
+      if (rng() < 0.6) {
+        const total = rows.reduce((s, t) => s + t.frequencyPercent, 0);
+        let roll = rng() * total;
+        row = rows[rows.length - 1];
+        for (const t of rows) {
+          roll -= t.frequencyPercent;
+          if (roll < 0) {
+            row = t;
+            break;
+          }
+        }
+      } else {
+        row = winning[Math.floor(rng() * winning.length)];
+      }
+      return { outcome: row, payX: payOf(row) };
+    },
+    keyOf: (t) => (payOf(t) > 0 ? t.key : null),
+  });
+  return { tiers: plan.map((p) => p.outcome), extraCents: plan.map((p) => p.extraCents) };
 }
 
 /** A free spins round's minimum (x of the bet), drawn when the round starts from the config's

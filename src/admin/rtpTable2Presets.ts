@@ -40,6 +40,41 @@ export const TABLE2_PRESETS: Record<string, () => Record<string, unknown>> = {
         trumpExtraFreeGames: 1,
       },
     }),
+  // Lower 4/5-of-a-kind pays and more Good Luck / 7 than table 1 (win = bet × x, whole numbers) —
+  // ~85% RTP over 3×2M spins, ~72.7% losing spins (table 1: ~73.3%), free games on 1.01% of spins
+  // (table 1: 0.79%). With 30 lines each paying at least 1x, ~72% is about the lowest losing rate
+  // an 85% table can have.
+  "crazy-7": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "BAR", frequencyPercent: 8 },
+        { key: "CHERRY", frequencyPercent: 10 },
+        { key: "LEMON", frequencyPercent: 12 },
+        { key: "APPLE", frequencyPercent: 14 },
+        { key: "WATERMELON", frequencyPercent: 16 },
+        { key: "GRAPES", frequencyPercent: 19 },
+        { key: "ORANGE", frequencyPercent: 20 },
+        { key: "WILD", frequencyPercent: 1 },
+      ],
+      symbolPayouts: {
+        BAR: { x3: 2, x4: 4, x5: 12 },
+        CHERRY: { x3: 1, x4: 3, x5: 10 },
+        LEMON: { x3: 1, x4: 3, x5: 8 },
+        APPLE: { x3: 1, x4: 2, x5: 6 },
+        WATERMELON: { x3: 1, x4: 2, x5: 5 },
+        GRAPES: { x3: 1, x4: 2, x5: 4 },
+        ORANGE: { x3: 1, x4: 2, x5: 3 },
+      },
+      scatterRules: {
+        bonusChancePercent: 4.8,
+        sevenChancePercent: 3.3,
+        bonusFreeGames: 10,
+        sevenFreeGames: { x3: 10, x4: 20, x5: 30 },
+        bonusExtraFreeGames: 1,
+      },
+      forcedLossPercent: 22.3,
+    }),
   // coin (free spins) 2.96% → 3.85%, small symbols weighted up — 85.0% RTP, loss 79.5% → 79.3%
   "life-of-luxury": () =>
     structuredClone({

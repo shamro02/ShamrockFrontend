@@ -23,6 +23,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export const PRESIDENT45_GAME_ID = "president-45";
 
@@ -145,6 +146,8 @@ export interface SpinResponse {
   freeSpinRoundResult: FreeRoundResult | null;
   /** Free games still to play in the current round after this spin (0 outside a round). */
   freeSpinsRemaining: number;
+  /** A Player Reward round's free spin: the reward it pays (sent with the spin log). */
+  rewardId: string | null;
   balance: number;
 }
 
@@ -565,9 +568,72 @@ function withThreeTrumps(grid: Grid, config: President45RtpConfig): Grid {
   return next;
 }
 
+// --- Player Rewards -------------------------------------------------------------------------------
+
+/** A reward round's free spin, for the pool: a normal free spin (no Trump, so the round's length
+ * is exactly the award) or — half the time — one off richer reels (few symbols, so several lines
+ * win at once), which is what lets big rewards fit in the round. */
+function rewardSample(config: President45RtpConfig): (rng: () => number) => RewardSample<Grid> {
+  const quiet: President45RtpConfig = { ...config, scatterRules: { ...config.scatterRules, trumpChancePercent: 0, jokerChancePercent: 0 } };
+  return (rng) => {
+    let source = quiet;
+    if (rng() < 0.5) {
+      const few = [...REGULAR_SYMBOLS].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 4));
+      source = {
+        ...quiet,
+        tiers: [...few.map((key) => ({ key: key as TierKey, frequencyPercent: 1 + rng() * 9 })), { key: "WILD" as TierKey, frequencyPercent: rng() * 2 }],
+      };
+    }
+    const grid = drawGrid(source, rng, true);
+    return { outcome: grid, payX: Math.round(calculateSpinWin(grid, config, 1, true).finalWin) };
+  };
+}
+
+/** The spin that starts a reward round: no line win, and exactly the free games symbols needed — 3
+ * Trumps (trumpFreeGames), or 3 / 4 / 5 Jokers when a big reward needs a longer round. */
+function rewardTrigger(config: President45RtpConfig, targetX: number): { grid: Grid; games: number } {
+  const r = config.scatterRules;
+  // Roughly what a richer reward spin can pay; a longer round when the reward needs it.
+  const needed = Math.ceil(targetX / 120);
+  const options = [
+    { games: r.trumpFreeGames, symbol: "TRUMP" as const, count: 3 },
+    { games: r.jokerFreeGames.x3, symbol: "JOKER" as const, count: 3 },
+    { games: r.jokerFreeGames.x4, symbol: "JOKER" as const, count: 4 },
+    { games: r.jokerFreeGames.x5, symbol: "JOKER" as const, count: 5 },
+  ].filter((o) => o.games > 0);
+  const pick = options.find((o) => o.games >= needed) ?? options.reduce((a, b) => (b.games > a.games ? b : a));
+  const sample = rewardSample(config);
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const grid = sample(Math.random).outcome.map((reel) => [...reel]);
+    const reels = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5);
+    const cells = reels.flatMap((reel) => [0, 1, 2].map((row): [number, number] => [reel, row])).sort(() => Math.random() - 0.5);
+    // One per reel first (random reels), then the rest anywhere on those reels.
+    const chosen: [number, number][] = [];
+    for (const reel of reels) chosen.push(cells.find(([rr]) => rr === reel)!);
+    for (const c of cells) if (chosen.length < pick.count && !chosen.includes(c)) chosen.push(c);
+    for (const [reel, row] of chosen.slice(0, pick.count)) grid[reel][row] = pick.symbol;
+    const ev = calculateSpinWin(grid, config, 1, false);
+    if (ev.lineWins.length === 0 && ev.scatter.freeGamesAwarded === pick.games) return { grid, games: pick.games };
+  }
+  // Practically unreachable: plain 3 Trumps.
+  const grid = withThreeTrumps(drawGrid({ ...config, scatterRules: { ...r, jokerChancePercent: 0 } }), config);
+  return { grid, games: calculateSpinWin(grid, config, 1, false).scatter.freeGamesAwarded };
+}
+
 /** The current free games round — module-level so it survives between spinRequest calls (lost on
  * a page reload, like Life of Luxury's). */
-let activeRound: { plan: Grid[]; totalWin: number; gamesPlayed: number } | null = null;
+let activeRound: {
+  plan: Grid[];
+  /** A Player Reward round: the reward, and per spin the cents added to its win so the round pays
+   * exactly the reward (see shared/playerReward.ts). */
+  reward?: { rewardId: string; extraCents: number[] };
+  totalWin: number;
+  gamesPlayed: number;
+  /** Free games the player has been shown so far: the award plus every extra that has LANDED.
+   * (The plan already holds the whole round, extras still to come included — the counter must
+   * only grow as they land, +1 per symbol, never jump ahead.) */
+  shownGames: number;
+} | null = null;
 
 const cents = (x: number) => Math.round(x * 100) / 100;
 
@@ -579,14 +645,27 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
     console.warn("President45 spinRequest: isFreeSpin disagreed with the round state — using the round state.");
   }
   const config = getPresident45RtpConfig();
+  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
+  const reward = !actuallyFree && rewardWaiting() ? await claimPlayerReward(PRESIDENT45_GAME_ID) : null;
+  const betCents = Math.round(bet * 100);
+  const trigger = reward ? rewardTrigger(config, Math.floor(Math.round(reward.amount * 100) / betCents)) : null;
+  const rewardRound = actuallyFree && activeRound?.reward ? activeRound.reward : null;
+  const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   const grid =
     actuallyFree && activeRound
       ? activeRound.plan.shift()!
-      : TEST_FORCE_3_TRUMPS
-        ? withThreeTrumps(drawGrid(config), config)
-        : withForcedLoss(drawGrid(config), config);
+      : trigger
+        ? trigger.grid
+        : TEST_FORCE_3_TRUMPS
+          ? withThreeTrumps(drawGrid(config), config)
+          : withForcedLoss(drawGrid(config), config);
   const evaluation = calculateSpinWin(grid, config, bet, actuallyFree);
   evaluation.lineWins.forEach((w) => (w.finalWin = cents(w.finalWin)));
+  // The reward's cents that don't divide by the bet ride on this spin's biggest line.
+  if (extraCents !== 0 && evaluation.lineWins.length > 0) {
+    const top = evaluation.lineWins.reduce((a, b) => (b.finalWin > a.finalWin ? b : a));
+    top.finalWin = cents(Math.max(0, top.finalWin + extraCents / 100));
+  }
   const winAmount = cents(evaluation.lineWins.reduce((s, w) => s + w.finalWin, 0));
   evaluation.finalWin = winAmount;
 
@@ -594,17 +673,36 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   let extraFreeSpins = 0;
   let freeSpinRoundResult: FreeRoundResult | null = null;
 
+  const rewardId = rewardRound && activeRound?.reward ? activeRound.reward.rewardId : null;
   if (actuallyFree && activeRound) {
     extraFreeSpins = evaluation.scatter.trumpCount * config.scatterRules.trumpExtraFreeGames;
     activeRound.totalWin = cents(activeRound.totalWin + winAmount);
     activeRound.gamesPlayed += 1;
+    activeRound.shownGames += extraFreeSpins;
     if (activeRound.plan.length === 0) {
       freeSpinRoundResult = { totalWin: activeRound.totalWin, gamesPlayed: activeRound.gamesPlayed };
       activeRound = null;
     }
+  } else if (reward && trigger && evaluation.scatter.freeGamesAwarded > 0) {
+    // The reward round: its free spins' wins add up to exactly the reward.
+    const plan = planRewardRound({
+      spins: evaluation.scatter.freeGamesAwarded,
+      amountCents: Math.round(reward.amount * 100),
+      betCents,
+      sample: rewardSample(config),
+      keyOf: (g) => topWinSymbol(calculateSpinWin(g, config, 1, true).lineWins),
+    });
+    activeRound = {
+      plan: plan.map((p) => p.outcome),
+      reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
+      totalWin: 0,
+      gamesPlayed: 0,
+      shownGames: plan.length,
+    };
+    freeSpinsAwarded = plan.length;
   } else if (evaluation.scatter.freeGamesAwarded > 0) {
     freeSpinsAwarded = evaluation.scatter.freeGamesAwarded;
-    activeRound = { plan: planFreeRound(config, freeSpinsAwarded), totalWin: 0, gamesPlayed: 0 };
+    activeRound = { plan: planFreeRound(config, freeSpinsAwarded), totalWin: 0, gamesPlayed: 0, shownGames: freeSpinsAwarded };
   }
 
   const staked = actuallyFree ? 0 : bet;
@@ -615,7 +713,8 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
     freeSpinsAwarded,
     extraFreeSpins,
     freeSpinRoundResult,
-    freeSpinsRemaining: activeRound?.plan.length ?? 0,
+    freeSpinsRemaining: activeRound ? activeRound.shownGames - activeRound.gamesPlayed : 0,
+    rewardId,
     balance: cents(currentBalance - staked + winAmount),
   };
 }
@@ -639,6 +738,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: President45Symbol[][];
   balanceAfter: number;
+  /** A Player Reward round's free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   await apiClient.post(`/api/games/${PRESIDENT45_GAME_ID}/spin-log`, { ...params, tier: null });
 }

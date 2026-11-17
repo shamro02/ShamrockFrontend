@@ -5,6 +5,7 @@ import {
   getAdminRtpTables,
   requestTable2Rebuild,
   setAdminRtpTable,
+  releaseAdminRtpTable,
   setAdminUseTable2,
   type RtpTable,
 } from "../games/shared/serverRtpConfig";
@@ -21,10 +22,11 @@ import "./rtpTable2";
  * Table 2 starts out built from table 1 (admin/rtpTable2.ts) until it's saved.
  */
 export function RtpTableSwitcher({ gameId, children }: { gameId: string; children: ReactNode }) {
-  const [table, setTable] = useState<RtpTable>(() => {
-    setAdminRtpTable(1);
-    return 1;
-  });
+  /** This switcher's identity — see releaseAdminRtpTable. */
+  const [owner] = useState(() => ({}));
+  const [table, setTable] = useState<RtpTable>(1);
+  // Every render: the page below always loads / saves the table shown in the tabs.
+  setAdminRtpTable(table, owner);
   /** Remounts the page (it reloads its table from the server on mount). */
   const [pageKey, setPageKey] = useState(0);
   const [useAlt, setUseAlt] = useState<boolean | null>(null);
@@ -33,7 +35,7 @@ export function RtpTableSwitcher({ gameId, children }: { gameId: string; childre
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   // Leaving the page: the game's own loading goes back to "the table players get".
-  useEffect(() => () => setAdminRtpTable(null), []);
+  useEffect(() => () => releaseAdminRtpTable(owner), [owner]);
 
   const refresh = () =>
     getAdminRtpTables(gameId)
@@ -53,7 +55,7 @@ export function RtpTableSwitcher({ gameId, children }: { gameId: string; childre
 
   function openTable(next: RtpTable) {
     if (next === table) return;
-    setAdminRtpTable(next);
+    setAdminRtpTable(next, owner);
     setTable(next);
     setPageKey((k) => k + 1);
     setMessage(null);

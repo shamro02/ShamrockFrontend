@@ -68,6 +68,19 @@ export const PRESIDENT45_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Crazy 7 — the frame's neon blue with magenta and gold faces. */
+export const CRAZY7_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(30,58,170,0.97) 0%, rgba(18,28,110,0.97) 50%, rgba(8,10,50,0.98) 100%)",
+  panelBorder: "rgba(103,232,249,0.85)",
+  faceBorder: "rgba(220,240,255,0.9)",
+  iconShadow: "rgba(5,10,40,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #cffafe 0%, #22d3ee 30%, #0e7490 65%, #083344 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fbd0ff 0%, #e879f9 30%, #a21caf 65%, #4a044e 100%)",
+  },
+};
+
 /** 5x Rewind — the reels' magenta-to-gold frame colours on the control bar's deep maroon. */
 export const FIVE_X_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(110,15,70,0.97) 0%, rgba(65,1,23,0.97) 50%, rgba(25,0,10,0.98) 100%)",

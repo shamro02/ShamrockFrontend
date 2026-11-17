@@ -19,6 +19,7 @@ import {
   ChevronDown,
   UserPlus,
   FileBarChart,
+  PieChart,
   Gamepad2,
   Lock,
   PanelLeftClose,
@@ -57,7 +58,9 @@ const NAV: NavItem[] = [
   { path: "earnings", label: "Earnings", icon: TrendingUp, perm: "earnings.view" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },
   { path: "balance-report", label: "Balance Report", icon: ReceiptText, perm: "balance_report.view" },
-  { path: "force-outcome", label: "Force Outcome", icon: Zap, perm: "force_outcome.manage" },
+  // Now the Player Rewards page (AdminForceOutcomePage.tsx) — Super Admin only: no Vendor
+  // permission grants it (the server allows only the Super Admin too).
+  { path: "force-outcome", label: "Force Outcome", icon: Zap, perm: "super_admin.only" },
   { path: "jackpot", label: "Jackpot", icon: Trophy, perm: "jackpot.manage" },
   { path: "lobby-games", label: "Lobby Games", icon: LayoutGrid, perm: "lobby_games.manage" },
   { path: "rtp", label: "RTP Control", icon: Sliders, perm: "rtp_control.manage" },
@@ -68,6 +71,7 @@ const NAV: NavItem[] = [
   { path: "life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"], perm: "game_rtp.manage" },
   { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], perm: "game_rtp.manage" },
   { path: "president-45-rtp", label: "President 45 RTP", icon: Gauge, games: ["president-45"], perm: "game_rtp.manage" },
+  { path: "crazy-7-rtp", label: "Crazy 7 RTP", icon: Gauge, games: ["crazy-7"], perm: "game_rtp.manage" },
   { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], perm: "game_rtp.manage" },
   { path: "crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"], perm: "game_rtp.manage" },
   { path: "5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"], perm: "game_rtp.manage" },
@@ -88,6 +92,7 @@ const NAV: NavItem[] = [
 const VENDOR_MENU: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "vendors/add", label: "Add Vendor", icon: UserPlus },
   { path: "vendors/report", label: "Vendor Report", icon: FileBarChart },
+  { path: "vendors/pools", label: "Vendor Pools", icon: PieChart },
 ];
 
 /** Colours: the admin's sky blue; a Vendor's dashboard the same in emerald. */

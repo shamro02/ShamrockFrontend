@@ -14,7 +14,9 @@ import {
   UserPlus,
   X,
   Flame,
+  Gamepad2,
 } from "lucide-react";
+import { VendorGamesModal } from "./VendorGamesModal";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, Vendor, VendorStatusFilter } from "./adminApi";
 import {
@@ -29,7 +31,8 @@ import {
  *  - The form: the Vendor's details; "Add Vendor" opens the Dashboard access popup, whose Save
  *    creates the Vendor.
  *  - Below it, the Vendors table with Active / Deleted / All tabs. Each row: the password (hidden as
- *    ****** until clicked) and icon buttons — Edit access, Reset password, Edit profile, Delete.
+ *    ****** until clicked) and icon buttons — Edit access, Games & RTP (VendorGamesModal.tsx), Reset
+ *    password, Edit profile, Delete.
  *    A deleted Vendor moves to the Deleted tab, where Purge removes it from the database for good.
  * The server checks everything again (backEnd vendorsController.ts).
  */
@@ -501,6 +504,8 @@ export function AdminAddVendorPage() {
   const [editAccess, setEditAccess] = useState<{ vendor: Vendor; selected: Set<string>; saving: boolean; error: string | null } | null>(null);
   /** "Edit profile" on an existing vendor. */
   const [editProfile, setEditProfile] = useState<Vendor | null>(null);
+  /** "Games & RTP" on an existing vendor. */
+  const [editGames, setEditGames] = useState<Vendor | null>(null);
 
   const set = (key: keyof typeof EMPTY) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -869,6 +874,9 @@ export function AdminAddVendorPage() {
                               >
                                 <ShieldCheck size={16} />
                               </IconAction>
+                              <IconAction label="Games & RTP" onClick={() => setEditGames(v)}>
+                                <Gamepad2 size={16} />
+                              </IconAction>
                               <IconAction label="Reset password" onClick={() => void resetPassword(v)}>
                                 <KeyRound size={16} />
                               </IconAction>
@@ -948,6 +956,7 @@ export function AdminAddVendorPage() {
           }}
         />
       )}
+      {editGames && <VendorGamesModal vendor={editGames} onClose={() => setEditGames(null)} />}
       {editProfile && (
         <ProfileModal
           vendor={editProfile}

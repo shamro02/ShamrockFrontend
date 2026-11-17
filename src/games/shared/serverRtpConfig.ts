@@ -21,13 +21,53 @@ export type RtpTable = 1 | 2;
 /** Set by the admin's table tabs (admin/RtpTableSwitcher.tsx) while an RTP page is open: which
  * table the page is editing. Null in the game itself — it then loads the table players get. */
 let adminTable: RtpTable | null = null;
+/** Who set adminTable / adminVendorId last. When a page is swapped for another (or remounted for a
+ * different Vendor), React runs the old one's cleanup AFTER the new one has set its values — the
+ * release functions below only clear them if the caller still owns them. */
+let adminTableOwner: object | null = null;
+let adminVendorOwner: object | null = null;
 
-export function setAdminRtpTable(table: RtpTable | null): void {
+export function setAdminRtpTable(table: RtpTable | null, owner: object | null = null): void {
   adminTable = table;
+  adminTableOwner = owner;
+}
+
+/** Clears the table being edited — only if `owner` set it last. */
+export function releaseAdminRtpTable(owner: object): void {
+  if (adminTableOwner === owner) {
+    adminTable = null;
+    adminTableOwner = null;
+  }
 }
 
 export function getAdminRtpTable(): RtpTable | null {
   return adminTable;
+}
+
+/** Set by the admin's Vendor picker (admin/VendorRtpScope.tsx) while an RTP page is open: the Vendor
+ * whose own settings the page is editing. Null = the shared settings every Vendor gets by default. */
+let adminVendorId: string | null = null;
+
+export function setAdminRtpVendor(vendorId: string | null, owner: object | null = null): void {
+  adminVendorId = vendorId;
+  adminVendorOwner = owner;
+}
+
+/** Clears the Vendor being edited — only if `owner` set it last. */
+export function releaseAdminRtpVendor(owner: object): void {
+  if (adminVendorOwner === owner) {
+    adminVendorId = null;
+    adminVendorOwner = null;
+  }
+}
+
+export function getAdminRtpVendor(): string | null {
+  return adminVendorId;
+}
+
+/** Query params for the admin routes: the Vendor being edited (if any) plus `extra`. */
+function adminParams(extra: Record<string, string> = {}): Record<string, string> {
+  return adminVendorId ? { ...extra, vendorId: adminVendorId } : extra;
 }
 
 /** Builds a game's table 2 from its table 1 when none has been saved yet (see admin/rtpTable2.ts). */
@@ -52,15 +92,40 @@ export interface AdminRtpTables {
   config: Record<string, unknown> | null;
   altConfig: Record<string, unknown> | null;
   useAlt: boolean;
+  /** Editing a Vendor: true when it has its own settings, false when these are the shared ones. */
+  custom: boolean;
 }
 
 export async function getAdminRtpTables(gameId: string): Promise<AdminRtpTables> {
-  const { data } = await apiClient.get<AdminRtpTables>(`/api/admin/rtp-config/${gameId}`, { timeout: 8000 });
-  return { config: data?.config ?? null, altConfig: data?.altConfig ?? null, useAlt: Boolean(data?.useAlt) };
+  const { data } = await apiClient.get<AdminRtpTables>(`/api/admin/rtp-config/${gameId}`, { timeout: 8000, params: adminParams() });
+  return {
+    config: data?.config ?? null,
+    altConfig: data?.altConfig ?? null,
+    useAlt: Boolean(data?.useAlt),
+    custom: Boolean(data?.custom),
+  };
 }
 
 export async function setAdminUseTable2(gameId: string, useAlt: boolean): Promise<void> {
-  await apiClient.put(`/api/admin/rtp-config/${gameId}/use-alt`, { useAlt });
+  await apiClient.put(`/api/admin/rtp-config/${gameId}/use-alt`, { useAlt }, { params: adminParams() });
+  try {
+    window.dispatchEvent(new Event(RTP_TABLE_SAVED_EVENT));
+  } catch {
+    /* not in a browser */
+  }
+}
+
+/** "Back to default": deletes the Vendor's own settings for the game (it plays the shared ones). */
+export async function resetVendorRtpConfig(gameId: string, vendorId: string): Promise<void> {
+  await apiClient.delete(`/api/admin/rtp-config/${gameId}`, { params: { vendorId } });
+}
+
+/** The games a Vendor has its own settings for. */
+export async function getVendorRtpOverview(
+  vendorId: string
+): Promise<{ gameId: string; useAlt: boolean; targetRtpPercent: number | null }[]> {
+  const { data } = await apiClient.get(`/api/admin/rtp-config/vendor/${vendorId}/overview`);
+  return data?.games ?? [];
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -80,9 +145,11 @@ function writeLocal(storageKey: string, config: unknown | null): void {
  *
  * On an admin RTP page (adminTable set) it loads the table being edited instead: table 1 as saved
  * (or the game's default if none), table 2 as saved — or, if it hasn't been saved yet, built from
- * table 1 by the game's table-2 builder. */
+ * table 1 by the game's table-2 builder. With a Vendor picked (adminVendorId) it's that Vendor's
+ * tables — or, when it has none yet, the shared ones to start from. A page without table tabs
+ * (adminTable null) edits table 1 when a Vendor is picked. */
 export async function syncRtpConfigFromServer(gameId: string, storageKey: string): Promise<boolean> {
-  if (adminTable !== null) {
+  if (adminTable !== null || adminVendorId !== null) {
     try {
       const tables = await getAdminRtpTables(gameId);
       writeLocal(storageKey, isObject(tables.config) ? tables.config : null);
@@ -118,8 +185,7 @@ export async function syncRtpConfigFromServer(gameId: string, storageKey: string
  * into the table the page is editing. Throws if the server rejects it, so the page can say so
  * instead of claiming it saved. */
 export async function saveRtpConfigToServer(gameId: string, config: unknown): Promise<void> {
-  const query = adminTable === 2 ? "?table=2" : "";
-  await apiClient.put(`/api/admin/rtp-config/${gameId}${query}`, { config });
+  await apiClient.put(`/api/admin/rtp-config/${gameId}`, { config }, { params: adminParams(adminTable === 2 ? { table: "2" } : {}) });
   try {
     window.dispatchEvent(new Event(RTP_TABLE_SAVED_EVENT));
   } catch {
