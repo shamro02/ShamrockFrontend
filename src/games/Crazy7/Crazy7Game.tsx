@@ -11,6 +11,8 @@ import {
   CELL_WIDTH,
   CELL_HEIGHT,
   COLUMN_GAP,
+  REEL_COUNT,
+  ROW_COUNT,
   PaylinePattern,
 } from "./pixi/Crazy7Scene";
 import { symbolUrl } from "./pixi/symbols";
@@ -114,6 +116,8 @@ export function Crazy7Game() {
   const [betLevels, setBetLevels] = useState<number[]>(DEFAULT_BET_LEVELS);
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
+  /** Reels currently scrolling — their row dividers are hidden so the moving symbols aren't crossed by static lines. */
+  const [reelsSpinning, setReelsSpinning] = useState<boolean[]>(() => Array(REEL_COUNT).fill(false));
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
@@ -340,7 +344,12 @@ export function Crazy7Game() {
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
-        await sceneRef.current.spin(result.grid, fast, sound.reelStopSounds(5));
+        const playReelStop = sound.reelStopSounds(REEL_COUNT);
+        setReelsSpinning(Array(REEL_COUNT).fill(true));
+        await sceneRef.current.spin(result.grid, fast, (index) => {
+          playReelStop();
+          setReelsSpinning((prev) => prev.map((s, i) => (i === index ? false : s)));
+        });
         sound.stopReelSpinLoop();
         if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playFreeSpinsJingle();
         else if (result.winAmount > 0) sound.playWinChime();
@@ -409,6 +418,7 @@ export function Crazy7Game() {
       } finally {
         sound.stopReelSpinLoop();
         spinLockRef.current = false;
+        setReelsSpinning(Array(REEL_COUNT).fill(false));
         setSpinning(false);
       }
     },
@@ -490,19 +500,7 @@ export function Crazy7Game() {
         >
           <GameJackpotBar gameId={CRAZY7_GAME_ID} />
 
-          {/* Reel panel behind the symbols — light silver-blue like a classic reel strip, purple in free games. */}
-          <div
-            className="pointer-events-none absolute transition-[background] duration-500"
-            style={{
-              left: WINDOW.left,
-              top: WINDOW.top,
-              width: WINDOW.width,
-              height: WINDOW.height,
-              background: inFreeSpins
-                ? "radial-gradient(ellipse at 50% 45%, #8b3fd1 0%, #4b1a8a 55%, #1e0840 100%)"
-                : "linear-gradient(180deg, #c9d3e6 0%, #f4f7fc 30%, #f4f7fc 70%, #b9c4da 100%)",
-            }}
-          />
+          <ReelBackdrop inFreeSpins={inFreeSpins} reelsSpinning={reelsSpinning} />
 
           {/* Reels */}
           <div className="absolute" style={{ left: GRID_LEFT, top: GRID_TOP, width: GRID_WIDTH, height: GRID_HEIGHT }}>
@@ -672,6 +670,75 @@ function ActiveLineTag({ lineNumber }: { lineNumber: number }) {
       }}
     >
       LINE {lineNumber}
+    </div>
+  );
+}
+
+/** Colours of the reel backdrop: [normal, free games]. */
+const STRIP_COLORS = {
+  normal: {
+    /** Gap between strips: a dark slate groove, darker at its edges. */
+    groove: "linear-gradient(90deg, #2b333d 0%, #56616e 50%, #2b333d 100%)",
+    /** A silver drum — dim top and bottom edges, a bright band through the middle row. */
+    drum: "linear-gradient(180deg, #8f9bae 0%, #d6dce6 9%, #f6f8fb 28%, #ffffff 50%, #f6f8fb 72%, #d6dce6 91%, #8f9bae 100%)",
+    /** Side shading over the drum, so each strip reads as a separate round reel. */
+    sides: "linear-gradient(90deg, rgba(40,52,70,0.38) 0%, rgba(40,52,70,0) 9%, rgba(40,52,70,0) 91%, rgba(40,52,70,0.38) 100%)",
+    /** Row divider: a dark groove line over a white highlight (engraved). */
+    divider: "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(110,124,145,0.75) 30%, rgba(110,124,145,0.75) 50%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0) 100%)",
+    edge: "rgba(20,26,34,0.55)",
+  },
+  free: {
+    groove: "linear-gradient(90deg, #12052a 0%, #2c0f57 50%, #12052a 100%)",
+    drum: "linear-gradient(180deg, #2a0b55 0%, #4b1a8a 12%, #7b35c4 35%, #8b3fd1 50%, #7b35c4 65%, #4b1a8a 88%, #2a0b55 100%)",
+    sides: "linear-gradient(90deg, rgba(10,0,30,0.45) 0%, rgba(10,0,30,0) 9%, rgba(10,0,30,0) 91%, rgba(10,0,30,0.45) 100%)",
+    divider: "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(20,4,45,0.8) 30%, rgba(20,4,45,0.8) 50%, rgba(200,160,255,0.55) 50%, rgba(0,0,0,0) 100%)",
+    edge: "rgba(5,0,15,0.7)",
+  },
+};
+/** Height (design px) of a row divider, centred on the row boundary. */
+const ROW_DIVIDER_HEIGHT = 6;
+
+/**
+ * Static reel backdrop behind the (transparent) reel canvas: a dark groove filling the window, one
+ * silver drum strip per reel lined up with the canvas columns (so COLUMN_GAP shows as a dark column
+ * separator), and an engraved line between every pair of rows. A reel's row lines are hidden while
+ * it spins (so the scrolling symbols pass cleanly) and fade back in when it lands.
+ */
+function ReelBackdrop({ inFreeSpins, reelsSpinning }: { inFreeSpins: boolean; reelsSpinning: boolean[] }) {
+  const c = inFreeSpins ? STRIP_COLORS.free : STRIP_COLORS.normal;
+  return (
+    <div
+      className="pointer-events-none absolute overflow-hidden"
+      style={{ left: WINDOW.left, top: WINDOW.top, width: WINDOW.width, height: WINDOW.height, background: c.groove }}
+    >
+      {Array.from({ length: REEL_COUNT }, (_, reel) => (
+        <div
+          key={reel}
+          className="absolute transition-[background] duration-500"
+          style={{
+            left: GRID_LEFT - WINDOW.left + reel * (CELL_WIDTH + COLUMN_GAP),
+            top: 0,
+            width: CELL_WIDTH,
+            height: WINDOW.height,
+            background: `${c.sides}, ${c.drum}`,
+            boxShadow: `inset 1px 0 0 ${c.edge}, inset -1px 0 0 ${c.edge}`,
+          }}
+        >
+          {Array.from({ length: ROW_COUNT - 1 }, (_, i) => (
+            <div
+              key={i}
+              className="absolute inset-x-0"
+              style={{
+                opacity: reelsSpinning[reel] ? 0 : 1,
+                transition: reelsSpinning[reel] ? "opacity 80ms linear" : "opacity 220ms ease-out",
+                top: GRID_TOP - WINDOW.top + (i + 1) * CELL_HEIGHT - ROW_DIVIDER_HEIGHT / 2,
+                height: ROW_DIVIDER_HEIGHT,
+                background: c.divider,
+              }}
+            />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

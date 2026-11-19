@@ -16,6 +16,7 @@ import GameController from "../shared/GameController"; // ported from E:\Office 
 import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { watchPlayerReward } from "../shared/playerReward";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 1000;
@@ -108,6 +109,8 @@ export function Crazy777Game() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncCrazy777RtpConfigFromServer().then(() => {
@@ -299,6 +302,7 @@ export function Crazy777Game() {
           betAmount: isRespin ? 0 : stake,
           winAmount: result.winAmount,
           reelSymbols: [...result.reels, result.specialReel],
+          rewardId: result.rewardId,
           balanceAfter,
         }).catch(() => {});
 

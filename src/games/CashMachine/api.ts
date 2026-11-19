@@ -32,6 +32,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
 
 export type CashSymbol = "null" | "0" | "1" | "2" | "5" | "10";
 
@@ -44,7 +45,8 @@ export interface SpinResponse {
   respunIndexes: number[];
   winAmount: number;
   balance: number;
-  meta: { forced: boolean };
+  meta: { forced: boolean };  /** A Player Reward free spin: the reward it pays (sent with the spin log), else null. */
+  rewardId: string | null;
 }
 
 export interface CashMachineConfigResponse {
@@ -542,7 +544,8 @@ function resolveTier(
  * deducted, win credited) is computed here and returned. Resolves on the same tick (no network
  * involved), kept as an async function purely so call sites can keep using `await
  * spinRequest(...)` unchanged. */
-export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
+/** One normal paid spin (bet taken). */
+function rollSpin(betAmount: number, currentBalance = 0): Omit<SpinResponse, "rewardId"> {
   const betTier = getBetTier(betAmount);
   if (!betTier) {
     throw new Error(`betAmount must be one of: ${BET_LEVELS.join(", ")}`);
@@ -568,6 +571,54 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   };
 }
 
+// --- Player Rewards ---------------------------------------------------------------------------
+
+type RolledSpin = ReturnType<typeof rollSpin>;
+
+/** A Player Reward being paid as free spins (this game has no free spins feature of its own): the
+ * paid spin that claims it plays as normal, then REWARD_FREE_SPINS free spins whose wins add up to
+ * exactly the reward. Lost on a page reload (the server keeps the unpaid part for later). */
+let rewardRun: RewardFreeSpins<RolledSpin> | null = null;
+
+/** The reward free spins still to play ({ left, total }), or null when none. While some are left,
+ * the next spin is one of them: free, at the bet the reward was claimed at. */
+export function rewardFreeSpinsState(): { left: number; total: number } | null {
+  return rewardRun && rewardRun.left > 0 ? { left: rewardRun.left, total: rewardRun.total } : null;
+}
+
+export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
+  // A reward free spin: no bet, its planned (real) result, the reward's odd cents on its win.
+  if (rewardRun && rewardRun.left > 0) {
+    const run = rewardRun;
+    const spin = run.next()!;
+    if (run.left <= 0) rewardRun = null;
+    const winAmount = Math.round((spin.outcome.winAmount + (spin.outcome.winAmount > 0 ? spin.extraCents / 100 : 0)) * 100) / 100;
+    return {
+      ...spin.outcome,
+      
+      winAmount,
+      balance: Math.round((currentBalance + winAmount) * 100) / 100,
+      rewardId: run.rewardId,
+    };
+  }
+
+  const result = rollSpin(betAmount, currentBalance);
+  // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
+  const reward = rewardWaiting() ? await claimPlayerReward("cash-machine") : null;
+  if (reward) {
+    rewardRun = startRewardFreeSpins<RolledSpin>({
+      reward,
+      bet: betAmount,
+      sample: () => {
+        const r = rollSpin(betAmount, 0);
+        return { outcome: r, winCents: Math.round(r.winAmount * 100) };
+      },
+      keyOf: (r) => r.winAmount > 0 ? r.symbols.join("") : null,
+    });
+  }
+  return { ...result, rewardId: null };
+}
+
 export async function getCashMachineConfig(): Promise<CashMachineConfigResponse> {
   return {
     meta: {
@@ -588,6 +639,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: CashSymbol[][];
   balanceAfter: number;
+  /** A Player Reward free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/cash-machine/spin-log", { ...params, tier: null });

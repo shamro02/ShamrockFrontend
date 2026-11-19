@@ -30,6 +30,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
 
 export type CrystalCloverSymbol = "SEVEN_CLOVER" | "TRIPLE_BAR" | "DOUBLE_BAR" | "BAR" | "WILD" | "MULTIPLIER_2X";
 
@@ -67,6 +68,8 @@ export interface SpinResponse {
   winAmount: number;
   balance: number;
   meta: { forced: boolean };
+  /** A Player Reward free spin: the reward it pays (sent with the spin log), else null. */
+  rewardId: string | null;
 }
 
 export interface PaytableRow {
@@ -593,14 +596,66 @@ function resolve(
  * the player's balance right before this spin — the new balance (bet deducted, win credited) is
  * computed here and returned. Resolves on the same tick (no network involved), kept as an async
  * function purely so call sites can keep using `await spinRequest(...)` unchanged. */
+// --- Player Rewards ---------------------------------------------------------------------------
+
+type ResolvedSpin = ReturnType<typeof resolve>;
+
+/** A Player Reward being paid as free spins (this game has no free spins feature of its own): the
+ * paid spin that claims it plays as normal, then REWARD_FREE_SPINS free spins whose wins add up to
+ * exactly the reward. Lost on a page reload (the server keeps the unpaid part for later). */
+let rewardRun: RewardFreeSpins<ResolvedSpin> | null = null;
+
+/** The reward free spins still to play ({ left, total }), or null when none. While some are left,
+ * the next spin is one of them: free, at the bet the reward was claimed at. */
+export function rewardFreeSpinsState(): { left: number; total: number } | null {
+  return rewardRun && rewardRun.left > 0 ? { left: rewardRun.left, total: rewardRun.total } : null;
+}
+
 export async function spinRequest(betLevel: number, currentBalance = 0): Promise<SpinResponse> {
   const config = getCrystalCloverRtpConfig();
+
+  // A reward free spin: no bet, its planned (real) result, the reward's odd cents on its win.
+  if (rewardRun && rewardRun.left > 0) {
+    const run = rewardRun;
+    const spin = run.next()!;
+    if (run.left <= 0) rewardRun = null;
+    const winAmount = Math.round((spin.outcome.winAmount + (spin.outcome.winAmount > 0 ? spin.extraCents / 100 : 0)) * 100) / 100;
+    const evaluation = { ...spin.outcome.evaluation, finalWin: winAmount };
+    return {
+      grid: spin.outcome.grid,
+      evaluation,
+      winAmount,
+      balance: Math.round((currentBalance + winAmount) * 100) / 100,
+      meta: { forced: false },
+      rewardId: run.rewardId,
+    };
+  }
+
   const outcome = weightedPick(config.outcomes) ?? { key: "loss" as const, frequencyPercent: 100, payoutMultiplier: null };
   const { grid, evaluation, winAmount } = resolve(outcome, betLevel, config);
 
   const balance = Math.round((currentBalance - betLevel + winAmount) * 100) / 100;
 
-  return { grid, evaluation, winAmount, balance, meta: { forced: false } };
+  // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
+  const reward = rewardWaiting() ? await claimPlayerReward("crystal-clover") : null;
+  if (reward) {
+    const wins = config.outcomes.filter((o) => o.key !== "loss" && (o.payoutMultiplier ?? 0) > 0);
+    rewardRun = startRewardFreeSpins<ResolvedSpin>({
+      reward,
+      bet: betLevel,
+      sample: () => {
+        const o =
+          wins.length > 0 && Math.random() < 0.5
+            ? wins[Math.floor(Math.random() * wins.length)]
+            : weightedPick(config.outcomes) ?? { key: "loss" as const, frequencyPercent: 100, payoutMultiplier: null };
+        const r = resolve(o, betLevel, config);
+        return { outcome: r, winCents: Math.round(r.winAmount * 100) };
+      },
+      keyOf: (r) => r.evaluation.lineWins[0]?.symbol ?? null,
+    });
+  }
+
+  return { grid, evaluation, winAmount, balance, meta: { forced: false }, rewardId: null };
 }
 
 /** The x value a win pattern pays — its own outcome row's payoutMultiplier. */
@@ -651,6 +706,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: Grid;
   balanceAfter: number;
+  /** A Player Reward free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/crystal-clover/spin-log", { ...params, tier: null });

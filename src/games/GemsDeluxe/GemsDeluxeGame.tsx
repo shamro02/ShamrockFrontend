@@ -22,6 +22,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { watchPlayerReward } from "../shared/playerReward";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
  * bonus trigger (see runSpin). */
@@ -224,6 +225,8 @@ export function GemsDeluxeGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncGemsDeluxeRtpConfigFromServer().then(() => {
@@ -460,6 +463,7 @@ export function GemsDeluxeGame() {
         winAmount: res.winAmount,
         reelSymbols: bonus.reelSymbols,
         balanceAfter: res.balance,
+        rewardId: res.rewardId,
       }).catch(() => {});
       // Hide the TAKE IT button immediately, before the scroll even starts — otherwise it stays
       // mounted (fixed on screen) for the whole ~900ms scroll while the bonus board slides away

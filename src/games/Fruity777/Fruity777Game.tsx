@@ -25,6 +25,7 @@ import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 import { SlotConsole } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { watchPlayerReward } from "../shared/playerReward";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
@@ -126,6 +127,8 @@ export function Fruity777Game() {
   /** True once the admin-saved RTP config has been fetched from the server and stored locally —
    * the loading screen stays up until then, so the very first spin already uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -312,6 +315,7 @@ export function Fruity777Game() {
           betAmount: isFreeSpin ? 0 : stakeBet,
           winAmount: result.winAmount,
           reelSymbols: result.reels,
+          rewardId: result.rewardId,
           balanceAfter,
         }).catch(() => {});
 

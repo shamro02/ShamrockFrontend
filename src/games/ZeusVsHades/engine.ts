@@ -594,7 +594,7 @@ export function playRound(profile: Profile, special: SpecialBet = "none", rng: R
  * SCATTER on reels 1, 3 and 5 (the trigger pattern). It pays nothing and has no wilds, so it
  * never affects the round's result or RTP.
  */
-function triggerSpin(profile: Profile, rng: Rng): SpinResult {
+export function triggerSpin(profile: Profile, rng: Rng): SpinResult {
   const setName: ReelSetName = profile === "olympus" ? "olympusCold" : "hadesCold";
   const { board, stops } = landBoard(setName, rng);
   for (let r = 0; r < REELS; r++) {

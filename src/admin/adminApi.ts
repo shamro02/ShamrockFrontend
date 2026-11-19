@@ -143,6 +143,78 @@ export interface SpinEntry {
   createdAt: string;
 }
 
+/** One point of the Live Feed's line: one play. `at` = its time (UTC seconds), `value` = the
+ * player's balance after it (or all players' running result), `change` = what that play did. */
+export interface FeedLinePoint {
+  at: number;
+  value: number;
+  change: number;
+  bet: number;
+  won: number;
+  gameId: string;
+}
+
+export interface FeedBalanceLine {
+  /** player = one player's real balance; players = all players' wins − bets from 0. */
+  mode: "player" | "players";
+  player: { id: string; username: string } | null;
+  points: FeedLinePoint[];
+  /** True when the period had more plays than the line shows (it shows the latest). */
+  truncated: boolean;
+  /** Players' side: total bet, total won, result (won − bet). */
+  totals: { bet: number; paid: number; net: number };
+}
+
+export type FeedTimeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+
+/** One candle of the house's running profit: `time` = the period's start (UTC seconds), volume = the
+ * period's total bet. */
+export interface FeedCandle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  spins: number;
+}
+
+export interface FeedCandles {
+  tf: FeedTimeframe;
+  sizeSeconds: number;
+  /** player = one player's real balance; players = all players' wins − bets. */
+  mode: "player" | "players";
+  /** spin = one candle per spin (one player); period = one per time frame. */
+  per: "spin" | "period";
+  player: { id: string; username: string } | null;
+  candles: FeedCandle[];
+  /** Over the chart, players' side: total bet, total won (wins + rewards + jackpots), result (won − bet). */
+  totals: { bet: number; paid: number; net: number };
+}
+
+/** One Live Feed row: a spin, a Fish Game visit (its totals) or a jackpot payout. */
+export interface FeedEntry {
+  _id: string;
+  userId: string | { _id: string; username: string } | null;
+  gameId: string;
+  betAmount: number;
+  winAmount: number;
+  tier: string | null;
+  forced: boolean;
+  /** Null when not known (a jackpot payout). */
+  balanceAfter: number | null;
+  createdAt: string;
+  kind: "spin" | "fish" | "jackpot";
+  /** A Player Reward's free spin. */
+  rewardId: string | null;
+  /** Fish: the visit, shots fired, whether it's still going. */
+  sessionId?: string;
+  shots?: number;
+  active?: boolean;
+  /** Jackpot: the tier's name. */
+  jackpotLabel?: string;
+}
+
 export type ForcedOutcomeStatus = "pending" | "consumed" | "cancelled";
 
 export interface ForcedOutcomeEntry {
@@ -1544,8 +1616,35 @@ export const adminApi = {
   getEarnings: async (range: EarningsRange, gameId?: string): Promise<EarningsResponse> =>
     (await apiClient.get("/api/admin/earnings", { params: { range, gameId } })).data,
 
-  recentSpins: async (filter?: { username?: string; gameId?: string; limit?: number }): Promise<SpinEntry[]> =>
-    (await apiClient.get("/api/admin/spins/recent", { params: filter })).data.spins,
+  /** Live Feed history, newest first: spins, Fish Game visits and jackpot payouts. `before` = the
+   * oldest row's time (next page); from / to = ISO dates. */
+  recentSpins: async (filter?: {
+    username?: string;
+    gameId?: string;
+    limit?: number;
+    before?: string;
+    from?: string;
+    to?: string;
+  }): Promise<{ spins: FeedEntry[]; hasMore: boolean }> => {
+    const data = (await apiClient.get("/api/admin/spins/recent", { params: filter })).data;
+    return { spins: data.spins ?? [], hasMore: Boolean(data.hasMore) };
+  },
+
+  /** The Live Feed's candlestick chart: the house's running profit per time frame (see FeedCandles). */
+  feedCandles: async (params: {
+    tf: FeedTimeframe;
+    /** One player searched: "spin" = a candle per spin. */
+    per?: "spin" | "period";
+    gameId?: string;
+    username?: string;
+    from?: string;
+    to?: string;
+    tz: number;
+  }): Promise<FeedCandles> => (await apiClient.get("/api/admin/spins/candles", { params })).data,
+
+  /** The Live Feed's line chart: the balance at every spin (one player) or all players' result. */
+  feedBalanceLine: async (params: { gameId?: string; username?: string; from?: string; to?: string }): Promise<FeedBalanceLine> =>
+    (await apiClient.get("/api/admin/spins/balance-line", { params })).data,
 
   getSseTicket: async (): Promise<string> => (await apiClient.get("/api/admin/sse-events-ticket")).data.ticket,
 

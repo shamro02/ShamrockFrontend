@@ -34,6 +34,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | "RED_7" | "BLUE_7" | "WILD" | "BONUS";
 
@@ -81,7 +82,8 @@ export interface SpinResponse {
   tier: WinTierName | null;
   freeGamesAward: FreeGamesAward | null;
   balance: number;
-  meta: { forced: boolean };
+  meta: { forced: boolean };  /** A Player Reward round's free spin: the reward it pays (sent with the spin log). */
+  rewardId: string | null;
 }
 
 export interface PaytableRow {
@@ -662,6 +664,48 @@ function planFreeGames(config: VegasHitsRtpConfig, rng: () => number): PlannedFr
 /** The current free-games round's planned spins, decided at the trigger. */
 let freeGamesPlan: PlannedFreeSpin[] = [];
 
+// --- Player Rewards ---------------------------------------------------------------------------
+
+/** A Player Reward round in play: the reward, and per planned spin the cents added to its win so
+ * the round pays exactly the reward (see shared/playerReward.ts). Its spins never land a Bonus, so
+ * the round is exactly FREE_SPINS_PER_TRIGGER spins (no retrigger). */
+let rewardRound: { rewardId: string; extraCents: number[] } | null = null;
+
+/** A reward round's free spin, for the pool: a free spin without Bonuses (its own Chili), or — half
+ * the time — one off richer reels (few symbols, so the lines win more). Pay in x of the total bet. */
+function rewardSample(config: VegasHitsRtpConfig): (rng: () => number) => RewardSample<PlannedFreeSpin> {
+  const paytable = paytableFrom(config.tiers);
+  const plain = config.tiers.filter((t) => t.key !== BONUS_SYMBOL);
+  return (rng) => {
+    let tiers = plain;
+    if (rng() < 0.5) {
+      const few = [...WILD_SUBSTITUTES_FOR].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 3));
+      tiers = few.map((key) => ({ key, frequencyPercent: 1 + rng() * 9, payoutMultiplier: null }));
+    }
+    const grid = simDrawGrid(tiers, config.reelStateConfig.centerRowChancePercent, rng);
+    const chili = CHILI_MULTIPLIER_POOL[Math.floor(rng() * CHILI_MULTIPLIER_POOL.length)];
+    const pay = calculateSpinWin(grid, paytable, config.wildRules, 1, LINE_COST, chili).finalWin / LINE_COST;
+    const payX = Number.isInteger(Math.round(pay * 1e6) / 1e6) ? Math.round(pay) : -1;
+    return { outcome: { grid, chili, pay: payX, triggered: false }, payX };
+  };
+}
+
+/** The spin that starts a reward round: a Bonus on every reel and no other win. */
+function rewardTrigger(config: VegasHitsRtpConfig): Grid {
+  const paytable = paytableFrom(config.tiers);
+  const sample = rewardSample(config);
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const grid = cloneGrid(sample(Math.random).outcome.grid);
+    for (const col of grid) {
+      const filled = col.map((s, row) => (s !== null ? row : -1)).filter((row) => row >= 0);
+      col[filled[Math.floor(Math.random() * filled.length)]] = BONUS_SYMBOL;
+    }
+    const ev = calculateSpinWin(grid, paytable, config.wildRules, 1, LINE_COST, 1);
+    if (ev.triggeredFreeGames && ev.finalWin === ev.scatterWin) return grid;
+  }
+  return [0, 1, 2].map(() => [null, BONUS_SYMBOL, null]);
+}
+
 // --- Win-line logic (real gameplay) — ported verbatim from backEnd/src/games/VegasHits/{engine,winCalc}.ts
 
 function weightedSymbol(tiers: VegasHitsTierRow[]): VegasHitsSymbol {
@@ -829,11 +873,21 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
   const totalBet = betLevel;
   const betMultiplier = totalBet / LINE_COST;
 
+  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
+  const reward = !isFreeSpin && rewardWaiting() ? await claimPlayerReward("vegas-hits") : null;
+  if (!isFreeSpin) rewardRound = null;
   // A free spin plays the next spin of its round's plan while one is left (see planFreeGames).
   const planned = isFreeSpin ? freeGamesPlan.shift() : undefined;
-  let grid = planned ? cloneGrid(planned.grid) : drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent);
+  const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
+  const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
+  if (rewardRound && freeGamesPlan.length === 0) rewardRound = null;
+  let grid = planned
+    ? cloneGrid(planned.grid)
+    : reward
+      ? rewardTrigger(config)
+      : drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent);
   // A paid spin may be forced to lose (see forcedLossPercent): it lands on an ordinary losing board.
-  if (!isFreeSpin && !forceBonus && Math.random() < forcedLossChance(config)) {
+  if (!isFreeSpin && !forceBonus && !reward && Math.random() < forcedLossChance(config)) {
     const paytableForLoss = paytableFrom(config.tiers);
     grid = forceLosingGrid(
       () => drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent),
@@ -846,7 +900,7 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
   }
   // Testing aid (see VegasHitsGame.tsx's FORCE_FREE_GAMES): a BONUS on every reel's first filled
   // row, so 3 BONUS always land and Free Games trigger.
-  if (forceBonus) {
+  if (forceBonus && !reward) {
     for (const col of grid) {
       const row = col.findIndex((s) => s !== null);
       if (row >= 0) col[row] = BONUS_SYMBOL;
@@ -855,14 +909,37 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
   const chiliMultiplier = isFreeSpin ? planned?.chili ?? pickChiliMultiplier() : 1;
   const paytable = paytableFrom(config.tiers);
   const evaluation = calculateSpinWin(grid, paytable, config.wildRules, betMultiplier, totalBet, chiliMultiplier);
+  // The reward's cents that don't divide by the bet ride on this spin's win (its biggest line, if any).
+  if (extraCents !== 0 && evaluation.finalWin > 0) {
+    if (evaluation.lineWins.length > 0) {
+      const top = evaluation.lineWins.reduce((a, b) => (b.finalWin > a.finalWin ? b : a));
+      top.finalWin = Math.round((top.finalWin + extraCents / 100) * 100) / 100;
+    }
+    evaluation.finalWin = Math.round((evaluation.finalWin + extraCents / 100) * 100) / 100;
+  }
   const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
-  if (!isFreeSpin && freeGamesAward) freeGamesPlan = planFreeGames(config, Math.random);
+  if (!isFreeSpin && freeGamesAward) {
+    if (reward) {
+      // The reward round: its free spins' wins add up to exactly the reward.
+      const plan = planRewardRound({
+        spins: FREE_SPINS_PER_TRIGGER,
+        amountCents: Math.round(reward.amount * 100),
+        betCents: Math.round(totalBet * 100),
+        sample: rewardSample(config),
+        keyOf: (s) => (s.pay > 0 ? lineKey(s.grid) : null),
+      });
+      freeGamesPlan = plan.map((p) => p.outcome);
+      rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
+    } else {
+      freeGamesPlan = planFreeGames(config, Math.random);
+    }
+  }
   const tier = celebrationTier(evaluation.finalWin, totalBet, config.amountThresholds);
 
   const stakedAmount = isFreeSpin ? 0 : totalBet;
   const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin) * 100) / 100;
 
-  return { grid, evaluation, winAmount: evaluation.finalWin, tier, freeGamesAward, balance, meta: { forced: false } };
+  return { grid, evaluation, winAmount: evaluation.finalWin, tier, freeGamesAward, balance, meta: { forced: false }, rewardId };
 }
 
 export async function getVegasHitsConfig(): Promise<VegasHitsConfigResponse> {
@@ -904,6 +981,8 @@ export async function logSpinResult(params: {
   reelSymbols: Grid;
   balanceAfter: number;
   tier: WinTierName | null;
+  /** A Player Reward round's free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   await apiClient.post("/api/games/vegas-hits/spin-log", params);
 }

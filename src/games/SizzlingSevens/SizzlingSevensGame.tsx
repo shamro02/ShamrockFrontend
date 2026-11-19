@@ -42,6 +42,7 @@ import { GameMenu, FIVE_X_MENU_THEME } from "../shared/GameMenu";
 import { COUNT_UP_MS } from "../shared/useCountUp";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { RewardPayout, claimPlayerReward, pickRewardBoard, rewardWaiting, watchPlayerReward } from "../shared/playerReward";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -137,6 +138,13 @@ export function SizzlingSevensGame() {
   const startingSpinsLeftRef = useRef(0);
   /** What each free spin of the current round won with (see makeFreeSpinKeyOf) — no look may win 3 in a row. */
   const freeSpinKeysRef = useRef<(string | null)[]>([]);
+  /** A Player Reward claimed on the paid spin that lands its Bonuses — becomes rewardPayoutRef once
+   * the round's free spins are known. */
+  const rewardClaimRef = useRef<{ rewardId: string; amount: number } | null>(null);
+  /** The Free Games round in play pays a Player Reward: its free spins add up to exactly it. */
+  const rewardPayoutRef = useRef<RewardPayout | null>(null);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -339,6 +347,11 @@ export function SizzlingSevensGame() {
         roundFloorXRef.current = drawFreeGamesFloor(1);
         startingSpinsLeftRef.current = result.freeGamesAward.freeSpins;
         freeSpinKeysRef.current = [];
+        const reward = rewardClaimRef.current;
+        rewardClaimRef.current = null;
+        rewardPayoutRef.current = reward
+          ? new RewardPayout(reward.rewardId, Math.round(reward.amount * 100), result.freeGamesAward.freeSpins)
+          : null;
         setFreeGames({
           remaining: result.freeGamesAward.freeSpins,
           total: result.freeGamesAward.freeSpins,
@@ -395,9 +408,13 @@ export function SizzlingSevensGame() {
   const handleStopClick = useCallback(async () => {
     if (!sceneRef.current || !awaitingStop) return;
     setAwaitingStop(false);
+    // A Player Reward waiting: this spin lands the Bonuses and its Free Games pay exactly the reward.
+    const reward = rewardWaiting() ? await claimPlayerReward("sizzling-7s") : null;
+    rewardClaimRef.current = reward;
     // Admin Loss %: on this share of paid spins a would-be win lands as a loss instead.
-    const forceLoss = Math.random() < getForcedLossChance(getSizzlingRtpConfig()) ? { isLosing: isLosingSizzlingGrid } : undefined;
-    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES, forceLoss, undefined, onReelsLanded);
+    const forceLoss =
+      !reward && Math.random() < getForcedLossChance(getSizzlingRtpConfig()) ? { isLosing: isLosingSizzlingGrid } : undefined;
+    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES || reward !== null, forceLoss, undefined, onReelsLanded);
 
     const balanceBefore = spinBalanceBeforeRef.current;
     let spinResolved = false;
@@ -452,13 +469,16 @@ export function SizzlingSevensGame() {
       // spin may land a real winning board that covers it (1 in starting-spins-left, so the covering
       // win falls on a random spin — always by the last one). Multiplier drawn first so the pick can
       // account for it.
+      // A Player Reward round: each spin lands the best real board up to its share of the reward.
+      const payout = rewardPayoutRef.current;
+      const rewardTarget = payout ? payout.target() : 0;
       const startingLeft = startingSpinsLeftRef.current;
-      const lastStarting = startingLeft === 1;
+      const lastStarting = !payout && startingLeft === 1;
       const floor = roundFloorXRef.current * freeBetLevel;
       const need = floor - (roundWinRef.current - triggerWinRef.current);
-      const cover = startingLeft > 0 && need > 0.005 && shouldForceCoverNow(startingLeft);
+      const cover = !payout && startingLeft > 0 && need > 0.005 && shouldForceCoverNow(startingLeft);
       if (startingLeft > 0) startingSpinsLeftRef.current = startingLeft - 1;
-      const multiplier = cover ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
+      const multiplier = cover || payout ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
       // Every free spin goes through `pick`: a covering board (one that doesn't repeat the previous
       // spin's look), or — for any other spin — a fresh landing if it would be the third win in a row
       // with the same look.
@@ -466,7 +486,17 @@ export function SizzlingSevensGame() {
       const lastKeys = freeSpinKeysRef.current;
       const forceWin = {
         pick: (natural: Grid, draw: () => Grid) =>
-          multiplier !== undefined
+          payout && multiplier !== undefined
+            ? pickRewardBoard(
+                natural,
+                draw,
+                (g) => {
+                  const r = makeFreeSpinWinOf(freeBetLevel, multiplier)(g);
+                  return { winCents: Math.round(r.win * 100), triggers: r.triggers };
+                },
+                rewardTarget
+              )
+            : multiplier !== undefined
             ? pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need, keyOf, lastKeys[lastKeys.length - 1] ?? null)
             : avoidStreak(natural, draw, keyOf, lastKeys),
       };
@@ -474,6 +504,15 @@ export function SizzlingSevensGame() {
       freeSpinKeysRef.current = [...lastKeys, keyOf(grid)];
 
       const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
+      const rewardId = payout?.rewardId ?? null;
+      if (payout) {
+        // The last reward spin adds the cents still owed, so the round pays exactly the reward.
+        const winCents = Math.round(result.winAmount * 100);
+        const total = winCents + payout.topUp(winCents);
+        result.winAmount = total / 100;
+        payout.record(total);
+        if (payout.spinsLeft <= 0) rewardPayoutRef.current = null;
+      }
 
       // Last resort only — no fresh landing covered the floor: top up the small remainder.
       if (lastStarting && !result.freeGamesAward) {
@@ -498,6 +537,7 @@ export function SizzlingSevensGame() {
         winAmount: result.winAmount,
         reelSymbols: result.grid,
         balanceAfter: Math.round((balanceRef.current + roundWinRef.current) * 100) / 100,
+        rewardId,
       }).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Free spin failed");

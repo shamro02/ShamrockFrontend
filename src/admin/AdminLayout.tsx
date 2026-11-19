@@ -72,6 +72,7 @@ const NAV: NavItem[] = [
   { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], perm: "game_rtp.manage" },
   { path: "president-45-rtp", label: "President 45 RTP", icon: Gauge, games: ["president-45"], perm: "game_rtp.manage" },
   { path: "crazy-7-rtp", label: "Crazy 7 RTP", icon: Gauge, games: ["crazy-7"], perm: "game_rtp.manage" },
+  { path: "gold-bar-7s-rtp", label: "Gold Bar 7s RTP", icon: Gauge, games: ["gold-bar-7s"], perm: "game_rtp.manage" },
   { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], perm: "game_rtp.manage" },
   { path: "crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"], perm: "game_rtp.manage" },
   { path: "5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"], perm: "game_rtp.manage" },

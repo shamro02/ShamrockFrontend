@@ -15,6 +15,7 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { watchPlayerReward } from "../shared/playerReward";
 const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
@@ -94,6 +95,8 @@ export function VegasHitsGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncVegasHitsRtpConfigFromServer().then(() => {
@@ -268,6 +271,7 @@ export function VegasHitsGame() {
           reelSymbols: result.grid,
           balanceAfter: result.balance,
           tier: result.tier,
+          rewardId: result.rewardId,
         }).catch(() => { });
 
         if (result.evaluation.winningPositions.length > 0) {
