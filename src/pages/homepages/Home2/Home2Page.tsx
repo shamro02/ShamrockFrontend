@@ -14,7 +14,7 @@ import { HOME_IMAGES } from "../shared/images";
 import { GAME_TAGS } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { useFavoriteGames } from "../../../api/favoritesApi";
-import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_IMAGES } from "../../../games/thumbnails";
+import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_IMAGES, HOME_CARD_IMAGE_FIT } from "../../../games/thumbnails";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { useAuth } from "../../../context/AuthContext";
 import { useLoginModal } from "../../../context/LoginModalContext";
@@ -127,7 +127,18 @@ function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favori
   const { user } = useAuth();
   const { openLogin } = useLoginModal();
   const art = game.image ? (
-    <img src={game.image} alt={game.title} draggable={false} className="h-full w-full object-cover" />
+    <img
+      src={game.image}
+      alt={game.title}
+      draggable={false}
+      // the animated card art is heavy (some files are several MB): cards off to the side of the
+      // row load only as they scroll into view, and decoding never holds up the page
+      loading="lazy"
+      decoding="async"
+      // a differently shaped picture is shown whole, with matching colour beside it (HOME_CARD_IMAGE_FIT)
+      className={`h-full w-full ${HOME_CARD_IMAGE_FIT[game.slug] ? "object-contain" : "object-cover"}`}
+      style={HOME_CARD_IMAGE_FIT[game.slug] ? { background: HOME_CARD_IMAGE_FIT[game.slug].background } : undefined}
+    />
   ) : (
     <span
       className={`flex h-full w-full items-center justify-center bg-gradient-to-br text-6xl drop-shadow-lg ${
