@@ -59,6 +59,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "zeus-vs-hades": zeusVsHadesThumbnail,
 };
 
+
 /**
  * Home page cards only: animated SVG card art (832×1280, gold burst / glowing rays — CSS
  * animations inside the file, no scripts). Games not listed here keep their GAME_THUMBNAILS image.
