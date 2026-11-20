@@ -8,6 +8,7 @@ import { formatBalance, formatFullDateTime, formatRelativeTime } from "./format"
 import { ArrowLeft, Coins, Wifi, WifiOff } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { useLiveRefresh } from "./liveEvents";
+import { notifyVendorBalanceChanged, useMyVendorBalance } from "./vendorBalance";
 
 const swalStyle = {
   background: "#ffffff",
@@ -61,6 +62,8 @@ function BackButton({ base }: { base: string }) {
 export function AdminPlayerDetailPage() {
   const { id } = useParams();
   const { base, isVendor, can } = useDashboard();
+  // The Vendor's own balance: adding money to a player comes out of it.
+  const { info: myBalance } = useMyVendorBalance(isVendor);
   // Money is managed by the player's Vendor only (the Super Admin views), within its permissions
   const actions = (["add", "remove"] as const).filter((a) => isVendor && can(a === "add" ? "balance.add" : "balance.remove"));
   const [user, setUser] = useState<AdminUser | null>(null);
@@ -115,6 +118,7 @@ export function AdminPlayerDetailPage() {
     try {
       setUser(await adminApi.adjustBalance(id, action, amountValue));
       setAmount("");
+      notifyVendorBalanceChanged();
       load();
     } catch (err: unknown) {
       setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? "Could not change the balance.");
@@ -176,6 +180,14 @@ export function AdminPlayerDetailPage() {
             {saving ? "Saving..." : action === "add" ? "Add balance" : "Remove balance"}
           </button>
         </div>
+        {isVendor && myBalance && (
+          <p className="mt-2 text-xs text-emerald-700">
+            Your balance to give: <b>{formatBalance(myBalance.vendorBalance)}</b> — adding money takes it from here, removing money returns it.
+          </p>
+        )}
+        {isVendor && myBalance && action === "add" && amountValid && amountValue > myBalance.vendorBalance && (
+          <p className="mt-1 text-xs font-medium text-rose-600">More than your balance to give — ask the admin to add more.</p>
+        )}
         {amountValid && (
           <p className={`mt-2 text-xs ${previewBalance < 0 ? "text-rose-600" : "text-slate-500"}`}>
             {previewBalance < 0

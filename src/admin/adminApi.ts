@@ -45,6 +45,28 @@ export interface Vendor {
   createdAt: string;
   /** Players (not deleted) that belong to this Vendor — in the vendors list. */
   playerCount?: number;
+  /** The balance the admin assigned this Vendor to hand out to its players. */
+  vendorBalance?: number;
+}
+
+/** One move of a Vendor's balance (backEnd models/VendorBalanceEntry.ts). */
+export interface VendorBalanceEntry {
+  _id: string;
+  /** admin_add / admin_remove: the admin gave / took back balance; to_player / from_player: the
+   * Vendor gave a player money / took money back from one. */
+  type: "admin_add" | "admin_remove" | "to_player" | "from_player";
+  delta: number;
+  previousBalance: number;
+  newBalance: number;
+  playerId: string | null;
+  playerUsername: string | null;
+  createdByUsername: string | null;
+  createdAt: string;
+}
+
+export interface VendorBalanceInfo {
+  vendorBalance: number;
+  history: VendorBalanceEntry[];
 }
 
 export type VendorStatusFilter = "active" | "deleted" | "all";
@@ -1528,6 +1550,16 @@ export const adminApi = {
 
   resetVendorPassword: async (id: string): Promise<{ credentials: { username: string; password: string }; vendor: Vendor }> =>
     (await apiClient.post(`/api/admin/vendors/${id}/reset-password`)).data,
+
+  /** A Vendor's balance and history (admin). */
+  getVendorBalance: async (id: string): Promise<VendorBalanceInfo> => (await apiClient.get(`/api/admin/vendors/${id}/balance`)).data,
+
+  /** The admin adds balance to a Vendor, or takes unused balance back. Returns the new balance. */
+  adjustVendorBalance: async (id: string, action: "add" | "remove", amount: number): Promise<number> =>
+    (await apiClient.post(`/api/admin/vendors/${id}/balance`, { action, amount })).data.vendorBalance,
+
+  /** The signed-in Vendor's own balance and history. */
+  getMyVendorBalance: async (): Promise<VendorBalanceInfo> => (await apiClient.get("/api/admin/my-vendor-balance")).data,
 
   deleteVendor: async (id: string): Promise<Vendor> => (await apiClient.patch(`/api/admin/vendors/${id}/delete`)).data.vendor,
 

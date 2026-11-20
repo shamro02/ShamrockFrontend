@@ -408,6 +408,7 @@ const OFFLINE_GAME_SLUGS = new Set([
   "president-45",
   "crazy-7",
   "gold-bar-7s",
+  "pancncks-gold",
   "shamrock-spin",
   "crazy-777",
   "5x-rewind",

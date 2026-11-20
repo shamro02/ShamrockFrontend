@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Users, Coins, Zap, TrendingUp, Wifi, Store } from "lucide-react";
+import { Users, Coins, Zap, TrendingUp, Wifi, Store, Wallet } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, AdminStats } from "./adminApi";
@@ -8,6 +8,7 @@ import { formatBalance, formatCount, formatRelativeTime } from "./format";
 import { useLiveSpinFeed } from "./useLiveSpinFeed";
 import { useLiveRefresh } from "./liveEvents";
 import { useDashboard } from "./dashboardContext";
+import { VendorBalanceModal, useMyVendorBalance } from "./vendorBalance";
 
 /** The latest spins, live (needs the live feed — a Vendor sees only its own players'). */
 function RecentActivity() {
@@ -41,6 +42,9 @@ function RecentActivity() {
 export function AdminOverviewPage() {
   const { base, isVendor, can } = useDashboard();
   const [stats, setStats] = useState<AdminStats | null>(null);
+  // A Vendor's own balance — the money the admin gave it to hand out to its players.
+  const { info: myBalance, reload: reloadMyBalance } = useMyVendorBalance(isVendor);
+  const [balanceOpen, setBalanceOpen] = useState(false);
 
   useEffect(() => {
     adminApi.stats().then(setStats);
@@ -48,6 +52,7 @@ export function AdminOverviewPage() {
   // live: totals refresh as players spin, get money added / removed, or come online / go offline
   useLiveRefresh(() => {
     adminApi.stats().then(setStats).catch(() => {});
+    reloadMyBalance();
   });
 
   return (
@@ -58,7 +63,18 @@ export function AdminOverviewPage() {
       />
 
       {stats && (
-        <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isVendor ? "lg:grid-cols-4" : "lg:grid-cols-3 xl:grid-cols-5"}`}>
+        <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5`}>
+          {/* Vendor: its balance to give its players (click for the history) */}
+          {isVendor && (
+            <button
+              type="button"
+              onClick={() => setBalanceOpen(true)}
+              title="The money you can give your players — click for the history"
+              className="block h-full rounded-xl text-left transition hover:ring-2 hover:ring-emerald-300"
+            >
+              <StatTile label="Your balance to give" value={myBalance ? formatBalance(myBalance.vendorBalance) : "…"} icon={Wallet} accent="emerald" />
+            </button>
+          )}
           {/* Super Admin: how many vendors there are (links to the Vendor Report) */}
           {!isVendor && stats.totalVendors !== undefined && (
             <Link to={`${base}/vendors/report`} className="block h-full rounded-xl transition hover:ring-2 hover:ring-sky-300">
@@ -76,6 +92,8 @@ export function AdminOverviewPage() {
           />
         </div>
       )}
+
+      {isVendor && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
 
       {stats && stats.pendingForcedOutcomes > 0 && can("force_outcome.manage") && (
         <Link

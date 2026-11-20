@@ -44,6 +44,38 @@ export const TABLE2_PRESETS: Record<string, () => Record<string, unknown>> = {
   // ~85% RTP over 3×2M spins, ~72.7% losing spins (table 1: ~73.3%), free games on 1.01% of spins
   // (table 1: 0.79%). With 30 lines each paying at least 1x, ~72% is about the lowest losing rate
   // an 85% table can have.
+  // Pancnck's Gold: more cards, fewer Wilds (and more of them 2x) — smaller, more frequent wins.
+  // 84.7% RTP from the reels before the losing share (2 x 1M spins), ~39% losing spins (table 1: ~42%).
+  "pancncks-gold": () =>
+    structuredClone({
+      targetRtpPercent: 85,
+      tiers: [
+        { key: "BEER", frequencyPercent: 12.96 },
+        { key: "HAT", frequencyPercent: 14.49 },
+        { key: "HORSESHOE", frequencyPercent: 15.25 },
+        { key: "PIPE", frequencyPercent: 18.3 },
+        { key: "A", frequencyPercent: 6.84 },
+        { key: "K", frequencyPercent: 7.22 },
+        { key: "Q", frequencyPercent: 7.6 },
+        { key: "J", frequencyPercent: 7.98 },
+        { key: "TEN", frequencyPercent: 8.36 },
+        { key: "WILD", frequencyPercent: 1 },
+      ],
+      payouts: {
+        BEER: { x3: 3, x4: 15, x5: 90 },
+        HAT: { x3: 3, x4: 15, x5: 75 },
+        HORSESHOE: { x3: 3, x4: 15, x5: 75 },
+        PIPE: { x3: 3, x4: 15, x5: 60 },
+        CARDS: { x3: 3, x4: 9, x5: 45 },
+      },
+      wildMultipliers: [
+        { value: 2, weight: 60 },
+        { value: 3, weight: 25 },
+        { value: 4, weight: 10 },
+        { value: 5, weight: 5 },
+      ],
+      forcedLossPercent: 1.95,
+    }),
   "crazy-7": () =>
     structuredClone({
       targetRtpPercent: 85,

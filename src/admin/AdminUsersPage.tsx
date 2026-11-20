@@ -7,6 +7,7 @@ import { adminApi, AdminUser, Vendor } from "./adminApi";
 import { formatBalance } from "./format";
 import { useDashboard } from "./dashboardContext";
 import { patchPlayers, useLiveEvent } from "./liveEvents";
+import { notifyVendorBalanceChanged } from "./vendorBalance";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -128,6 +129,7 @@ export function AdminUsersPage() {
         ...(isVendor ? {} : { vendorId: form.vendorId }),
       });
       setShowCreate(false);
+      notifyVendorBalanceChanged();
       setForm({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "" });
       load();
       await fireCredentialsDialog("Player created", credentials.username, credentials.password);
