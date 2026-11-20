@@ -34,15 +34,16 @@ const REVEAL_OTHERS_DELAY_MS = 900;
 const REVEAL_OTHERS_STEP_MS = 170;
 
 /** Box colours (c1 → c2 gradient, glow), one per box. */
+/** The 8 jewel boxes, in order: red, cyan, purple, green / orange, pink, blue, gold. */
 const BOX_THEMES: { c1: string; c2: string; glow: string }[] = [
-  { c1: "#ff4d8d", c2: "#b3125a", glow: "rgba(255,77,141,0.85)" },
-  { c1: "#3ddcff", c2: "#1265c2", glow: "rgba(61,220,255,0.85)" },
-  { c1: "#b46bff", c2: "#5b1bb3", glow: "rgba(180,107,255,0.85)" },
-  { c1: "#4dff9a", c2: "#0f8a4c", glow: "rgba(77,255,154,0.85)" },
-  { c1: "#ffa24d", c2: "#c24c12", glow: "rgba(255,162,77,0.85)" },
-  { c1: "#ff5c5c", c2: "#a3121e", glow: "rgba(255,92,92,0.85)" },
-  { c1: "#5c8bff", c2: "#2a2fb3", glow: "rgba(92,139,255,0.85)" },
-  { c1: "#ffe14d", c2: "#c28a12", glow: "rgba(255,225,77,0.85)" },
+  { c1: "#ff3348", c2: "#9e0618", glow: "rgba(255,51,72,0.85)" },
+  { c1: "#35dcff", c2: "#0a78b8", glow: "rgba(53,220,255,0.85)" },
+  { c1: "#c157ff", c2: "#6312b0", glow: "rgba(193,87,255,0.85)" },
+  { c1: "#36e86a", c2: "#08802f", glow: "rgba(54,232,106,0.85)" },
+  { c1: "#ffa22e", c2: "#c25008", glow: "rgba(255,162,46,0.85)" },
+  { c1: "#ff48c0", c2: "#ab0f74", glow: "rgba(255,72,192,0.85)" },
+  { c1: "#3a67ff", c2: "#1422b0", glow: "rgba(58,103,255,0.85)" },
+  { c1: "#ffd83a", c2: "#c08a0a", glow: "rgba(255,216,58,0.85)" },
 ];
 
 const CONFETTI_COLORS = ["#fde047", "#f472b6", "#67e8f9", "#a78bfa", "#4ade80", "#fb923c", "#ffffff"];
@@ -332,22 +333,28 @@ export function DailyBonusModal({
         if (e.target === e.currentTarget && canClose) onClose();
       }}
     >
+      {/* a plain solid navy panel in one gold border — no background picture */}
       <div className="db-panel">
-        <div className="db-rays" />
-        <div className="db-bulbs" />
         {showConfetti && <Confetti />}
 
         {canClose && (
           <button type="button" className="db-close" onClick={onClose} aria-label="Close">
-            ✕
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" />
+            </svg>
           </button>
         )}
 
-        <div className="db-title">DAILY BONUS</div>
-        <div className={`db-subtitle ${message.tone}`}>
-          <span key={message.text} className="db-subtitle-anim">
-            {phase === "loading" ? "Loading…" : message.text}
-          </span>
+        <div className="db-title-row">
+          <div className="db-title">DAILY BONUS</div>
+        </div>
+        {/* the message sits in a gold-edged navy banner with pointed ends */}
+        <div className="db-banner-wrap">
+          <div className={`db-subtitle ${message.tone}`}>
+            <span key={message.text} className="db-subtitle-anim">
+              {phase === "loading" ? "Loading…" : message.text}
+            </span>
+          </div>
         </div>
 
         <div className="db-grid">
@@ -373,8 +380,8 @@ export function DailyBonusModal({
                 }
               >
                 <span className="db-gift">
+                  {/* the "?" badge is drawn inside the box (GiftBox) */}
                   <GiftBox c1={theme.c1} c2={theme.c2} opened={Boolean(box)} locked={locked} />
-                  {!box && !locked && <span className="db-question">?</span>}
                 </span>
                 {locked && (
                   <span className="db-lock">

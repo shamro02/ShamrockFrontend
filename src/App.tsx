@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Navbar } from "./components/Navbar";
 import { FullscreenHelper } from "./components/FullscreenHelper";
+import { InspectLock } from "./components/InspectLock";
 import { RotatePhone } from "./components/RotatePhone";
 import { IOSFullscreen } from "./components/IOSFullscreen";
 import { AndroidChromeFullscreen } from "./components/AndroidChromeFullscreen";
@@ -559,6 +560,9 @@ function AppShell() {
       {!hideNavbar && <Navbar />}
       {/* full screen on phones / tablets (tap anywhere on Android/iPad, Home Screen guide on iPhone) */}
       <FullscreenHelper />
+      {/* home page + games: blocks right-click and the developer-tools shortcuts while the Super
+          Admin's "Inspect lock" (Overview) is on */}
+      <InspectLock />
       {/* iPhone / iPad (any browser) and Android Chrome, every page except admin: "Please rotate your
           phone" when upright (pure CSS — hides the instant the device is turned) and full screen in
           landscape (each platform its own way) */}

@@ -149,6 +149,27 @@ export function useLiveConnected(): boolean {
   return useContext(LiveEventsContext).connected;
 }
 
+/** How often a page re-loads itself while the live stream is NOT connected. */
+const OFFLINE_POLL_MS = 8000;
+
+/**
+ * Safety net: while the live stream isn't connected (still connecting, dropped, or blocked by a
+ * proxy on the way), re-load the page's data every few seconds, so the dashboard keeps up anyway.
+ * Stops by itself once the stream is connected (then the events do the work).
+ */
+export function useOfflinePoll(refresh: () => void, intervalMs = OFFLINE_POLL_MS): void {
+  const connected = useLiveConnected();
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    if (connected) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") refreshRef.current();
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [connected, intervalMs]);
+}
+
 /** Calls `handler` for every live event (always the latest handler — no need to memoise it). */
 export function useLiveEvent(handler: (event: LiveEvent) => void): void {
   const { subscribe } = useContext(LiveEventsContext);
@@ -187,4 +208,7 @@ export function useLiveRefresh(
     },
     []
   );
+
+  // no live stream right now → keep the page fresh by re-loading it every few seconds
+  useOfflinePoll(() => refreshRef.current());
 }

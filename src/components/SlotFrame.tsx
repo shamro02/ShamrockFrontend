@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 /**
- * Slot-machine card frame: a red oval "JACKPOT" sign with a ticking counter, attached to the top of
- * a glowing gold tube frame (closed, rounded corners), and the game's picture (`children`) filling
- * the frame. Used for the game cards on the home page.
+ * Slot-machine card frame: a jackpot badge (a red plaque with cut corners in a raised gold frame,
+ * "JACKPOT" and a ticking counter inside) just above a gold tube frame (closed, rounded corners), and
+ * the game's picture (`children`) filling the frame. Used for the game cards on the home page.
  *
  * Drawn on a fixed 360×640 design stage and scaled to whatever box it is placed in (the card's own
  * size — not the screen). Only part of the stage has anything in it (see VISIBLE_*), so the frame
  * fits a 76:149 box and the empty margins around it are trimmed. The counter is decorative: it starts
  * at `start` and creeps up by a random 0–12 every 250ms, like a jackpot display. All frames on a page
- * share one timer. Fonts (Anton, Ultra) are self-hosted — see src/fonts.css.
+ * share one timer. Font (Lilita One) is self-hosted — see src/fonts.css.
  */
 
 /** The part of the 360×640 design stage that has anything in it: x 28–332, y 20–616 ("JACKPOT"
@@ -44,27 +44,30 @@ function subscribe(listener: () => void) {
 }
 const useTick = () => useSyncExternalStore(subscribe, () => tick);
 
-/** The border shows just its gold tube colours. Hovering the card (its link is a Tailwind `group`)
- * turns it simply green with a thin white centre line — static, no glow or pulse (both layers sit on
- * the tube, thinner than it, so nothing spills off the border). */
-const GLOW_CSS = `
-.sf-glow-pulse, .sf-glow-core { opacity: 0; transition: opacity .2s ease; }
-.group:hover .sf-glow-pulse, .group:hover .sf-glow-core { opacity: 1; }`;
 
-/** gold tube layers, outermost first — half the original thickness (24/19/13/6) */
+/** The gold border, outermost layer first — used for BOTH the card frame and the jackpot sign's rim,
+ * so the two always match (plus the same thin cream shine line, `SHINE`). Total thickness 8 (was 12
+ * on the card / 7 on the sign). */
 const tube = [
-  ["#6a3400", 12],
-  ["#c87800", 9.5],
-  ["#ffbf1a", 6.5],
-  ["#ffe27a", 3],
+  ["#6a3400", 8],
+  ["#c87800", 6.3],
+  ["#ffbf1a", 4.3],
+  ["#ffe27a", 2],
 ] as const;
-/** the jackpot sign's rim: the same gold layers as the card border (`tube`), thinner — static, no glow */
-const rim = [
-  ["#6a3400", 7],
-  ["#c87800", 5.5],
-  ["#ffbf1a", 3.8],
-  ["#ffe27a", 1.8],
-] as const;
+/** the thin cream highlight drawn on top of the gold layers, nudged up-left */
+const SHINE = { color: "#fffbe0", width: 1 } as const;
+
+/* ---------- the jackpot badge: a wide red plaque with cut corners in a raised gold frame ---------- */
+/** the badge's outline on the 360×640 stage: x 42–318, y 50–152 (its bottom just above the card's
+ * border at y 158), corners cut by 24 */
+const BADGE = { l: 42, t: 50, r: 318, b: 152, cut: 24 };
+/** an octagon (a rectangle with its four corners cut off at 45°) */
+function cutCornerPath(l: number, t: number, r: number, b: number, c: number): string {
+  return `M${l + c},${t}H${r - c}L${r},${t + c}V${b - c}L${r - c},${b}H${l + c}L${l},${b - c}V${t + c}Z`;
+}
+/** the badge's border runs along this outline — the very same gold border as the card (`tube` +
+ * `SHINE`, same thickness), centred on it like the card's */
+const BADGE_PATH = cutCornerPath(BADGE.l, BADGE.t, BADGE.r, BADGE.b, BADGE.cut);
 
 export function SlotFrame({
   start = 46130.2,
@@ -117,67 +120,74 @@ export function SlotFrame({
           {children}
         </div>
         <svg viewBox="0 0 360 640" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
-          <style>{GLOW_CSS}</style>
           <defs>
-            <radialGradient id={id("red")} cy=".35">
-              <stop offset="0" stopColor="#ff5a4a" />
-              <stop offset=".6" stopColor="#d8101e" />
-              <stop offset="1" stopColor="#7a0010" />
-            </radialGradient>
             {/* closed tube: the arch on top, sides down, rounded corners and a bottom edge */}
             <path id={id("f")} d="M35,188Q35,162 61,162H299Q325,162 325,188V584Q325,606 303,606H57Q35,606 35,584Z" fill="none" pathLength={1000} />
-            <ellipse id={id("o")} cx="180" cy="102" rx="112" ry="40" />
-            {/* the bridge's gold, shaded across like a rounded bar */}
-            <linearGradient id={id("bridge")} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#8a5208" />
-              <stop offset=".3" stopColor="#ffe27a" />
-              <stop offset=".55" stopColor="#ffbf1a" />
-              <stop offset="1" stopColor="#8a5208" />
+
+            {/* ---- jackpot badge ---- */}
+            <path id={id("b")} d={BADGE_PATH} />
+            <clipPath id={id("bclip")}>
+              <path d={BADGE_PATH} />
+            </clipPath>
+            {/* the red panel: lighter through the middle, deep at the bottom */}
+            <linearGradient id={id("bred")} x1="0" y1={BADGE.t} x2="0" y2={BADGE.b} gradientUnits="userSpaceOnUse">
+              <stop offset="0" stopColor="#9c0f1c" />
+              <stop offset=".35" stopColor="#c51b2c" />
+              <stop offset=".62" stopColor="#ad1222" />
+              <stop offset="1" stopColor="#5e0510" />
             </linearGradient>
+            {/* a soft brighter glow in the middle (stretched wide with the badge) */}
+            <radialGradient id={id("bglow")} cx=".5" cy=".48" r=".55">
+              <stop offset="0" stopColor="#ff4a4a" stopOpacity=".55" />
+              <stop offset="1" stopColor="#ff4a4a" stopOpacity="0" />
+            </radialGradient>
           </defs>
 
-          {/* small gold bridge joining the sign to the card across the gap between them — drawn first, so
-              the sign's rim overlaps its top and the card's border its bottom */}
-          <rect x="163" y="136" width="34" height="24" rx="3" fill="#6a3400" />
-          <rect x="166" y="136" width="28" height="24" fill={`url(#${id("bridge")})`} />
-          <rect x="171" y="138" width="3" height="20" rx="1.5" fill="#fff6c8" opacity=".55" />
-
-          {/* jackpot sign — a small gap above the card (bottom rim at y ~146, the border's top edge at 156),
-              joined by the bridge; drawn BEHIND the card's gold border */}
-          <use href={`#${id("o")}`} fill={`url(#${id("red")})`} />
-          <g fill="none">
-            {rim.map(([c, w]) => (
-              <use key={c} href={`#${id("o")}`} stroke={c} strokeWidth={w} />
-            ))}
+          {/* jackpot badge — a red plaque with cut corners, sitting just above the card (its border's
+              bottom edge at y 156, the card border's top edge at 158) */}
+          <g>
+            {/* soft drop shadow under the badge */}
+            <use href={`#${id("b")}`} fill="#000" opacity=".4" stroke="#000" strokeWidth={8} strokeLinejoin="round" transform="translate(0,4)" />
+            {/* red panel */}
+            <use href={`#${id("b")}`} fill={`url(#${id("bred")})`} />
+            <g clipPath={`url(#${id("bclip")})`}>
+              <rect x={BADGE.l} y={BADGE.t} width={BADGE.r - BADGE.l} height={BADGE.b - BADGE.t} fill={`url(#${id("bglow")})`} />
+              {/* inner shadow along the border's inside edge */}
+              <use href={`#${id("b")}`} fill="none" stroke="#000" strokeOpacity=".4" strokeWidth={22} strokeLinejoin="round" />
+              {/* faint gloss across the top half */}
+              <rect x={BADGE.l} y={BADGE.t} width={BADGE.r - BADGE.l} height="34" fill="#fff" opacity=".07" />
+            </g>
+            {/* its border: the very same gold border as the card below (same layers, same thickness, same shine line) */}
+            <g fill="none" strokeLinejoin="round">
+              {tube.map(([c, w]) => (
+                <use key={c} href={`#${id("b")}`} stroke={c} strokeWidth={w} />
+              ))}
+              <use href={`#${id("b")}`} stroke={SHINE.color} strokeWidth={SHINE.width} transform="translate(-1,-1)" />
+            </g>
           </g>
-          <ellipse cx="180" cy="84" rx="80" ry="12" fill="#fff" opacity=".18" />
 
           {/* gold tube frame */}
           <g fill="none" strokeLinejoin="round">
             {tube.map(([c, w]) => (
               <use key={c} href={`#${id("f")}`} stroke={c} strokeWidth={w} />
             ))}
-            <use href={`#${id("f")}`} stroke="#fffbe0" strokeWidth={1} transform="translate(-1,-1)" />
-            {/* hover colours ON the tube only: both layers are thinner than the tube (12), so they never
-                spill inside onto the picture or outside the frame */}
-            {/* hover only — green border */}
-            <use href={`#${id("f")}`} className="sf-glow-pulse" stroke="#16a34a" strokeWidth={11} />
-            {/* hover only — thin white centre line */}
-            <use href={`#${id("f")}`} className="sf-glow-core" stroke="#ffffff" strokeWidth={2} />
+            <use href={`#${id("f")}`} stroke={SHINE.color} strokeWidth={SHINE.width} transform="translate(-1,-1)" />
+            {/* (the green hover border + white centre line were removed — the frame stays gold on hover) */}
           </g>
 
         </svg>
 
+        {/* "JACKPOT" and the counter, inside the badge: light gold title, big gold numbers */}
         <div
-          className="absolute top-[26px] w-full text-center font-['Anton',Impact,sans-serif] text-[42px] font-normal leading-none tracking-[0px] text-[#ffe02a]
-          [-webkit-text-stroke:0.5px_#a85a00] [transform:perspective(300px)_rotateX(18deg)]
-          [text-shadow:0_1px_#e08a00,0_2px_#b06000,0_3px_#703400,0_5px_6px_#0008]"
+          className="absolute top-[63px] w-full text-center font-['Lilita_One',Impact,sans-serif] text-[25px] font-normal leading-none tracking-[0.5px] text-[#ffe7a3]
+          [-webkit-text-stroke:0.6px_#5a1a00] [text-shadow:0_1.5px_0_#5a0a06,0_2px_3px_#0009]"
         >
           JACKPOT
         </div>
         <div
-          className="absolute top-[84px] w-full text-center font-['Ultra',Georgia,serif] text-[27px] font-normal leading-[1.15] text-[#ffe83a]
-          [text-shadow:0_1px_#a04a00,0_2px_#6a2000,0_0_8px_#ff9a0066]"
+          className="absolute top-[89px] w-full text-center font-['Lilita_One',Impact,sans-serif] text-[42px] font-normal leading-none tracking-[0.5px]
+          text-[#ffd84a] [-webkit-text-stroke:1px_#6a2600]
+          [text-shadow:0_1px_0_#ffef9a,0_2.5px_0_#7a2a00,0_3px_0_#4a0d00,0_4px_6px_#000a]"
         >
           {jackpot.toFixed(1)}
         </div>

@@ -265,6 +265,29 @@ export interface StaffProfile {
   permissions: string[];
 }
 
+/** What "Reset all data" cleared (Super Admin → Overview → Danger zone). */
+export interface DataResetResult {
+  ok: true;
+  at: string;
+  summary: {
+    balancesReset: number;
+    spinsDeleted: number;
+    balanceChangesDeleted: number;
+    dailyBonusesDeleted: number;
+    fishSessionsDeleted: number;
+    jackpotHitsDeleted: number;
+    playerRewardsDeleted: number;
+    forcedOutcomesDeleted: number;
+  };
+}
+
+/** Site-wide page protection (Super Admin → Overview → "Inspect lock"). */
+export interface SiteProtection {
+  /** on: the home page and games block right-click and the developer-tools shortcuts */
+  inspectLock: boolean;
+  updatedAt: string | null;
+}
+
 export interface AdminStats {
   /** Super Admin only: Vendors (not deleted). */
   totalVendors?: number;
@@ -1524,6 +1547,15 @@ export function computeRtpPercent(config: PaytableConfig): number {
 
 export const adminApi = {
   stats: async (): Promise<AdminStats> => (await apiClient.get("/api/admin/stats")).data,
+
+  /** Super Admin: the "Inspect lock" switch for the home page and games (Overview page). */
+  getSiteProtection: async (): Promise<SiteProtection> => (await apiClient.get("/api/admin/site-protection")).data,
+  setInspectLock: async (inspectLock: boolean): Promise<SiteProtection> =>
+    (await apiClient.put("/api/admin/site-protection", { inspectLock })).data,
+
+  /** Super Admin → Overview → Danger zone: every balance / history back to 0 (accounts kept). */
+  resetAllData: async (password: string): Promise<DataResetResult> =>
+    (await apiClient.post("/api/admin/reset-data", { confirm: "RESET", password }, { timeout: 120000 })).data,
 
   getProfile: async (): Promise<StaffProfile> => (await apiClient.get("/api/admin/profile")).data.profile,
 

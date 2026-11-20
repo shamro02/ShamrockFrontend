@@ -10,121 +10,129 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(ellipse at center, rgba(40, 10, 70, 0.75), rgba(0, 0, 0, 0.88));
-  backdrop-filter: blur(3px);
+  background: radial-gradient(ellipse at center, rgba(8, 22, 70, 0.78), rgba(0, 0, 0, 0.9));
+  /* (no backdrop blur here: it would stop the panel's own blur from reaching the home page) */
   animation: db-fade-in 0.3s ease-out;
 }
 
+/* The panel: see-through navy glass — the home page shows faintly through it, blurred (no background
+ * picture) — inside a single slim gold border. */
 .db-panel {
   --u: min(0.9cqw, 1.06cqh);
   position: relative;
   width: calc(var(--u) * 100);
-  padding: calc(var(--u) * 4.5) calc(var(--u) * 4) calc(var(--u) * 4.5);
-  border-radius: calc(var(--u) * 4);
-  background:
-    radial-gradient(ellipse at 50% 55%, rgba(168, 85, 247, 0.4), transparent 65%),
-    linear-gradient(180deg, #2a0f4d 0%, #170833 55%, #0c0420 100%);
-  border: calc(var(--u) * 0.5) solid transparent;
+  padding: calc(var(--u) * 4.6) calc(var(--u) * 4.5) calc(var(--u) * 3.6);
+  border-radius: calc(var(--u) * 1.2);
+  /* the one gold border — a plain colour on the border itself, so nothing gold sits under the
+   * see-through body (a gradient painted under the whole box would tint the navy grey) */
+  border: calc(var(--u) * 0.55) solid #e2ad3c;
+  /* the same navy as before (#0a1536), just slightly see-through */
+  background: rgba(10, 21, 54, 0.8);
   background-clip: padding-box;
-  box-shadow:
-    0 0 0 calc(var(--u) * 0.45) #f5c542,
-    0 0 calc(var(--u) * 4) rgba(245, 197, 66, 0.55),
-    inset 0 0 calc(var(--u) * 6) rgba(168, 85, 247, 0.35);
+  -webkit-backdrop-filter: blur(calc(var(--u) * 1.6)) saturate(1.15);
+  backdrop-filter: blur(calc(var(--u) * 1.6)) saturate(1.15);
+  box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 5) rgba(0, 0, 0, 0.55), 0 0 calc(var(--u) * 3) rgba(255, 200, 80, 0.25);
   animation: db-pop-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
   overflow: hidden;
   font-family: inherit;
 }
 
-/* Marquee bulbs: a row along the top edge and one along the bottom. The rows are exactly 31 bulbs
- * wide (93u / 3u), so every bulb is a full circle; every other bulb lights up in turn (::before). */
-.db-bulbs {
-  position: absolute;
-  left: calc(var(--u) * 3);
-  right: calc(var(--u) * 3);
-  top: calc(var(--u) * 0.9);
-  bottom: calc(var(--u) * 0.9);
-  pointer-events: none;
-  background-image: radial-gradient(circle at center, rgba(255, 216, 77, 0.35) 0 calc(var(--u) * 0.7), transparent calc(var(--u) * 0.8)), radial-gradient(circle at center, rgba(255, 216, 77, 0.35) 0 calc(var(--u) * 0.7), transparent calc(var(--u) * 0.8));
-  background-size: calc(var(--u) * 3) calc(var(--u) * 2);
-  background-repeat: repeat-x;
-  background-position: 0 0, 0 100%;
-}
-.db-bulbs::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    radial-gradient(circle at calc(var(--u) * 1.5) center, #fffbe0 0 calc(var(--u) * 0.35), #ffd84d calc(var(--u) * 0.45) calc(var(--u) * 0.7), transparent calc(var(--u) * 0.8)),
-    radial-gradient(circle at calc(var(--u) * 1.5) center, #fffbe0 0 calc(var(--u) * 0.35), #ffd84d calc(var(--u) * 0.45) calc(var(--u) * 0.7), transparent calc(var(--u) * 0.8));
-  background-size: calc(var(--u) * 6) calc(var(--u) * 2);
-  background-repeat: repeat-x;
-  background-position: 0 0, 0 100%;
-  filter: drop-shadow(0 0 calc(var(--u) * 0.6) rgba(255, 216, 77, 0.9));
-  animation: db-bulbs 0.9s steps(1) infinite;
-}
-
-/* Slowly turning light rays from the middle of the panel (behind the boxes). */
-.db-rays {
-  position: absolute;
-  left: 50%;
-  top: 55%;
-  width: calc(var(--u) * 140);
-  height: calc(var(--u) * 140);
-  margin-left: calc(var(--u) * -70);
-  margin-top: calc(var(--u) * -70);
-  background: repeating-conic-gradient(rgba(255, 215, 90, 0.09) 0deg 10deg, transparent 10deg 20deg);
-  -webkit-mask: radial-gradient(circle, #000 0%, transparent 55%);
-  mask: radial-gradient(circle, #000 0%, transparent 55%);
-  animation: db-spin 24s linear infinite;
-  pointer-events: none;
-}
-
+/* ✕: a gold ring with a navy centre and a white cross. */
 .db-close {
   position: absolute;
-  top: calc(var(--u) * 2.4);
-  right: calc(var(--u) * 2.4);
-  width: calc(var(--u) * 5);
-  height: calc(var(--u) * 5);
+  top: calc(var(--u) * 3.2);
+  right: calc(var(--u) * 4);
+  width: calc(var(--u) * 5.6);
+  height: calc(var(--u) * 5.6);
+  padding: calc(var(--u) * 1.1);
   border-radius: 50%;
-  border: calc(var(--u) * 0.3) solid #f5c542;
-  background: linear-gradient(180deg, #4c1d95, #1e0b3d);
-  color: #fde68a;
-  font-size: calc(var(--u) * 2.6);
-  font-weight: 800;
-  line-height: 1;
+  border: calc(var(--u) * 0.55) solid transparent;
+  background:
+    radial-gradient(circle at 50% 35%, #1d3270, #0a1436 75%) padding-box,
+    linear-gradient(180deg, #fff1a8, #e2a92c 50%, #9a5806) border-box;
+  box-shadow: 0 0 0 calc(var(--u) * 0.2) #4a2c00, 0 0 calc(var(--u) * 1.5) rgba(60, 140, 255, 0.55);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 5;
+  z-index: 6;
   transition: transform 0.15s;
 }
+.db-close svg { width: 100%; height: 100%; filter: drop-shadow(0 calc(var(--u) * 0.15) 0 #0a1436); }
 .db-close:hover { transform: scale(1.1) rotate(90deg); }
 
+/* Title: a big 3D gold "DAILY BONUS". */
+.db-title-row {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .db-title {
   position: relative;
   text-align: center;
-  font-size: calc(var(--u) * 7);
-  font-weight: 900;
-  letter-spacing: calc(var(--u) * 0.5);
+  font-family: "Ultra", Georgia, serif;
+  font-size: calc(var(--u) * 7.6);
+  font-weight: 400;
+  letter-spacing: calc(var(--u) * 0.1);
   line-height: 1;
-  background: linear-gradient(180deg, #fff7c2 0%, #ffd34d 45%, #e08a00 100%);
+  white-space: nowrap;
+  background: linear-gradient(180deg, #fffbe2 0%, #ffe48a 30%, #f5b92a 58%, #c98410 82%, #fff0b0 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 calc(var(--u) * 0.4) 0 #7a2e00) drop-shadow(0 0 calc(var(--u) * 1.5) rgba(255, 200, 60, 0.7));
-  animation: db-title-pulse 2.2s ease-in-out infinite;
+  -webkit-text-stroke: calc(var(--u) * 0.12) #7a4600;
+  filter:
+    drop-shadow(0 calc(var(--u) * 0.3) 0 #9a5d06)
+    drop-shadow(0 calc(var(--u) * 0.3) 0 #5e3300)
+    drop-shadow(0 calc(var(--u) * 0.7) calc(var(--u) * 0.7) rgba(0, 0, 0, 0.7))
+    drop-shadow(0 0 calc(var(--u) * 1.4) rgba(255, 205, 90, 0.4));
+  animation: db-title-pulse 2.8s ease-in-out infinite;
 }
 
+/* The message banner: a navy plaque with pointed ends inside a gold edge, glowing blue. */
+.db-banner-wrap {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin-top: calc(var(--u) * 1.3);
+  filter: drop-shadow(0 0 calc(var(--u) * 1) rgba(60, 140, 255, 0.75));
+}
 .db-subtitle {
   position: relative;
-  margin-top: calc(var(--u) * 1.2);
-  min-height: calc(var(--u) * 4);
+  width: calc(var(--u) * 56);
+  height: calc(var(--u) * 6.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  font-size: calc(var(--u) * 2.7);
-  font-weight: 700;
-  color: #e9d5ff;
-  text-shadow: 0 0 calc(var(--u) * 1) rgba(168, 85, 247, 0.9);
+  font-size: calc(var(--u) * 3.1);
+  font-weight: 800;
+  letter-spacing: calc(var(--u) * 0.05);
+  color: #fbecc8;
+  text-shadow: 0 calc(var(--u) * 0.25) 0 rgba(0, 0, 0, 0.7);
+  isolation: isolate;
+}
+/* gold edge (::before) and navy plaque (::after), both with pointed ends */
+.db-subtitle::before,
+.db-subtitle::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  clip-path: polygon(0 50%, calc(var(--u) * 3.2) 0, calc(100% - var(--u) * 3.2) 0, 100% 50%, calc(100% - var(--u) * 3.2) 100%, calc(var(--u) * 3.2) 100%);
+}
+.db-subtitle::before {
+  inset: 0;
+  background: linear-gradient(180deg, #fff1b0, #e2a92c 45%, #9a6210 70%, #f2c75a);
+}
+.db-subtitle::after {
+  inset: calc(var(--u) * 0.45) calc(var(--u) * 0.6);
+  clip-path: polygon(0 50%, calc(var(--u) * 2.8) 0, calc(100% - var(--u) * 2.8) 0, 100% 50%, calc(100% - var(--u) * 2.8) 100%, calc(var(--u) * 2.8) 100%);
+  background: linear-gradient(180deg, #1b2f6e 0%, #0c1a45 55%, #08122f 100%);
+  box-shadow: inset 0 0 calc(var(--u) * 1) rgba(80, 150, 255, 0.5);
 }
 .db-subtitle.is-retry { color: #67e8f9; text-shadow: 0 0 calc(var(--u) * 1) rgba(34, 211, 238, 0.9); }
 .db-subtitle.is-win { color: #fde047; text-shadow: 0 0 calc(var(--u) * 1.2) rgba(250, 204, 21, 0.95); }
@@ -133,17 +141,19 @@
 
 .db-grid {
   position: relative;
-  margin-top: calc(var(--u) * 2);
+  z-index: 3;
+  margin: calc(var(--u) * 3) 0 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: calc(var(--u) * 2.2);
+  gap: calc(var(--u) * 3.4) calc(var(--u) * 3);
 }
 
 /* ---------------- Box ---------------- */
 
 .db-box {
   position: relative;
-  aspect-ratio: 1 / 0.98;
+  /* the chest drawing's own shape (GiftBox viewBox 100 × 80) */
+  aspect-ratio: 100 / 80;
   border: 0;
   padding: 0;
   background: none;
@@ -161,18 +171,33 @@
   filter: drop-shadow(0 0 calc(var(--u) * 2) var(--glow));
 }
 
-/* Floor glow under each box. */
+/* Glowing blue ring on the floor under each chest (the same for every colour, as in the design). */
+.db-box::before {
+  content: "";
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  bottom: -9%;
+  height: 22%;
+  border-radius: 50%;
+  border: calc(var(--u) * 0.35) solid #3b9bff;
+  background: radial-gradient(ellipse, rgba(70, 150, 255, 0.55), rgba(40, 110, 255, 0.15) 55%, transparent 72%);
+  box-shadow: 0 0 calc(var(--u) * 1.6) rgba(59, 155, 255, 0.9), inset 0 0 calc(var(--u) * 1.2) rgba(120, 190, 255, 0.8);
+  pointer-events: none;
+}
 .db-box::after {
   content: "";
   position: absolute;
-  left: 15%;
-  right: 15%;
-  bottom: -4%;
-  height: 10%;
+  left: 8%;
+  right: 8%;
+  bottom: -3%;
+  height: 9%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, var(--glow), transparent 70%);
-  opacity: 0.55;
+  background: radial-gradient(ellipse, rgba(170, 215, 255, 0.85), transparent 70%);
+  opacity: 0.7;
+  pointer-events: none;
 }
+.db-box.is-locked::before { filter: grayscale(0.6) brightness(0.7); }
 
 .db-gift {
   position: absolute;
@@ -213,27 +238,11 @@
   50% { opacity: 1; transform: scale(1) rotate(45deg); }
 }
 
-/* "?" badge sitting on the ribbon in the middle of the box. */
-.db-question {
-  position: absolute;
-  left: 50%;
-  top: 70%;
-  width: calc(var(--u) * 6.4);
-  height: calc(var(--u) * 6.4);
-  margin-left: calc(var(--u) * -3.2);
-  margin-top: calc(var(--u) * -3.2);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(var(--u) * 4.2);
-  font-weight: 900;
-  line-height: 1;
-  color: #fff;
-  background: radial-gradient(circle at 35% 30%, #a855f7, #4c1d95 70%);
-  border: calc(var(--u) * 0.45) solid #fde68a;
-  box-shadow: 0 0 calc(var(--u) * 1.6) rgba(253, 230, 138, 0.8), inset 0 calc(var(--u) * -0.5) 0 rgba(0, 0, 0, 0.3);
-  text-shadow: 0 calc(var(--u) * 0.3) 0 rgba(0, 0, 0, 0.5);
+/* The round gold "?" badge on the box (drawn in GiftBox) pulses gently. */
+.db-medal-q {
+  font-family: "Lilita One", "Arial Black", sans-serif;
+  transform-box: fill-box;
+  transform-origin: center;
   animation: db-q 1.8s ease-in-out infinite;
   animation-delay: var(--delay, 0s);
 }
@@ -250,7 +259,6 @@
 }
 .db-box.is-opened .db-body-g { filter: brightness(0.7); }
 .db-box.is-opened .db-shine-bar { display: none; }
-.db-box.is-opened .db-question { display: none; }
 .db-box.is-others .db-gift { opacity: 0.55; }
 .db-box.is-locked .db-gift { filter: grayscale(0.55) brightness(0.75); }
 
@@ -330,6 +338,7 @@
 
 .db-footer {
   position: relative;
+  z-index: 3;
   margin-top: calc(var(--u) * 2.4);
   min-height: calc(var(--u) * 7);
   display: flex;
@@ -361,10 +370,10 @@
 }
 .db-button:active { transform: translateY(calc(var(--u) * 0.5)); box-shadow: 0 calc(var(--u) * 0.2) 0 #8a4b00; }
 .db-button.is-plain {
-  color: #e9d5ff;
-  background: linear-gradient(180deg, #7c3aed, #4c1d95);
-  border-color: #c4b5fd;
-  box-shadow: 0 calc(var(--u) * 0.7) 0 #2e1065, 0 0 calc(var(--u) * 2) rgba(168, 85, 247, 0.6);
+  color: #e0f2ff;
+  background: linear-gradient(180deg, #3b82f6, #1d3fa8);
+  border-color: #93c5fd;
+  box-shadow: 0 calc(var(--u) * 0.7) 0 #0f1f5c, 0 0 calc(var(--u) * 2) rgba(59, 130, 246, 0.6);
   animation: db-text-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 .db-countdown {
@@ -385,7 +394,7 @@
 .db-lock {
   position: absolute;
   left: 50%;
-  top: 68%;
+  top: 55%;
   width: 30%;
   transform: translate(-50%, -50%);
   z-index: 3;
@@ -416,7 +425,6 @@
 @keyframes db-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes db-pop-in { from { opacity: 0; transform: scale(0.6) translateY(6%); } to { opacity: 1; transform: none; } }
 @keyframes db-spin { to { transform: rotate(360deg); } }
-@keyframes db-bulbs { 0% { background-position: 0 0, calc(var(--u) * 3) 100%; } 50% { background-position: calc(var(--u) * 3) 0, 0 100%; } }
 @keyframes db-title-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
 @keyframes db-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(var(--u) * -0.9)); } }
 @keyframes db-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
@@ -467,5 +475,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .db-box, .db-question, .db-rays, .db-bulbs, .db-title, .db-shine-bar, .db-spark, .db-button { animation: none !important; }
+  .db-box, .db-medal-q, .db-title, .db-shine-bar, .db-spark, .db-button { animation: none !important; }
 }

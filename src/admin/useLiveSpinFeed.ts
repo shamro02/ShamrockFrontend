@@ -173,6 +173,18 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
     if (!matchesFilter(row, filterRef.current)) return;
     setSpins((prev) => merge(prev, [row]));
   });
+  // no live stream right now → quietly re-load the list every few seconds instead
+  useOfflinePoll(() => {
+    const f = filterRef.current;
+    adminApi
+      .recentSpins({
+        username: f.username || undefined,
+        gameId: f.gameId && f.gameId !== "all" ? f.gameId : undefined,
+        limit: MAX_ENTRIES,
+      })
+      .then((latest) => setSpins(latest.map(toLiveEvent)))
+      .catch(() => {});
+  });
 
   return { spins, connected, loading, loadingMore, hasMore, loadMore };
 }
