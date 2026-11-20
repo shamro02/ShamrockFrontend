@@ -19,6 +19,8 @@ import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
 import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { president45Meta } from "./President45/meta";
 import { crazy7Meta } from "./Crazy7/meta";
+import { goldBar7sMeta } from "./GoldBar7s/meta";
+import { pancncksGoldMeta } from "./PancncksGold/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 import { topDollarMeta } from "./TopDollar/meta";
 import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
@@ -184,6 +186,22 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     tag: "NEW",
     component: lazy(() => import("./Crazy7/Crazy7Game").then((m) => ({ default: m.Crazy7Game }))),
+  },
+  {
+    slug: goldBar7sMeta.slug,
+    name: goldBar7sMeta.name,
+    description: goldBar7sMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./GoldBar7s/GoldBar7sGame").then((m) => ({ default: m.GoldBar7sGame }))),
+  },
+  {
+    slug: pancncksGoldMeta.slug,
+    name: pancncksGoldMeta.name,
+    description: pancncksGoldMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./PancncksGold/PancncksGoldGame").then((m) => ({ default: m.PancncksGoldGame }))),
   },
   {
     slug: president45Meta.slug,

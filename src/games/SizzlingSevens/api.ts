@@ -761,6 +761,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: Cell[][];
   balanceAfter: number;
+  /** A Player Reward round's free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // The backend's validator only accepts symbol strings, so blank slots are logged as "EMPTY".
   const reelSymbols = params.reelSymbols.map((reel) => reel.map((s) => s ?? "EMPTY"));

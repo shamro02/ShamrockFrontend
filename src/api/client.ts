@@ -49,7 +49,9 @@ export const apiClient = axios.create({
 
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);
-  if (token) {
+  // A request that names its own login keeps it (a re-sent spin report is credited to the player
+  // who played it — api/spinLogQueue.ts).
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;

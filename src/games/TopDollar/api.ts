@@ -39,6 +39,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
 
 export type TopDollarSymbol = "SEVEN" | "TRIPLE_BAR" | "DOUBLE_BAR" | "SINGLE_BAR" | "DIAMOND" | "DOLLAR";
 
@@ -105,6 +106,8 @@ export interface BonusAdvanceResponse {
 export interface BonusResolveResponse {
   balance: number;
   winAmount: number;
+  /** The bonus paid a Player Reward (sent with the spin log). */
+  rewardId: string | null;
 }
 
 // --- Game shape — ported verbatim from backEnd/src/games/TopDollar/config.ts ----------------
@@ -448,6 +451,27 @@ interface ActiveBonusRound {
   betAmount: number;
   currentIndex: number;
   resolved: boolean;
+  /** A Player Reward's bonus: its offers rise to exactly the reward (`amount`, dollars) on the last
+   * one. Taking an earlier offer pays that much of it; the rest comes on a later bonus. */
+  reward?: { rewardId: string; amount: number };
+}
+
+// --- Player Rewards ---------------------------------------------------------------------------
+
+/** A reward bonus's 4 offers (x of the bet): real-looking offers under the reward, rising, then the
+ * reward itself last (its dollars are paid exactly — see bonusResolveRequest). */
+function rewardOffers(pool: BonusPoolTierRow[], amount: number, betAmount: number): [number, number, number, number] {
+  const finalX = amount / betAmount;
+  const earlier: number[] = [];
+  for (let attempt = 0; attempt < 200 && earlier.length < OFFER_COUNT - 1; attempt++) {
+    const offer = generateOffer(pool);
+    if (offer < finalX * 0.9) earlier.push(offer);
+  }
+  while (earlier.length < OFFER_COUNT - 1) {
+    earlier.push(Math.max(0.01, Math.floor(finalX * (0.3 + Math.random() * 0.5) * 100) / 100));
+  }
+  earlier.sort((a, b) => a - b);
+  return [...earlier, finalX] as [number, number, number, number];
 }
 
 const ACTIVE_BONUS_ROUNDS = new Map<string, ActiveBonusRound>();
@@ -472,7 +496,9 @@ const FORCE_DOLLAR_BONUS = false;
  * spinRequest(...)` unchanged. */
 export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
   const config = getTopDollarRtpConfig();
-  const tier = (FORCE_DOLLAR_BONUS && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
+  // A Player Reward waiting: this spin starts the bonus that pays it (claimed on the server first).
+  const reward = rewardWaiting() ? await claimPlayerReward("top-dollar") : null;
+  const tier = ((FORCE_DOLLAR_BONUS || reward) && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
   const isLoss = tier.key === "loss";
   const lineSymbols = isLoss ? buildLossLine() : buildLineForTier(tier.key);
   const emptyReelIndex = isLoss ? Math.floor(Math.random() * 3) : null;
@@ -483,9 +509,15 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   ];
 
   if (tier.key === "dollarBonus") {
-    const offers = generateOffers(config.bonusPool);
+    const offers = reward ? rewardOffers(config.bonusPool, reward.amount, betAmount) : generateOffers(config.bonusPool);
     const bonusId = String(nextBonusId++);
-    ACTIVE_BONUS_ROUNDS.set(bonusId, { offers, betAmount, currentIndex: 0, resolved: false });
+    ACTIVE_BONUS_ROUNDS.set(bonusId, {
+      offers,
+      betAmount,
+      currentIndex: 0,
+      resolved: false,
+      ...(reward ? { reward: { rewardId: reward.rewardId, amount: reward.amount } } : {}),
+    });
 
     const balance = Math.round((currentBalance - betAmount) * 100) / 100;
     return {
@@ -521,8 +553,9 @@ export async function bonusAdvanceRequest(bonusId: string): Promise<BonusAdvance
 
   bonus.currentIndex += 1;
 
+  const isRewardLast = bonus.reward && bonus.currentIndex === bonus.offers.length - 1;
   return {
-    currentOffer: offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount),
+    currentOffer: isRewardLast ? bonus.reward!.amount : offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount),
     currentOfferX: bonus.offers[bonus.currentIndex],
     offerNumber: bonus.currentIndex + 1,
     offerCount: bonus.offers.length,
@@ -540,13 +573,15 @@ export async function bonusResolveRequest(bonusId: string, currentBalance = 0): 
     throw new Error("No pending bonus round found");
   }
 
-  const winAmount = offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount);
+  // A reward bonus's last offer pays exactly the reward (cents included).
+  const isRewardLast = bonus.reward && bonus.currentIndex === bonus.offers.length - 1;
+  const winAmount = isRewardLast ? bonus.reward!.amount : offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount);
   const balance = Math.round((currentBalance + winAmount) * 100) / 100;
 
   bonus.resolved = true;
   ACTIVE_BONUS_ROUNDS.delete(bonusId);
 
-  return { balance, winAmount };
+  return { balance, winAmount, rewardId: bonus.reward?.rewardId ?? null };
 }
 
 export async function getTopDollarConfig(): Promise<TopDollarConfigResponse> {
@@ -572,6 +607,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: TopDollarSymbol[][];
   balanceAfter: number;
+  /** A Player Reward bonus's credited offer. */
+  rewardId?: string | null;
 }): Promise<void> {
   await apiClient.post("/api/games/top-dollar/spin-log", params);
 }

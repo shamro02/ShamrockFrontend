@@ -30,6 +30,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type FruitySymbol =
   | "APPLE"
@@ -60,6 +61,8 @@ export interface SpinResponse {
   freeSpinsAwarded: number;
   balance: number;
   meta: { forced: boolean };
+  /** A Player Reward round's free spin: the reward it pays (sent with the spin log). */
+  rewardId: string | null;
 }
 
 export interface Fruity777ConfigResponse {
@@ -341,6 +344,29 @@ function planFreeRound(config: Fruity777RtpConfig, count: number): FruityTierRow
 /** The current free-spins round's remaining outcomes, decided when the round was triggered. */
 let freeRoundPlan: FruityTierRow[] = [];
 
+// --- Player Rewards ---------------------------------------------------------------------------
+
+/** A Player Reward round in play: the reward, and per planned spin the cents added to its win so
+ * the round pays exactly the reward (see shared/playerReward.ts). */
+let rewardRound: { rewardId: string; extraCents: number[] } | null = null;
+
+/** A reward round's free spin, for the pool: a losing line or any winning line (by frequency, or —
+ * half the time — any winning line evenly, so bigger rewards fit). Pay in x of the bet. */
+function rewardSample(config: Fruity777RtpConfig): (rng: () => number) => RewardSample<FruityTierRow> {
+  const wins = config.tiers.filter((t) => TIER_SYMBOL[t.key] && freePayOf(t) > 0);
+  const loss = config.tiers.find((t) => t.key === "loss");
+  return (rng) => {
+    const tier =
+      rng() < 0.5 || wins.length === 0
+        ? rollTier(config.tiers, true)
+        : rng() < 0.4 && loss
+          ? loss
+          : wins[Math.floor(rng() * wins.length)];
+    const pay = freePayOf(tier);
+    return { outcome: tier, payX: Number.isInteger(Math.round(pay * 1e6) / 1e6) ? Math.round(pay) : -1 };
+  };
+}
+
 /** Repeatedly rescales the winning rows until the RTP lands on `target` — the round-minimum term
  * isn't linear in the scale, so one proportional pass can miss slightly. */
 export function fitFruityTiersToTarget(config: Fruity777RtpConfig, target: number): FruityTierRow[] {
@@ -451,18 +477,40 @@ export async function spinRequest(
   currentBalance = 0
 ): Promise<SpinResponse> {
   const config = getFruityRtpConfig();
-  const forcedBonus = FORCE_BONUS_TRIGGER && !freeSpin ? config.tiers.find((t) => t.key === "freeSpin") : undefined;
+  // A Player Reward waiting: this paid spin lands the Bonus line that starts its round (claimed on
+  // the server first).
+  const reward = !freeSpin && rewardWaiting() ? await claimPlayerReward("fruity-777") : null;
+  if (!freeSpin) rewardRound = null;
+  const forcedBonus = (FORCE_BONUS_TRIGGER || reward) && !freeSpin ? config.tiers.find((t) => t.key === "freeSpin") : undefined;
   // A free spin plays the next outcome of its round's plan (decided at the trigger).
   const planned = freeSpin ? freeRoundPlan.shift() : undefined;
+  const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
+  const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
+  if (rewardRound && freeRoundPlan.length === 0) rewardRound = null;
   const tier = forcedBonus ?? planned ?? rollTier(config.tiers, freeSpin);
 
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const isFreeSpinTrigger = tier.key === "freeSpin";
   const multiplier =
     tier.key === "loss" || isFreeSpinTrigger ? 0 : ((freeSpin ? tier.freeSpinPayoutMultiplier : tier.payoutMultiplier) ?? 0);
-  const winAmount = Math.round(multiplier * betAmount * 100) / 100;
-  const freeSpinsAwarded = isFreeSpinTrigger ? randomFreeSpinsAwarded() : 0;
-  if (!freeSpin && freeSpinsAwarded > 0) freeRoundPlan = planFreeRound(config, freeSpinsAwarded);
+  // The reward's cents that don't divide by the bet ride on this spin's win.
+  const winAmount = Math.round((multiplier * betAmount + (multiplier > 0 ? extraCents / 100 : 0)) * 100) / 100;
+  // A reward round gets the most free spins, so its amount fits in real wins.
+  const freeSpinsAwarded = isFreeSpinTrigger ? (reward ? MAX_FREE_SPINS : randomFreeSpinsAwarded()) : 0;
+  if (!freeSpin && freeSpinsAwarded > 0 && reward) {
+    // The reward round: its free spins' wins add up to exactly the reward.
+    const plan = planRewardRound({
+      spins: freeSpinsAwarded,
+      amountCents: Math.round(reward.amount * 100),
+      betCents: Math.round(betAmount * 100),
+      sample: rewardSample(config),
+      keyOf: (t) => (freePayOf(t) > 0 ? t.key : null),
+    });
+    freeRoundPlan = plan.map((p) => p.outcome);
+    rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
+  } else if (!freeSpin && freeSpinsAwarded > 0) {
+    freeRoundPlan = planFreeRound(config, freeSpinsAwarded);
+  }
   const reels: [FruitySymbol, FruitySymbol, FruitySymbol][] = [
     buildReel(lineSymbols[0]),
     buildReel(lineSymbols[1]),
@@ -481,6 +529,7 @@ export async function spinRequest(
     freeSpinsAwarded,
     balance,
     meta: { forced: false },
+    rewardId,
   };
 }
 
@@ -506,6 +555,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: FruitySymbol[][];
   balanceAfter: number;
+  /** A Player Reward round's free spin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/fruity-777/spin-log", { ...params, tier: null });

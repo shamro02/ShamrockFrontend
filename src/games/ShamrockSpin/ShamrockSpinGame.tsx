@@ -12,6 +12,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GameMenu, SHAMROCK_MENU_THEME } from "../shared/GameMenu";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
+import { watchPlayerReward } from "../shared/playerReward";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
@@ -79,6 +80,8 @@ export function ShamrockSpinGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncShamrockRtpConfigFromServer().then(() => {
@@ -229,6 +232,7 @@ export function ShamrockSpinGame() {
           betAmount: freeSpin ? 0 : stake,
           winAmount: result.winAmount,
           reelSymbols: result.reels,
+          rewardId: result.rewardId,
           balanceAfter,
         }).catch(() => {});
 

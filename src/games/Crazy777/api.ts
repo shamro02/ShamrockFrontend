@@ -27,6 +27,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { wholeX } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, planRewardRound, rewardWaiting } from "../shared/playerReward";
 
 export type CrazySymbol = "SEVEN_LOW" | "SEVEN_MID" | "SEVEN_HIGH" | "SINGLE_BAR" | "DOUBLE_BAR";
 
@@ -62,7 +63,8 @@ export interface SpinResponse {
   /** True when the special reel should land physically between two symbols (no bonus this round). */
   specialIsHalfStop: boolean;
   balance: number;
-  meta: { forced: boolean };
+  meta: { forced: boolean };  /** A Player Reward round's respin: the reward it pays (sent with the spin log). */
+  rewardId: string | null;
 }
 
 export interface Crazy777ConfigResponse {
@@ -419,6 +421,12 @@ function planRespinRound(config: Crazy777RtpConfig, count: number): LineTierRow[
 /** The current respin round's remaining line outcomes, decided when the round was awarded. */
 let respinPlan: LineTierRow[] = [];
 
+// --- Player Rewards ---------------------------------------------------------------------------
+
+/** A Player Reward round in play: the reward, and per planned respin the cents added to its win
+ * so the round pays exactly the reward (see shared/playerReward.ts). */
+let rewardRound: { rewardId: string; extraCents: number[] } | null = null;
+
 /** Rescales the line tiers to land on a new target — identical technique to the generic admin
  * page's own `rescaleLineTiers`: every tier with a real payoutMultiplier has its frequency scaled
  * by `scale` (clamped at 0), then `loss` absorbs whatever's left so frequencies still sum to
@@ -683,14 +691,44 @@ export async function spinRequest(
 ): Promise<SpinResponse> {
   const config = getCrazy777RtpConfig();
   const winningLineTiers = config.tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
+  // A Player Reward waiting: this paid spin lands a line win with RESPIN on the special reel, and
+  // the respins pay exactly the reward (claimed on the server first).
+  const reward = !respin && winningLineTiers.length > 0 && rewardWaiting() ? await claimPlayerReward("crazy-777") : null;
+  if (!respin) rewardRound = null;
   // A respin plays the next outcome of its round's plan (decided when the round was awarded —
   // see planRespinRound); a paid spin rolls fresh.
   const planned = respin ? respinPlan.shift() : undefined;
+  const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
+  const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
+  if (rewardRound && respinPlan.length === 0) rewardRound = null;
   const lineTier =
-    planned ?? (FORCE_LINE_WIN && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers));
-  const specialTier = respin || FORCE_RESPIN ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
+    planned ?? ((FORCE_LINE_WIN || reward) && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers));
+  const specialTier = respin || FORCE_RESPIN || reward ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
   const result = resolveSpin(betAmount, lineTier, specialTier, config, respin);
-  if (!respin && result.respinsAwarded > 0) respinPlan = planRespinRound(config, result.respinsAwarded);
+  // The reward's cents that don't divide by the bet ride on this respin's win.
+  if (extraCents !== 0 && result.finalWin > 0) {
+    result.finalWin = Math.round((result.finalWin + extraCents / 100) * 100) / 100;
+    result.baseWin = Math.round((result.baseWin + extraCents / 100) * 100) / 100;
+  }
+  if (!respin && result.respinsAwarded > 0 && reward) {
+    // The reward round gets the most respins, and its respins' wins add up to exactly the reward.
+    result.respinsAwarded = Math.max(result.respinsAwarded, config.respinRange.max);
+    const plan = planRewardRound({
+      spins: result.respinsAwarded,
+      amountCents: Math.round(reward.amount * 100),
+      betCents: Math.round(betAmount * 100),
+      sample: (rng) => {
+        const tier = rng() < 0.5 || winningLineTiers.length === 0 ? rollTier(config.tiers) : winningLineTiers[Math.floor(rng() * winningLineTiers.length)];
+        const pay = payOfLineTier(tier);
+        return { outcome: tier, payX: Number.isInteger(Math.round(pay * 1e6) / 1e6) ? Math.round(pay) : -1 };
+      },
+      keyOf: (t) => (payOfLineTier(t) > 0 ? t.key : null),
+    });
+    respinPlan = plan.map((p) => p.outcome);
+    rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
+  } else if (!respin && result.respinsAwarded > 0) {
+    respinPlan = planRespinRound(config, result.respinsAwarded);
+  }
 
   const stakedAmount = respin ? 0 : betAmount;
   const balance = Math.round((currentBalance - stakedAmount + result.finalWin) * 100) / 100;
@@ -708,6 +746,7 @@ export async function spinRequest(
     specialIsHalfStop: result.specialIsHalfStop,
     balance,
     meta: { forced: false },
+    rewardId,
   };
 }
 
@@ -753,6 +792,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: (CrazySymbol | SpecialSymbol)[][];
   balanceAfter: number;
+  /** A Player Reward round's respin. */
+  rewardId?: string | null;
 }): Promise<void> {
   // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
   await apiClient.post("/api/games/crazy-777/spin-log", { ...params, tier: null });

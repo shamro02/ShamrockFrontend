@@ -9,7 +9,8 @@ export const ROW_COUNT = 3;
  * inside the frame's transparent reel window (see Crazy7Game.tsx's GRID_LEFT/GRID_TOP). */
 export const CELL_WIDTH = 216;
 export const CELL_HEIGHT = 180;
-export const COLUMN_GAP = 6;
+/** Dark groove between the silver reel strips (drawn in Crazy7Game.tsx; 5 reels + 4 gaps = 1128 of the 1136px window). */
+export const COLUMN_GAP = 12;
 
 export const GRID_WIDTH = REEL_COUNT * CELL_WIDTH + (REEL_COUNT - 1) * COLUMN_GAP;
 export const GRID_HEIGHT = ROW_COUNT * CELL_HEIGHT;

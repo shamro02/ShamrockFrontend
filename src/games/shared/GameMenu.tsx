@@ -81,6 +81,32 @@ export const CRAZY7_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Gold Bar 7s — the frame's deep red with gold faces. */
+export const GOLD_BAR_7S_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(160,20,12,0.97) 0%, rgba(100,8,4,0.97) 50%, rgba(40,2,1,0.98) 100%)",
+  panelBorder: "rgba(255,210,63,0.9)",
+  faceBorder: "rgba(255,240,190,0.9)",
+  iconShadow: "rgba(40,0,0,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #f1f5f9 0%, #cbd5e1 30%, #64748b 65%, #1e293b 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd2c4 0%, #f05a3c 30%, #b91c1c 65%, #450a0a 100%)",
+  },
+};
+
+/** Pancnck's Gold — the frame's wood with clover-green and gold faces. */
+export const PANCNCKS_GOLD_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(150,92,38,0.97) 0%, rgba(98,56,20,0.97) 50%, rgba(46,24,8,0.98) 100%)",
+  panelBorder: "rgba(255,210,63,0.9)",
+  faceBorder: "rgba(255,240,190,0.9)",
+  iconShadow: "rgba(20,10,0,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #d9fbe0 0%, #4ade80 30%, #15803d 65%, #052e16 100%)",
+    info: "radial-gradient(circle at 50% 28%, #e0f2fe 0%, #38bdf8 30%, #0369a1 65%, #082f49 100%)",
+  },
+};
+
 /** 5x Rewind — the reels' magenta-to-gold frame colours on the control bar's deep maroon. */
 export const FIVE_X_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(110,15,70,0.97) 0%, rgba(65,1,23,0.97) 50%, rgba(25,0,10,0.98) 100%)",

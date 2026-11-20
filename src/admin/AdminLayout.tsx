@@ -32,6 +32,8 @@ import { useAuth } from "../context/AuthContext";
 import { DashboardContext, type Dashboard } from "./dashboardContext";
 import { vendorBase } from "./vendorPath";
 import { LiveEventsProvider } from "./liveEvents";
+import { VendorBalanceModal, useMyVendorBalance } from "./vendorBalance";
+import { formatBalance } from "./format";
 
 /**
  * The dashboard shell — one layout for two dashboards:
@@ -72,6 +74,8 @@ const NAV: NavItem[] = [
   { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], perm: "game_rtp.manage" },
   { path: "president-45-rtp", label: "President 45 RTP", icon: Gauge, games: ["president-45"], perm: "game_rtp.manage" },
   { path: "crazy-7-rtp", label: "Crazy 7 RTP", icon: Gauge, games: ["crazy-7"], perm: "game_rtp.manage" },
+  { path: "gold-bar-7s-rtp", label: "Gold Bar 7s RTP", icon: Gauge, games: ["gold-bar-7s"], perm: "game_rtp.manage" },
+  { path: "pancncks-gold-rtp", label: "Pancnck's Gold RTP", icon: Gauge, games: ["pancncks-gold"], perm: "game_rtp.manage" },
   { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], perm: "game_rtp.manage" },
   { path: "crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"], perm: "game_rtp.manage" },
   { path: "5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"], perm: "game_rtp.manage" },
@@ -274,6 +278,9 @@ export function AdminLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const isVendor = user?.role === "vendor";
+  // A Vendor's balance — the money the admin gave it to hand out to its players.
+  const { info: myBalance } = useMyVendorBalance(isVendor);
+  const [balanceOpen, setBalanceOpen] = useState(false);
   // the admin: /admin · a Vendor: /<name>-<last 4 of its id> (admin/vendorPath.ts)
   const base = isVendor && user ? vendorBase(user) : "/admin";
   const theme = isVendor ? VENDOR_THEME : ADMIN_THEME;
@@ -351,8 +358,19 @@ export function AdminLayout() {
             {theme.title} / {currentSectionLabel(inner)}
           </span>
           {isVendor && (
-            <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">Vendor dashboard</span>
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBalanceOpen(true)}
+                title="The money you can give your players — click for the history"
+                className="rounded-full border border-emerald-600 bg-white px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+              >
+                Balance to give: {myBalance ? formatBalance(myBalance.vendorBalance) : "…"}
+              </button>
+              <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">Vendor dashboard</span>
+            </span>
           )}
+          {isVendor && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
         </div>
 
         <div className="relative flex flex-1 overflow-hidden">

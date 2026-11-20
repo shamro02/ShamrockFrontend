@@ -13,11 +13,15 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
 import {
   COINS_PER_BET,
   playBuyRound,
+  playFreeSpins,
   playRound,
   SPECIAL_BET_COINS,
+  triggerSpin,
+  type FreeSpinsRound,
   type BuyOption,
   type SpecialBet,
   type Profile,
@@ -34,6 +38,8 @@ export interface PlayedRound {
   coinValue: number;
   cost: number;
   win: number;
+  /** A Player Reward round (sent with the spin log). */
+  rewardId?: string | null;
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
@@ -146,6 +152,72 @@ export function playSpin(bet: number, profile: Profile, special: SpecialBet): Pl
   return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(result.coins * coinValue) };
 }
 
+// --- Player Rewards ---------------------------------------------------------------------------
+
+/** Real free spins rounds tried for a reward round. */
+const REWARD_ROUND_TRIES = 2500;
+
+/**
+ * A Player Reward round: a trigger spin (3 Scatters, no win) and a real free spins round whose
+ * wins add up to exactly the reward - the closest of many real rounds that doesn't go over, with
+ * the small difference added to its biggest line win.
+ */
+function rewardRound(bet: number, profile: Profile, amount: number): RoundResult {
+  const coinValue = coinValueFor(bet);
+  const targetCoins = amount / coinValue;
+  let best: FreeSpinsRound | null = null;
+  for (let i = 0; i < REWARD_ROUND_TRIES; i++) {
+    const fs = playFreeSpins(profile, "standard", 0, Math.random);
+    if (fs.capped || fs.coins > targetCoins) continue;
+    if (!best || fs.coins > best.coins) best = fs;
+    if (best.coins === targetCoins) break;
+  }
+  const freeSpins: FreeSpinsRound = best ?? { spins: [], coins: 0, capped: false };
+  if (!best) {
+    // Nothing fit (a tiny reward): the round's losing spins, the reward on the last one.
+    for (let i = 0; i < 200 && freeSpins.spins.length === 0; i++) {
+      const fs = playFreeSpins(profile, "standard", 0, Math.random);
+      if (fs.coins === 0) freeSpins.spins = fs.spins;
+    }
+  }
+  // The rest of the reward (under one real round's step) rides on the round's biggest line win.
+  const missing = targetCoins - freeSpins.coins;
+  if (missing > 1e-9 && freeSpins.spins.length > 0) {
+    let host = freeSpins.spins[freeSpins.spins.length - 1];
+    let top: { coins: number } | null = null;
+    for (const spin of freeSpins.spins) {
+      for (const w of spin.lineWins) {
+        if (!top || w.coins > top.coins) {
+          top = w;
+          host = spin;
+        }
+      }
+    }
+    if (top) top.coins += missing;
+    host.coins += missing;
+  }
+  freeSpins.coins = targetCoins;
+  return {
+    profile,
+    costCoins: SPECIAL_BET_COINS.none,
+    base: triggerSpin(profile, Math.random),
+    freeSpins,
+    coins: targetCoins,
+    capped: false,
+  };
+}
+
+/** A normal spin - or, when a Player Reward is waiting, the round that pays it (claimed on the
+ * server first). Only a normal bet (no special bet) starts a reward round. */
+export async function playSpinOrReward(bet: number, profile: Profile, special: SpecialBet): Promise<PlayedRound> {
+  const reward = special === "none" && rewardWaiting() ? await claimPlayerReward("zeus-vs-hades") : null;
+  if (!reward) return playSpin(bet, profile, special);
+  applyTuning(getZeusRtpConfig().tuning);
+  const result = rewardRound(bet, profile, reward.amount);
+  const coinValue = coinValueFor(bet);
+  return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(reward.amount), rewardId: reward.rewardId };
+}
+
 export function playBuy(bet: number, profile: Profile, option: BuyOption): PlayedRound {
   applyTuning(getZeusRtpConfig().tuning);
   const result = playBuyRound(profile, option);
@@ -165,5 +237,6 @@ export async function logSpinResult(played: PlayedRound, balanceAfter: number): 
     reelSymbols: [[r.profile, r.base ? "spin" : "buy", `${r.costCoins} coins`, r.freeSpins ? "free spins" : "no free spins"]],
     balanceAfter: Math.max(0, balanceAfter),
     tier: null,
+    rewardId: played.rewardId ?? null,
   });
 }

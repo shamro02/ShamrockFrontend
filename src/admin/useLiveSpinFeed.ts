@@ -1,57 +1,108 @@
-import { useEffect, useRef, useState } from "react";
-import { adminApi, SpinEntry } from "./adminApi";
-import { useLiveConnected, useLiveEvent, useOfflinePoll } from "./liveEvents";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { adminApi, FeedEntry } from "./adminApi";
+import { useLiveConnected, useLiveEvent } from "./liveEvents";
 
+/** One Live Feed row: a spin, a Fish Game visit (one row per visit, its running totals) or a
+ * jackpot payout. */
 export interface LiveSpinEvent {
+  /** Stable row id: a Fish visit keeps the same id while its totals grow. */
+  id: string;
   userId: string;
   username: string;
   gameId: string;
   bet: number;
   winAmount: number;
   tier: string | null;
-  forced: boolean;
-  balanceAfter: number;
+  balanceAfter: number | null;
   createdAt: string;
+  kind: "spin" | "fish" | "jackpot";
+  rewardId: string | null;
+  sessionId?: string;
+  shots?: number;
+  active?: boolean;
+  jackpotLabel?: string;
 }
 
 export interface LiveSpinFilter {
   username?: string;
   gameId?: string;
+  /** "YYYY-MM-DD" (the admin's local day) or "". */
+  from?: string;
+  to?: string;
 }
 
-const MAX_ENTRIES = 300;
+const PAGE = 300;
+const MAX_ENTRIES = 3000;
 const SEARCH_DEBOUNCE_MS = 300;
 
-function toLiveEvent(s: SpinEntry): LiveSpinEvent {
+function toLiveEvent(s: FeedEntry): LiveSpinEvent {
+  const user = s.userId && typeof s.userId === "object" ? s.userId : null;
   return {
-    userId: typeof s.userId === "string" ? s.userId : s.userId._id,
-    username: typeof s.userId === "string" ? "" : s.userId.username,
+    id: s._id,
+    userId: user ? user._id : String(s.userId ?? ""),
+    username: user?.username ?? "",
     gameId: s.gameId,
     bet: s.betAmount,
     winAmount: s.winAmount,
     tier: s.tier,
-    forced: s.forced,
     balanceAfter: s.balanceAfter,
     createdAt: s.createdAt,
+    kind: s.kind ?? "spin",
+    rewardId: s.rewardId ?? null,
+    sessionId: s.sessionId,
+    shots: s.shots,
+    active: s.active,
+    jackpotLabel: s.jackpotLabel,
   };
 }
+
+/** Local day → ISO bounds (start of `from`, end of `to`). */
+const dayStart = (d?: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
+const dayEnd = (d?: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
 
 function matchesFilter(s: LiveSpinEvent, filter: LiveSpinFilter): boolean {
   if (filter.gameId && filter.gameId !== "all" && s.gameId !== filter.gameId) return false;
   if (filter.username && !s.username.toLowerCase().includes(filter.username.toLowerCase())) return false;
+  const t = new Date(s.createdAt).getTime();
+  if (filter.from && t < new Date(dayStart(filter.from)!).getTime()) return false;
+  if (filter.to && t > new Date(dayEnd(filter.to)!).getTime()) return false;
   return true;
 }
 
+/** Newest first; a row with an id already in the list replaces it (a Fish visit's new totals). */
+function merge(list: LiveSpinEvent[], rows: LiveSpinEvent[]): LiveSpinEvent[] {
+  const byId = new Map(list.map((r) => [r.id, r]));
+  for (const r of rows) byId.set(r.id, r);
+  return [...byId.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, MAX_ENTRIES);
+}
+
+let liveSeq = 0;
+
 /**
- * Loads spins matching `filter` from the server (so search/game filters see the full history,
- * not just whatever happens to still be in the live rolling window), then keeps the list live
- * via SSE — new spins are appended only if they match the current filter.
+ * Loads rows matching `filter` from the server (so search / game / date filters see the full
+ * history, not just the live window), then keeps the list live — new rows are added in time order
+ * if they match the filter, and a Fish visit's row is updated in place. `loadMore` fetches the next
+ * older page.
  */
 export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
   const [spins, setSpins] = useState<LiveSpinEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const filterRef = useRef(filter);
   filterRef.current = filter;
+
+  const query = useCallback(
+    (before?: string) => ({
+      username: filter.username || undefined,
+      gameId: filter.gameId && filter.gameId !== "all" ? filter.gameId : undefined,
+      from: dayStart(filter.from),
+      to: dayEnd(filter.to),
+      before,
+      limit: PAGE,
+    }),
+    [filter.username, filter.gameId, filter.from, filter.to]
+  );
 
   // Server-side search/filter — debounced so fast typing doesn't spam requests.
   useEffect(() => {
@@ -59,14 +110,14 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
     setLoading(true);
     const handle = setTimeout(() => {
       adminApi
-        .recentSpins({
-          username: filter.username || undefined,
-          gameId: filter.gameId && filter.gameId !== "all" ? filter.gameId : undefined,
-          limit: MAX_ENTRIES,
-        })
-        .then((initial) => {
+        .recentSpins(query())
+        .then((page) => {
           if (cancelled) return;
-          setSpins(initial.map(toLiveEvent));
+          setSpins(merge([], page.spins.map(toLiveEvent)));
+          setHasMore(page.hasMore);
+        })
+        .catch(() => {
+          if (!cancelled) setHasMore(false);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -77,17 +128,50 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
       cancelled = true;
       clearTimeout(handle);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter.username, filter.gameId]);
+  }, [query, filter.username]);
 
-  // New spins arrive over the dashboard's shared live connection (liveEvents.tsx — it reconnects by
-  // itself); each one is added on top if it matches the current filter.
+  /** The next older page (rows before the oldest one shown). */
+  const loadMore = useCallback(() => {
+    const oldest = spins[spins.length - 1];
+    if (!oldest || loadingMore) return;
+    setLoadingMore(true);
+    adminApi
+      .recentSpins(query(oldest.createdAt))
+      .then((page) => {
+        setSpins((prev) => merge(prev, page.spins.map(toLiveEvent)));
+        setHasMore(page.hasMore);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false));
+  }, [spins, loadingMore, query]);
+
+  // New rows arrive over the dashboard's shared live connection (liveEvents.tsx — it reconnects by
+  // itself); each one is added in time order if it matches the current filter.
   const connected = useLiveConnected();
   useLiveEvent((event) => {
     if (event.type !== "spin") return;
-    const payload = event.data as LiveSpinEvent;
-    if (!matchesFilter(payload, filterRef.current)) return;
-    setSpins((prev) => [payload, ...prev].slice(0, MAX_ENTRIES));
+    const p = event.data;
+    const kind = p.kind ?? "spin";
+    const row: LiveSpinEvent = {
+      userId: p.userId,
+      username: p.username,
+      gameId: p.gameId,
+      bet: p.bet,
+      winAmount: p.winAmount,
+      tier: p.tier,
+      balanceAfter: p.balanceAfter,
+      createdAt: p.createdAt,
+      sessionId: p.sessionId,
+      shots: p.shots,
+      jackpotLabel: p.jackpotLabel,
+      kind,
+      rewardId: p.rewardId ?? null,
+      // A Fish visit keeps one row (same id as its history row); everything else is a new row.
+      id: kind === "fish" && p.sessionId ? `fish-${p.sessionId}` : `live-${Date.now()}-${liveSeq++}`,
+      active: kind === "fish" ? true : undefined,
+    };
+    if (!matchesFilter(row, filterRef.current)) return;
+    setSpins((prev) => merge(prev, [row]));
   });
   // no live stream right now → quietly re-load the list every few seconds instead
   useOfflinePoll(() => {
@@ -102,5 +186,5 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
       .catch(() => {});
   });
 
-  return { spins, connected, loading };
+  return { spins, connected, loading, loadingMore, hasMore, loadMore };
 }

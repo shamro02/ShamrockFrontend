@@ -16,6 +16,7 @@ import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { watchPlayerReward } from "../shared/playerReward";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
 const FREE_SPIN_GAP_MS = 900;
@@ -105,6 +106,8 @@ export function RubberDuckGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncRubberDuckRtpConfigFromServer().then(() => {
@@ -292,6 +295,7 @@ export function RubberDuckGame() {
           betAmount: isFreeSpin ? 0 : stakeBet,
           winAmount: result.winAmount,
           reelSymbols: result.reels.map((symbol) => [symbol]),
+          rewardId: result.rewardId,
           balanceAfter,
         }).catch(() => {});
 

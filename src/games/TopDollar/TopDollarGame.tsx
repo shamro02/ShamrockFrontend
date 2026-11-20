@@ -25,6 +25,7 @@ import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundS
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { watchPlayerReward } from "../shared/playerReward";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
  * bonus trigger (see runSpin). */
@@ -170,6 +171,8 @@ export function TopDollarGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncTopDollarRtpConfigFromServer().then(() => {
@@ -417,6 +420,7 @@ export function TopDollarGame() {
         winAmount: res.winAmount,
         reelSymbols: state.reelSymbols,
         balanceAfter: res.balance,
+        rewardId: res.rewardId,
       }).catch(() => {});
       // Hide the offer panel immediately, before the scroll even starts — otherwise it stays
       // mounted (fixed on screen) for the whole scroll while the bonus board slides away

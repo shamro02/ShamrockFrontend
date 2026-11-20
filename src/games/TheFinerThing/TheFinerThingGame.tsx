@@ -16,6 +16,7 @@ import {
   WinHighlightGroup,
 } from "./pixi/TheFinerThingScene";
 import { getTheFinerThingConfig, spinRequest, logSpinResult, Grid, syncTheFinerThingRtpConfigFromServer } from "./api";
+import { watchPlayerReward } from "../shared/playerReward";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { InfoScreen } from "./InfoScreen";
@@ -241,6 +242,8 @@ export function TheFinerThingGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
+  // Player Rewards: know about a waiting reward before the next spin.
+  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncTheFinerThingRtpConfigFromServer().then(() => {
@@ -498,6 +501,7 @@ export function TheFinerThingGame() {
           winAmount: result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0),
           reelSymbols: result.grid,
           balanceAfter,
+          rewardId: result.rewardId,
         }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {

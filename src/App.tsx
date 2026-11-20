@@ -80,6 +80,10 @@ const AdminPresident45RtpPage = lazy(() =>
   import("./admin/AdminPresident45RtpPage").then((m) => ({ default: m.AdminPresident45RtpPage }))
 );
 const AdminCrazy7RtpPage = lazy(() => import("./admin/AdminCrazy7RtpPage").then((m) => ({ default: m.AdminCrazy7RtpPage })));
+const AdminGoldBar7sRtpPage = lazy(() => import("./admin/AdminGoldBar7sRtpPage").then((m) => ({ default: m.AdminGoldBar7sRtpPage })));
+const AdminPancncksGoldRtpPage = lazy(() =>
+  import("./admin/AdminPancncksGoldRtpPage").then((m) => ({ default: m.AdminPancncksGoldRtpPage }))
+);
 const AdminShamrockRtpPage = lazy(() =>
   import("./admin/AdminShamrockRtpPage").then((m) => ({ default: m.AdminShamrockRtpPage }))
 );
@@ -331,6 +335,30 @@ function AppShell() {
             <VendorRtpScope gameId="crazy-7">
               <RtpTableSwitcher gameId="crazy-7">
                 <AdminCrazy7RtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="gold-bar-7s-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="gold-bar-7s">
+              <RtpTableSwitcher gameId="gold-bar-7s">
+                <AdminGoldBar7sRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="pancncks-gold-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="pancncks-gold">
+              <RtpTableSwitcher gameId="pancncks-gold">
+                <AdminPancncksGoldRtpPage />
               </RtpTableSwitcher>
             </VendorRtpScope>
           </Suspense>

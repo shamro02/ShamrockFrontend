@@ -37,6 +37,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
 
 export type GemsDeluxeSymbol = "SEVEN" | "TRIPLE_BAR" | "DOUBLE_BAR" | "SINGLE_BAR" | "DIAMOND" | "DOLLAR";
 
@@ -99,6 +100,8 @@ export interface BonusAdvanceResponse {
 export interface BonusResolveResponse {
   balance: number;
   winAmount: number;
+  /** The bonus paid a Player Reward (sent with the spin log). */
+  rewardId: string | null;
 }
 
 // --- Game shape — ported verbatim from backEnd/src/games/GemsDeluxe/config.ts ---------------
@@ -431,6 +434,8 @@ interface ActiveBonusRound {
   offers: [number, number, number, number];
   currentIndex: number;
   resolved: boolean;
+  /** A Player Reward's bonus: its first offer (the one Take It pays) is exactly the reward. */
+  rewardId?: string;
 }
 
 const ACTIVE_BONUS_ROUNDS = new Map<string, ActiveBonusRound>();
@@ -451,7 +456,9 @@ const FORCE_DOLLAR_BONUS = false;
  * spinRequest(...)` unchanged. */
 export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
   const config = getGemsDeluxeRtpConfig();
-  const tier = (FORCE_DOLLAR_BONUS && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
+  // A Player Reward waiting: this spin starts the bonus that pays it (claimed on the server first).
+  const reward = rewardWaiting() ? await claimPlayerReward("gems-deluxe") : null;
+  const tier = ((FORCE_DOLLAR_BONUS || reward) && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
   const isLoss = tier.key === "loss";
   const lineSymbols = isLoss ? buildLossLine() : buildLineForTier(tier.key);
   const emptyReelIndex = isLoss ? Math.floor(Math.random() * 3) : null;
@@ -463,8 +470,10 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
 
   if (tier.key === "dollarBonus") {
     const offers = generateOffers(config.bonusPool).map((x) => Math.round(x * betAmount * 100) / 100) as ActiveBonusRound["offers"];
+    // A reward bonus offers exactly the reward (cents included).
+    if (reward) offers[0] = Math.round(reward.amount * 100) / 100;
     const bonusId = String(nextBonusId++);
-    ACTIVE_BONUS_ROUNDS.set(bonusId, { offers, currentIndex: 0, resolved: false });
+    ACTIVE_BONUS_ROUNDS.set(bonusId, { offers, currentIndex: 0, resolved: false, ...(reward ? { rewardId: reward.rewardId } : {}) });
 
     const balance = Math.round((currentBalance - betAmount) * 100) / 100;
     return {
@@ -525,7 +534,7 @@ export async function bonusResolveRequest(bonusId: string, currentBalance = 0): 
   bonus.resolved = true;
   ACTIVE_BONUS_ROUNDS.delete(bonusId);
 
-  return { balance, winAmount };
+  return { balance, winAmount, rewardId: bonus.rewardId ?? null };
 }
 
 /** The paytable rows the "How to Win" screen shows, in display order, and the tier each pays from. */
@@ -568,6 +577,8 @@ export async function logSpinResult(params: {
   winAmount: number;
   reelSymbols: GemsDeluxeSymbol[][];
   balanceAfter: number;
+  /** A Player Reward bonus's credited offer. */
+  rewardId?: string | null;
 }): Promise<void> {
   await apiClient.post("/api/games/gems-deluxe/spin-log", params);
 }

@@ -188,3 +188,161 @@ export function planRewardRound<T>(opts: {
   }
   return breakStreaks(plan, (p) => opts.keyOf(p.outcome), () => true, rng);
 }
+
+// --- Paying a reward spin by spin ------------------------------------------------------------
+
+/**
+ * For games whose reels pick their own landing (a board can only be chosen from fresh draws, so a
+ * round can't be planned up front): pays a reward over `spins` free spins. A random 30–60% of the
+ * spins are given a share of the amount; each spin asks `target()` for what to aim at (its share
+ * plus whatever earlier spins fell short), the game lands the best real board that pays no more
+ * than that, and reports it with `record()`. The last spin's `topUp()` is the cents still owed, so
+ * the round pays exactly the reward.
+ */
+export class RewardPayout {
+  private targets: number[];
+  private index = 0;
+  private paidCents = 0;
+  private carryCents = 0;
+
+  constructor(
+    public readonly rewardId: string,
+    public readonly amountCents: number,
+    spins: number,
+    rng: () => number = Math.random
+  ) {
+    const n = Math.max(1, spins);
+    const k = Math.max(1, Math.min(n, Math.round(n * (0.3 + rng() * 0.3))));
+    const slots = Array.from({ length: n }, (_, i) => i).sort(() => rng() - 0.5).slice(0, k);
+    const weights = slots.map(() => 0.4 + rng());
+    const sum = weights.reduce((a, b) => a + b, 0);
+    this.targets = Array(n).fill(0);
+    let left = amountCents;
+    slots.forEach((slot, i) => {
+      const share = i === slots.length - 1 ? left : Math.floor((amountCents * weights[i]) / sum);
+      this.targets[slot] = share;
+      left -= share;
+    });
+  }
+
+  /** Spins of the round still to play (this one included). */
+  get spinsLeft(): number {
+    return this.targets.length - this.index;
+  }
+
+  get isLastSpin(): boolean {
+    return this.spinsLeft <= 1;
+  }
+
+  /** Cents this spin should aim to win (0 = a losing spin). */
+  target(): number {
+    const own = this.targets[this.index] ?? 0;
+    return own > 0 || this.isLastSpin ? Math.max(0, own + this.carryCents) : 0;
+  }
+
+  /** Cents still owed after `winCents` lands on the last spin — add them to its win. */
+  topUp(winCents: number): number {
+    return this.isLastSpin ? Math.max(0, this.amountCents - this.paidCents - winCents) : 0;
+  }
+
+  /** The spin landed `winCents` (top-up included); moves on to the next spin. */
+  record(winCents: number): void {
+    const aimed = this.target();
+    if (aimed > 0) this.carryCents = aimed - winCents;
+    this.paidCents += winCents;
+    this.index += 1;
+  }
+}
+
+/**
+ * The best of `draws` fresh boards for a reward spin aiming at `targetCents`: never one that starts
+ * more free spins; a losing board when the target is 0; otherwise the biggest win not above the
+ * target (a losing board if none fits).
+ */
+export function pickRewardBoard<G>(
+  natural: G,
+  draw: () => G,
+  scoreCents: (board: G) => { winCents: number; triggers: boolean },
+  targetCents: number,
+  draws = 400
+): G {
+  let best: { board: G; win: number } | null = null;
+  let losing: G | null = null;
+  const consider = (board: G) => {
+    const s = scoreCents(board);
+    if (s.triggers) return;
+    if (s.winCents <= 0) {
+      losing ??= board;
+      return;
+    }
+    if (s.winCents <= targetCents && (!best || s.winCents > best.win)) best = { board, win: s.winCents };
+  };
+  consider(natural);
+  for (let i = 0; i < draws; i++) {
+    if (targetCents <= 0 && losing !== null) break;
+    if (best && (best as { win: number }).win === targetCents) break;
+    consider(draw());
+  }
+  if (targetCents <= 0) return losing ?? natural;
+  return (best as { board: G; win: number } | null)?.board ?? losing ?? natural;
+}
+
+// --- Reward free spins for games without a free spins feature ---------------------------------
+
+/** Free spins a reward run plays in a game that has no free spins feature of its own. */
+export const REWARD_FREE_SPINS = 10;
+
+/**
+ * A Player Reward paid as a run of free spins in a game with no free spins feature: the paid spin
+ * that claims it plays as normal, then `total` free spins follow (no bet taken, at the bet it was
+ * claimed at) whose wins add up to exactly the reward (planRewardRound).
+ */
+export class RewardFreeSpins<T> {
+  private index = 0;
+  readonly total: number;
+
+  constructor(
+    public readonly rewardId: string,
+    /** The bet the run was claimed at — every one of its spins pays at it. */
+    public readonly bet: number,
+    private readonly plan: RewardSpin<T>[]
+  ) {
+    this.total = plan.length;
+  }
+
+  /** Free spins still to play. */
+  get left(): number {
+    return this.total - this.index;
+  }
+
+  /** The next free spin's planned outcome and the cents added to its win. */
+  next(): RewardSpin<T> | undefined {
+    return this.plan[this.index++];
+  }
+}
+
+/**
+ * Plans a reward run of free spins at `bet` for a game with no free spins feature: `sample` plays
+ * one real spin at that bet and reports what it would win in cents. The run is planned in cents
+ * (any real win can be part of it), so its wins add up to exactly the reward.
+ */
+export function startRewardFreeSpins<T>(opts: {
+  reward: { rewardId: string; amount: number };
+  bet: number;
+  sample: (rng: () => number) => { outcome: T; winCents: number };
+  keyOf: (outcome: T) => string | null;
+  spins?: number;
+}): RewardFreeSpins<T> {
+  const plan = planRewardRound<T>({
+    spins: opts.spins ?? REWARD_FREE_SPINS,
+    amountCents: Math.round(opts.reward.amount * 100),
+    // Planned in cents: every pay is "x of one cent".
+    betCents: 1,
+    sample: (rng) => {
+      const s = opts.sample(rng);
+      return { outcome: s.outcome, payX: s.winCents };
+    },
+    keyOf: opts.keyOf,
+  });
+  return new RewardFreeSpins(opts.reward.rewardId, opts.bet, plan);
+}

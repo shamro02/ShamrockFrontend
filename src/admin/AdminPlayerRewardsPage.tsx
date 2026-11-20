@@ -10,7 +10,7 @@ import { gameName } from "./VendorGamesModal";
 
 /**
  * Player Rewards (Super Admin only): give a player a one-time reward. On the player's very next
- * spin in a game that supports it (Crazy 7, President 45, Buffalo 777, Life of Luxury), free spins
+ * spin in any slot game (backEnd REWARD_GAMES — every slot; not Keno), free spins
  * land and their symbol wins add up to exactly the amount — the player just sees a lucky round.
  * No expiry; a reward can be cancelled until the player gets it. The server credits reward spins
  * only up to the amount (backEnd services/playerRewards.ts).

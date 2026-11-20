@@ -15,8 +15,11 @@ import {
   X,
   Flame,
   Gamepad2,
+  Wallet,
 } from "lucide-react";
 import { VendorGamesModal } from "./VendorGamesModal";
+import { VendorBalanceModal } from "./vendorBalance";
+import { formatBalance } from "./format";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, Vendor, VendorStatusFilter } from "./adminApi";
 import {
@@ -506,6 +509,8 @@ export function AdminAddVendorPage() {
   const [editProfile, setEditProfile] = useState<Vendor | null>(null);
   /** "Games & RTP" on an existing vendor. */
   const [editGames, setEditGames] = useState<Vendor | null>(null);
+  /** "Balance" on an existing vendor: add / take back the money it can give its players. */
+  const [editBalance, setEditBalance] = useState<Vendor | null>(null);
 
   const set = (key: keyof typeof EMPTY) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -807,6 +812,7 @@ export function AdminAddVendorPage() {
               <th className="px-3 py-2">Email</th>
               <th className="px-3 py-2">Phone</th>
               <th className="px-3 py-2">Players</th>
+              <th className="px-3 py-2">Balance</th>
               <th className="px-3 py-2">Permissions</th>
               <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2">Created</th>
@@ -830,6 +836,7 @@ export function AdminAddVendorPage() {
                       <td className="px-3 py-2 text-slate-500">{v.email ?? "-"}</td>
                       <td className="px-3 py-2 text-slate-500">{v.phone ?? "-"}</td>
                       <td className="px-3 py-2 font-medium text-slate-700">{v.playerCount ?? 0}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-medium tabular-nums text-emerald-700">{formatBalance(v.vendorBalance ?? 0)}</td>
                       <td className="px-3 py-2">
                         {count === 0 ? (
                           <span className="text-xs text-slate-400">None</span>
@@ -874,6 +881,9 @@ export function AdminAddVendorPage() {
                               >
                                 <ShieldCheck size={16} />
                               </IconAction>
+                              <IconAction label="Balance" onClick={() => setEditBalance(v)}>
+                                <Wallet size={16} />
+                              </IconAction>
                               <IconAction label="Games & RTP" onClick={() => setEditGames(v)}>
                                 <Gamepad2 size={16} />
                               </IconAction>
@@ -893,7 +903,7 @@ export function AdminAddVendorPage() {
                     </tr>
                     {open && (
                       <tr className="border-t border-slate-100 bg-indigo-50/40">
-                        <td colSpan={10} className="px-3 py-2">
+                        <td colSpan={11} className="px-3 py-2">
                           <div className="flex flex-wrap gap-1.5">
                             {v.permissions.map((key) => (
                               <span key={key} className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-xs text-indigo-700">
@@ -909,7 +919,7 @@ export function AdminAddVendorPage() {
               })}
             {!loading && vendors.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-3 py-6 text-center text-slate-500">
+                <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
                   {loadError ??
                     (status === "deleted"
                       ? "No deleted vendors."
@@ -919,7 +929,7 @@ export function AdminAddVendorPage() {
             )}
             {loading && (
               <tr>
-                <td colSpan={10} className="px-3 py-6 text-center text-slate-500">
+                <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
                   Loading…
                 </td>
               </tr>
@@ -957,6 +967,13 @@ export function AdminAddVendorPage() {
         />
       )}
       {editGames && <VendorGamesModal vendor={editGames} onClose={() => setEditGames(null)} />}
+      {editBalance && (
+        <VendorBalanceModal
+          vendor={editBalance}
+          onChanged={(vendorBalance) => setVendors((list) => list.map((x) => (x._id === editBalance._id ? { ...x, vendorBalance } : x)))}
+          onClose={() => setEditBalance(null)}
+        />
+      )}
       {editProfile && (
         <ProfileModal
           vendor={editProfile}
