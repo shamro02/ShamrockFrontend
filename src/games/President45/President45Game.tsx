@@ -33,6 +33,7 @@ import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, PRESIDENT45_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 
 /** Design space: a 16:9 card (so it fills a widescreen display with no side bands), with the
  * frame art (forground.webp, 1673×940, at its own pixel size) centred at the top and the casino
@@ -385,6 +386,8 @@ export function President45Game() {
           );
           if (result.freeSpinRoundResult) {
             const r = result.freeSpinRoundResult;
+            // Let the player see the last spin's pattern first — the summary comes after a pause.
+            await waitWinReveal();
             setFreeSpinsSummary({
               roundWin: roundWinRef.current,
               triggerWin: triggerWinRef.current,
@@ -397,6 +400,8 @@ export function President45Game() {
         } else if (result.freeSpinsAwarded) {
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;
+          // Let the player see the trigger pattern first — the free-spins card comes after a pause.
+          await waitWinReveal();
           setFreeSpinAward(triggerKinds(result.grid, result.freeSpinsAwarded));
           setFreeSpins({ remaining: result.freeSpinsAwarded, total: result.freeSpinsAwarded, played: 0, lockedBetIndex: betIndex });
         }

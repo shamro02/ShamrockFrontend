@@ -43,6 +43,7 @@ import { COUNT_UP_MS } from "../shared/useCountUp";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { RewardPayout, claimPlayerReward, pickRewardBoard, rewardWaiting, watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
+import { waitWinReveal } from "../shared/winReveal";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -322,6 +323,8 @@ export function SizzlingSevensGame() {
 
       const award = result.freeGamesAward;
       if (award) {
+        // Let the player see the winning pattern first — the banner comes after a pause.
+        await waitWinReveal();
         setBanners((q) => [...q, { kind: "freeSpins", freeSpins: award.freeSpins, multiplierPool: award.multiplierPool }]);
       }
 
@@ -528,6 +531,8 @@ export function SizzlingSevensGame() {
         },
         true
       );
+      // the round's last free spin: its total banner follows — after a pause, so the pattern shows first
+      if (!result.freeGamesAward && freeGames.remaining <= 1) await waitWinReveal();
 
       // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
       // waits on or depends on this succeeding. Bet is logged as 0 since free spins never

@@ -23,6 +23,7 @@ import { claimPlayerReward, rewardWaiting, watchPlayerReward } from "../shared/p
 import { useJackpot } from "../shared/jackpot/useJackpot";
 import { JackpotBar } from "../shared/jackpot/JackpotBar";
 import { JackpotPending } from "../shared/jackpot/jackpotApi";
+import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -374,6 +375,8 @@ export function Buffalo777Game() {
       }
     }
     setFreeSpinsLeft(0);
+    // Let the last free spin's pattern show for the full reveal time before the board covers it.
+    await wait(Math.max(WIN_REVEAL_DELAY_MS - FREE_SPIN_PAUSE_MS, 0));
 
     // A forced jackpot bonus is paid first, so the board can show it: "MINI WIN" (or MAJOR /
     // MEGA / JACKPOT), then "BONUS WIN", then "TOTAL WIN" counting up from the jackpot to the

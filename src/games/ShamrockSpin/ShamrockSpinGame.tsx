@@ -13,6 +13,7 @@ import { GameMenu, SHAMROCK_MENU_THEME } from "../shared/GameMenu";
 import GameController2 from "../shared/GameController2";
 import { InfoScreen } from "./InfoScreen";
 import { watchPlayerReward } from "../shared/playerReward";
+import { waitWinReveal } from "../shared/winReveal";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
@@ -78,6 +79,8 @@ export function ShamrockSpinGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpinsRemaining > 0;
+  const freeSpinsRemainingRef = useRef(0);
+  freeSpinsRemainingRef.current = freeSpinsRemaining;
   const maxTotalFreeSpins = config?.maxTotalFreeSpins ?? DEFAULT_MAX_TOTAL_FREE_SPINS;
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
@@ -244,13 +247,19 @@ export function ShamrockSpinGame() {
           winGlowActiveRef.current = true;
           const multiple = result.winAmount / stake;
           sceneRef.current.celebrateWin(multiple);
-          // A spin that also awards free spins gets the free-spin banner instead, and the bonus
-          // round itself keeps moving — it has its own "Free Spins Complete" total at the end.
-          const tier = winTier(multiple);
-          if (tier > 0 && !freeSpin && result.freeSpinsAwarded === 0) {
-            setBigWin({ amount: result.winAmount, tier: tier as 1 | 2 | 3 });
-            sound.playFreeSpinsWin();
-          }
+        }
+        // A spin that also awards free spins gets the free-spin banner instead, and the bonus
+        // round itself keeps moving — it has its own "Free Spins Complete" total at the end.
+        const tier = result.winAmount > 0 ? winTier(result.winAmount / stake) : 0;
+        const showsBigWin = tier > 0 && !freeSpin && result.freeSpinsAwarded === 0;
+        // the round's last free spin: the "Free Spins Complete" card follows it
+        const endsRound = freeSpin && result.freeSpinsAwarded === 0 && freeSpinsRemainingRef.current <= 1;
+        // Let the player see the winning pattern first — the card / banner comes after a pause.
+        if (showsBigWin || result.freeSpinsAwarded > 0 || endsRound) await waitWinReveal();
+
+        if (showsBigWin) {
+          setBigWin({ amount: result.winAmount, tier: tier as 1 | 2 | 3 });
+          sound.playFreeSpinsWin();
         }
 
         if (result.freeSpinsAwarded > 0) {

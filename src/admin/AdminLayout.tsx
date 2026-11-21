@@ -25,6 +25,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserCircle,
+  Banknote,
   type LucideIcon,
 } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -55,11 +56,17 @@ type NavItem = {
   perm: string;
 };
 
+/** A page every Super Admin and Vendor has (no permission needed). */
+const ALL_STAFF = "all_staff";
+
 const NAV: NavItem[] = [
   { path: "", label: "Overview", icon: LayoutDashboard, end: true, perm: "overview.view" },
   { path: "earnings", label: "Earnings", icon: TrendingUp, perm: "earnings.view" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },
   { path: "balance-report", label: "Balance Report", icon: ReceiptText, perm: "balance_report.view" },
+  // players' withdrawal (redeem) requests — every Vendor approves its own players'; the Super Admin
+  // sees them all (and decides only for players without a Vendor)
+  { path: "withdrawals", label: "Withdrawals", icon: Banknote, perm: ALL_STAFF },
   // Now the Player Rewards page (AdminForceOutcomePage.tsx) — Super Admin only: no Vendor
   // permission grants it (the server allows only the Super Admin too).
   { path: "force-outcome", label: "Force Outcome", icon: Zap, perm: "super_admin.only" },
@@ -328,7 +335,8 @@ export function AdminLayout() {
   }, [overlay]);
   const collapsed = !sidebarOpen;
 
-  const visible = NAV.filter((item) => dashboard.can(item.perm));
+  const allowed = (perm: string) => perm === ALL_STAFF || dashboard.can(perm);
+  const visible = NAV.filter((item) => allowed(item.perm));
   const games = visible.filter((item) => item.games);
   const inner = innerPath(location.pathname, base);
   const current = itemFor(inner);
@@ -342,7 +350,7 @@ export function AdminLayout() {
   // A Vendor may only open the pages it was given (admin-only pages — Vendors — never).
   // (its own Profile is always allowed)
   const vendorBlocked =
-    isVendor && inner !== PROFILE_PATH && (inner.startsWith("vendors") || !current || !dashboard.can(current.perm));
+    isVendor && inner !== PROFILE_PATH && (inner.startsWith("vendors") || !current || !allowed(current.perm));
   // A Vendor without the Overview lands on its first allowed page instead.
   if (isVendor && inner === "" && !dashboard.can("overview.view") && visible.length > 0) {
     return <Navigate to={href(visible[0].path)} replace />;

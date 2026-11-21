@@ -26,6 +26,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 import GameController from "../shared/GameController";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
@@ -534,6 +535,8 @@ export function LifeOfLuxuryGame() {
             // to the counter before the outro covers the screen with the final multiplied total.
             await playWildFlights(wildPositions);
             const r = result.freeSpinRoundResult;
+            // Let the player see the last spin's pattern first — the summary comes after a pause.
+            await waitWinReveal();
             setFreeSpinsSummary({
               totalWin: r.totalWin,
               wildCount: r.wildCount,
@@ -559,6 +562,8 @@ export function LifeOfLuxuryGame() {
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;
+          // Let the player see the trigger pattern first — the free-spins card comes after a pause.
+          await waitWinReveal();
           setFreeSpinAward(result.freeSpinsAwarded);
           setDisplayWildCount(0);
           setFreeSpins({

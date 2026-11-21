@@ -8,6 +8,7 @@ import { formatBalance, formatFullDateTime, formatRelativeTime } from "./format"
 import { ArrowLeft, Coins, Wifi, WifiOff } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { useLiveRefresh } from "./liveEvents";
+import { gameName } from "./VendorGamesModal";
 import { notifyVendorBalanceChanged, useMyVendorBalance } from "./vendorBalance";
 
 const swalStyle = {
@@ -30,6 +31,8 @@ function historyLabel(b: BalanceAdjustmentEntry): string {
       return "Demo credits";
     case "daily_bonus":
       return "Daily bonus";
+    case "withdrawal":
+      return `Withdrawal approved by ${b.createdByUsername ?? "admin"}`;
     default:
       return b.createdBy === b.userId ? "Demo credits" : "Set by admin (old)";
   }
@@ -100,6 +103,8 @@ export function AdminPlayerDetailPage() {
   const amountValue = Number(amount);
   const amountValid = Number.isFinite(amountValue) && amountValue > 0;
   const previewBalance = user.balance + (action === "add" ? amountValue : -amountValue);
+  /** While the player is in a game their balance can't be changed (the server refuses it too). */
+  const inGame = user.inGame ?? null;
 
   const saveAdjustment = async () => {
     if (!id || !amountValid) return;
@@ -136,9 +141,9 @@ export function AdminPlayerDetailPage() {
         <StatTile label="Balance" value={formatBalance(user.balance)} icon={Coins} accent="amber" />
         <StatTile
           label="Status"
-          value={user.online ? "Online" : "Offline"}
-          icon={user.online ? Wifi : WifiOff}
-          accent={user.online ? "emerald" : "indigo"}
+          value={inGame ? `In game · ${gameName(inGame)}` : user.online ? "Online" : "Offline"}
+          icon={user.online || inGame ? Wifi : WifiOff}
+          accent={inGame ? "amber" : user.online ? "emerald" : "indigo"}
         />
         <StatTile label="Pending forced outcomes" value={String(pending.length)} icon={Coins} accent="indigo" />
       </div>
@@ -148,6 +153,12 @@ export function AdminPlayerDetailPage() {
         <h2 className="mb-3 text-sm font-semibold text-slate-800">
           {actions.length === 2 ? "Add or remove balance" : actions[0] === "add" ? "Add balance" : "Remove balance"}
         </h2>
+        {inGame && (
+          <p className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+            Player is in the game ({gameName(inGame)}) — the balance can't be changed until they leave it.
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
             {actions.map((a) => (
@@ -174,7 +185,7 @@ export function AdminPlayerDetailPage() {
           />
           <button
             onClick={saveAdjustment}
-            disabled={saving || !amountValid}
+            disabled={saving || !amountValid || !!inGame}
             className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
           >
             {saving ? "Saving..." : action === "add" ? "Add balance" : "Remove balance"}

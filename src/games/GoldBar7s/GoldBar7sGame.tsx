@@ -26,6 +26,7 @@ import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, GOLD_BAR_7S_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 
 /** Design space: the frame art (frame.webp, 1832x859) at its own pixel size near the top, the
  * control bar under it; the whole card is CSS-scaled to fit the viewport (see useFitScale). */
@@ -286,6 +287,8 @@ export function GoldBar7sGame() {
           );
           if (result.roundResult) {
             const r = result.roundResult;
+            // Let the player see the last spin's pattern first — the summary comes after a pause.
+            await waitWinReveal();
             setSummary({ roundWin: roundWinRef.current, triggerWin: triggerWinRef.current, spinsPlayed: r.spinsPlayed, consolation: r.consolation });
             setFreeSpins(null);
             setAutoplay(false);
@@ -293,6 +296,8 @@ export function GoldBar7sGame() {
         } else if (result.bonusStart) {
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;
+          // Let the player see the trigger pattern first — the bonus card comes after a pause.
+          await waitWinReveal();
           setBonusStart({ start: result.bonusStart, bet: spinBet });
           setFreeSpins({
             remaining: result.bonusStart.freeSpins,
