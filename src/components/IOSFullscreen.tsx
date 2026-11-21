@@ -94,6 +94,9 @@ function IPadFullscreen() {
 
 /* --------------------------------------------- iPhone --------------------------------------------- */
 
+/** How long after the last touch / scroll before the page is put back at the top (see below). */
+const REARM_DELAY_MS = 350;
+
 function IPhoneSwipeUp() {
   const [landscape, setLandscape] = useState(() => window.matchMedia(LANDSCAPE_QUERY).matches);
   const [collapsed, setCollapsed] = useState(iosBarsCollapsed);
@@ -106,21 +109,61 @@ function IPhoneSwipeUp() {
     // scroll room for the swipe (index.css) — only while this flow is mounted
     document.documentElement.classList.add("ios-bar-collapse");
     const mql = window.matchMedia(LANDSCAPE_QUERY);
+    let touching = false;
+    let rearmTimer: number | undefined;
+
+    /* The swipe works by SCROLLING the page down (into the extra room index.css adds) — that is
+     * what makes Safari collapse its bars. But Safari brings its bars back on its own: a tap near
+     * the top of the screen (e.g. the header's BUY / DEAL buttons), the login popup, the keyboard…
+     * and the page then stays scrolled down, with no room left, so the next swipe can't scroll and
+     * the bars never collapse again. So: whenever the bars are showing and no finger is on the
+     * screen (and any momentum has settled), put the page back at the top — every swipe then has its
+     * full room. Never during a swipe, so it can't fight one. */
+    const rearm = () => {
+      window.clearTimeout(rearmTimer);
+      rearmTimer = window.setTimeout(() => {
+        if (touching || !mql.matches || iosBarsCollapsed()) return;
+        if (window.scrollY > 0) window.scrollTo(0, 0);
+      }, REARM_DELAY_MS);
+    };
+
     const onRotate = () => {
       setLandscape(mql.matches);
       if (!mql.matches) window.scrollTo(0, 0);
+      rearm();
     };
-    const update = () => setCollapsed(iosBarsCollapsed());
+    const update = () => {
+      const isCollapsed = iosBarsCollapsed();
+      setCollapsed(isCollapsed);
+      if (!isCollapsed) rearm();
+    };
+    const onTouchStart = () => {
+      touching = true;
+      window.clearTimeout(rearmTimer);
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      touching = e.touches.length > 0;
+      if (!touching) rearm();
+    };
     mql.addEventListener("change", onRotate);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, { passive: true });
     window.visualViewport?.addEventListener("resize", update);
+    // capture: seen before anything on the page can stop them
+    document.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+    document.addEventListener("touchend", onTouchEnd, { capture: true, passive: true });
+    document.addEventListener("touchcancel", onTouchEnd, { capture: true, passive: true });
+    rearm();
     return () => {
+      window.clearTimeout(rearmTimer);
       document.documentElement.classList.remove("ios-bar-collapse");
       mql.removeEventListener("change", onRotate);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update);
       window.visualViewport?.removeEventListener("resize", update);
+      document.removeEventListener("touchstart", onTouchStart, { capture: true });
+      document.removeEventListener("touchend", onTouchEnd, { capture: true });
+      document.removeEventListener("touchcancel", onTouchEnd, { capture: true });
     };
   }, []);
 

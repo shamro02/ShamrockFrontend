@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import axios from "axios";
 import {
   collectDailyBonusRequest,
@@ -65,6 +65,70 @@ function safely(play: () => void) {
   } catch {
     /* sound is decoration only */
   }
+}
+
+/** "How it works" strip shown while the player is choosing: tap a box → see the prize → collect. */
+function HowItWorks() {
+  const steps: { n: number; text: string; icon: ReactNode }[] = [
+    {
+      n: 1,
+      text: "Tap any box",
+      // a pointing hand tapping
+      icon: (
+        <svg viewBox="0 0 24 24" aria-hidden>
+          <circle cx="11" cy="5" r="3.2" fill="none" stroke="#7cc4ff" strokeWidth="1.4" opacity="0.8" />
+          <path
+            d="M9.6 12.2V5.4a1.4 1.4 0 0 1 2.8 0v5.2l.5-.1a1.4 1.4 0 0 1 1.6 1l.1.3.5-.1a1.4 1.4 0 0 1 1.6 1l.1.4.4-.1a1.4 1.4 0 0 1 1.7 1.2l.2 2.3c.2 2.6-1.6 5-4.2 5.4l-1.1.2a4.6 4.6 0 0 1-4.4-1.8l-3-4.1a1.3 1.3 0 0 1 2-1.6z"
+            fill="#ffe7a3"
+            stroke="#7a4600"
+            strokeWidth="0.8"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+    },
+    {
+      n: 2,
+      text: "See your prize",
+      // an open chest with a coin popping out
+      icon: (
+        <svg viewBox="0 0 24 24" aria-hidden>
+          <path d="M4 13h16v7H4z" fill="#c157ff" stroke="#f2c14e" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M3 10.5 6 6h12l3 4.5z" fill="#8a2be2" stroke="#f2c14e" strokeWidth="1.2" strokeLinejoin="round" transform="rotate(-14 4 10)" />
+          <rect x="11" y="13" width="2" height="7" fill="#f2c14e" />
+          <circle cx="15.5" cy="6" r="3.2" fill="#ffd34d" stroke="#a8650a" strokeWidth="0.8" />
+          <text x="15.5" y="7.6" textAnchor="middle" fontSize="4.4" fontWeight="900" fill="#7a4300">$</text>
+        </svg>
+      ),
+    },
+    {
+      n: 3,
+      text: "Tap COLLECT",
+      // coins going into the balance
+      icon: (
+        <svg viewBox="0 0 24 24" aria-hidden>
+          <ellipse cx="12" cy="18" rx="7" ry="2.6" fill="#c98a1c" />
+          <ellipse cx="12" cy="16.6" rx="7" ry="2.6" fill="#ffd34d" stroke="#a8650a" strokeWidth="0.7" />
+          <ellipse cx="12" cy="13.4" rx="7" ry="2.6" fill="#c98a1c" />
+          <ellipse cx="12" cy="12" rx="7" ry="2.6" fill="#ffe27a" stroke="#a8650a" strokeWidth="0.7" />
+          <path d="M12 2v6m-2.6-2.6L12 8l2.6-2.6" fill="none" stroke="#4ade80" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ),
+    },
+  ];
+  return (
+    <ol className="db-howto" aria-label="How the daily bonus works">
+      {steps.map((s, i) => (
+        <li key={s.n} className="db-howto-step">
+          <span className="db-howto-icon">{s.icon}</span>
+          <span className="db-howto-text">
+            <b>{s.n}</b> {s.text}
+          </span>
+          {i < steps.length - 1 && <span className="db-howto-arrow" aria-hidden>›</span>}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function formatCountdown(ms: number): string {
@@ -145,7 +209,7 @@ export function DailyBonusModal({
   const [revealed, setRevealed] = useState<(Revealed | null)[]>(() => Array(BOX_COUNT).fill(null));
   const [shaking, setShaking] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: "" | "is-retry" | "is-win" | "is-empty" }>({
-    text: "Pick a mystery box!",
+    text: "Select any box to open it and claim your daily bonus!",
     tone: "",
   });
   const [result, setResult] = useState<{ kind: DailyBonusKind; amount: number } | null>(null);
@@ -356,6 +420,8 @@ export function DailyBonusModal({
             </span>
           </div>
         </div>
+        {/* while choosing: tap a box → see your prize → press COLLECT */}
+        {phase === "pick" && <HowItWorks />}
 
         <div className="db-grid">
           {Array.from({ length: BOX_COUNT }, (_, i) => {

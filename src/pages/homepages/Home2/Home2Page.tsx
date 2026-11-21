@@ -390,10 +390,6 @@ function UserAvatar({ name, src }: { name: string; src?: string | null }) {
   return <>{name.trim().charAt(0).toUpperCase() || "?"}</>;
 }
 
-/** Auto-open the daily bonus once per browser session per player (the "Daily Bonus" footer
- * button and the header reward icon open it any time). */
-const DAILY_BONUS_SEEN_KEY = "texas-slots-daily-bonus-seen";
-
 /** How long the header balance takes to count up to a new value. */
 const BALANCE_COUNT_MS = 1600;
 
@@ -520,26 +516,11 @@ export function Home2Page() {
   const [showSplash, setShowSplash] = useState(true);
   const finishSplash = useCallback(() => setShowSplash(false), []);
 
-  // Once the splash is gone: pop the daily bonus open if today's is waiting (once per session) —
-  // never while it's locked.
-  const userId = user?.id;
-  const bonusReady = bonusTimer.loaded && !bonusTimer.locked;
-  const bonusPending = bonusTimer.pending;
-  useEffect(() => {
-    if (showSplash || !userId || !bonusReady) return;
-    // A won-but-not-collected prize always comes back up, so it's never lost.
-    if (bonusPending) {
-      setBonusOpen(true);
-      return;
-    }
-    try {
-      if (sessionStorage.getItem(DAILY_BONUS_SEEN_KEY) === userId) return;
-      sessionStorage.setItem(DAILY_BONUS_SEEN_KEY, userId);
-    } catch {
-      /* storage blocked — open it anyway */
-    }
-    setBonusOpen(true);
-  }, [showSplash, userId, bonusReady, bonusPending]);
+  // The daily bonus never opens by itself — the player opens it from the footer's "Daily Bonus" or
+  // the header's reward icon. While today's bonus is NOT collected yet (ready to open, or a won
+  // prize still waiting for COLLECT), both show a red badge; once it's collected the badge goes and
+  // the footer shows the countdown to the next one (and the badge comes back when that runs out).
+  const bonusNotCollected = Boolean(user) && bonusTimer.loaded && !bonusTimer.locked;
   if (showSplash) {
     // Same 90° landscape rotation as the page itself on phones/tablets held upright — the
     // splash's own fixed full-screen root fills this rotated box (see index.css).
@@ -666,7 +647,8 @@ export function Home2Page() {
                   ) : (
                     <img src={ic.src} alt="" className="h-6 w-6 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
                   )}
-                  {ic.dot && !(ic.dailyBonus && bonusTimer.locked) && (
+                  {/* red badge: the reward icon's only while today's daily bonus isn't collected */}
+                  {ic.dot && (ic.dailyBonus ? bonusNotCollected : true) && (
                     <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#070d24] xl:-right-1 xl:-top-1 xl:h-3 xl:w-3" />
                   )}
                 </button>
@@ -697,11 +679,20 @@ export function Home2Page() {
                   } ${selected ? "bg-[#FBC227]/20 shadow-[inset_0_2px_0_#FBC227]" : ""}`}
                 >
                   {item.dailyBonus && user ? (
-                    <BonusClockIcon
-                      src={item.icon}
-                      progress={bonusTimer.progress}
-                      className="h-7 w-7 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
-                    />
+                    <span className="relative inline-flex">
+                      <BonusClockIcon
+                        src={item.icon}
+                        progress={bonusTimer.progress}
+                        className="h-7 w-7 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
+                      />
+                      {/* red badge while today's daily bonus isn't collected (then the timer shows instead) */}
+                      {bonusNotCollected && (
+                        <span
+                          aria-label="Daily bonus ready"
+                          className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#070d24] lg:h-3 lg:w-3 xl:-right-1.5 xl:-top-1 xl:h-4 xl:w-4"
+                        />
+                      )}
+                    </span>
                   ) : (
                     <img
                       src={item.icon}
