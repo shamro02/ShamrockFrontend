@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  LuGift,
+  // LuGift,
   LuLock,
   LuPlus,
   LuShoppingCart,
