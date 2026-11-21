@@ -43,12 +43,12 @@ export async function loadSymbolTextures(): Promise<Record<FruitySymbol, Texture
   return Object.fromEntries(entries) as Record<FruitySymbol, Texture>;
 }
 
-/** The fairy's fly animation — 29 frames (fairy2/fairy2_000…028.webp), keyed out of a green-screen
- * clip (the original frames are in git history). Loaded as plain images, not textures — see Flipbook. */
+/** The fairy's fly animation — 119 frames (fairy3/fairy3_000…118.webp, 391x512), cut out of a
+ * black-background clip. Loaded as plain images, not textures — see Flipbook. */
 /** Which frames the fairy plays: from FAIRY_FIRST_FRAME up to FAIRY_LAST_FRAME, then back down
- * (ping-pong). Files exist for 0…28 — e.g. 5 and 20 plays 5→20→5. */
+ * (ping-pong). Files exist for 0…118 — e.g. 10 and 60 plays 10→60→10. */
 const FAIRY_FIRST_FRAME = 0;
-const FAIRY_LAST_FRAME = 25;
+const FAIRY_LAST_FRAME = 118;
 
 /** Returns the frames in ping-pong order — first…last then back — so the loop plays forward and
  * back with no jump at the seam. The turn-point frames aren't repeated, and the same image objects
@@ -57,7 +57,7 @@ export async function loadFairyFrames(): Promise<HTMLImageElement[]> {
   const frames = await loadImages(
     Array.from(
       { length: FAIRY_LAST_FRAME - FAIRY_FIRST_FRAME + 1 },
-      (_, i) => `${ASSET_BASE}/fairy2/fairy2_${String(FAIRY_FIRST_FRAME + i).padStart(3, "0")}.webp`
+      (_, i) => `${ASSET_BASE}/fairy3/fairy3_${String(FAIRY_FIRST_FRAME + i).padStart(3, "0")}.webp`
     )
   );
   return [...frames, ...frames.slice(1, -1).reverse()];

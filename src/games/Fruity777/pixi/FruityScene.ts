@@ -136,12 +136,12 @@ const SUSPENSE_FRAME = {
  * painted. Position/size are in canvas px (1920x1080) — FAIRY_X/FAIRY_Y is the frame's
  * top-left corner. Tweak these to line her up. */
 const FAIRY_X = 1520;
-const FAIRY_Y = 400;
-/** Fairy size: 1 draws the 424x448 frames 1:1 (0.95 keeps her right wing inside the 1920 canvas). */
-const FAIRY_SCALE = 1.25;
-/** Flipbook speed (frames per second). The clip is ~29fps; it plays 0→28→0 (ping-pong, see
- * loadFairyFrames), so one full there-and-back cycle takes 56 frames ≈ 2s. */
-const FAIRY_FPS = 28;
+const FAIRY_Y = 385;
+/** Fairy size: 1 draws the 391x512 frames 1:1. Bigger → also lower FAIRY_X/FAIRY_Y to keep her on screen. */
+const FAIRY_SCALE = 1;
+/** Flipbook speed (frames per second). The clip was made at ~15fps; it plays first→last→first
+ * (ping-pong, see loadFairyFrames). Higher = faster. */
+const FAIRY_FPS = 15;
 /** Gentle hover so she "flies in place": up/down distance (px) and one up-down cycle (s). */
 const FAIRY_HOVER_PX = 10;
 const FAIRY_HOVER_SECONDS = 2.4;
