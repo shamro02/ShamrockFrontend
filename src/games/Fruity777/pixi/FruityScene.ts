@@ -135,13 +135,13 @@ const SUSPENSE_FRAME = {
 /** The animated fairy hovering to the right of the reels, over the spot where bg.png has her
  * painted. Position/size are in canvas px (1920x1080) — FAIRY_X/FAIRY_Y is the frame's
  * top-left corner. Tweak these to line her up. */
-const FAIRY_X = 1575;
-const FAIRY_Y = 440;
-/** Fairy size, relative to her original 527x750 frame — 0.65 ≈ the painted fairy's size. (The
- * frame files are already baked at 0.65, so 0.65 draws them 1:1; other values still work.) */
-const FAIRY_SCALE = 0.65;
-/** Flipbook speed (frames per second) of the 27-frame wing/fly loop. */
-const FAIRY_FPS = 24;
+const FAIRY_X = 1520;
+const FAIRY_Y = 385;
+/** Fairy size: 1 draws the 391x512 frames 1:1. Bigger → also lower FAIRY_X/FAIRY_Y to keep her on screen. */
+const FAIRY_SCALE = 1;
+/** Flipbook speed (frames per second). The clip was made at ~15fps; it plays first→last→first
+ * (ping-pong, see loadFairyFrames). Higher = faster. */
+const FAIRY_FPS = 60;
 /** Gentle hover so she "flies in place": up/down distance (px) and one up-down cycle (s). */
 const FAIRY_HOVER_PX = 10;
 const FAIRY_HOVER_SECONDS = 2.4;
@@ -230,11 +230,11 @@ export class FruityScene {
    * flying in place at her spot instead of standing still. Pivot is her center so the tilt
    * rocks around her body, not a corner. */
   private buildFairy(frames: HTMLImageElement[]): Flipbook {
-    // One small canvas texture re-drawn per frame instead of 27 GPU textures — see Flipbook.
+    // One small canvas texture re-drawn per frame instead of one GPU texture per frame — see Flipbook.
     const book = new Flipbook(frames, FAIRY_FPS);
     const fairy = book.sprite;
     fairy.anchor.set(0.5);
-    fairy.scale.set((FAIRY_SCALE * 527) / book.width);
+    fairy.scale.set(FAIRY_SCALE);
     fairy.x = FAIRY_X + fairy.width / 2;
     fairy.y = FAIRY_Y + fairy.height / 2;
     book.play();

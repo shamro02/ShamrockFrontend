@@ -281,6 +281,10 @@ export class SceneEffects {
   private paylinePulse = 0;
   private anticipation: Graphics;
   private anticipationX: number | null = null;
+  /** Suspense: the reel's background glowing green behind its symbols (pulses), and a band of
+   * light sweeping down it — the reel looks charged up while it keeps spinning. */
+  private anticipationBg: Graphics;
+  private anticipationSweep: Graphics;
 
   constructor(app: Application, root: Container, characterTexture: Texture, layout: SceneEffectsLayout) {
     this.app = app;
@@ -412,6 +416,15 @@ export class SceneEffects {
     character.scale.set(CHARACTER_SCALE);
     this.actor.addChild(character);
 
+    // Suspense glow behind the reel's symbols (the reels draw on top of `behind`).
+    this.anticipationBg = new Graphics();
+    this.anticipationBg.blendMode = "add";
+    this.anticipationBg.visible = false;
+    this.anticipationSweep = new Graphics();
+    this.anticipationSweep.blendMode = "add";
+    this.anticipationSweep.visible = false;
+    this.behind.addChild(this.anticipationBg, this.anticipationSweep);
+
     // --- Front layer.
     this.anticipation = new Graphics();
     this.anticipation.visible = false;
@@ -512,11 +525,26 @@ export class SceneEffects {
     if (this.destroyed) return;
     this.anticipationX = reelIndex === null ? null : this.layout.reelCenters[reelIndex];
     this.anticipation.visible = reelIndex !== null;
+    this.anticipationBg.visible = reelIndex !== null;
+    this.anticipationSweep.visible = reelIndex !== null;
     if (reelIndex === null) return;
     const { reelTop, reelBottom } = this.layout;
     const x = this.anticipationX as number;
+    const h = reelBottom - reelTop;
+    // Green background: brightest in the middle (where the payline is), fading to the edges.
+    this.anticipationBg.clear();
+    this.anticipationBg.rect(x - 122, reelTop, 244, h).fill({ color: 0x0f7a3a, alpha: 0.55 });
+    this.anticipationBg.rect(x - 122, reelTop + h * 0.2, 244, h * 0.6).fill({ color: 0x22c55e, alpha: 0.35 });
+    this.anticipationBg.rect(x - 122, reelTop + h * 0.38, 244, h * 0.24).fill({ color: 0x86efac, alpha: 0.3 });
+    // The sweeping band (moved down the reel in update()).
+    this.anticipationSweep.clear();
+    this.anticipationSweep.rect(x - 122, -30, 244, 60).fill({ color: 0xbbf7d0, alpha: 0.18 });
+    this.anticipationSweep.rect(x - 122, -12, 244, 24).fill({ color: 0xf0fdf4, alpha: 0.28 });
     this.anticipation.clear();
-    this.anticipation.roundRect(x - 128, reelTop - 10, 256, reelBottom - reelTop + 20, 14).stroke({ color: 0xffc93d, width: 22, alpha: 0.28 });
+    // A wide soft halo (green into gold) under the bright frame, so the suspense reel really glows.
+    this.anticipation.roundRect(x - 140, reelTop - 22, 280, reelBottom - reelTop + 44, 22).stroke({ color: 0x3ddc84, width: 30, alpha: 0.16 });
+    this.anticipation.roundRect(x - 134, reelTop - 16, 268, reelBottom - reelTop + 32, 18).stroke({ color: 0xffc93d, width: 26, alpha: 0.3 });
+    this.anticipation.roundRect(x - 128, reelTop - 10, 256, reelBottom - reelTop + 20, 14).stroke({ color: 0xffc93d, width: 14, alpha: 0.45 });
     this.anticipation.roundRect(x - 124, reelTop - 6, 248, reelBottom - reelTop + 12, 12).stroke({ color: 0xfff2a8, width: 5 });
   }
 
@@ -780,6 +808,15 @@ export class SceneEffects {
 
     if (this.anticipationX !== null) {
       this.anticipation.alpha = 0.6 + 0.4 * Math.sin(this.time * 14);
+      // The green background pulses (a fast beat, like the drum roll), the light band sweeps down.
+      this.anticipationBg.alpha = 0.55 + 0.45 * Math.sin(this.time * 10);
+      {
+        const { reelTop, reelBottom } = this.layout;
+        const period = 0.7;
+        const p = (this.time % period) / period;
+        this.anticipationSweep.y = reelTop + p * (reelBottom - reelTop);
+        this.anticipationSweep.alpha = Math.sin(Math.PI * p);
+      }
       if (Math.random() < dt * 22) {
         const { reelTop, reelBottom } = this.layout;
         const side = Math.random() < 0.5 ? -1 : 1;

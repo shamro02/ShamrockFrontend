@@ -1,5 +1,5 @@
 import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, parseWholeX } from "../games/shared/rtpRules";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import {
   type GoldBar7sRtpConfig,
@@ -357,11 +357,13 @@ export function AdminGoldBar7sRtpPage() {
 
           <div className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Collect rounds by trigger bricks</div>
           <div className="mt-2 grid grid-cols-3 gap-3 sm:grid-cols-6">
-            {config.brick.collectRounds.map((rounds, i) =>
-              numberField(`${i + BRICK_TRIGGER_COUNT} bricks`, rounds, (v) =>
-                updateBrick({ collectRounds: config.brick.collectRounds.map((r, j) => (j === i ? v : r)) })
-              )
-            )}
+            {config.brick.collectRounds.map((rounds, i) => (
+              <Fragment key={i}>
+                {numberField(`${i + BRICK_TRIGGER_COUNT} bricks`, rounds, (v) =>
+                  updateBrick({ collectRounds: config.brick.collectRounds.map((r, j) => (j === i ? v : r)) })
+                )}
+              </Fragment>
+            ))}
           </div>
 
           <div className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Brick values (x the bet) and draw weights</div>

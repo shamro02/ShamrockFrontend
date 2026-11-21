@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { FiveXSymbol } from "../api";
 
 const FILLER_COUNT = 20;
@@ -7,6 +7,9 @@ const GLOW_PULSE_PERIOD_MS = 520;
 const BORDER_RADIUS = 30;
 const IDLE_BORDER_WIDTH = 9;
 const WIN_BORDER_COLOR = 0xff2020;
+/** The payline: black at rest, blue (with a glow) while a winning combination sits on it. */
+const PAYLINE_COLOR_IDLE = 0x000000;
+const PAYLINE_COLOR_WIN = 0x2ea3ff;
 /** Layers in the win glow's soft edge (see the constructor). */
 const GLOW_STEPS = 5;
 
@@ -49,6 +52,9 @@ export class Reel {
   private pendingFrames: Array<() => void> = [];
   private border: Graphics;
   private glowBackdrop: Graphics;
+  /** The payline segment across this reel (tinted black / blue) and its win glow. */
+  private payline!: Graphics;
+  private paylineGlow!: Graphics;
   private glowRafId: number | null = null;
   private idleBorderTexture: Texture;
 
@@ -107,12 +113,16 @@ export class Reel {
     this.glowBackdrop.alpha = 0;
     this.view.addChild(this.glowBackdrop);
 
-    // Payline — thin black line through the vertical center.
-    const payline = new Graphics();
-    payline.moveTo(0, cellHeight / 2);
-    payline.lineTo(cellWidth - 0, cellHeight / 2);
-    payline.stroke({ color: 0x000000, width: 4, alpha: 0.9 });
-    this.view.addChild(payline);
+    // Payline — thin line through the vertical center, drawn white and tinted (black at rest, blue
+    // on a win — see startWinGlow), over a soft glow only shown on a win.
+    this.paylineGlow = new Graphics().moveTo(0, cellHeight / 2).lineTo(cellWidth, cellHeight / 2).stroke({ color: 0xffffff, width: 16, alpha: 0.7 });
+    this.paylineGlow.filters = [new BlurFilter({ strength: 6 })];
+    this.paylineGlow.tint = PAYLINE_COLOR_WIN;
+    this.paylineGlow.visible = false;
+    this.view.addChild(this.paylineGlow);
+    this.payline = new Graphics().moveTo(0, cellHeight / 2).lineTo(cellWidth, cellHeight / 2).stroke({ color: 0xffffff, width: 4, alpha: 0.9 });
+    this.payline.tint = PAYLINE_COLOR_IDLE;
+    this.view.addChild(this.payline);
 
     // Idle border gradient — same "1px-wide, cellHeight-tall canvas gradient stretched over
     // the shape's local bounds" technique as the background fill above, applied to a stroke
@@ -262,6 +272,8 @@ export class Reel {
   startWinGlow(): void {
     this.stopWinGlow();
     this.glowBackdrop.alpha = 0.001; // marks "active" for stopWinGlow's early-out check below
+    this.payline.tint = PAYLINE_COLOR_WIN;
+    this.paylineGlow.visible = true;
 
     const start = performance.now();
     const animate = () => {
@@ -281,6 +293,8 @@ export class Reel {
     }
     this.glowBackdrop.alpha = 0;
     this.drawIdleBorder();
+    this.payline.tint = PAYLINE_COLOR_IDLE;
+    this.paylineGlow.visible = false;
   }
 
   destroy(): void {

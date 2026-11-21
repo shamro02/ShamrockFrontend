@@ -34,7 +34,6 @@ import {
 } from "./api";
 import { pickFreeSpinMultiplier, type Grid } from "./winCalc";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
-import { FREE_GAMES_MIN_WIN_X } from "./config";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -43,6 +42,7 @@ import { COUNT_UP_MS } from "../shared/useCountUp";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { RewardPayout, claimPlayerReward, pickRewardBoard, rewardWaiting, watchPlayerReward } from "../shared/playerReward";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -880,7 +880,6 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
    * finalWin = payout x (bet / lineCost). This turns one into "times your total bet". */
   const asX = (payout: number) => payout / config.lineCost;
   const payoutOf = (symbol: string) => config.paytable.find((r) => r.symbol === symbol)?.payout ?? 0;
-  const [minX] = FREE_GAMES_MIN_WIN_X;
 
   const symbolCard = (symbol: string, x: number, label = SYMBOL_NAMES[symbol], images: string[] = [symbol, symbol, symbol]) => (
     <div
@@ -1027,9 +1026,9 @@ function InfoScreen({ config, bet, onClose }: { config: SizzlingSevensConfigResp
             </li>
             <li>{config.bonus.triggerCount}+ BONUS during free games add more games.</li>
             <li>
-              Every round is guaranteed to pay at least{" "}
+              Every round is guaranteed to pay at least a random{" "}
               <b className="text-lime-300">
-                {minX}x your bet
+                {minRangeLabel(getSizzlingRtpConfig().freeSpinMinRange)} your bet
               </b>{" "}
               in total.
             </li>

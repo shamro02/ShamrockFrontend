@@ -1434,7 +1434,7 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
         <div className="mb-3 pr-8 text-center text-[19px] sm:text-[26px]" style={{ fontFamily: FONT }}>
           {current.title}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">{current.body}</div>
+        <div className="game-info-zoom min-h-0 flex-1 overflow-y-auto overflow-x-hidden">{current.body}</div>
         <div className="mt-3 flex items-center justify-between">
           <div className="flex items-center gap-[14px]">
             <button aria-label="Previous page" onClick={() => setPage((p) => (p + pages.length - 1) % pages.length)} className="h-0 w-0 border-y-[16px] border-r-[26px] border-y-transparent border-r-lime-500 hover:border-r-lime-400 sm:border-y-[20px] sm:border-r-[32px]" />

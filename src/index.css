@@ -189,3 +189,8 @@ body {
     opacity: 0;
   }
 }
+
+/* Info / rules popups: their page bodies hard-code small px sizes, so the whole body is scaled up
+   for readability (same factors as games/shared/GameInfoPopup.tsx's INFO_BODY_ZOOM). */
+.game-info-zoom { zoom: 1.2; }
+@media (min-width: 640px) { .game-info-zoom { zoom: 1.35; } }

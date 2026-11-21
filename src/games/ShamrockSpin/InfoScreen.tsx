@@ -12,7 +12,8 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { SlotSymbol, WinRuleId, getFreeSpinMinWin, getRulePayout, getShamrockRtpConfig } from "./api";
+import { SlotSymbol, WinRuleId, getRulePayout, getShamrockRtpConfig } from "./api";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
 
 const ASSET_BASE = "/symbols/shamrockSpin";
 
@@ -70,6 +71,10 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
           <InfoLead>
             Land a winning combination on the payline. Amounts are for your current bet of <InfoMoney>{fmtMoney(bet)}</InfoMoney>, in the base
             game and during <InfoAccent>free spins</InfoAccent>.
+          </InfoLead>
+          <InfoLead>
+            <InfoAccent>Suspense:</InfoAccent> when the first two symbols on the payline could make a win, the third reel keeps spinning longer, glowing
+            green and gold to a drum roll — it's only a show, it doesn't change the result.
           </InfoLead>
           <InfoCard className="!p-0">
             <table className="w-full text-[15px]">
@@ -167,14 +172,9 @@ export function InfoScreen({ bet, maxTotalFreeSpins, onClose }: { bet: number; m
               <>
                 Wins during free spins use the enhanced <InfoAccent>Free spins</InfoAccent> column of the paytable.
               </>,
-              ...(getFreeSpinMinWin(config) > 0
-                ? [
-                    <>
-                      Every free spins round wins at least once — at least <InfoMoney>{getFreeSpinMinWin(config)}x</InfoMoney> your bet in total (
-                      <InfoMoney>{fmtMoney(getFreeSpinMinWin(config) * bet)}</InfoMoney>).
-                    </>,
-                  ]
-                : []),
+              <>
+                Every free spins round pays at least a random <InfoMoney>{minRangeLabel(config.freeSpinMinRange)}</InfoMoney> your bet in total.
+              </>,
               <>
                 Free spins can be retriggered during the round, up to <InfoAccent>{maxTotalFreeSpins} total free spins</InfoAccent>.
               </>,

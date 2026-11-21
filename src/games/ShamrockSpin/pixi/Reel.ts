@@ -3,6 +3,8 @@ import { reelLanding } from "../../shared/pixi/reelLanding";
 import { SlotSymbol } from "../api";
 
 const FILLER_COUNT = 12;
+/** The longest normal spin (the last reel without suspense): longer spins get proportionally more filler. */
+const FILLER_BASE_MS = 1500;
 const SYMBOL_PADDING = 6;
 const GLOW_PULSE_PERIOD_MS = 520;
 /** Pre-spin anticipation: reel lifts this fraction of one cell's height before the main spin
@@ -145,7 +147,10 @@ export class Reel {
     }
 
     const startY = this.container.y;
-    const filler: SlotSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    // A longer spin (the suspense reel) scrolls through more symbols, so it keeps the same speed
+    // instead of crawling; normal spins (up to FILLER_BASE_MS) keep FILLER_COUNT.
+    const fillerCount = Math.max(FILLER_COUNT, Math.round((FILLER_COUNT * duration) / FILLER_BASE_MS));
+    const filler: SlotSymbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     // Prepend order matters: filler first (ends up *below* the target, closer to the old
     // stack — passes through the window first), then target BELOW->MIDDLE->ABOVE last, so
     // "above" ends up the most-negative (topmost) of the three, per prependCells' contract.

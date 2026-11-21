@@ -68,7 +68,14 @@ const LABEL_STYLE = new TextStyle({
   fill: 0xd4d4d8,
 });
 
+/** The payline: black at rest, blue while a winning combination sits on it (like Crazy 777). */
+const PAYLINE_COLOR_IDLE = 0x000000;
+const PAYLINE_COLOR_WIN = 0x2ea3ff;
+
 export class Mega10XPayScene {
+  /** The payline (tinted black / blue) and its win glow — see setWinGlow. */
+  private payline!: Graphics;
+  private paylineGlow!: Graphics;
   private reels: Reel[] = [];
   private root: Container;
   private background: Sprite;
@@ -149,10 +156,16 @@ export class Mega10XPayScene {
     // A thin black payline, guaranteed to line up with the payline math above regardless of
     // exactly how well the reel windows land on bg.webp's own baked-in line — per user request
     // ("draw a center black line so every user can see the pattern line").
-    const payline = new Graphics();
-    payline.moveTo(windowLeft, paylineY).lineTo(windowLeft + WINDOW_WIDTH, paylineY);
-    payline.stroke({ color: 0x000000, width: 5, alpha: 0.85 });
-    this.root.addChild(payline);
+    // Drawn white and tinted (black at rest, blue on a win — see setWinGlow), over a soft glow
+    // only shown on a win.
+    this.paylineGlow = new Graphics().moveTo(windowLeft, paylineY).lineTo(windowLeft + WINDOW_WIDTH, paylineY).stroke({ color: 0xffffff, width: 18, alpha: 0.7 });
+    this.paylineGlow.filters = [new BlurFilter({ strength: 6 })];
+    this.paylineGlow.tint = PAYLINE_COLOR_WIN;
+    this.paylineGlow.visible = false;
+    this.root.addChild(this.paylineGlow);
+    this.payline = new Graphics().moveTo(windowLeft, paylineY).lineTo(windowLeft + WINDOW_WIDTH, paylineY).stroke({ color: 0xffffff, width: 5, alpha: 0.85 });
+    this.payline.tint = PAYLINE_COLOR_IDLE;
+    this.root.addChild(this.payline);
 
     this.buildReadouts(app);
 
@@ -274,6 +287,9 @@ export class Mega10XPayScene {
    * reels' frames. Turning it off also clears a multiplier stamp still showing. */
   setWinGlow(active: boolean, winningReels: readonly boolean[] = [true, true, true]): void {
     this.reels.forEach((reel, i) => (active && winningReels[i] ? reel.startWinGlow() : reel.stopWinGlow()));
+    // The payline turns blue (with a glow) while a winning combination sits on it.
+    this.payline.tint = active ? PAYLINE_COLOR_WIN : PAYLINE_COLOR_IDLE;
+    this.paylineGlow.visible = active;
     if (active) {
       this.frameGlowReels = [...winningReels];
       this.startFrameGlow();

@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Application, BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { SlotSymbol, isShamrockSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture, loadCharacterTexture } from "./symbols";
 import { Reel } from "./Reel";
@@ -12,8 +12,11 @@ const VISIBLE_ROWS = 3;
  * nudge-up), only their stop times are staggered. */
 const SPIN_DURATION_MS = 900;
 const REEL_STOP_STAGGER_MS = 300;
-/** The last reel keeps spinning this much longer when the first two payline symbols match. */
-const ANTICIPATION_EXTRA_MS = 800;
+/** Suspense: how much longer the last reel spins when the first two payline symbols match. */
+const ANTICIPATION_EXTRA_MS = 3000;
+/** The payline wire: gold at rest, blue while a winning combination sits on it (like Crazy 777). */
+const PAYLINE_COLOR_IDLE = 0xe8c15a;
+const PAYLINE_COLOR_WIN = 0x2ea3ff;
 
 /** bg.webp is 1920x1060: the original 1484x1060 machine art centred, with 218px of scenery
  * added on each side. The canvas keeps the machine's old 929px height and widens to match. */
@@ -60,6 +63,9 @@ export class SlotMachineScene {
   private reels: Reel[] = [];
   private root: Container;
   private bgSprite: Sprite;
+  /** The payline wire (tinted gold / blue) and its win glow — see setWinGlow. */
+  private paylineWire!: Graphics;
+  private paylineGlow!: Graphics;
   private bgNormalTexture: Texture;
   private bgFreeSpinTexture: Texture;
   /** Free-spin fire, layered over the background and under the reels: a red one inside the top
@@ -127,10 +133,16 @@ export class SlotMachineScene {
     const paylineRight = REEL_WINDOWS[2].x + REEL_WINDOWS[2].width + 18;
 
     const payline = new Graphics();
-    // Golden payline wire
-    payline.moveTo(paylineLeft, paylineY);
-    payline.lineTo(paylineRight, paylineY);
-    payline.stroke({ color: 0xe8c15a, width: 3, alpha: 0.95 });
+    // Payline wire — drawn white and tinted, so a win can turn it blue (setWinGlow): gold at rest.
+    // Under it, a soft glow only shown on a win.
+    this.paylineGlow = new Graphics().moveTo(paylineLeft, paylineY).lineTo(paylineRight, paylineY).stroke({ color: 0xffffff, width: 14, alpha: 0.75 });
+    this.paylineGlow.filters = [new BlurFilter({ strength: 6 })];
+    this.paylineGlow.tint = PAYLINE_COLOR_WIN;
+    this.paylineGlow.visible = false;
+    payline.addChild(this.paylineGlow);
+    this.paylineWire = new Graphics().moveTo(paylineLeft, paylineY).lineTo(paylineRight, paylineY).stroke({ color: 0xffffff, width: 3, alpha: 0.95 });
+    this.paylineWire.tint = PAYLINE_COLOR_IDLE;
+    payline.addChild(this.paylineWire);
 
     // Left ruby indicator gem matching user reference screenshot
     payline.circle(paylineLeft, paylineY, 8);
@@ -171,11 +183,18 @@ export class SlotMachineScene {
    * then start spinning at the same instant; reel 0 stops after SPIN_DURATION_MS, reel 1 stops
    * REEL_STOP_STAGGER_MS after that, reel 2 another REEL_STOP_STAGGER_MS after that. Resolves once
    * every reel has stopped. onReelLand fires as each individual reel stops (for a per-reel landing sound).
-   * When the first two payline symbols match, the last reel takes ANTICIPATION_EXTRA_MS longer.
+   * When the first two payline symbols match, the last reel takes ANTICIPATION_EXTRA_MS longer —
+   * the suspense: a glowing frame round it, and `onSuspense(ms)` (e.g. a drum roll) from the moment
+   * reel 2 lands until the last reel lands; its returned stop function is called then.
    */
-  async spin(reelsResult: [SlotSymbol, SlotSymbol, SlotSymbol][], onReelLand?: (index: number) => void): Promise<void> {
+  async spin(
+    reelsResult: [SlotSymbol, SlotSymbol, SlotSymbol][],
+    onReelLand?: (index: number) => void,
+    onSuspense?: (durationMs: number) => () => void
+  ): Promise<void> {
     this.effects.setSpinning(true);
     const anticipate = sameFamily(reelsResult[0][1], reelsResult[1][1]);
+    let stopSuspense: (() => void) | null = null;
     try {
       await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
       const spins = this.reels.map((reel, i) => {
@@ -184,12 +203,23 @@ export class SlotMachineScene {
         return reel.spinTo(reelsResult[i], duration, 0, () => {
           onReelLand?.(i);
           this.effects.reelLanded(i);
-          if (anticipate && i === REEL_COUNT - 2) this.effects.setAnticipation(REEL_COUNT - 1);
-          if (last) this.effects.setAnticipation(null);
+          if (anticipate && i === REEL_COUNT - 2) {
+            this.effects.setAnticipation(REEL_COUNT - 1);
+            // The last reel still has its stagger plus the suspense time to go.
+            stopSuspense = onSuspense?.(REEL_STOP_STAGGER_MS + ANTICIPATION_EXTRA_MS) ?? null;
+          }
+          if (last) {
+            this.effects.setAnticipation(null);
+            stopSuspense?.();
+            stopSuspense = null;
+          }
         });
       });
       await Promise.all(spins);
     } finally {
+      // Never leave the drum roll or the glow running (e.g. the scene closed mid-spin).
+      (stopSuspense as (() => void) | null)?.();
+      this.effects.setAnticipation(null);
       this.effects.setSpinning(false);
     }
   }
@@ -202,6 +232,9 @@ export class SlotMachineScene {
   /** Glow + pulse on the payline symbols (any win) — call with false to stop, e.g. when the next spin starts. */
   setWinGlow(active: boolean): void {
     this.reels.forEach((reel) => (active ? reel.startWinGlow() : reel.stopWinGlow()));
+    // The payline turns blue (with a glow) while a winning combination sits on it.
+    this.paylineWire.tint = active ? PAYLINE_COLOR_WIN : PAYLINE_COLOR_IDLE;
+    this.paylineGlow.visible = active;
   }
 
   /**
