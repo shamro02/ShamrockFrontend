@@ -17,6 +17,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
+import { waitWinReveal } from "../shared/winReveal";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 1000;
@@ -95,6 +96,8 @@ export function Crazy777Game() {
   const [respinsTotalAwarded, setRespinsTotalAwarded] = useState(0);
   const lockedBetRef = useRef(0);
   const inRespins = respinsRemaining > 0;
+  const respinsRemainingRef = useRef(0);
+  respinsRemainingRef.current = respinsRemaining;
   /** Respins awarded, while the "PLAY TO START" banner is up (null = not showing) — the round
    * waits for a tap or SPIN, autoplay included. */
   const [respinIntro, setRespinIntro] = useState<number | null>(null);
@@ -326,6 +329,11 @@ export function Crazy777Game() {
           }
           sceneRef.current.setSpecialGlow(true, withGlowBackdrop);
         }
+
+        // Let the player see the pattern first — the respin banner (or, after the round's last
+        // respin, its total card) comes after a pause.
+        const endsRound = isRespin && result.respinsAwarded === 0 && respinsRemainingRef.current <= 1;
+        if (result.respinsAwarded > 0 || endsRound) await waitWinReveal();
 
         if (result.respinsAwarded > 0) {
           sound.playFreeSpinsJingle();

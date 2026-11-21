@@ -47,6 +47,9 @@ const AdminJackpotPage = lazy(() => import("./admin/AdminJackpotPage").then((m) 
 const AdminLobbyGamesPage = lazy(() =>
   import("./admin/AdminLobbyGamesPage").then((m) => ({ default: m.AdminLobbyGamesPage }))
 );
+const AdminWithdrawalsPage = lazy(() =>
+  import("./admin/AdminWithdrawalsPage").then((m) => ({ default: m.AdminWithdrawalsPage }))
+);
 const AdminForceOutcomePage = lazy(() =>
   import("./admin/AdminForceOutcomePage").then((m) => ({ default: m.AdminForceOutcomePage }))
 );
@@ -243,6 +246,14 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminBalanceReportPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="withdrawals"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminWithdrawalsPage />
           </Suspense>
         }
       />

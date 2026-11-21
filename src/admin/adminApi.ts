@@ -54,7 +54,7 @@ export interface VendorBalanceEntry {
   _id: string;
   /** admin_add / admin_remove: the admin gave / took back balance; to_player / from_player: the
    * Vendor gave a player money / took money back from one. */
-  type: "admin_add" | "admin_remove" | "to_player" | "from_player";
+  type: "admin_add" | "admin_remove" | "to_player" | "from_player" | "player_withdrawal";
   delta: number;
   previousBalance: number;
   newBalance: number;
@@ -112,12 +112,12 @@ export interface BalanceAdjustmentEntry {
   delta: number;
   createdBy: string;
   /** null on rows saved before types were recorded. */
-  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | null;
+  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | "withdrawal" | null;
   createdByUsername: string | null;
   createdAt: string;
 }
 
-export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus";
+export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | "withdrawal";
 
 export interface BalanceReportFilters {
   type: BalanceReportType;
@@ -278,6 +278,7 @@ export interface DataResetResult {
     jackpotHitsDeleted: number;
     playerRewardsDeleted: number;
     forcedOutcomesDeleted: number;
+    withdrawalsDeleted?: number;
   };
 }
 
@@ -1545,7 +1546,54 @@ export function computeRtpPercent(config: PaytableConfig): number {
   return (baseRtp + freeSpinRtp) * 100;
 }
 
+/** A player's withdrawal (redeem) request (backEnd models/WithdrawalRequest.ts). */
+export type WithdrawalStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface AdminWithdrawal {
+  id: string;
+  /** Null once the player's account is deleted. */
+  userId: string | null;
+  username: string;
+  fullName: string | null;
+  /** The player's Vendor (null = none — the Super Admin decides). */
+  vendorUsername: string | null;
+  /** The caller may approve / reject it (the player's Vendor; the admin for players without one). */
+  canDecide: boolean;
+  /** The player's balance right now (null when the account is gone). */
+  playerBalance: number | null;
+  amount: number;
+  feePercent: number;
+  fee: number;
+  payout: number;
+  status: WithdrawalStatus;
+  balanceAtRequest: number;
+  playerBalanceAfter: number | null;
+  reviewedByUsername: string | null;
+  reviewedAt: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface AdminWithdrawalList {
+  /** The caller's balance that approved withdrawals go into (a Vendor's vendor balance, the admin's own). */
+  myBalance: number;
+  balanceLabel: string;
+  pending: { count: number; total: number };
+  approved: { count: number; total: number; fees: number; payouts: number };
+  requests: AdminWithdrawal[];
+}
+
 export const adminApi = {
+  listWithdrawals: async (status: WithdrawalStatus | "all" = "pending"): Promise<AdminWithdrawalList> =>
+    (await apiClient.get("/api/admin/withdrawals", { params: { status } })).data,
+
+  approveWithdrawal: async (id: string): Promise<{ myBalance: number; playerBalance: number }> =>
+    (await apiClient.post(`/api/admin/withdrawals/${id}/approve`)).data,
+
+  rejectWithdrawal: async (id: string, note?: string): Promise<void> => {
+    await apiClient.post(`/api/admin/withdrawals/${id}/reject`, { note });
+  },
+
   stats: async (): Promise<AdminStats> => (await apiClient.get("/api/admin/stats")).data,
 
   /** Super Admin: the "Inspect lock" switch for the home page and games (Overview page). */

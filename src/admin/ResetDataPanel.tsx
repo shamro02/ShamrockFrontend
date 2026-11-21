@@ -19,6 +19,7 @@ const ERASED = [
   "Fish game sessions",
   "Jackpot pools → 0 and the jackpot winners list",
   "Player Rewards and forced outcomes (pending ones too)",
+  "Withdrawal requests (pending ones too)",
 ];
 const KEPT = "Every account (Super Admin, vendors, players), passwords, profiles, vendor permissions and games, all game / RTP / jackpot settings and favourite games.";
 
@@ -87,6 +88,7 @@ export function ResetDataPanel({ onDone }: { onDone?: () => void }) {
         ["Jackpot hits deleted", summary.jackpotHitsDeleted],
         ["Player rewards deleted", summary.playerRewardsDeleted],
         ["Forced outcomes deleted", summary.forcedOutcomesDeleted],
+        ["Withdrawal requests deleted", summary.withdrawalsDeleted ?? 0],
       ];
       onDone?.();
       await Swal.fire({

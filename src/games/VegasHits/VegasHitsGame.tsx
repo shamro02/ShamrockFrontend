@@ -17,6 +17,7 @@ const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
+import { waitWinReveal } from "../shared/winReveal";
 const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
@@ -282,6 +283,15 @@ export function VegasHitsGame() {
         }
 
         const celebrationTier = result.tier ?? (SHOW_EVERY_WIN_AS_BIG_WIN && result.winAmount > 0 ? "BIG WIN" : null);
+        // Free spins actually granted — a retrigger is capped so the round never exceeds
+        // MAX_TOTAL_FREE_SPINS in total (see the setFreeGames updater below).
+        const award = result.freeGamesAward;
+        const granted = award ? (isFreeSpin ? Math.max(0, Math.min(award.freeSpins, MAX_TOTAL_FREE_SPINS - (freeGames?.total ?? 0))) : award.freeSpins) : 0;
+        // the round's last free spin: its total banner follows
+        const endsRound = isFreeSpin && granted === 0 && (freeGames?.remaining ?? 0) <= 1;
+        // Let the player see the winning pattern first — the banner comes after a pause.
+        if (celebrationTier || granted > 0 || endsRound) await waitWinReveal();
+
         if (celebrationTier) {
           sound.playCelebration(celebrationTier);
           setBanners((q) => [...q, { kind: "bigWin", winAmount: result.winAmount }]);
@@ -289,10 +299,6 @@ export function VegasHitsGame() {
           sound.playWinChime();
         }
 
-        // Free spins actually granted — a retrigger is capped so the round never exceeds
-        // MAX_TOTAL_FREE_SPINS in total (see the setFreeGames updater below).
-        const award = result.freeGamesAward;
-        const granted = award ? (isFreeSpin ? Math.max(0, Math.min(award.freeSpins, MAX_TOTAL_FREE_SPINS - (freeGames?.total ?? 0))) : award.freeSpins) : 0;
         if (granted > 0) setBanners((q) => [...q, { kind: "freeSpins", freeSpins: granted }]);
 
         if (isFreeSpin) {

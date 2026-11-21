@@ -26,6 +26,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
 const START_BG_URL = "/symbols/zeusVsHades/bgStart.webp";
@@ -235,6 +236,8 @@ export function ZeusVsHadesGame() {
         if (result.base) await scene.presentScatters(result.base.scatterCells);
         sound.playFreeSpinsJingle();
         setInFreeSpins(true);
+        // Let the player see the trigger pattern first — the banner comes after a pause.
+        await waitWinReveal();
         await showBanner({ kind: "fsIntro" });
         scene.clearWins();
         scene.clearWildColumns();
@@ -258,6 +261,8 @@ export function ZeusVsHadesGame() {
           if (!sceneRef.current) return;
         }
         const fsWin = round2(fs.coins * coinValue);
+        // Let the player see the last free spin's pattern first — the total comes after a pause.
+        await waitWinReveal();
         await showBanner({ kind: "fsOutro", amount: fsWin, capped: fs.capped });
         scene.clearWins();
         scene.setFreeSpinsMode(false);

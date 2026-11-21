@@ -30,6 +30,8 @@ function historyLabel(b: BalanceAdjustmentEntry): string {
       return "Demo credits";
     case "daily_bonus":
       return "Daily bonus";
+    case "withdrawal":
+      return `Withdrawal approved by ${b.createdByUsername ?? "admin"}`;
     default:
       return b.createdBy === b.userId ? "Demo credits" : "Set by admin (old)";
   }

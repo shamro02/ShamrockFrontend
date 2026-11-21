@@ -35,6 +35,7 @@ import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, CRAZY7_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 
 /** Design space: a near-16:9 card (so it fills a widescreen display with no side bands), with the
  * frame art (frame.webp, 1821x864, at its own pixel size) attached to the top and the casino background
@@ -391,6 +392,8 @@ export function Crazy7Game() {
           );
           if (result.freeSpinRoundResult) {
             const r = result.freeSpinRoundResult;
+            // Let the player see the last spin's pattern first — the summary comes after a pause.
+            await waitWinReveal();
             setFreeSpinsSummary({
               roundWin: roundWinRef.current,
               triggerWin: triggerWinRef.current,
@@ -403,6 +406,8 @@ export function Crazy7Game() {
         } else if (result.freeSpinsAwarded) {
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;
+          // Let the player see the trigger pattern first — the free-spins card comes after a pause.
+          await waitWinReveal();
           setFreeSpinAward(triggerKinds(result.grid, result.freeSpinsAwarded));
           setFreeSpins({ remaining: result.freeSpinsAwarded, total: result.freeSpinsAwarded, played: 0, lockedBetIndex: betIndex });
         }

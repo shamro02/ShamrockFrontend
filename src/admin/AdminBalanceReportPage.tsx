@@ -15,6 +15,7 @@ const TYPE_OPTIONS: { value: BalanceReportType; label: string }[] = [
   { value: "starting_balance", label: "Starting balances" },
   { value: "demo_credits", label: "Demo credits" },
   { value: "daily_bonus", label: "Daily bonus" },
+  { value: "withdrawal", label: "Withdrawals" },
   { value: "all", label: "Everything" },
 ];
 
