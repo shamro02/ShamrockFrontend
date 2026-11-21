@@ -59,7 +59,7 @@ export function AdminWithdrawalsPage() {
   }, [status, load]);
 
   // a player's balance changed (spins, approvals…) — keep the "balance now" column current
-  useLiveRefresh(() => void load(status), { types: ["balance"], delayMs: 1500 });
+  useLiveRefresh(() => void load(status), { types: ["balance", "presence"], delayMs: 1500 });
 
   const approve = async (r: AdminWithdrawal) => {
     const ok = await Swal.fire({
@@ -214,6 +214,7 @@ export function AdminWithdrawalsPage() {
                         ? "—"
                         : formatBalance(r.playerBalance)}
                     {short && <div className="text-xs font-normal">not enough to approve</div>}
+                    {r.status === "pending" && r.inGame && <div className="text-xs font-medium text-amber-700">Player is in the game</div>}
                   </td>
                   <td className="px-3 py-2">
                     <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[r.status].className}`}>
@@ -234,7 +235,8 @@ export function AdminWithdrawalsPage() {
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          disabled={busyId === r.id || short || !r.userId}
+                          disabled={busyId === r.id || short || !r.userId || !!r.inGame}
+                          title={r.inGame ? "Player is in the game — approve once they leave it" : undefined}
                           onClick={() => void approve(r)}
                           className="flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
                         >

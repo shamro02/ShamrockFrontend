@@ -23,6 +23,8 @@ export interface AdminUser {
   deletedAt: string | null;
   createdAt: string;
   online?: boolean;
+  /** The game the player is in right now (null = not in a game) — their balance can't be changed then. */
+  inGame?: string | null;
   /** The Vendor this player belongs to (players list only). */
   vendorUsername?: string | null;
   /** The Vendor this player belongs to (id). */
@@ -1561,6 +1563,8 @@ export interface AdminWithdrawal {
   canDecide: boolean;
   /** The player's balance right now (null when the account is gone). */
   playerBalance: number | null;
+  /** The game the player is in right now — approving waits until they leave it. */
+  inGame: string | null;
   amount: number;
   feePercent: number;
   fee: number;
