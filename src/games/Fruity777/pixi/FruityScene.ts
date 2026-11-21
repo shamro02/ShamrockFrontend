@@ -141,7 +141,7 @@ const FAIRY_Y = 385;
 const FAIRY_SCALE = 1;
 /** Flipbook speed (frames per second). The clip was made at ~15fps; it plays first→last→first
  * (ping-pong, see loadFairyFrames). Higher = faster. */
-const FAIRY_FPS = 15;
+const FAIRY_FPS = 60;
 /** Gentle hover so she "flies in place": up/down distance (px) and one up-down cycle (s). */
 const FAIRY_HOVER_PX = 10;
 const FAIRY_HOVER_SECONDS = 2.4;
