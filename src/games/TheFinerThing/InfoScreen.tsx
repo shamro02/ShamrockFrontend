@@ -1,6 +1,7 @@
 import { useState, CSSProperties, ReactNode } from "react";
 import { GameInfoPopup, InfoTheme } from "../shared/GameInfoPopup";
-import { getTheFinerThingRtpConfig, TheFinerThingSymbol, FREE_SPIN_ROUND_MIN_WIN_X } from "./api";
+import { getTheFinerThingRtpConfig, TheFinerThingSymbol } from "./api";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
 
 /** Rules / info popup opened by the cabinet's HELP button — the shared stepped GameInfoPopup in
  * this cabinet's purple + gold luxury look. It covers the real viewport (not the scaled card), so
@@ -222,7 +223,7 @@ export function InfoScreen({
             </li>
             <li>Coins during free games still pay their scatter prize, but free games cannot be retriggered.</li>
             <li>
-              Tap the screen or PLAY to start the free games. Every round pays at least <b className="text-lime-300">{FREE_SPIN_ROUND_MIN_WIN_X}×</b> your bet in total,
+              Tap the screen or PLAY to start the free games. Every round pays at least a random <b className="text-lime-300">{minRangeLabel(getTheFinerThingRtpConfig().freeSpinMinRange)}</b> your bet in total,
               and the total is added to your balance when you tap its result away.
             </li>
             <li>Bet changes and AUTO PLAY are locked until the round ends; AUTO PLAY switches off when it does.</li>
@@ -238,12 +239,13 @@ export function InfoScreen({
           <ul className="flex-1 space-y-2 text-[12px] sm:text-[13px] leading-[16px] sm:leading-[19px] text-white/85">
             {(
               [
-                ["PLAY", "Spin the reels at the current bet."],
-                ["LESS / ADD", "Lower or raise your bet."],
-                ["MAX", "Jump straight to the maximum bet."],
-                ["AUTO PLAY", "Keeps spinning until pressed again or your balance runs out."],
-                ["HELP", "Opens this screen."],
-                ["EXIT", "Return to the lobby."],
+                ["Spin", "Spin the reels at the current bet."],
+                ["− / +", "Lower or raise your bet."],
+                ["Max bet", "Jump straight to the maximum bet."],
+                ["Auto", "Keeps spinning until pressed again, a bonus ends, or your balance runs out."],
+                ["i", "Opens this screen."],
+                ["Sound", "Opens the sound settings (music and effects volume, or mute)."],
+                ["Home", "Back to the lobby (top-left corner)."],
               ] as const
             ).map(([key, text]) => (
               <li key={key} className="flex items-start gap-3">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, FeedEntry } from "./adminApi";
-import { useLiveConnected, useLiveEvent } from "./liveEvents";
+import { useLiveConnected, useLiveEvent, useOfflinePoll } from "./liveEvents";
 
 /** One Live Feed row: a spin, a Fish Game visit (one row per visit, its running totals) or a
  * jackpot payout. */
@@ -182,7 +182,8 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
         gameId: f.gameId && f.gameId !== "all" ? f.gameId : undefined,
         limit: MAX_ENTRIES,
       })
-      .then((latest) => setSpins(latest.map(toLiveEvent)))
+      // recentSpins returns a page ({ spins, hasMore }); merge it so rows already loaded stay.
+      .then((latest) => setSpins((prev) => merge(prev, latest.spins.map(toLiveEvent))))
       .catch(() => {});
   });
 

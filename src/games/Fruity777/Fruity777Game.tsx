@@ -8,7 +8,7 @@ import { FruityScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WID
 import { BG_URL, FREE_GAME_BG_URL } from "./pixi/symbols";
 import { symbolUrl } from "./pixi/symbols";
 import { STAR_SWEEP_SECONDS, WIN_GLOW_START_OVERLAP_SECONDS } from "./pixi/Reel";
-import {
+import { getFruityRtpConfig,
   getFruity777Config,
   spinRequest,
   logSpinResult,
@@ -26,6 +26,7 @@ import { SlotConsole } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
@@ -789,8 +790,8 @@ function InfoScreen({
           </div>
           <ul className="max-w-[1050px] list-disc space-y-3 pl-6 text-[14px] sm:text-[16px] leading-[19px] sm:leading-[22px] text-white/85">
             <li>Land <b className="text-amber-300">3 BONUS symbols</b> on the payline to trigger the feature and win {spinsLabel} free spins.</li>
-            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 2x that bet in total. The total is added to your balance when you collect it; auto play stops when the round ends.</li>
-            <li>Free spins use the same paytable as the base game. Every win is credited to your balance straight away.</li>
+            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least a random {minRangeLabel(getFruityRtpConfig().freeSpinMinRange)} that bet in total. Their wins add up in the WIN box; the total is added to your balance when you collect it; auto play stops when the round ends.</li>
+            <li>Free spins pay the same paytable as the base game.</li>
             <li>The feature cannot be retriggered during free spins.</li>
             <li>Bet changes and AUTO are locked until the round ends; your total free spins win is shown at the end.</li>
           </ul>

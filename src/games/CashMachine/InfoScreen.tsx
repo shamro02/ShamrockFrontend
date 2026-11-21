@@ -179,9 +179,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               ["Hold Spin", "Starts auto spin. Press STOP to end it."],
               ["Bet − / +", "Lower or raise your bet (this also changes the reels in play)."],
               ["Max Bet", "Jump straight to the highest bet: all 3 reels, full prize."],
-              ["i", "Opens this screen."],
-              ["Sound", "Mutes or unmutes the game."],
-              ["Home", "Back to the lobby."],
+              ["☰ Menu", "Opens the menu: Home (back to the lobby), Sound settings, and Info (this screen)."],
             ]}
           />
           <p className="mt-5 text-center text-white/60">All blanks and no 0 means no win this time.</p>

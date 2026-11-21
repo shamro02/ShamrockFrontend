@@ -157,8 +157,11 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               <>
                 Land <InfoAccent>3 Gold Coins</InfoAccent> on the payline to start the bonus — <InfoAccent>{BONUS_FREE_SPINS} free spins</InfoAccent> (the coins themselves pay no prize).
               </>,
-              <>The buffalo herd stampedes across the screen, then tap the board or SPIN to start — {BONUS_FREE_SPINS} free spins play automatically at the same bet and cost nothing. The bonus total is added to your balance when you tap its board away; auto play stops when the bonus ends.</>,
-              <>Every free spin win is added straight to your balance.</>,
+              <>The buffalo herd stampedes across the screen, then tap the board or SPIN to start — {BONUS_FREE_SPINS} free spins play automatically at the same bet and cost nothing. Auto play stops when the bonus ends.</>,
+              <>
+                Free spins pay the same prizes as normal spins. Their wins add up in the WIN box, together with the win of the spin that started the
+                bonus — the <InfoAccent>bonus total</InfoAccent> is added to your balance when you tap its board away.
+              </>,
               <>
                 The {BONUS_FREE_SPINS} free spins always pay at least a random{" "}
                 <InfoAccent>
@@ -168,6 +171,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               </>,
               <>Gold Coins can't retrigger the bonus during free spins.</>,
               <>When the bonus ends, your total is shown on the winning board — tap it to carry on playing.</>,
+              <>A jackpot (shown in the bar at the top) can also be won at the end of a bonus; it's added together with the bonus total.</>,
             ]}
           />
         </div>
@@ -182,10 +186,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             ["Spin", "Spin the reels at the current bet."],
             ["− / +", "Lower or raise your bet."],
             ["Turbo", "Spins the reels faster. It doesn't change the odds or payouts."],
-            ["Auto", "Keeps spinning until you press it again or your balance runs out."],
-            ["⚙ Info", "Opens this screen."],
-            ["Sound", "Mutes or unmutes the game (top-right corner)."],
-            ["Home", "Back to the lobby (top-left corner)."],
+            ["Auto", "Keeps spinning until you press it again, a bonus ends, or your balance runs out."],
+            ["⚙ Menu", "Opens the menu: Home (back to the lobby), Sound settings, and Info (this screen)."],
           ]}
         />
       ),

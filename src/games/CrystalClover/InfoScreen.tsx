@@ -162,9 +162,7 @@ export function InfoScreen({ config, bet, onClose }: { config: CrystalCloverConf
             ["◀ / ▶", "Lower or raise your bet."],
             ["Turbo", "Spins the reels faster. It doesn't change the odds or payouts."],
             ["Auto", "Keeps spinning until you press it again or your balance runs out."],
-            ["i", "Opens this screen."],
-            ["Sound", "Mutes or unmutes the game."],
-            ["Home", "Back to the lobby."],
+            ["☰ Menu", "Opens the menu: Home (back to the lobby), Sound settings, and Info (this screen)."],
           ]}
         />
       ),

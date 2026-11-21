@@ -166,9 +166,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             ["Spin", "Spin the reels at the current bet."],
             ["Bet − / +", "Lower or raise your bet."],
             ["Auto", "Keeps spinning until you press it again or your balance runs out."],
-            ["i / Mega 10X Pay", "Opens this screen."],
-            ["Sound", "Mutes or unmutes the game."],
-            ["Home", "Back to the lobby."],
+            ["☰ Menu", "Opens the menu: Home (back to the lobby), Sound settings, and Info (this screen)."],
           ]}
         />
       ),

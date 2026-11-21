@@ -13,6 +13,7 @@ import {
   fmtMoney,
 } from "../shared/GameInfoPopup";
 import { CrazySymbol, LineTierKey, SpecialSymbol, SpecialTierKey, getCrazy777RtpConfig } from "./api";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
 
 // Note: the actual asset folder on disk is spelled "carzy777" (not "crazy777").
 const ASSET_BASE = "/symbols/carzy777";
@@ -218,9 +219,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               <>
                 Win on reels 1-2-3 with <InfoAccent>RESPIN</InfoAccent> on reel 4 to get <InfoAccent>{respinText} free re-spins</InfoAccent>.
               </>,
-              <>Tap the screen or SPIN to start the re-spins — they then play automatically at the same bet, cost nothing, and always pay at least 2x your bet in total. The round's total is added to your balance when you tap its result away; auto play stops when the round ends.</>,
+              <>Tap the screen or SPIN to start the re-spins — they then play automatically at the same bet, cost nothing, and always pay at least a random {minRangeLabel(getCrazy777RtpConfig().freeSpinMinRange)} your bet in total. Re-spin wins add up in the WIN box; the round's total is added to your balance when you tap its result away; auto play stops when the round ends.</>,
               <>Reel 4 stays held on RESPIN, so re-spins pay the plain payline win with no extra bonus.</>,
-              <>Every re-spin win is added straight to your balance.</>,
               <>The banner on screen shows how many re-spins are left.</>,
             ]}
           />

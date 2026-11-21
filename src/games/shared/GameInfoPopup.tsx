@@ -37,9 +37,16 @@ export interface InfoStep {
   body: ReactNode;
 }
 
+/** Every game's page bodies hard-code small px sizes (12-14px text, small symbols), so the whole
+ * body is scaled up here — one place that makes every game's rules readable, text, symbols and
+ * tables alike. (`zoom` lays the content out at the larger size, so it wraps and scrolls normally.) */
+export const INFO_BODY_ZOOM = { phone: 1.2, desktop: 1.35 };
+
 const STYLES = `
 @keyframes game-info-pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
 .game-info-panel { animation: game-info-pop .18s ease-out both; }
+.game-info-body { zoom: ${INFO_BODY_ZOOM.phone}; }
+@media (min-width: 640px) { .game-info-body { zoom: ${INFO_BODY_ZOOM.desktop}; } }
 `;
 
 export function GameInfoPopup({
@@ -82,8 +89,8 @@ export function GameInfoPopup({
         className="game-info-panel relative flex flex-col rounded-[18px] border-[3px] px-3 pb-3 pt-3 text-white sm:rounded-[24px] sm:px-9 sm:pb-5 sm:pt-5"
         style={
           {
-            width: "min(1100px, 96vw)",
-            height: "min(760px, 94dvh)",
+            width: "min(1280px, 97vw)",
+            height: "min(880px, 95dvh)",
             background: theme.background,
             borderColor: theme.accent,
             boxShadow: `0 0 0 5px rgba(0,0,0,.55), 0 0 50px ${withAlpha(theme.accent, 0.25)}, 0 24px 70px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.2)`,
@@ -126,7 +133,7 @@ export function GameInfoPopup({
                   {i + 1}
                 </span>
                 <span
-                  className="hidden text-[14px] font-bold uppercase tracking-wider md:inline"
+                  className="hidden text-[16px] font-bold uppercase tracking-wider md:inline"
                   style={{ color: i === step ? theme.accent : "rgba(255,255,255,.5)" }}
                 >
                   {s.tab}
@@ -144,7 +151,7 @@ export function GameInfoPopup({
           style={{ background: `linear-gradient(90deg, transparent, ${theme.accent}, transparent)` }}
         />
 
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1 text-[14px] leading-[21px] text-white/85 sm:text-[16px] sm:leading-[24px]">
+        <div className="game-info-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1 text-[14px] leading-[21px] text-white/85 sm:text-[16px] sm:leading-[24px]">
           {current.body}
         </div>
 

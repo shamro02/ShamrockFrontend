@@ -420,12 +420,18 @@ const OFFLINE_GAME_SLUGS = new Set([
   "rubber-duck",
   "vegas-hits",
   "top-dollar",
+  // These have their own RTP pages too (Keno RTP, Zeus vs Hades RTP) and no backend paytable.
+  "hexa-keno",
+  "super-keno-balls",
+  "zeus-vs-hades",
+  "fish-game",
 ]);
 const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => !OFFLINE_GAME_SLUGS.has(g.slug));
 
 export function AdminRtpPage() {
   const [gameId, setGameId] = useState(RTP_CONTROLLED_GAMES[0]?.slug ?? "");
   const [config, setConfig] = useState<PaytableConfig | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveErrors, setSaveErrors] = useState<string[]>([]);
   const [savedOk, setSavedOk] = useState(false);
@@ -437,9 +443,14 @@ export function AdminRtpPage() {
   useEffect(() => {
     if (!gameId) return;
     setConfig(null);
+    setLoadError(null);
     setSaveErrors([]);
     setSavedOk(false);
-    adminApi.getPaytable(gameId).then((res) => {
+    adminApi.getPaytable(gameId).catch(() => {
+      setLoadError("Couldn't load this game's odds from the server.");
+      return null;
+    }).then((res) => {
+      if (!res) return;
       // A document saved before wildRules/reelStateConfig existed still has them as `null` from
       // the DB — the live game itself falls back fine (see games/VegasHits/engine.ts), but this
       // page's panels for them are gated on the field being non-null, so without this backfill
@@ -648,7 +659,13 @@ export function AdminRtpPage() {
         ))}
       </div>
 
-      {!config ? (
+      {RTP_CONTROLLED_GAMES.length === 0 ? (
+        <div className="max-w-3xl rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+          Every game now has its own RTP page — open it from <b>All Games</b> in the menu (or use <b>General RTP</b> to set every game at once).
+        </div>
+      ) : loadError ? (
+        <div className="text-sm font-medium text-rose-600">{loadError}</div>
+      ) : !config ? (
         <div className="text-sm text-slate-500">Loading...</div>
       ) : (
         <div className="max-w-3xl space-y-5">
