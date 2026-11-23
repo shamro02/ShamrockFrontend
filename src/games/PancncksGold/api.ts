@@ -9,6 +9,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
 import {
   LINE_COUNT,
@@ -136,8 +137,18 @@ export async function spinRequest(bet: number, currentBalance: number): Promise<
   }
 
   const config = getPancncksGoldRtpConfig();
-  const { board, ev } = playSpin(config, Math.random);
-  const result = resultOf(board, bet, ev.lineWins);
+  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — one
+  // that would is drawn again.
+  await ensureHold(PANCNCKS_GOLD_GAME_ID);
+  const result = drawWithinHold(
+    PANCNCKS_GOLD_GAME_ID,
+    bet,
+    () => {
+      const { board, ev } = playSpin(config, Math.random);
+      return resultOf(board, bet, ev.lineWins);
+    },
+    (r) => r.winAmount
+  );
 
   // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
   const reward = rewardWaiting() ? await claimPlayerReward(PANCNCKS_GOLD_GAME_ID) : null;

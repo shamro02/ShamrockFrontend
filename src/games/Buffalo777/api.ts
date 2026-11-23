@@ -28,6 +28,7 @@ import {
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { planRewardRound } from "../shared/playerReward";
 import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
 
@@ -450,7 +451,31 @@ export async function spinRequest(
   plannedTier?: TierRow
 ): Promise<SpinResponse> {
   const minMultiplier = minWinAmount > 0 && betAmount > 0 ? minWinAmount / betAmount : 0;
-  const tier = plannedTier ?? rollTier(freeSpin, minMultiplier, forceBonus);
+  let tier = plannedTier ?? rollTier(freeSpin, minMultiplier, forceBonus);
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the free-spins
+  // bonus it triggers, planned right here (planBuffaloFreeSpins hands that plan to the game) — may
+  // never pay more than the hold; otherwise it's drawn again. Forced bonuses (jackpot, Player
+  // Reward) aren't limited.
+  if (!freeSpin && !forceBonus && !plannedTier && minMultiplier === 0) {
+    await ensureHold("buffalo-777");
+    const first = tier;
+    let usedFirst = false;
+    const payOf = (t: TierRow) => (t.key === "loss" || t.key === "coin" ? 0 : t.payoutMultiplier ?? 0);
+    const chosen = drawWithinHold(
+      "buffalo-777",
+      betAmount,
+      () => {
+        const t = usedFirst ? rollTier(false) : ((usedFirst = true), first);
+        const plan = t.key === "coin" ? planBuffaloFreeSpinsFresh() : null;
+        const base = t.key === "loss" ? 0 : (t.payoutMultiplier ?? 0) * betAmount;
+        const round = plan ? plan.reduce((sum, pt) => sum + payOf(pt), 0) * betAmount : 0;
+        return { t, plan, win: Math.round((base + round) * 100) / 100 };
+      },
+      (c) => c.win
+    );
+    tier = chosen.t;
+    heldFreeSpins = chosen.plan;
+  }
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const multiplier = tier.key === "loss" || (forceBonus && !freeSpin) ? 0 : (tier.payoutMultiplier ?? 0);
   const winAmount = Math.round(multiplier * betAmount * 100) / 100;
@@ -504,7 +529,18 @@ export async function logSpinResult(params: {
  * as 1-3 different symbols, and the round is re-ordered so no symbol wins 3 spins in a row (see
  * planBonusRound). Buffalo777Game.tsx plays them one by one through spinRequest.
  */
+/** The free-spins plan the house hold checked with the triggering spin (see spinRequest). */
+let heldFreeSpins: TierRow[] | null = null;
+
+/** The bonus round's free spins: the plan already checked against the house hold at the trigger,
+ * or a fresh one. */
 export function planBuffaloFreeSpins(): TierRow[] {
+  const held = heldFreeSpins;
+  heldFreeSpins = null;
+  return held ?? planBuffaloFreeSpinsFresh();
+}
+
+function planBuffaloFreeSpinsFresh(): TierRow[] {
   const config = getBuffaloRtpConfig();
   const rolled = Array.from({ length: BONUS_FREE_SPINS }, () => rollTier(true));
   const wins = freeSpinWinRows(config.tiers);

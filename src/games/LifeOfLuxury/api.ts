@@ -32,6 +32,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand, wholeX } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type LifeOfLuxurySymbol =
@@ -282,7 +283,7 @@ export function getLifeOfLuxuryRtpConfig(): LifeOfLuxuryRtpConfig {
   }
 }
 
-/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target inside the 80-92% band.
+/** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet and a target inside the 50-92% band.
  * RTP here can only be measured by simulation (too slow to re-fit on every load), so a
  * saved config that breaks these rules is replaced by the default — which already follows them —
  * until the admin re-tunes it (Solve on the RTP page) and saves again. */
@@ -821,7 +822,39 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   // A free spin plays the next grid of its round's plan (decided at the trigger, see planFreeRound).
   const planned = actuallyFreeSpin && activeRound ? activeRound.plan.shift() : undefined;
-  const grid = planned ?? (reward ? rewardTrigger(config) : withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config));
+  let grid = planned ?? (reward ? rewardTrigger(config) : withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config));
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spins
+  // round it triggers (planned right here, its wild bonus included) — may never pay more than the
+  // hold; otherwise it's drawn again. The round then plays its plan. Player Rewards aren't limited.
+  let heldPlan: ReturnType<typeof planFreeRound> | null = null;
+  if (!actuallyFreeSpin && !reward) {
+    await ensureHold("life-of-luxury");
+    const first = grid;
+    let usedFirst = false;
+    const chosen = drawWithinHold(
+      "life-of-luxury",
+      bet,
+      () => {
+        const g = usedFirst ? withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config) : ((usedFirst = true), first);
+        const ev = calculateSpinWin(g, config.symbolPayouts, bet, config.scatterRules);
+        const plan = ev.scatter.triggered ? planFreeRound(config, config.scatterRules.freeSpinsAwarded) : null;
+        let roundWin = 0;
+        if (plan) {
+          let total = 0;
+          let wilds = 0;
+          for (const pg of plan) {
+            total += calculateSpinWin(pg, config.symbolPayouts, bet, config.scatterRules).finalWin;
+            wilds += countWilds(pg);
+          }
+          roundWin = total * (wilds + 1);
+        }
+        return { g, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
+      },
+      (c) => c.win
+    );
+    grid = chosen.g;
+    heldPlan = chosen.plan;
+  }
   const evaluation = calculateSpinWin(grid, config.symbolPayouts, bet, config.scatterRules);
   // The reward's cents that don't divide by the bet ride on this spin's biggest line.
   if (extraCents !== 0 && evaluation.lineWins.length > 0) {
@@ -880,7 +913,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
       reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
     };
   } else if (!actuallyFreeSpin && freeSpinsAwarded) {
-    activeRound = { remaining: freeSpinsAwarded, wildCount: 0, totalWin: 0, plan: planFreeRound(config, freeSpinsAwarded) };
+    activeRound = { remaining: freeSpinsAwarded, wildCount: 0, totalWin: 0, plan: heldPlan ?? planFreeRound(config, freeSpinsAwarded) };
   }
 
   return {

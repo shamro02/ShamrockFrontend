@@ -42,7 +42,9 @@ export function AdminPlayerRewardsPage() {
   const [search, setSearch] = useState("");
   const [playerId, setPlayerId] = useState("");
   const [amount, setAmount] = useState("");
+  const [keep, setKeep] = useState("");
   const [note, setNote] = useState("");
+  const [recoveryInfo, setRecoveryInfo] = useState({ rtp: 50, idleDays: 7 });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export function AdminPlayerRewardsPage() {
       .then((r) => {
         setRewards(r.rewards);
         setGames(r.games);
+        if (r.recoveryRtpPercent) setRecoveryInfo({ rtp: r.recoveryRtpPercent, idleDays: r.recoveryIdleDays });
         setLoadError(null);
       })
       .catch(() => setLoadError("Couldn't load the rewards."));
@@ -98,9 +101,19 @@ export function AdminPlayerRewardsPage() {
       setFormError("Enter an amount of at least 0.01.");
       return;
     }
+    const keepValue = keep.trim() === "" ? null : Math.round(Number(keep) * 100) / 100;
+    if (keepValue !== null && (!Number.isFinite(keepValue) || keepValue < 0 || keepValue > value)) {
+      setFormError("Minimum must be from 0 up to the reward amount (or empty).");
+      return;
+    }
+    const lossBack = keepValue !== null ? Math.round((value - keepValue) * 100) / 100 : 0;
     const ok = await Swal.fire({
       title: `Give ${picked.username} ${formatBalance(value)}?`,
-      text: "On their very next spin (in a game that supports rewards) free spins land and pay exactly this amount.",
+      text:
+        "On their very next spin (in a game that supports rewards) free spins land and pay exactly this amount." +
+        (lossBack > 0
+          ? ` Then they lose ${formatBalance(lossBack)} back gradually (keeping ${formatBalance(keepValue!)}) before play goes normal.`
+          : ""),
       icon: "question",
       showCancelButton: true,
       confirmButtonText: "Give reward",
@@ -110,9 +123,15 @@ export function AdminPlayerRewardsPage() {
     if (!ok.isConfirmed) return;
     setSaving(true);
     try {
-      const reward = await adminApi.createPlayerReward({ userId: picked._id, amount: value, note: note.trim() || undefined });
+      const reward = await adminApi.createPlayerReward({
+        userId: picked._id,
+        amount: value,
+        keepAmount: keepValue ?? undefined,
+        note: note.trim() || undefined,
+      });
       setSuccess(`${formatBalance(reward.amount)} reward waiting for ${reward.username}'s next spin.`);
       setAmount("");
+      setKeep("");
       setNote("");
       setPlayerId("");
       setSearch("");
@@ -216,6 +235,21 @@ export function AdminPlayerRewardsPage() {
             />
           </div>
           <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-keep">
+              Minimum — player keeps <span className="text-slate-400">(optional)</span>
+            </label>
+            <input
+              id="reward-keep"
+              type="number"
+              min={0}
+              step="0.01"
+              value={keep}
+              onChange={(e) => setKeep(e.target.value)}
+              placeholder="empty = keeps it all"
+              className={INPUT}
+            />
+          </div>
+          <div>
             <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-note">
               Note <span className="text-slate-400">(optional, only admins see it)</span>
             </label>
@@ -226,7 +260,13 @@ export function AdminPlayerRewardsPage() {
           Paid on the player's very next spin in{" "}
           <b>{games.length ? games.map(gameName).join(", ") : "Crazy 7, President 45, Buffalo 777, Life of Luxury"}</b> — free spins land and their wins add
           up to exactly this amount at whatever bet they play. In other games the reward waits. It never expires. A reward far bigger than the
-          player's bet (hundreds of times) still pays exactly, but the round then looks unusually lucky.
+          player's bet (hundreds of times) still pays exactly, but the round then looks unusually lucky. The reward is taken out of the player's
+          vendor's house hold for that game (it can go below $0).
+        </p>
+        <p className="mt-2 text-xs text-slate-500">
+          <b>Minimum:</b> e.g. reward $200, minimum $50 → once the $200 is paid, every game plays at about {recoveryInfo.rtp}% RTP for this
+          player (still random, they still win sometimes) until they've lost $150 back, then play goes normal. Counts bets − wins in all games.
+          Dropped if the player doesn't play for {recoveryInfo.idleDays} days.
         </p>
         {formError && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{formError}</p>}
         {success && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{success}</p>}
@@ -264,7 +304,7 @@ export function AdminPlayerRewardsPage() {
         <table className="w-full text-sm">
           <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
             <tr>
-              {["Player", "Amount", "Paid", "Status", "Game", "Note", "Created", "Paid at", ""].map((h, i) => (
+              {["Player", "Amount", "Paid", "Keeps", "Losing back", "Status", "Game", "Note", "Created", "Paid at", ""].map((h, i) => (
                 <th key={i} className="whitespace-nowrap px-3 py-2">
                   {h}
                 </th>
@@ -285,6 +325,20 @@ export function AdminPlayerRewardsPage() {
                 </td>
                 <td className="px-3 py-2 font-medium text-purple-700">{formatBalance(r.amount)}</td>
                 <td className="px-3 py-2 text-slate-700">{formatBalance(r.paid)}</td>
+                <td className="px-3 py-2 text-slate-700">{r.keepAmount !== null ? formatBalance(r.keepAmount) : "all"}</td>
+                <td className="whitespace-nowrap px-3 py-2">
+                  {r.keepAmount === null ? (
+                    "—"
+                  ) : r.status !== "paid" ? (
+                    <span className="text-slate-500">{formatBalance(r.amount - r.keepAmount)} after it's paid</span>
+                  ) : r.recoveryLeft > 0 ? (
+                    <span className="font-medium text-amber-700" title="This player's total still to lose back (all their rewards)">
+                      {formatBalance(r.recoveryLeft)} left
+                    </span>
+                  ) : (
+                    <span className="text-emerald-700">done</span>
+                  )}
+                </td>
                 <td className="px-3 py-2">
                   <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[r.status].className}`}>
                     {STATUS_BADGE[r.status].label}
@@ -307,14 +361,14 @@ export function AdminPlayerRewardsPage() {
             ))}
             {rewards && rewards.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
                   No rewards here yet.
                 </td>
               </tr>
             )}
             {!rewards && !loadError && (
               <tr>
-                <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
                   Loading…
                 </td>
               </tr>

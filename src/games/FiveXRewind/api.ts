@@ -25,6 +25,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
 
 export type FiveXSymbol =
@@ -751,7 +752,10 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
     };
   }
 
-  const result = rollSpin(betAmount, currentBalance);
+  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — one
+  // that would is drawn again.
+  await ensureHold("5x-rewind");
+  const result = drawWithinHold("5x-rewind", betAmount, () => rollSpin(betAmount, currentBalance), (r) => r.winAmount);
   // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
   const reward = rewardWaiting() ? await claimPlayerReward("5x-rewind") : null;
   if (reward) {

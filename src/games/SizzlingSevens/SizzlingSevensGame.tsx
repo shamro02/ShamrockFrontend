@@ -44,6 +44,7 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { RewardPayout, claimPlayerReward, pickRewardBoard, rewardWaiting, watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { waitWinReveal } from "../shared/winReveal";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -73,6 +74,10 @@ const FORCE_FREE_GAMES = false;
 /** Full-screen banners, shown one at a time in order (see `banners` state). "bigWin" is only the
  * Free Games round-total summary — there's no Big/Mega/Jackpot celebration on regular wins. */
 type Banner = { kind: "bigWin"; winAmount: number } | { kind: "freeSpins"; freeSpins: number; multiplierPool: number[] };
+
+/** A free-games trigger needs room in the house hold for this many x of the bet (the round's lowest
+ * minimum), or it's drawn again. */
+const HOLD_ROUND_ROOM_X = 2;
 
 export function SizzlingSevensGame() {
   const { user, setBalance } = useAuth();
@@ -417,7 +422,30 @@ export function SizzlingSevensGame() {
     // Admin Loss %: on this share of paid spins a would-be win lands as a loss instead.
     const forceLoss =
       !reward && Math.random() < getForcedLossChance(getSizzlingRtpConfig()) ? { isLosing: isLosingSizzlingGrid } : undefined;
-    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES || reward !== null, forceLoss, undefined, onReelsLanded);
+    // The Vendor's house hold (shared/houseHold.ts): the landing may never pay more than the hold —
+    // a free-games trigger is checked with room for the round's minimum, its free spins one by one.
+    let holdPick: { pick: (natural: Grid, draw: () => Grid) => Grid } | undefined;
+    if (!reward && !FORCE_FREE_GAMES) {
+      await ensureHold("sizzling-7s");
+      const winOf = makeFreeSpinWinOf(totalBet, 1);
+      holdPick = {
+        pick: (natural, draw) => {
+          let usedFirst = false;
+          return drawWithinHold(
+            "sizzling-7s",
+            totalBet,
+            () => (usedFirst ? draw() : ((usedFirst = true), natural)),
+            (g) => {
+              const r = winOf(g);
+              return r.win + (r.triggers ? HOLD_ROUND_ROOM_X * totalBet : 0);
+            },
+            undefined,
+            (g) => winOf(g).win
+          );
+        },
+      };
+    }
+    const grid = await sceneRef.current.freezeSpin(FORCE_FREE_GAMES || reward !== null, forceLoss, holdPick, onReelsLanded);
 
     const balanceBefore = spinBalanceBeforeRef.current;
     let spinResolved = false;
@@ -482,12 +510,15 @@ export function SizzlingSevensGame() {
       const cover = !payout && startingLeft > 0 && need > 0.005 && shouldForceCoverNow(startingLeft);
       if (startingLeft > 0) startingSpinsLeftRef.current = startingLeft - 1;
       const multiplier = cover || payout ? pickFreeSpinMultiplier(freeGames.pool) : undefined;
+      // drawn up front for every free spin, so the house hold can check what a landing pays
+      const spinMultiplier = multiplier ?? pickFreeSpinMultiplier(freeGames.pool);
+      if (!payout) await ensureHold("sizzling-7s");
       // Every free spin goes through `pick`: a covering board (one that doesn't repeat the previous
       // spin's look), or — for any other spin — a fresh landing if it would be the third win in a row
       // with the same look.
       const keyOf = makeFreeSpinKeyOf();
       const lastKeys = freeSpinKeysRef.current;
-      const forceWin = {
+      const basePick = {
         pick: (natural: Grid, draw: () => Grid) =>
           payout && multiplier !== undefined
             ? pickRewardBoard(
@@ -503,10 +534,26 @@ export function SizzlingSevensGame() {
             ? pickCoveringGrid(natural, draw, makeFreeSpinWinOf(freeBetLevel, multiplier), need, keyOf, lastKeys[lastKeys.length - 1] ?? null)
             : avoidStreak(natural, draw, keyOf, lastKeys),
       };
+      // The Vendor's house hold (shared/houseHold.ts): a free spin may never pay more than the hold.
+      const freeWinOf = makeFreeSpinWinOf(freeBetLevel, spinMultiplier);
+      const forceWin = payout
+        ? basePick
+        : {
+            pick: (natural: Grid, draw: () => Grid) => {
+              const preferred = basePick.pick(natural, draw);
+              let usedFirst = false;
+              return drawWithinHold(
+                "sizzling-7s",
+                0,
+                () => (usedFirst ? draw() : ((usedFirst = true), preferred)),
+                (g) => freeWinOf(g).win
+              );
+            },
+          };
       const grid = await sceneRef.current.freezeSpin(false, undefined, forceWin, onReelsLanded);
       freeSpinKeysRef.current = [...lastKeys, keyOf(grid)];
 
-      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, multiplier);
+      const result = await spinRequest(freeBetLevel, grid, true, freeGames.pool, balanceRef.current, spinMultiplier);
       const rewardId = payout?.rewardId ?? null;
       if (payout) {
         // The last reward spin adds the cents still owed, so the round pays exactly the reward.

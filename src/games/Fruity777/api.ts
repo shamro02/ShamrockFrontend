@@ -30,6 +30,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type FruitySymbol =
@@ -487,7 +488,33 @@ export async function spinRequest(
   const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
   const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   if (rewardRound && freeRoundPlan.length === 0) rewardRound = null;
-  const tier = forcedBonus ?? planned ?? rollTier(config.tiers, freeSpin);
+  let tier = forcedBonus ?? planned ?? rollTier(config.tiers, freeSpin);
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spins
+  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
+  // again (a loss in the end). The round then plays its plan. Player Rewards aren't limited.
+  let held: { awarded: number; plan: FruityTierRow[] | null } | null = null;
+  if (!freeSpin && !forcedBonus) {
+    await ensureHold("fruity-777");
+    const first = tier;
+    let usedFirst = false;
+    const lossTier = config.tiers.find((t) => t.key === "loss");
+    const chosen = drawWithinHold(
+      "fruity-777",
+      betAmount,
+      () => {
+        const t = usedFirst ? rollTier(config.tiers, false) : ((usedFirst = true), first);
+        const awarded = t.key === "freeSpin" ? randomFreeSpinsAwarded() : 0;
+        const plan = awarded > 0 ? planFreeRound(config, awarded) : null;
+        const base = t.key === "loss" || t.key === "freeSpin" ? 0 : (t.payoutMultiplier ?? 0) * betAmount;
+        const round = plan ? plan.reduce((sum, pt) => sum + freePayOf(pt), 0) * betAmount : 0;
+        return { t, awarded, plan, win: Math.round((base + round) * 100) / 100 };
+      },
+      (c) => c.win,
+      lossTier ? () => ({ t: lossTier, awarded: 0, plan: null, win: 0 }) : undefined
+    );
+    tier = chosen.t;
+    held = { awarded: chosen.awarded, plan: chosen.plan };
+  }
 
   const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
   const isFreeSpinTrigger = tier.key === "freeSpin";
@@ -496,7 +523,7 @@ export async function spinRequest(
   // The reward's cents that don't divide by the bet ride on this spin's win.
   const winAmount = Math.round((multiplier * betAmount + (multiplier > 0 ? extraCents / 100 : 0)) * 100) / 100;
   // A reward round gets the most free spins, so its amount fits in real wins.
-  const freeSpinsAwarded = isFreeSpinTrigger ? (reward ? MAX_FREE_SPINS : randomFreeSpinsAwarded()) : 0;
+  const freeSpinsAwarded = isFreeSpinTrigger ? (reward ? MAX_FREE_SPINS : held ? held.awarded : randomFreeSpinsAwarded()) : 0;
   if (!freeSpin && freeSpinsAwarded > 0 && reward) {
     // The reward round: its free spins' wins add up to exactly the reward.
     const plan = planRewardRound({
@@ -509,7 +536,7 @@ export async function spinRequest(
     freeRoundPlan = plan.map((p) => p.outcome);
     rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
   } else if (!freeSpin && freeSpinsAwarded > 0) {
-    freeRoundPlan = planFreeRound(config, freeSpinsAwarded);
+    freeRoundPlan = held?.plan ?? planFreeRound(config, freeSpinsAwarded);
   }
   const reels: [FruitySymbol, FruitySymbol, FruitySymbol][] = [
     buildReel(lineSymbols[0]),

@@ -34,6 +34,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | "RED_7" | "BLUE_7" | "WILD" | "BONUS";
@@ -301,7 +302,7 @@ export function getVegasHitsRtpConfig(): VegasHitsRtpConfig {
 }
 
 /** House rules (see shared/rtpRules.ts): every pay a whole-number x of the bet (stored in line
- * units — LINE_COST per 1x) and a target of 80-92%. RTP here can only be measured by
+ * units — LINE_COST per 1x) and a target of 50-92%. RTP here can only be measured by
  * simulation (too slow to re-fit on every load), so a saved config that breaks these rules is
  * replaced by the default — which already follows them — until the admin re-tunes it (Solve on
  * the RTP page) and saves again. */
@@ -898,6 +899,30 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
       grid
     );
   }
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-games
+  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
+  // again. The round then plays its plan. Player Rewards aren't limited.
+  let heldPlan: PlannedFreeSpin[] | null = null;
+  if (!isFreeSpin && !forceBonus && !reward) {
+    await ensureHold("vegas-hits");
+    const holdPaytable = paytableFrom(config.tiers);
+    const first = grid;
+    let usedFirst = false;
+    const chosen = drawWithinHold(
+      "vegas-hits",
+      totalBet,
+      () => {
+        const g = usedFirst ? drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent) : ((usedFirst = true), first);
+        const ev = calculateSpinWin(g, holdPaytable, config.wildRules, betMultiplier, totalBet, 1);
+        const plan = ev.triggeredFreeGames ? planFreeGames(config, Math.random) : null;
+        const roundWin = plan ? plan.reduce((s, p) => s + p.pay, 0) * totalBet : 0;
+        return { g, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
+      },
+      (c) => c.win
+    );
+    grid = chosen.g;
+    heldPlan = chosen.plan;
+  }
   // Testing aid (see VegasHitsGame.tsx's FORCE_FREE_GAMES): a BONUS on every reel's first filled
   // row, so 3 BONUS always land and Free Games trigger.
   if (forceBonus && !reward) {
@@ -931,7 +956,7 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
       freeGamesPlan = plan.map((p) => p.outcome);
       rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
     } else {
-      freeGamesPlan = planFreeGames(config, Math.random);
+      freeGamesPlan = heldPlan ?? planFreeGames(config, Math.random);
     }
   }
   const tier = celebrationTier(evaluation.finalWin, totalBet, config.amountThresholds);

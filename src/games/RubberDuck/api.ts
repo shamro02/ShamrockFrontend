@@ -30,6 +30,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTopUpX, minimumHighX, minimumWeights, planBonusRound, type MinRange, type MinWeights } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type PayingSymbol =
@@ -664,7 +665,30 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
   const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   // A free spin plays the next spin of its round's plan (decided at the trigger).
   const planned = actuallyFreeSpin && activeRound ? activeRound.plan.shift() : undefined;
-  const reels = planned?.reels ?? (reward ? rewardTrigger() : drawReels(config.tiers));
+  let reels = planned?.reels ?? (reward ? rewardTrigger() : drawReels(config.tiers));
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spins
+  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
+  // again. The round then plays its plan. Player Rewards aren't limited.
+  let heldPlan: ReturnType<typeof planFreeRound> | null = null;
+  if (!actuallyFreeSpin && !reward) {
+    await ensureHold("rubber-duck");
+    const first = reels;
+    let usedFirst = false;
+    const chosen = drawWithinHold(
+      "rubber-duck",
+      bet,
+      () => {
+        const r = usedFirst ? drawReels(config.tiers) : ((usedFirst = true), first);
+        const ev = evaluateSpin(r, paytable, bet, false);
+        const plan = ev.triggered ? planFreeRound(config, paytable) : null;
+        const roundWin = plan ? plan.reduce((sum, p) => sum + evaluateSpin(p.reels, paytable, bet, true).finalWin, 0) : 0;
+        return { r, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
+      },
+      (c) => c.win
+    );
+    reels = chosen.r;
+    heldPlan = chosen.plan;
+  }
   const evaluation = evaluateSpin(reels, paytable, bet, actuallyFreeSpin);
   // The reward's cents that don't divide by the bet ride on this spin's biggest win.
   if (extraCents !== 0 && evaluation.positionWins.length > 0) {
@@ -713,7 +737,7 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
         reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
       };
     } else {
-      activeRound = { remaining: FREE_SPINS_BASE, totalWin: 0, totalSpins: FREE_SPINS_BASE, plan: planFreeRound(config, paytable) };
+      activeRound = { remaining: FREE_SPINS_BASE, totalWin: 0, totalSpins: FREE_SPINS_BASE, plan: heldPlan ?? planFreeRound(config, paytable) };
     }
   }
 

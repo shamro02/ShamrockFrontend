@@ -27,6 +27,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { wholeX } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting } from "../shared/playerReward";
 
 export type CrazySymbol = "SEVEN_LOW" | "SEVEN_MID" | "SEVEN_HIGH" | "SINGLE_BAR" | "DOUBLE_BAR";
@@ -140,8 +141,8 @@ export interface Crazy777RtpConfig {
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
 export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 86;
-/** Crazy 777's allowed target RTP band (80-92% since the General RTP page, 2026-11-12; default 86%). */
-export const CRAZY777_MIN_TARGET_RTP_PERCENT = 80;
+/** Crazy 777's allowed target RTP band (50-92% since 2026-11-23, was 80-92%; default 86%). */
+export const CRAZY777_MIN_TARGET_RTP_PERCENT = 50;
 export const CRAZY777_MAX_TARGET_RTP_PERCENT = 92;
 
 /** Keeps a target inside the band. A target above it (a config saved under the old 90% rules)
@@ -701,10 +702,40 @@ export async function spinRequest(
   const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
   const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   if (rewardRound && respinPlan.length === 0) rewardRound = null;
-  const lineTier =
+  let lineTier =
     planned ?? ((FORCE_LINE_WIN || reward) && winningLineTiers.length > 0 ? rollTier(winningLineTiers) : rollTier(config.tiers));
-  const specialTier = respin || FORCE_RESPIN || reward ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
-  const result = resolveSpin(betAmount, lineTier, specialTier, config, respin);
+  let specialTier = respin || FORCE_RESPIN || reward ? FROZEN_RESPIN_TIER : rollTier(config.specialReelTiers);
+  let result = resolveSpin(betAmount, lineTier, specialTier, config, respin);
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole respin
+  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
+  // again. The round then plays its plan. Player Rewards aren't limited.
+  let heldPlan: ReturnType<typeof planRespinRound> | null = null;
+  if (!respin && !reward && !FORCE_LINE_WIN && !FORCE_RESPIN) {
+    await ensureHold("crazy-777");
+    const first = { lineTier, specialTier, result };
+    let usedFirst = false;
+    const chosen = drawWithinHold(
+      "crazy-777",
+      betAmount,
+      () => {
+        const c = usedFirst
+          ? (() => {
+              const lt = rollTier(config.tiers);
+              const st = rollTier(config.specialReelTiers);
+              return { lineTier: lt, specialTier: st, result: resolveSpin(betAmount, lt, st, config, false) };
+            })()
+          : ((usedFirst = true), first);
+        const plan = c.result.respinsAwarded > 0 ? planRespinRound(config, c.result.respinsAwarded) : null;
+        const roundWin = plan ? plan.reduce((s, t) => s + resolveSpin(betAmount, t, FROZEN_RESPIN_TIER, config, true).finalWin, 0) : 0;
+        return { ...c, plan, win: Math.round((c.result.finalWin + roundWin) * 100) / 100 };
+      },
+      (c) => c.win
+    );
+    lineTier = chosen.lineTier;
+    specialTier = chosen.specialTier;
+    result = chosen.result;
+    heldPlan = chosen.plan;
+  }
   // The reward's cents that don't divide by the bet ride on this respin's win.
   if (extraCents !== 0 && result.finalWin > 0) {
     result.finalWin = Math.round((result.finalWin + extraCents / 100) * 100) / 100;
@@ -727,7 +758,7 @@ export async function spinRequest(
     respinPlan = plan.map((p) => p.outcome);
     rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
   } else if (!respin && result.respinsAwarded > 0) {
-    respinPlan = planRespinRound(config, result.respinsAwarded);
+    respinPlan = heldPlan ?? planRespinRound(config, result.respinsAwarded);
   }
 
   const stakedAmount = respin ? 0 : betAmount;
