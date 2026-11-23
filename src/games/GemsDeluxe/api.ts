@@ -37,6 +37,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
 
 export type GemsDeluxeSymbol = "SEVEN" | "TRIPLE_BAR" | "DOUBLE_BAR" | "SINGLE_BAR" | "DIAMOND" | "DOLLAR";
@@ -458,7 +459,33 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   const config = getGemsDeluxeRtpConfig();
   // A Player Reward waiting: this spin starts the bonus that pays it (claimed on the server first).
   const reward = rewardWaiting() ? await claimPlayerReward("gems-deluxe") : null;
-  const tier = ((FORCE_DOLLAR_BONUS || reward) && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
+  let tier = ((FORCE_DOLLAR_BONUS || reward) && config.tiers.find((t) => t.key === "dollarBonus")) || rollTier(config.tiers);
+  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — for a
+  // Dollar Bonus that's its biggest offer (the player may take any of them). One that would is
+  // drawn again (a loss in the end). Player Rewards aren't limited.
+  let heldOffers: ReturnType<typeof generateOffers> | null = null;
+  if (!reward && !FORCE_DOLLAR_BONUS) {
+    await ensureHold("gems-deluxe");
+    const first = tier;
+    let usedFirst = false;
+    const lossTier = config.tiers.find((t) => t.key === "loss");
+    const chosen = drawWithinHold(
+      "gems-deluxe",
+      betAmount,
+      () => {
+        const t = usedFirst ? rollTier(config.tiers) : ((usedFirst = true), first);
+        if (t.key === "dollarBonus") {
+          const offers = generateOffers(config.bonusPool).map((x) => Math.round(x * betAmount * 100) / 100) as ActiveBonusRound["offers"];
+          return { t, offers, win: Math.max(...offers.map((o) => o)) };
+        }
+        return { t, offers: null, win: t.key === "loss" ? 0 : Math.round((t.payoutMultiplier ?? 0) * betAmount * 100) / 100 };
+      },
+      (c) => c.win,
+      lossTier ? () => ({ t: lossTier, offers: null, win: 0 }) : undefined
+    );
+    tier = chosen.t;
+    heldOffers = chosen.offers;
+  }
   const isLoss = tier.key === "loss";
   const lineSymbols = isLoss ? buildLossLine() : buildLineForTier(tier.key);
   const emptyReelIndex = isLoss ? Math.floor(Math.random() * 3) : null;
@@ -469,7 +496,7 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   ];
 
   if (tier.key === "dollarBonus") {
-    const offers = generateOffers(config.bonusPool).map((x) => Math.round(x * betAmount * 100) / 100) as ActiveBonusRound["offers"];
+    const offers = (heldOffers ?? generateOffers(config.bonusPool).map((x) => Math.round(x * betAmount * 100) / 100)) as ActiveBonusRound["offers"];
     // A reward bonus offers exactly the reward (cents included).
     if (reward) offers[0] = Math.round(reward.amount * 100) / 100;
     const bonusId = String(nextBonusId++);

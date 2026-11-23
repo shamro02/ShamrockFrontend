@@ -1587,7 +1587,74 @@ export interface AdminWithdrawalList {
   requests: AdminWithdrawal[];
 }
 
+/** Dashboard → Vendor Earnings (backEnd vendorEarningsController.ts). */
+export type VendorEarningsRange = "today" | "week" | "month" | "year" | "all";
+
+export interface VendorEarningsGame {
+  gameId: string;
+  wagered: number;
+  won: number;
+  rewards: number;
+  net: number;
+  spins: number;
+  /** What the Vendor's players can still win in this game (its house hold). */
+  hold: number;
+}
+
+export interface VendorEarningsRow {
+  /** Null = players without a Vendor. */
+  vendorId: string | null;
+  username: string;
+  fullName: string | null;
+  vendorBalance: number | null;
+  disabled: boolean;
+  players: number;
+  activePlayers: number;
+  wagered: number;
+  won: number;
+  rewards: number;
+  /** The house's earning through this Vendor (negative = its players are up). */
+  net: number;
+  rtpActual: number | null;
+  spins: number;
+  holdTotal: number;
+  games: VendorEarningsGame[];
+}
+
+export interface VendorEarningsResponse {
+  range: VendorEarningsRange;
+  totals: { wagered: number; won: number; rewards: number; net: number };
+  vendors: VendorEarningsRow[];
+}
+
+/** Dashboard → Game Hold (backEnd routes/admin/gameHold.ts). */
+export interface GameHoldSettingValues {
+  enabled: boolean;
+  minAmount: number;
+  maxAmount: number;
+  rtpMin: number;
+  rtpMax: number;
+}
+
+export interface GameHoldRow {
+  gameId: string;
+  name: string;
+  setting: GameHoldSettingValues & { updatedAt: string | null };
+  /** Each Vendor's hold for the game right now (bets − wins) and its phase. */
+  vendors: { vendor: string; hold: number; phase: "collect" | "pay" }[];
+}
+
 export const adminApi = {
+  listGameHold: async (): Promise<{ paySpinCapPercent: number; games: GameHoldRow[] }> =>
+    (await apiClient.get("/api/admin/game-hold")).data,
+
+  saveGameHold: async (gameId: string, values: GameHoldSettingValues): Promise<void> => {
+    await apiClient.put(`/api/admin/game-hold/${gameId}`, values);
+  },
+
+  getVendorEarnings: async (range: VendorEarningsRange): Promise<VendorEarningsResponse> =>
+    (await apiClient.get("/api/admin/earnings/vendors", { params: { range } })).data,
+
   listWithdrawals: async (status: WithdrawalStatus | "all" = "pending"): Promise<AdminWithdrawalList> =>
     (await apiClient.get("/api/admin/withdrawals", { params: { status } })).data,
 
@@ -1804,10 +1871,12 @@ export const adminApi = {
   setVendorGames: async (vendorId: string, blockedGames: string[]): Promise<string[]> =>
     (await apiClient.put(`/api/admin/vendors/${vendorId}/games`, { blockedGames })).data.blockedGames,
 
-  listPlayerRewards: async (status: PlayerRewardStatus | "all" = "all"): Promise<{ rewards: PlayerReward[]; games: string[] }> =>
+  listPlayerRewards: async (
+    status: PlayerRewardStatus | "all" = "all"
+  ): Promise<{ rewards: PlayerReward[]; games: string[]; recoveryRtpPercent: number; recoveryIdleDays: number }> =>
     (await apiClient.get("/api/admin/player-rewards", { params: { status } })).data,
 
-  createPlayerReward: async (payload: { userId: string; amount: number; note?: string }): Promise<PlayerReward> =>
+  createPlayerReward: async (payload: { userId: string; amount: number; keepAmount?: number; note?: string }): Promise<PlayerReward> =>
     (await apiClient.post("/api/admin/player-rewards", payload)).data.reward,
 
   cancelPlayerReward: async (id: string): Promise<PlayerReward> =>
@@ -1949,6 +2018,10 @@ export interface PlayerReward {
   userId: string | null;
   username: string;
   amount: number;
+  /** How much of it the player keeps; the rest is lost back at a low RTP once it's paid. null = keeps it all. */
+  keepAmount: number | null;
+  /** What the player still has to lose back right now (all their rewards together), or 0. */
+  recoveryLeft: number;
   /** Credited so far. */
   paid: number;
   note: string | null;

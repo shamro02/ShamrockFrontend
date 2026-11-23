@@ -5,6 +5,7 @@
  * barely changed.
  */
 import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw } from "../shared/keno";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { hexaKenoMeta } from "./meta";
 
 
@@ -47,7 +48,10 @@ export async function getHexaKenoConfig(): Promise<HexaKenoConfigResponse> {
 }
 
 export async function spinHexaKeno(betAmount: number, picks: number[], balance: number): Promise<HexaKenoSpinResponse> {
-  const r = playKenoDraw("hexa-keno", betAmount, picks, balance);
+  // The Vendor's house hold (shared/houseHold.ts): a draw may never pay more than the hold — one
+  // that would is drawn again.
+  await ensureHold("hexa-keno");
+  const r = drawWithinHold("hexa-keno", betAmount, () => playKenoDraw("hexa-keno", betAmount, picks, balance), (d) => d.winAmount);
   return {
     picks: r.picks,
     drawn: r.drawn,
