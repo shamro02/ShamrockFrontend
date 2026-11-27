@@ -89,3 +89,45 @@ export async function collectDailyBonusRequest() {
   );
   return data;
 }
+
+// ---------------- Withdrawals (home page → REDEEM) ----------------
+
+export type WithdrawalStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface WithdrawalRequest {
+  id: string;
+  amount: number;
+  feePercent: number;
+  fee: number;
+  /** What the player receives: amount - fee. */
+  payout: number;
+  status: WithdrawalStatus;
+  /** Rejected: the admin's reason. */
+  note: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface WithdrawalInfo {
+  minAmount: number;
+  feePercent: number;
+  balance: number;
+  /** The player's latest requests, newest first. */
+  requests: WithdrawalRequest[];
+}
+
+export async function getWithdrawalsRequest() {
+  const { data } = await apiClient.get<WithdrawalInfo>("/api/users/withdrawals");
+  return data;
+}
+
+/** Asks the admin for a withdrawal. Nothing leaves the balance until the admin approves. */
+export async function createWithdrawalRequest(amount: number) {
+  const { data } = await apiClient.post<{ request: WithdrawalRequest }>("/api/users/withdrawals", { amount });
+  return data.request;
+}
+
+export async function cancelWithdrawalRequest(id: string) {
+  const { data } = await apiClient.post<{ request: WithdrawalRequest }>(`/api/users/withdrawals/${id}/cancel`);
+  return data.request;
+}

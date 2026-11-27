@@ -1,7 +1,8 @@
 import { useState, CSSProperties, ReactNode } from "react";
 import { GameInfoPopup, InfoTheme } from "../shared/GameInfoPopup";
-import { getCrazy7RtpConfig, FREE_GAMES_ROUND_MIN_WIN_X, LINE_COUNT, PAYLINES, REGULAR_SYMBOLS, RegularSymbol } from "./api";
+import { getCrazy7RtpConfig, LINE_COUNT, PAYLINES, REGULAR_SYMBOLS, RegularSymbol } from "./api";
 import { symbolUrl } from "./pixi/symbols";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
 
 /** Rules / info popup (the shared stepped GameInfoPopup) in Crazy 7's neon blue, purple and gold. */
 
@@ -182,7 +183,7 @@ export function InfoScreen({ bet, lineColors, onClose }: { bet: number; lineColo
             <b className="text-lime-300">+{rules.bonusExtraFreeGames} free game</b>. 7s never appear during free games.
           </li>
           <li>
-            Every round pays at least <b className="text-lime-300">{FREE_GAMES_ROUND_MIN_WIN_X}×</b> your bet in total; the total is added to your balance when
+            Every round pays at least a random <b className="text-lime-300">{minRangeLabel(config.freeSpinMinRange)}</b> your bet in total; the total is added to your balance when
             you tap its result away.
           </li>
           <li>Bet changes and AUTO are locked until the round ends; AUTO switches off when it does.</li>

@@ -429,6 +429,8 @@ export function GemsDeluxeGame() {
         setWinAmount(result.winAmount);
         if (result.winAmount > 0) {
           sceneRef.current.playWinHighlights(computeWinHighlightRows(result.reels));
+          // A paying combination on the payline: the line turns blue until the next spin.
+          sceneRef.current.setPaylineWon(true);
         }
       }
     } catch (err) {
@@ -632,7 +634,7 @@ function PaytableModal({ config, onClose }: { config: GemsDeluxeConfigResponse; 
       tabIndex={0}
     >
       <div
-        className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border-4 border-amber-400/50 bg-gradient-to-b from-blue-950 to-black p-6 text-white shadow-2xl sm:p-8"
+        className="game-info-zoom max-h-[74vh] w-full max-w-3xl overflow-y-auto rounded-3xl border-4 border-amber-400/50 bg-gradient-to-b from-blue-950 to-black p-6 text-white shadow-2xl sm:p-8"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-center justify-between">
@@ -711,7 +713,7 @@ function PaytableModal({ config, onClose }: { config: GemsDeluxeConfigResponse; 
             </span>
           </div>
           <div className="mt-3 text-center text-xs text-blue-200/70 sm:text-sm">
-            Pick one of the 8 gems to reveal your prize, then Take It to bank the cash.
+            Pick 3 of the 8 gems — each one reveals part of your prize — then Take It to bank the cash.
           </div>
         </div>
       </div>

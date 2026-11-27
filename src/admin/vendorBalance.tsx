@@ -49,6 +49,7 @@ const TYPE_LABEL: Record<VendorBalanceEntry["type"], string> = {
   admin_remove: "Taken back by admin",
   to_player: "Given to player",
   from_player: "Taken back from player",
+  player_withdrawal: "Player withdrawal",
 };
 
 export function VendorBalanceHistory({ history }: { history: VendorBalanceEntry[] }) {

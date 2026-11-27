@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { GameInfoPopup, type InfoTheme } from "../shared/GameInfoPopup";
+import { GameInfoPopup, InfoControls, type InfoTheme } from "../shared/GameInfoPopup";
 import { CARD_SYMBOLS, LINE_COUNT, MULTIPLIER_SYMBOLS, PAYLINES, PAY_KEYS, getPancncksGoldRtpConfig, type PGSymbol, type PayKey } from "./api";
 import { symbolUrl } from "./pixi/symbols";
 
@@ -96,8 +96,9 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       body: (
         <>
           <p className="mb-4 text-center text-[12px] text-white/80 sm:text-[13px]">
-            Land <b className="text-amber-300">3, 4 or 5</b> in a row on a payline from the leftmost reel. Amounts shown per line for your bet of{" "}
-            <b className="text-lime-300">{fmt(bet)}</b> ({LINE_COUNT} lines, {fmt(lineBet)} each). <b className="text-amber-300">10, J, Q, K and A</b> pay
+            Land <b className="text-amber-300">3, 4 or 5</b> in a row on a payline from the leftmost reel. Your bet of{" "}
+            <b className="text-lime-300">{fmt(bet)}</b> is shared over all {LINE_COUNT} lines; each winning line pays its prize × (bet ÷ {LINE_COUNT}). Amounts
+            below are per line at your bet (rounded to the cent; a spin's total win is rounded once). <b className="text-amber-300">10, J, Q, K and A</b> pay
             in any mix, e.g. 10-K-A.
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{PAY_KEYS.map(payCard)}</div>
@@ -147,6 +148,25 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             ))}
           </div>
         </>
+      ),
+    },
+    {
+      tab: "Controls",
+      title: "HOW TO PLAY",
+      body: (
+        <InfoControls
+          rows={[
+            ["Spin", "Spin the reels at the current bet."],
+            ["− / +", "Lower or raise your bet."],
+            ["Fast", "Spins the reels faster. It doesn't change the odds or payouts."],
+            ["Auto", "Keeps spinning until you press it again or your balance runs out."],
+            ["☰ Menu", "Opens the menu: Home (back to the lobby), Sound settings, and Info (this screen)."],
+            [
+              "Wins",
+              "Winning symbols are boxed in green and pulse; then each winning line is shown on its own, with its win in big gold numbers.",
+            ],
+          ]}
+        />
       ),
     },
   ];

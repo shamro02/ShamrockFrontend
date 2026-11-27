@@ -30,6 +30,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
 
 export type CrystalCloverSymbol = "SEVEN_CLOVER" | "TRIPLE_BAR" | "DOUBLE_BAR" | "BAR" | "WILD" | "MULTIPLIER_2X";
@@ -631,8 +632,17 @@ export async function spinRequest(betLevel: number, currentBalance = 0): Promise
     };
   }
 
-  const outcome = weightedPick(config.outcomes) ?? { key: "loss" as const, frequencyPercent: 100, payoutMultiplier: null };
-  const { grid, evaluation, winAmount } = resolve(outcome, betLevel, config);
+  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — one
+  // that would is drawn again (a loss in the end).
+  await ensureHold("crystal-clover");
+  const lossOutcome = { key: "loss" as const, frequencyPercent: 100, payoutMultiplier: null };
+  const { grid, evaluation, winAmount } = drawWithinHold(
+    "crystal-clover",
+    betLevel,
+    () => resolve(weightedPick(config.outcomes) ?? lossOutcome, betLevel, config),
+    (r) => r.winAmount,
+    () => resolve(lossOutcome, betLevel, config)
+  );
 
   const balance = Math.round((currentBalance - betLevel + winAmount) * 100) / 100;
 

@@ -14,8 +14,7 @@ import theFinerThingThumbnail from "/symbols/theFinerThing/thumbnail.webp";
 import president45Thumbnail from "/symbols/president45/thumbnail.webp";
 import crazy7Thumbnail from "/symbols/crazy7/thumbnail.webp";
 import goldBar7sThumbnail from "/symbols/luckGoldBrick/thumbnail.webp";
-// No dedicated thumbnail shipped yet — the clover Wild stands in until a real card thumbnail is provided.
-import pancncksGoldThumbnail from "/symbols/pancnckGold/wild.webp";
+import pancncksGoldThumbnail from "/symbols/pancnckGold/thumbnail.webp";
 import rubberDuckThumbnail from "/symbols/rubberDuck/thumbnail.webp";
 // No dedicated thumbnail.png shipped for this game yet — reusing the Top Dollar logo medallion
 // as a reasonable stand-in until a real card thumbnail is provided.

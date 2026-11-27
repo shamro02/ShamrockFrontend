@@ -8,7 +8,7 @@ import { FruityScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WID
 import { BG_URL, FREE_GAME_BG_URL } from "./pixi/symbols";
 import { symbolUrl } from "./pixi/symbols";
 import { STAR_SWEEP_SECONDS, WIN_GLOW_START_OVERLAP_SECONDS } from "./pixi/Reel";
-import {
+import { getFruityRtpConfig,
   getFruity777Config,
   spinRequest,
   logSpinResult,
@@ -26,6 +26,8 @@ import { SlotConsole } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
+import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
@@ -38,7 +40,7 @@ const FREE_SPIN_GAP_MS = 900;
 /** A normal (non-free) spin paying at least this x of the bet shows the Big Win screen. */
 const BIG_WIN_MIN_X = 10;
 /** How long the payline win effect shows before the Big Win screen covers it. */
-const BIG_WIN_SCREEN_DELAY_MS = 900;
+const BIG_WIN_SCREEN_DELAY_MS = WIN_REVEAL_DELAY_MS;
 const AUTOPLAY_GAP_MS = 700;
 // FAST spin mode: the reels themselves spin quicker (see FruityScene.spin) and every pause
 // between spins is shortened to match, so autoplay/free spins actually feel faster too.
@@ -48,7 +50,7 @@ const BONUS_BELL_INTRO_MS = 2000;
 const FAST_WIN_GLOW_MIN_DISPLAY_MS = 1200 + STAR_INTRO_MS;
 const FAST_FREE_SPIN_GAP_MS = 350;
 // After the last free spin lands, pause this long (so its result is seen) before the Big Win total.
-const FREE_GAMES_END_DELAY_MS = 1500;
+const FREE_GAMES_END_DELAY_MS = WIN_REVEAL_DELAY_MS;
 const FAST_AUTOPLAY_GAP_MS = 250;
 
 /** GPU-memory knob for the whole game: the canvas renders at this fraction of its on-screen pixel
@@ -354,7 +356,7 @@ export function Fruity777Game() {
         } else if (result.freeSpinsAwarded > 0) {
           sceneRef.current.playBonusTrigger();
           sound.playFreeSpinsJingle();
-          await new Promise((r) => window.setTimeout(r, fastSpin ? BONUS_BELL_INTRO_MS / 2 : BONUS_BELL_INTRO_MS));
+          await new Promise((r) => window.setTimeout(r, fastSpin ? WIN_REVEAL_DELAY_MS : BONUS_BELL_INTRO_MS));
           if (!sceneRef.current) return;
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
@@ -789,8 +791,8 @@ function InfoScreen({
           </div>
           <ul className="max-w-[1050px] list-disc space-y-3 pl-6 text-[14px] sm:text-[16px] leading-[19px] sm:leading-[22px] text-white/85">
             <li>Land <b className="text-amber-300">3 BONUS symbols</b> on the payline to trigger the feature and win {spinsLabel} free spins.</li>
-            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least 2x that bet in total. The total is added to your balance when you collect it; auto play stops when the round ends.</li>
-            <li>Free spins use the same paytable as the base game. Every win is credited to your balance straight away.</li>
+            <li>Tap the screen or SPIN to start — free spins then play automatically at the <b className="text-amber-300">same bet</b> that triggered them, cost nothing, and always pay at least a random {minRangeLabel(getFruityRtpConfig().freeSpinMinRange)} that bet in total. Their wins add up in the WIN box; the total is added to your balance when you collect it; auto play stops when the round ends.</li>
+            <li>Free spins pay the same paytable as the base game.</li>
             <li>The feature cannot be retriggered during free spins.</li>
             <li>Bet changes and AUTO are locked until the round ends; your total free spins win is shown at the end.</li>
           </ul>

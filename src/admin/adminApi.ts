@@ -23,6 +23,8 @@ export interface AdminUser {
   deletedAt: string | null;
   createdAt: string;
   online?: boolean;
+  /** The game the player is in right now (null = not in a game) — their balance can't be changed then. */
+  inGame?: string | null;
   /** The Vendor this player belongs to (players list only). */
   vendorUsername?: string | null;
   /** The Vendor this player belongs to (id). */
@@ -54,7 +56,7 @@ export interface VendorBalanceEntry {
   _id: string;
   /** admin_add / admin_remove: the admin gave / took back balance; to_player / from_player: the
    * Vendor gave a player money / took money back from one. */
-  type: "admin_add" | "admin_remove" | "to_player" | "from_player";
+  type: "admin_add" | "admin_remove" | "to_player" | "from_player" | "player_withdrawal";
   delta: number;
   previousBalance: number;
   newBalance: number;
@@ -112,12 +114,12 @@ export interface BalanceAdjustmentEntry {
   delta: number;
   createdBy: string;
   /** null on rows saved before types were recorded. */
-  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | null;
+  type: "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | "withdrawal" | null;
   createdByUsername: string | null;
   createdAt: string;
 }
 
-export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus";
+export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | "withdrawal";
 
 export interface BalanceReportFilters {
   type: BalanceReportType;
@@ -292,6 +294,7 @@ export interface DataResetResult {
     jackpotHitsDeleted: number;
     playerRewardsDeleted: number;
     forcedOutcomesDeleted: number;
+    withdrawalsDeleted?: number;
   };
 }
 
@@ -1559,7 +1562,123 @@ export function computeRtpPercent(config: PaytableConfig): number {
   return (baseRtp + freeSpinRtp) * 100;
 }
 
+/** A player's withdrawal (redeem) request (backEnd models/WithdrawalRequest.ts). */
+export type WithdrawalStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface AdminWithdrawal {
+  id: string;
+  /** Null once the player's account is deleted. */
+  userId: string | null;
+  username: string;
+  fullName: string | null;
+  /** The player's Vendor (null = none — the Super Admin decides). */
+  vendorUsername: string | null;
+  /** The caller may approve / reject it (the player's Vendor; the admin for players without one). */
+  canDecide: boolean;
+  /** The player's balance right now (null when the account is gone). */
+  playerBalance: number | null;
+  /** The game the player is in right now — approving waits until they leave it. */
+  inGame: string | null;
+  amount: number;
+  feePercent: number;
+  fee: number;
+  payout: number;
+  status: WithdrawalStatus;
+  balanceAtRequest: number;
+  playerBalanceAfter: number | null;
+  reviewedByUsername: string | null;
+  reviewedAt: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface AdminWithdrawalList {
+  /** The caller's balance that approved withdrawals go into (a Vendor's vendor balance, the admin's own). */
+  myBalance: number;
+  balanceLabel: string;
+  pending: { count: number; total: number };
+  approved: { count: number; total: number; fees: number; payouts: number };
+  requests: AdminWithdrawal[];
+}
+
+/** Dashboard → Vendor Earnings (backEnd vendorEarningsController.ts). */
+export type VendorEarningsRange = "today" | "week" | "month" | "year" | "all";
+
+export interface VendorEarningsGame {
+  gameId: string;
+  wagered: number;
+  won: number;
+  rewards: number;
+  net: number;
+  spins: number;
+  /** What the Vendor's players can still win in this game (its house hold). */
+  hold: number;
+}
+
+export interface VendorEarningsRow {
+  /** Null = players without a Vendor. */
+  vendorId: string | null;
+  username: string;
+  fullName: string | null;
+  vendorBalance: number | null;
+  disabled: boolean;
+  players: number;
+  activePlayers: number;
+  wagered: number;
+  won: number;
+  rewards: number;
+  /** The house's earning through this Vendor (negative = its players are up). */
+  net: number;
+  rtpActual: number | null;
+  spins: number;
+  holdTotal: number;
+  games: VendorEarningsGame[];
+}
+
+export interface VendorEarningsResponse {
+  range: VendorEarningsRange;
+  totals: { wagered: number; won: number; rewards: number; net: number };
+  vendors: VendorEarningsRow[];
+}
+
+/** Dashboard → Game Hold (backEnd routes/admin/gameHold.ts). */
+export interface GameHoldSettingValues {
+  enabled: boolean;
+  minAmount: number;
+  maxAmount: number;
+  rtpMin: number;
+  rtpMax: number;
+}
+
+export interface GameHoldRow {
+  gameId: string;
+  name: string;
+  setting: GameHoldSettingValues & { updatedAt: string | null };
+  /** Each Vendor's hold for the game right now (bets − wins) and its phase. */
+  vendors: { vendor: string; hold: number; phase: "collect" | "pay" }[];
+}
+
 export const adminApi = {
+  listGameHold: async (): Promise<{ paySpinCapPercent: number; games: GameHoldRow[] }> =>
+    (await apiClient.get("/api/admin/game-hold")).data,
+
+  saveGameHold: async (gameId: string, values: GameHoldSettingValues): Promise<void> => {
+    await apiClient.put(`/api/admin/game-hold/${gameId}`, values);
+  },
+
+  getVendorEarnings: async (range: VendorEarningsRange): Promise<VendorEarningsResponse> =>
+    (await apiClient.get("/api/admin/earnings/vendors", { params: { range } })).data,
+
+  listWithdrawals: async (status: WithdrawalStatus | "all" = "pending"): Promise<AdminWithdrawalList> =>
+    (await apiClient.get("/api/admin/withdrawals", { params: { status } })).data,
+
+  approveWithdrawal: async (id: string): Promise<{ myBalance: number; playerBalance: number }> =>
+    (await apiClient.post(`/api/admin/withdrawals/${id}/approve`)).data,
+
+  rejectWithdrawal: async (id: string, note?: string): Promise<void> => {
+    await apiClient.post(`/api/admin/withdrawals/${id}/reject`, { note });
+  },
+
   stats: async (): Promise<AdminStats> => (await apiClient.get("/api/admin/stats")).data,
 
   /** Super Admin: the "Inspect lock" switch for the home page and games (Overview page). */
@@ -1781,10 +1900,12 @@ export const adminApi = {
   setVendorGames: async (vendorId: string, blockedGames: string[]): Promise<string[]> =>
     (await apiClient.put(`/api/admin/vendors/${vendorId}/games`, { blockedGames })).data.blockedGames,
 
-  listPlayerRewards: async (status: PlayerRewardStatus | "all" = "all"): Promise<{ rewards: PlayerReward[]; games: string[] }> =>
+  listPlayerRewards: async (
+    status: PlayerRewardStatus | "all" = "all"
+  ): Promise<{ rewards: PlayerReward[]; games: string[]; recoveryRtpPercent: number; recoveryIdleDays: number }> =>
     (await apiClient.get("/api/admin/player-rewards", { params: { status } })).data,
 
-  createPlayerReward: async (payload: { userId: string; amount: number; note?: string }): Promise<PlayerReward> =>
+  createPlayerReward: async (payload: { userId: string; amount: number; keepAmount?: number; note?: string }): Promise<PlayerReward> =>
     (await apiClient.post("/api/admin/player-rewards", payload)).data.reward,
 
   cancelPlayerReward: async (id: string): Promise<PlayerReward> =>
@@ -1926,6 +2047,10 @@ export interface PlayerReward {
   userId: string | null;
   username: string;
   amount: number;
+  /** How much of it the player keeps; the rest is lost back at a low RTP once it's paid. null = keeps it all. */
+  keepAmount: number | null;
+  /** What the player still has to lose back right now (all their rewards together), or 0. */
+  recoveryLeft: number;
   /** Credited so far. */
   paid: number;
   note: string | null;

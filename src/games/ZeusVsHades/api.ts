@@ -13,6 +13,7 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
 import {
   COINS_PER_BET,
@@ -211,18 +212,33 @@ function rewardRound(bet: number, profile: Profile, amount: number): RoundResult
  * server first). Only a normal bet (no special bet) starts a reward round. */
 export async function playSpinOrReward(bet: number, profile: Profile, special: SpecialBet): Promise<PlayedRound> {
   const reward = special === "none" && rewardWaiting() ? await claimPlayerReward("zeus-vs-hades") : null;
-  if (!reward) return playSpin(bet, profile, special);
+  if (!reward) {
+    // The Vendor's house hold (shared/houseHold.ts): a round (its free spins included) may never pay
+    // more than the hold — one that would is played again.
+    await ensureHold("zeus-vs-hades");
+    return drawWithinHold("zeus-vs-hades", spinCost(bet, special), () => playSpin(bet, profile, special), (r) => r.win);
+  }
   applyTuning(getZeusRtpConfig().tuning);
   const result = rewardRound(bet, profile, reward.amount);
   const coinValue = coinValueFor(bet);
   return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(reward.amount), rewardId: reward.rewardId };
 }
 
-export function playBuy(bet: number, profile: Profile, option: BuyOption): PlayedRound {
+export async function playBuy(bet: number, profile: Profile, option: BuyOption): Promise<PlayedRound> {
   applyTuning(getZeusRtpConfig().tuning);
-  const result = playBuyRound(profile, option);
   const coinValue = coinValueFor(bet);
-  return { result, bet, coinValue, cost: buyCost(bet, profile, option), win: round2(result.coins * coinValue) };
+  const cost = buyCost(bet, profile, option);
+  // The Vendor's house hold (shared/houseHold.ts): a bought round may never pay more than the hold.
+  await ensureHold("zeus-vs-hades");
+  return drawWithinHold(
+    "zeus-vs-hades",
+    cost,
+    () => {
+      const result = playBuyRound(profile, option);
+      return { result, bet, coinValue, cost, win: round2(result.coins * coinValue) };
+    },
+    (r) => r.win
+  );
 }
 
 /** Fire-and-forget: reports a round that was already decided in the browser to the backend's

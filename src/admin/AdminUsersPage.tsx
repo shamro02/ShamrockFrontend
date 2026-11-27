@@ -7,8 +7,9 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, AdminUser, Vendor } from "./adminApi";
 import { formatBalance } from "./format";
 import { useDashboard } from "./dashboardContext";
-import { notifyVendorBalanceChanged } from "./vendorBalance";
 import { patchPlayers, useLiveEvent, useOfflinePoll } from "./liveEvents";
+import { gameName } from "./VendorGamesModal";
+import { notifyVendorBalanceChanged } from "./vendorBalance";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -355,6 +356,11 @@ export function AdminUsersPage() {
                     {u.username}
                   </Link>
                   {u.online && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />}
+                  {u.inGame && (
+                    <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800" title={`Playing ${gameName(u.inGame)}`}>
+                      in game
+                    </span>
+                  )}
                 </td>
                 {showPasswords && (
                   <td className="px-3 py-2">
@@ -672,7 +678,11 @@ function PlayerTree({
                           )}
                         </td>
                         <td className="px-3 py-2">
-                          {u.online ? (
+                          {u.inGame ? (
+                            <span className="flex items-center gap-1 text-xs font-medium text-amber-700" title={gameName(u.inGame)}>
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" /> in game
+                            </span>
+                          ) : u.online ? (
                             <span className="flex items-center gap-1 text-xs text-emerald-600">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> online
                             </span>

@@ -449,3 +449,10 @@ export function planBonusRound<T>(
   if (upgraded > minWin) plan[at] = outcomeForPay(upgraded, plan[at]);
   return finish(plan);
 }
+
+/** The free-spins round minimum as the info screens show it: "2×–8×" (or "5×" when min = max),
+ * from the game's admin-set range (default when unset / invalid). */
+export function minRangeLabel(range: unknown): string {
+  const r = normalizeMinRange(range);
+  return r.minX === r.maxX ? `${r.minX}×` : `${r.minX}×–${r.maxX}×`;
+}

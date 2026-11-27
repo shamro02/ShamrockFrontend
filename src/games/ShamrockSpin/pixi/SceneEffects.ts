@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Texture, TilingSprite } from "pixi.js";
 
 /**
  * Everything animated around the reels, all purely visual — nothing here can affect a spin's result
@@ -162,6 +162,18 @@ function makeRainbowTexture(): Texture {
   return Texture.from(canvas);
 }
 
+/** Suspense reel background: rainbow bands stacked top to bottom, ending in the colour it starts
+ * with, so it tiles seamlessly while it scrolls down the reel. */
+function makeRainbowColumnTexture(): Texture {
+  const [canvas, ctx] = makeCanvas(64, 560);
+  const colors = ["#ff3b3b", "#ff9a2e", "#ffe83d", "#3fdc58", "#3aa8ff", "#5a5cff", "#b04dff", "#ff3b3b"];
+  const g = ctx.createLinearGradient(0, 0, 0, 560);
+  colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 560);
+  return Texture.from(canvas);
+}
+
 function makeMoonTexture(): Texture {
   const [canvas, ctx] = makeCanvas(128, 128);
   const halo = ctx.createRadialGradient(64, 64, 18, 64, 64, 64);
@@ -281,6 +293,12 @@ export class SceneEffects {
   private paylinePulse = 0;
   private anticipation: Graphics;
   private anticipationX: number | null = null;
+  /** Suspense: a flowing rainbow behind the reel's symbols (they float over it), a soft light on
+   * the payline, and a band of light sweeping down — the reel looks charged up while it spins. The
+   * frame round it blinks green (it stands out against the rainbow; yellow would melt into it). */
+  private anticipationRainbow: TilingSprite;
+  private anticipationBg: Graphics;
+  private anticipationSweep: Graphics;
 
   constructor(app: Application, root: Container, characterTexture: Texture, layout: SceneEffectsLayout) {
     this.app = app;
@@ -412,6 +430,18 @@ export class SceneEffects {
     character.scale.set(CHARACTER_SCALE);
     this.actor.addChild(character);
 
+    // Suspense rainbow + glow behind the reel's symbols (the reels draw on top of `behind`).
+    this.anticipationRainbow = new TilingSprite({ texture: this.own(makeRainbowColumnTexture()), width: 244, height: 10 });
+    this.anticipationRainbow.visible = false;
+    this.behind.addChild(this.anticipationRainbow);
+    this.anticipationBg = new Graphics();
+    this.anticipationBg.blendMode = "add";
+    this.anticipationBg.visible = false;
+    this.anticipationSweep = new Graphics();
+    this.anticipationSweep.blendMode = "add";
+    this.anticipationSweep.visible = false;
+    this.behind.addChild(this.anticipationBg, this.anticipationSweep);
+
     // --- Front layer.
     this.anticipation = new Graphics();
     this.anticipation.visible = false;
@@ -512,12 +542,32 @@ export class SceneEffects {
     if (this.destroyed) return;
     this.anticipationX = reelIndex === null ? null : this.layout.reelCenters[reelIndex];
     this.anticipation.visible = reelIndex !== null;
+    this.anticipationRainbow.visible = reelIndex !== null;
+    this.anticipationBg.visible = reelIndex !== null;
+    this.anticipationSweep.visible = reelIndex !== null;
     if (reelIndex === null) return;
     const { reelTop, reelBottom } = this.layout;
     const x = this.anticipationX as number;
+    const h = reelBottom - reelTop;
+    // Rainbow background filling the reel (flows downward in update()).
+    this.anticipationRainbow.position.set(x - 122, reelTop);
+    this.anticipationRainbow.width = 244;
+    this.anticipationRainbow.height = h;
+    this.anticipationRainbow.tilePosition.set(0, 0);
+    // A soft light on the payline over the rainbow, so the middle symbol stays the focus.
+    this.anticipationBg.clear();
+    this.anticipationBg.rect(x - 122, reelTop + h * 0.3, 244, h * 0.4).fill({ color: 0xffffff, alpha: 0.12 });
+    this.anticipationBg.rect(x - 122, reelTop + h * 0.4, 244, h * 0.2).fill({ color: 0xffffff, alpha: 0.14 });
+    // The sweeping band (moved down the reel in update()).
+    this.anticipationSweep.clear();
+    this.anticipationSweep.rect(x - 122, -30, 244, 60).fill({ color: 0xbbf7d0, alpha: 0.18 });
+    this.anticipationSweep.rect(x - 122, -12, 244, 24).fill({ color: 0xf0fdf4, alpha: 0.28 });
     this.anticipation.clear();
-    this.anticipation.roundRect(x - 128, reelTop - 10, 256, reelBottom - reelTop + 20, 14).stroke({ color: 0xffc93d, width: 22, alpha: 0.28 });
-    this.anticipation.roundRect(x - 124, reelTop - 6, 248, reelBottom - reelTop + 12, 12).stroke({ color: 0xfff2a8, width: 5 });
+    // Blinking green frame: a wide soft green halo, a bright green border and a light core line.
+    this.anticipation.roundRect(x - 140, reelTop - 22, 280, reelBottom - reelTop + 44, 22).stroke({ color: 0x22e07a, width: 30, alpha: 0.2 });
+    this.anticipation.roundRect(x - 134, reelTop - 16, 268, reelBottom - reelTop + 32, 18).stroke({ color: 0x1fd46e, width: 24, alpha: 0.35 });
+    this.anticipation.roundRect(x - 128, reelTop - 10, 256, reelBottom - reelTop + 20, 14).stroke({ color: 0x2ef58a, width: 12, alpha: 0.75 });
+    this.anticipation.roundRect(x - 124, reelTop - 6, 248, reelBottom - reelTop + 12, 12).stroke({ color: 0xd9ffe8, width: 4 });
   }
 
   /** The win reaction: scales with the win's size relative to the stake. */
@@ -779,7 +829,20 @@ export class SceneEffects {
     }
 
     if (this.anticipationX !== null) {
-      this.anticipation.alpha = 0.6 + 0.4 * Math.sin(this.time * 14);
+      // The green frame blinks (~4 times a second): bright on, dim off, with a quick fade between.
+      const blink = Math.sin(this.time * Math.PI * 2 * 4);
+      this.anticipation.alpha = blink > 0 ? 1 : 0.25 + 0.75 * (1 + blink);
+      // The rainbow flows down the reel and breathes; the payline light pulses with the drum roll.
+      this.anticipationRainbow.tilePosition.y = (this.anticipationRainbow.tilePosition.y + dt * 260) % 560;
+      this.anticipationRainbow.alpha = 0.78 + 0.14 * Math.sin(this.time * 6);
+      this.anticipationBg.alpha = 0.55 + 0.45 * Math.sin(this.time * 10);
+      {
+        const { reelTop, reelBottom } = this.layout;
+        const period = 0.7;
+        const p = (this.time % period) / period;
+        this.anticipationSweep.y = reelTop + p * (reelBottom - reelTop);
+        this.anticipationSweep.alpha = Math.sin(Math.PI * p);
+      }
       if (Math.random() < dt * 22) {
         const { reelTop, reelBottom } = this.layout;
         const side = Math.random() < 0.5 ? -1 : 1;

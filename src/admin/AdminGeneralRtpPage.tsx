@@ -14,7 +14,7 @@ import { GAME_ADAPTERS, defaultTargetOf, retarget, type GameAdapter } from "./ge
  * bet in that window, every adjustable game counts equally.
  *
  * Set a game's target by hand (and lock it), then Balance moves every unlocked game by the same
- * amount — staying within 80–92% — so the weighted overall lands on the overall target. Save writes
+ * amount — staying within 50–92% — so the weighted overall lands on the overall target. Save writes
  * the page's settings, then re-tunes every changed game (both of its tables) with the game's own
  * code and saves them to the server, exactly like Save on that game's own RTP page.
  */

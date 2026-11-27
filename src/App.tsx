@@ -50,6 +50,13 @@ const AdminJackpotPage = lazy(() => import("./admin/AdminJackpotPage").then((m) 
 const AdminLobbyGamesPage = lazy(() =>
   import("./admin/AdminLobbyGamesPage").then((m) => ({ default: m.AdminLobbyGamesPage }))
 );
+const AdminGameHoldPage = lazy(() => import("./admin/AdminGameHoldPage").then((m) => ({ default: m.AdminGameHoldPage })));
+const AdminVendorEarningsPage = lazy(() =>
+  import("./admin/AdminVendorEarningsPage").then((m) => ({ default: m.AdminVendorEarningsPage }))
+);
+const AdminWithdrawalsPage = lazy(() =>
+  import("./admin/AdminWithdrawalsPage").then((m) => ({ default: m.AdminWithdrawalsPage }))
+);
 const AdminForceOutcomePage = lazy(() =>
   import("./admin/AdminForceOutcomePage").then((m) => ({ default: m.AdminForceOutcomePage }))
 );
@@ -254,6 +261,30 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminBalanceReportPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="game-hold"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminGameHoldPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="vendor-earnings"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminVendorEarningsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="withdrawals"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminWithdrawalsPage />
           </Suspense>
         }
       />

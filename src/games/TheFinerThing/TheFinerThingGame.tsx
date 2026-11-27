@@ -27,6 +27,7 @@ import GameController from "../shared/GameController";
 import * as sound from "../shared/sound/soundEngine";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 /** Design space = bg.webp / freespinBg.webp's own pixel size; every overlay below (reel canvas,
  * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
  * art, and the whole card is then CSS-scaled to fit the viewport (see useFitScale). */
@@ -519,6 +520,8 @@ export function TheFinerThingGame() {
             // The end-of-round wild multiplier bonus is credited on top of the spin wins already
             // counted above — fold it into PRIZES too.
             setSessionPrizes((p) => p + r.bonusWin);
+            // Let the player see the last spin's pattern first — the summary comes after a pause.
+            await waitWinReveal();
             setFreeSpinsSummary({
               totalWin: r.totalWin,
               wildCount: r.wildCount,
@@ -544,6 +547,8 @@ export function TheFinerThingGame() {
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;
+          // Let the player see the trigger pattern first — the free-spins card comes after a pause.
+          await waitWinReveal();
           setFreeSpinAward(result.freeSpinsAwarded);
           setDisplayWildCount(0);
           setFreeSpins({

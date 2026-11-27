@@ -9,6 +9,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 import {
   BRICK_TRIGGER_COUNT,
@@ -255,13 +256,36 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   // A Player Reward waiting: this paid spin lands the Gold Bricks that start its Brick Bonus
   // (claimed on the server first).
   const reward = rewardWaiting() ? await claimPlayerReward(GOLD_BAR_7S_GAME_ID) : null;
-  const grid = TEST_FORCE_BONUS || reward ? withFiveBricks(config) : baseSpin(config, Math.random).grid;
+  let grid = TEST_FORCE_BONUS || reward ? withFiveBricks(config) : baseSpin(config, Math.random).grid;
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole Brick
+  // Bonus it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
+  // again. The bonus then plays its plan. Player Rewards aren't limited.
+  let heldPlan: ReturnType<typeof planBonus> | null = null;
+  if (!TEST_FORCE_BONUS && !reward) {
+    await ensureHold(GOLD_BAR_7S_GAME_ID);
+    const first = grid;
+    let usedFirst = false;
+    const chosen = drawWithinHold(
+      GOLD_BAR_7S_GAME_ID,
+      bet,
+      () => {
+        const g = usedFirst ? baseSpin(config, Math.random).grid : ((usedFirst = true), first);
+        const e = evaluate(g, config);
+        const plan = e.brickPositions.length >= BRICK_TRIGGER_COUNT ? planBonus(config, g, Math.random) : null;
+        const roundX = plan ? plan.spins.reduce((sum, sp) => sum + sp.lineWinX + sp.brickWinX, 0) + plan.consolationX : 0;
+        return { g, plan, win: cents((e.lineWinX + roundX) * bet) };
+      },
+      (c) => c.win
+    );
+    grid = chosen.g;
+    heldPlan = chosen.plan;
+  }
   const ev = evaluate(grid, config);
   const winAmount = cents(ev.lineWinX * bet);
   let bonusStart: BonusStart | null = null;
   if (ev.brickPositions.length >= BRICK_TRIGGER_COUNT) {
     const rewardPlan = reward ? planRewardBonus(config, grid, bet, reward.amount) : null;
-    const plan = rewardPlan ? rewardPlan.plan : planBonus(config, grid, Math.random);
+    const plan = rewardPlan ? rewardPlan.plan : heldPlan ?? planBonus(config, grid, Math.random);
     activeRound = {
       plan,
       next: 0,

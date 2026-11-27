@@ -24,6 +24,7 @@ import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/server
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export const CRAZY7_GAME_ID = "crazy-7";
@@ -297,7 +298,7 @@ function isValidConfig(value: unknown): value is Crazy7RtpConfig {
 }
 
 /** The admin's saved config (synced from the server), or the default when there's none / it
- * doesn't fit the rules (whole-number pays, target inside the 80–92% band). */
+ * doesn't fit the rules (whole-number pays, target inside the 50–92% band). */
 export function getCrazy7RtpConfig(): Crazy7RtpConfig {
   try {
     const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
@@ -663,7 +664,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   const trigger = reward ? rewardTrigger(config, Math.floor(Math.round(reward.amount * 100) / betCents)) : null;
   const rewardRound = actuallyFree && activeRound?.reward ? activeRound.reward : null;
   const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
-  const grid =
+  let grid =
     actuallyFree && activeRound
       ? activeRound.plan.shift()!
       : trigger
@@ -671,6 +672,30 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
         : TEST_FORCE_3_BONUSES
           ? withThreeBonuses(drawGrid(config), config)
           : withForcedLoss(drawGrid(config), config);
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-games
+  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
+  // again. The round's free games then play their plan. Player Rewards aren't limited.
+  let heldPlan: Grid[] | null = null;
+  if (!actuallyFree && !trigger && !TEST_FORCE_3_BONUSES) {
+    await ensureHold(CRAZY7_GAME_ID);
+    const lineTotal = (g: Grid, free: boolean) => calculateSpinWin(g, config, bet, free).lineWins.reduce((s, w) => s + w.finalWin, 0);
+    const first = grid;
+    let usedFirst = false;
+    const chosen = drawWithinHold(
+      CRAZY7_GAME_ID,
+      bet,
+      () => {
+        const g = usedFirst ? withForcedLoss(drawGrid(config), config) : ((usedFirst = true), first);
+        const awarded = calculateSpinWin(g, config, bet, false).scatter.freeGamesAwarded;
+        const plan = awarded > 0 ? planFreeRound(config, awarded) : null;
+        const win = lineTotal(g, false) + (plan ? plan.reduce((s, pg) => s + lineTotal(pg, true), 0) : 0);
+        return { g, plan, win: cents(win) };
+      },
+      (c) => c.win
+    );
+    grid = chosen.g;
+    heldPlan = chosen.plan;
+  }
   const evaluation = calculateSpinWin(grid, config, bet, actuallyFree);
   evaluation.lineWins.forEach((w) => (w.finalWin = cents(w.finalWin)));
   // The reward's cents that don't divide by the bet ride on this spin's biggest line.
@@ -714,7 +739,7 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
     freeSpinsAwarded = plan.length;
   } else if (evaluation.scatter.freeGamesAwarded > 0) {
     freeSpinsAwarded = evaluation.scatter.freeGamesAwarded;
-    activeRound = { plan: planFreeRound(config, freeSpinsAwarded), totalWin: 0, gamesPlayed: 0, shownGames: freeSpinsAwarded };
+    activeRound = { plan: heldPlan ?? planFreeRound(config, freeSpinsAwarded), totalWin: 0, gamesPlayed: 0, shownGames: freeSpinsAwarded };
   }
 
   const staked = actuallyFree ? 0 : bet;

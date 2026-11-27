@@ -5,6 +5,7 @@
  * SuperKenoBallsGame.tsx barely changed.
  */
 import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw } from "../shared/keno";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { superKenoBallsMeta } from "./meta";
 
 
@@ -55,7 +56,10 @@ export async function spinSuperKenoBalls(
   picks: number[],
   balance: number
 ): Promise<SuperKenoBallsSpinResponse> {
-  const r = playKenoDraw("super-keno-balls", betAmount, picks, balance);
+  // The Vendor's house hold (shared/houseHold.ts): a draw may never pay more than the hold — one
+  // that would is drawn again.
+  await ensureHold("super-keno-balls");
+  const r = drawWithinHold("super-keno-balls", betAmount, () => playKenoDraw("super-keno-balls", betAmount, picks, balance), (d) => d.winAmount);
   return {
     picks: r.picks,
     drawn: r.drawn,

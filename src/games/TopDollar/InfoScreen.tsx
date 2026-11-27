@@ -184,7 +184,7 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
             ["− / +", "Lower or raise your bet."],
             ["Max", "Jump straight to the highest bet."],
             ["i", "Opens this screen."],
-            ["Sound", "Mutes or unmutes the game."],
+            ["Sound", "Opens the sound settings (music and effects volume, or mute)."],
             ["Home", "Back to the lobby."],
           ]}
         />

@@ -13,6 +13,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { waitWinReveal } from "../shared/winReveal";
 const BG_FRAMES = ["/symbols/vegasHit/bg/bg_000.webp", "/symbols/vegasHit/bg/bg_001.webp"];
 const BG_FRAME_MS = 1000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -258,6 +259,10 @@ export function VegasHitsGame() {
         // MAX_TOTAL_FREE_SPINS in total (see the setFreeGames updater below).
         const award = result.freeGamesAward;
         const granted = award ? (isFreeSpin ? Math.max(0, Math.min(award.freeSpins, MAX_TOTAL_FREE_SPINS - (freeGames?.total ?? 0))) : award.freeSpins) : 0;
+        // the round's last free spin: its total banner follows
+        const endsRound = isFreeSpin && granted === 0 && (freeGames?.remaining ?? 0) <= 1;
+        // Let the player see the winning pattern first — the banner comes after a pause.
+        if (granted > 0 || endsRound) await waitWinReveal();
         if (granted > 0) setBanners((q) => [...q, { kind: "freeSpins", freeSpins: granted }]);
 
         if (isFreeSpin) {

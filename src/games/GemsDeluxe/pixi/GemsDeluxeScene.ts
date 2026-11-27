@@ -25,6 +25,8 @@ export const CELL_WIDTH = (WINDOW_WIDTH - (REEL_COUNT - 1) * COLUMN_GAP) / REEL_
 export const CELL_HEIGHT = WINDOW_HEIGHT / VISIBLE_ROWS;
 
 const PAYLINE_COLOR_IDLE = 0xFF0000;
+/** The payline turns this colour while a winning combination sits on it (like Crazy 777). */
+const PAYLINE_COLOR_WIN = 0x2ea3ff;
 const PAYLINE_TRIANGLE_SIZE = 40;
 const PAYLINE_GLOW_STEPS = 4;
 
@@ -121,6 +123,8 @@ export const GEM_PICK_PROMPTS = ["CHOOSE YOUR FIRST GEM!", "CHOOSE YOUR SECOND G
 const GEM_AMOUNT_FONT_SIZE = 100;
 
 export class GemsDeluxeScene {
+  /** The payline's pieces (glow, line, end triangles), tinted together — see setPaylineWon. */
+  private paylineGraphics: Graphics[] = [];
   private reels: Reel[] = [];
   /** Scrolls between showing the bottom screen (y = -CANVAS_HEIGHT) and the top screen
    * (y = 0) — both screens are full canvas-height containers stacked vertically inside this,
@@ -217,33 +221,45 @@ export class GemsDeluxeScene {
   /** Draws the neon payline: a glowing horizontal line from `left` to `right` at `y`, with an
    * outlined (not filled) triangle at each end pointing inward — same look as Crazy 777's. */
   private drawPayline(parent: Container, left: number, right: number, y: number): void {
+    const firstChild = parent.children.length;
     // Soft glow from stacked translucent strokes, widest/faintest first — filter-free, so no
     // BlurFilter render targets held in GPU memory or extra pass every frame.
     const glow = new Graphics();
     for (let i = 0; i < PAYLINE_GLOW_STEPS; i++) {
       const width = 16 + 12 * (1 - i / (PAYLINE_GLOW_STEPS - 1));
       glow.moveTo(left, y).lineTo(right, y);
-      glow.stroke({ color: PAYLINE_COLOR_IDLE, width, alpha: 0.55 / PAYLINE_GLOW_STEPS + 0.03, cap: "round" });
+      glow.stroke({ color: 0xffffff, width, alpha: 0.55 / PAYLINE_GLOW_STEPS + 0.03, cap: "round" });
     }
     parent.addChild(glow);
 
     const line = new Graphics();
     line.moveTo(left, y).lineTo(right, y);
-    line.stroke({ color: PAYLINE_COLOR_IDLE, width: 3, alpha: 0.95 });
+    line.stroke({ color: 0xffffff, width: 3, alpha: 0.95 });
     parent.addChild(line);
 
     const leftTriangle = new Graphics();
     leftTriangle
       .poly([left, y - PAYLINE_TRIANGLE_SIZE / 2, left, y + PAYLINE_TRIANGLE_SIZE / 2, left + PAYLINE_TRIANGLE_SIZE, y])
-      .stroke({ color: PAYLINE_COLOR_IDLE, width: 3 });
+      .stroke({ color: 0xffffff, width: 3 });
     parent.addChild(leftTriangle);
 
     const rightTriangle = new Graphics();
     rightTriangle
       .poly([right, y - PAYLINE_TRIANGLE_SIZE / 2, right, y + PAYLINE_TRIANGLE_SIZE / 2, right - PAYLINE_TRIANGLE_SIZE, y])
-      .stroke({ color: PAYLINE_COLOR_IDLE, width: 3 });
+      .stroke({ color: 0xffffff, width: 3 });
     parent.addChild(rightTriangle);
+    // Drawn white, tinted: idle colour now, PAYLINE_COLOR_WIN on a win (setPaylineWon).
+    this.paylineGraphics = parent.children.slice(firstChild) as Graphics[];
+    this.paylineGraphics.forEach((g) => (g.tint = PAYLINE_COLOR_IDLE));
   }
+
+  /** Switches the payline between its idle colour and blue — true once a winning combination has
+   * landed on it, false to reset (the next spin does that itself). */
+  setPaylineWon(won: boolean): void {
+    const color = won ? PAYLINE_COLOR_WIN : PAYLINE_COLOR_IDLE;
+    this.paylineGraphics.forEach((g) => (g.tint = color));
+  }
+
 
   /** BET/WIN readout box baked into bottomScreen.webp, directly below the reel window — each
    * is a label + a ghost/value text pair right-anchored at the same x, so the bright value
@@ -663,6 +679,7 @@ export class GemsDeluxeScene {
     emptyReelIndex: number | null,
     onReelLand?: (index: number) => void
   ): Promise<void> {
+    this.setPaylineWon(false);
     const spins = this.reels.map((reel, i) =>
       reel.spinTo(reelsResult[i].symbols, 900 + i * 350, i === emptyReelIndex).then(() => onReelLand?.(i))
     );

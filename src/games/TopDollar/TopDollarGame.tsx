@@ -388,6 +388,8 @@ export function TopDollarGame() {
         setWinAmount(result.winAmount);
         if (result.winAmount > 0) {
           sceneRef.current.playWinHighlights(computeWinHighlightRows(result.reels));
+          // A paying combination on the payline: the line turns blue until the next spin.
+          sceneRef.current.setPaylineWon(true);
         }
       }
     } catch (err) {

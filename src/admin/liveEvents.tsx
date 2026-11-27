@@ -44,6 +44,8 @@ export interface LiveBalancePayload {
 export interface LivePresencePayload {
   userId: string;
   online: boolean;
+  /** Sent when a player enters (game id) or leaves (null) a game. */
+  inGame?: string | null;
 }
 
 /** A Vendor account changed (e.g. its password) — the Super Admin's stream only; no secrets in it. */
@@ -142,7 +144,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
  * Applies a live event to a list of players in place: a spin sets the balance after it (and the
  * player is online), a money change sets the new balance, presence sets online / offline.
  */
-export function patchPlayers<T extends { _id: string; balance: number; online?: boolean }>(list: T[], event: LiveEvent): T[] {
+export function patchPlayers<T extends { _id: string; balance: number; online?: boolean; inGame?: string | null }>(list: T[], event: LiveEvent): T[] {
   if (event.type === "vendor") return list; // not about a player
   let changed = false;
   const next = list.map((p) => {
@@ -150,7 +152,9 @@ export function patchPlayers<T extends { _id: string; balance: number; online?: 
     changed = true;
     if (event.type === "spin") return { ...p, balance: event.data.balanceAfter, online: true };
     if (event.type === "balance") return { ...p, balance: event.data.newBalance };
-    return { ...p, online: event.data.online };
+    if (event.data.inGame !== undefined) return { ...p, online: true, inGame: event.data.inGame };
+    // gone offline → out of any game too
+    return { ...p, online: event.data.online, ...(event.data.online ? {} : { inGame: null }) };
   });
   return changed ? next : list;
 }

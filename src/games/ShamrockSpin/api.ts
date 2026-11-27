@@ -38,6 +38,7 @@ import {
   type MinWeights,
 } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
+import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
 export type SlotSymbol =
@@ -972,11 +973,36 @@ export async function spinRequest(
   const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
   const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
   if (rewardRound && freeRoundPlan.length === 0) rewardRound = null;
-  const reels =
-    planned?.reels ??
-    (reward
-      ? buildFreeSpinGrid(config.freeSpinsGranted)
-      : buildReelsFor(TEST_FREE_SPINS_MODE ? testModeOutcome(config.outcomes, freeSpin) : rollOutcome(config.outcomes, freeSpin), config));
+  const freshReels = () =>
+    buildReelsFor(TEST_FREE_SPINS_MODE ? testModeOutcome(config.outcomes, freeSpin) : rollOutcome(config.outcomes, freeSpin), config);
+  let reels = planned?.reels ?? (reward ? buildFreeSpinGrid(config.freeSpinsGranted) : freshReels());
+  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spin
+  // round it triggers, which is planned right here — may never pay more than the hold; otherwise
+  // it's drawn again (a losing grid in the end). The round's free spins then play their plan.
+  // Player Reward spins are the admin's gift and aren't limited.
+  let heldPlan: PlannedFreeSpin[] | null = null;
+  if (!reward && !freeSpin) {
+    await ensureHold("shamrock-spin");
+    const first = reels;
+    let usedFirst = false;
+    const payOf = (grid: [SlotSymbol, SlotSymbol, SlotSymbol][]) => {
+      const rule = evaluateLine([grid[0][1], grid[1][1], grid[2][1]]);
+      return rule !== null ? getRulePayout(config, rule, false) * betAmount : 0;
+    };
+    const chosen = drawWithinHold(
+      "shamrock-spin",
+      betAmount,
+      () => {
+        const grid = usedFirst ? freshReels() : ((usedFirst = true), first);
+        const awarded = TEST_FREE_SPINS_MODE ? 0 : evaluateFreeSpins(grid).totalFreeSpins;
+        return { grid, plan: awarded > 0 ? planFreeRound(config, Math.min(awarded, MAX_TOTAL_FREE_SPINS)) : null };
+      },
+      ({ grid, plan }) => Math.round((payOf(grid) + (plan ? plan.reduce((s, p) => s + p.pay, 0) * betAmount : 0)) * 100) / 100,
+      () => ({ grid: buildLossGrid(), plan: null })
+    );
+    reels = chosen.grid;
+    heldPlan = chosen.plan;
+  }
 
   // --- Strict Single-Source-of-Truth Evaluation from the actual 3x3 reel grid ---
   const lineSymbols: [SlotSymbol, SlotSymbol, SlotSymbol] = [reels[0][1], reels[1][1], reels[2][1]];
@@ -995,7 +1021,7 @@ export async function spinRequest(
     freeRoundPlan = plan.map((p) => p.outcome);
     rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
   } else if (!freeSpin && freeSpinsAwarded > 0 && !TEST_FREE_SPINS_MODE) {
-    freeRoundPlan = planFreeRound(config, Math.min(freeSpinsAwarded, MAX_TOTAL_FREE_SPINS));
+    freeRoundPlan = heldPlan ?? planFreeRound(config, Math.min(freeSpinsAwarded, MAX_TOTAL_FREE_SPINS));
   }
 
   // Pays the x value of the rule the visible line actually forms.

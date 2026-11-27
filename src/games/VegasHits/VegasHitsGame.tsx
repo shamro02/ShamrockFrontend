@@ -5,7 +5,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { VegasHitsScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT } from "./pixi/VegasHitsScene";
-import { getVegasHitsConfig, spinRequest, logSpinResult, VegasHitsConfigResponse, syncVegasHitsRtpConfigFromServer } from "./api";
+import { getVegasHitsRtpConfig, getVegasHitsConfig, spinRequest, logSpinResult, VegasHitsConfigResponse, syncVegasHitsRtpConfigFromServer } from "./api";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -16,6 +16,8 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
+import { minRangeLabel } from "../shared/bonusRoundMinimum";
+import { waitWinReveal } from "../shared/winReveal";
 const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
@@ -281,6 +283,15 @@ export function VegasHitsGame() {
         }
 
         const celebrationTier = result.tier ?? (SHOW_EVERY_WIN_AS_BIG_WIN && result.winAmount > 0 ? "BIG WIN" : null);
+        // Free spins actually granted — a retrigger is capped so the round never exceeds
+        // MAX_TOTAL_FREE_SPINS in total (see the setFreeGames updater below).
+        const award = result.freeGamesAward;
+        const granted = award ? (isFreeSpin ? Math.max(0, Math.min(award.freeSpins, MAX_TOTAL_FREE_SPINS - (freeGames?.total ?? 0))) : award.freeSpins) : 0;
+        // the round's last free spin: its total banner follows
+        const endsRound = isFreeSpin && granted === 0 && (freeGames?.remaining ?? 0) <= 1;
+        // Let the player see the winning pattern first — the banner comes after a pause.
+        if (celebrationTier || granted > 0 || endsRound) await waitWinReveal();
+
         if (celebrationTier) {
           sound.playCelebration(celebrationTier);
           setBanners((q) => [...q, { kind: "bigWin", winAmount: result.winAmount }]);
@@ -288,10 +299,6 @@ export function VegasHitsGame() {
           sound.playWinChime();
         }
 
-        // Free spins actually granted — a retrigger is capped so the round never exceeds
-        // MAX_TOTAL_FREE_SPINS in total (see the setFreeGames updater below).
-        const award = result.freeGamesAward;
-        const granted = award ? (isFreeSpin ? Math.max(0, Math.min(award.freeSpins, MAX_TOTAL_FREE_SPINS - (freeGames?.total ?? 0))) : award.freeSpins) : 0;
         if (granted > 0) setBanners((q) => [...q, { kind: "freeSpins", freeSpins: granted }]);
 
         if (isFreeSpin) {
@@ -731,7 +738,7 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
               <b className="text-lime-300">{config.freeGames.maxTotalFreeSpins}</b> in total.
             </li>
             <li>
-              Every free games round pays at least <b className="text-lime-300">2x</b> your bet in total.
+              Every free games round pays at least a random <b className="text-lime-300">{minRangeLabel(getVegasHitsRtpConfig().freeSpinMinRange)}</b> your bet in total.
             </li>
           </ul>
         </div>
@@ -807,7 +814,7 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
         </div>
         <div className="mx-auto mb-5 mt-2 h-[2px] w-[420px] bg-gradient-to-r from-transparent via-amber-300/70 to-transparent" />
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-2">{current.body}</div>
+        <div className="game-info-zoom min-h-0 flex-1 overflow-y-auto pr-2">{current.body}</div>
 
         {/* Footer nav */}
         <div className="mt-5 flex items-center justify-between">

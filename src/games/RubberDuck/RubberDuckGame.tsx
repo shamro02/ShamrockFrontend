@@ -17,6 +17,7 @@ import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
+import { waitWinReveal } from "../shared/winReveal";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
 const FREE_SPIN_GAP_MS = 900;
@@ -316,6 +317,8 @@ export function RubberDuckGame() {
             window.setTimeout(() => setRetriggerToast(false), RETRIGGER_TOAST_MS);
           }
           if (result.freeSpinRoundResult) {
+            // Let the player see the last spin's pattern first — the summary comes after a pause.
+            await waitWinReveal();
             setFreeSpinsSummary({ totalWin: roundWinRef.current, totalSpins: result.freeSpinRoundResult.totalSpins });
             setFreeSpins(null);
             // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
@@ -326,6 +329,8 @@ export function RubberDuckGame() {
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;
+          // Let the player see the trigger pattern first — the free-spins card comes after a pause.
+          await waitWinReveal();
           setFreeSpinAward(result.freeSpinsAwarded);
           setFreeSpins({
             remaining: result.freeSpinsAwarded,
