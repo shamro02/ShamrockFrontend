@@ -140,7 +140,7 @@ export interface Crazy777RtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-crazy777-rtp-config";
-export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 86;
+export const DEFAULT_CRAZY777_TARGET_RTP_PERCENT = 75; // was 86 until 2026-11-24
 /** Crazy 777's allowed target RTP band (50-92% since 2026-11-23, was 80-92%; default 86%). */
 export const CRAZY777_MIN_TARGET_RTP_PERCENT = 50;
 export const CRAZY777_MAX_TARGET_RTP_PERCENT = 92;

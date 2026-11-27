@@ -1,17 +1,21 @@
 import { apiClient } from "../../api/client";
 
 /**
- * The player's Vendor's house hold for a game (backEnd services/houseHold.ts). The server caps
+ * The player's Vendor's house hold — ONE per Vendor, shared by all its games; each game keeps its
+ * own RTP (backEnd services/houseHold.ts). Cached here per game, as the server sends it with the
+ * game's RTP. The server caps
  * every credited win at the hold, so a game draws its outcomes within it here — an outcome that
  * would pay more is drawn again — and the player never sees a win they don't get.
  *
  * Two modes, set per game by the Super Admin (dashboard → Game Hold):
  *  - normal: every paid spin adds bet × RTP % to the hold, every win takes from it; no spin may pay
  *    more than it holds. The game otherwise plays its own odds.
- *  - hold: the hold is the Vendor's players' bets − wins for the game. The game *collects* (plays
- *    near the min RTP) until the hold reaches the max, then *pays back* (near the max RTP, one spin
- *    never winning more than a small share of the hold, so the money spreads over many players)
- *    until it's down to the min — then collects again. The RTP slides gradually inside each phase,
+ *  - hold: the hold is the Vendor's players' bets − wins (all games). It runs through 4 stages, each
+ *    with its own amounts, then starts over at stage 1: the games *collect* (play near the collect
+ *    RTP) until the hold has grown by the stage's collect amount, then *pay back* (near the release
+ *    RTP, one spin never winning more than a small share of the release amount, so the money spreads
+ *    over many players) until the stage's release amount is paid — then the next stage. Each amount
+ *    counts from where the hold was when the phase started. The RTP slides gradually inside each phase,
  *    and every spin stays random: players still win while it collects and lose while it pays.
  *    The game steers its own random draws toward that target: below its normal RTP some winning
  *    draws are swapped for a losing one, above it some losing draws for a winning one.
@@ -27,12 +31,29 @@ const MAX_DRAWS = 80;
 const STEER_DRAWS = 30;
 /** Same as the server's SLIDE_SHARE (services/houseHold.ts). */
 const SLIDE_SHARE = 0.25;
+/** While releasing, a losing draw is swapped for a SMALL win — this many × the bet — so the release
+ * is paid back as many frequent wins rather than a few big ones. */
+const RELEASE_WIN_MIN_X = 1;
+const RELEASE_WIN_MAX_X = 4;
+/** While releasing, at least this share of losing draws becomes a small win — whatever the estimate
+ * below says (the per-spin cap blocks a game's big wins, so it plays well under its own RTP and the
+ * estimate alone swaps too few). Paying faster only ends the release sooner: the server still pays
+ * back no more than the segment's release amount. */
+const RELEASE_MIN_SWAP = 0.6;
 
 interface HoldRules {
+  /** The benchmark pool: the money in play. */
   pool: number;
+  /** The house hold pool: what the house kept (tops up a release bigger than the benchmark pool). */
+  house?: number;
+  /** 4 segments: collect to this much, release that much, then `percent` % of what's left to the
+   * house hold pool (backEnd services/houseHold.ts). */
+  stages: { collect: number; release: number; collectRtp?: number; releaseRtp?: number; percent?: number }[];
+  /** 0-based segment the pool is in. */
+  stage: number;
   phase: "collect" | "pay";
-  minAmount: number;
-  maxAmount: number;
+  /** The benchmark pool when the current phase started (a release: after the top-up). */
+  mark: number;
   rtpMin: number;
   rtpMax: number;
   targetRtp: number;
@@ -59,6 +80,8 @@ const holds = new Map<string, HoldState>();
 const loading = new Map<string, Promise<void>>();
 /** How often a fresh draw of the game wins at all — learned from the draws seen (for steering up). */
 const hitStats = new Map<string, { draws: number; wins: number }>();
+/** Releasing: the average swapped-in win, in × the bet (recent) — to know how many to swap in. */
+const releaseWinX = new Map<string, number>();
 
 /**
  * Self-correction: the steering below estimates how many draws to swap, but caps (the 5% limit,
@@ -148,19 +171,42 @@ export function holdAllowance(gameId: string, betAmount: number): number {
   const state = holds.get(gameId);
   if (!state) return Infinity;
   if (!state.hold) return Math.max(state.payable, 0) + (betAmount * state.rtpPercent) / 100;
-  const pool = Math.max(state.hold.pool + betAmount, 0);
-  // while paying back: never more than a small share of the max amount (spread over many spins),
-  // but always room for an ordinary win at this bet (a few × the bet)
-  if (state.hold.phase !== "pay") return pool;
-  const cap = Math.max((state.hold.maxAmount * state.hold.paySpinCapPercent) / 100, betAmount * (state.hold.paySpinMinBetX ?? 3));
-  return Math.min(pool, Math.floor(cap * 100) / 100);
+  const h = state.hold;
+  const pool = Math.max(h.pool + betAmount, 0);
+  if (h.phase !== "pay") return pool;
+  // while paying back: never more than a small share of the segment's release amount (spread over many
+  // spins), but always room for an ordinary win at this bet (a few × the bet) — and never more than
+  // is left to release
+  const release = h.stages[h.stage]?.release ?? 0;
+  const cap = Math.max((release * h.paySpinCapPercent) / 100, betAmount * (h.paySpinMinBetX ?? 3));
+  const left = releaseAmount(h) - (h.mark - pool);
+  return Math.max(0, Math.floor(Math.min(pool, cap, left) * 100) / 100);
+}
+
+const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
+
+/** What this release pays back: the segment's release amount (less only if the house hold pool
+ * couldn't top the benchmark pool up to it). */
+function releaseAmount(h: HoldRules): number {
+  return Math.min(h.stages[h.stage]?.release ?? 0, Math.max(h.mark, 0));
+}
+
+/** How far the current phase has got: `done` of its `amount`. A collect fills the benchmark pool to
+ * the segment's collect amount (what was carried in counts). */
+function phaseProgress(h: HoldRules): { done: number; amount: number } {
+  if (h.phase === "pay") return { done: h.mark - h.pool, amount: releaseAmount(h) };
+  return { done: h.pool, amount: h.stages[h.stage]?.collect ?? 1 };
 }
 
 function targetRtp(h: HoldRules): number {
-  const span = Math.max(h.maxAmount - h.minAmount, 1e-9);
-  const t = Math.min(Math.max((h.pool - h.minAmount) / span, 0), 1);
-  const slide = (h.rtpMax - h.rtpMin) * SLIDE_SHARE;
-  return h.phase === "collect" ? h.rtpMin + slide * t : h.rtpMax - slide * (1 - t);
+  const { done, amount } = phaseProgress(h);
+  const t = Math.min(Math.max(done / Math.max(amount, 1e-9), 0), 1);
+  // each segment has its own RTPs (older servers: one general pair)
+  const st = h.stages[h.stage];
+  const lo = st?.collectRtp ?? h.rtpMin;
+  const hi = st?.releaseRtp ?? h.rtpMax;
+  const slide = (hi - lo) * SLIDE_SHARE;
+  return h.phase === "collect" ? lo + slide * t : hi - slide * t;
 }
 
 /** Records a played spin in the local copy of the hold. */
@@ -174,9 +220,28 @@ export function commitHold(gameId: string, betAmount: number, winAmount: number)
   }
   const h = state.hold;
   if (!h) return;
-  h.pool = Math.round((h.pool + betAmount - winAmount) * 10_000) / 10_000;
-  if (h.phase === "collect" && h.pool >= h.maxAmount) h.phase = "pay";
-  else if (h.phase === "pay" && h.pool <= h.minAmount) h.phase = "collect";
+  h.pool = r4(h.pool + betAmount - winAmount);
+  // as the server does: collected the segment's amount → release (a bigger release topped up from
+  // the house hold pool); released it → the segment's % of what's left to the house hold pool, the
+  // rest into the next segment (after 4: segment 1). A carried-in pool can pass several at once.
+  for (let step = 0; step < h.stages.length * 2; step++) {
+    const st = h.stages[h.stage];
+    const { done, amount } = phaseProgress(h);
+    if (!st || done < amount - 1e-6) break;
+    if (h.phase === "collect") {
+      const topUp = Math.min(Math.max(st.release - h.pool, 0), Math.max(h.house ?? 0, 0));
+      h.pool = r4(h.pool + topUp);
+      h.house = r4((h.house ?? 0) - topUp);
+      h.phase = "pay";
+    } else {
+      const keep = r4((Math.max(h.pool, 0) * (st.percent ?? 0)) / 100);
+      h.pool = r4(h.pool - keep);
+      h.house = r4((h.house ?? 0) + keep);
+      h.phase = "collect";
+      h.stage = (h.stage + 1) % h.stages.length;
+    }
+    h.mark = h.pool;
+  }
   h.targetRtp = targetRtp(h);
 }
 
@@ -192,6 +257,30 @@ function noteDraw(gameId: string, win: number): void {
   hitStats.set(gameId, s);
 }
 
+/** Releasing: a winning draw the hold can pay, as close to 1-4× the bet as found (null: none found). */
+function smallWin<R>(gameId: string, draw: () => R, winOf: (r: R) => number, allowance: number, betAmount: number): R | null {
+  // how far a win (× the bet) is from the 1-4× range: 0 = inside it
+  const offRange = (x: number) => (x < RELEASE_WIN_MIN_X ? RELEASE_WIN_MIN_X - x : Math.max(x - RELEASE_WIN_MAX_X, 0));
+  let pick: R | null = null;
+  let pickWin = 0;
+  for (let i = 0; i < STEER_DRAWS; i++) {
+    const next = draw();
+    const w = winOf(next);
+    noteDraw(gameId, w);
+    if (w <= 0 || w > allowance + 1e-9) continue;
+    if (pick === null || offRange(w / betAmount) < offRange(pickWin / betAmount)) {
+      pick = next;
+      pickWin = w;
+    }
+    if (offRange(w / betAmount) === 0) break;
+  }
+  if (pick !== null) {
+    const avgX = releaseWinX.get(gameId) ?? (RELEASE_WIN_MIN_X + RELEASE_WIN_MAX_X) / 2;
+    releaseWinX.set(gameId, avgX * 0.95 + (pickWin / betAmount) * 0.05);
+  }
+  return pick;
+}
+
 /**
  * Game Hold mode: turns the game's natural draw into one that plays at the hold's target RTP on
  * average. Below the game's own RTP, a share of draws is replaced by the least-paying of a few
@@ -205,10 +294,26 @@ function steer<R>(
   naturalWin: number,
   draw: () => R,
   winOf: (r: R) => number,
-  allowance: number
+  allowance: number,
+  betAmount: number
 ): R {
   const base = Math.max(state.rtpPercent, 1);
   const target = Math.max(goal.target + correctionFor(gameId, goal.key), 0);
+  if (goal.key === "pay" && betAmount > 0) {
+    // Releasing — always toward wins, never the "make it lose" path below:
+    //  - a win too big for the per-spin cap → a small win instead (not a redraw down to a loss);
+    //  - a loss → a small win (1-4× the bet), on at least RELEASE_MIN_SWAP of losing spins. A losing
+    //    draw (share 1 − hitRate) swapped with chance k for a win of X × bet adds
+    //    (1 − hitRate)·k·X·100 to the RTP, so k = (target − base) / ((1 − hitRate)·X·100).
+    if (naturalWin > allowance + 1e-9) return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+    if (naturalWin > 0) return natural;
+    const s = hitStats.get(gameId);
+    const hitRate = Math.min(Math.max(s && s.draws > 50 ? s.wins / s.draws : 0.3, 0.05), 0.9);
+    const avgX = releaseWinX.get(gameId) ?? (RELEASE_WIN_MIN_X + RELEASE_WIN_MAX_X) / 2;
+    const k = Math.min(Math.max((target - base) / ((1 - hitRate) * avgX * 100), RELEASE_MIN_SWAP), 1);
+    if (Math.random() >= k) return natural;
+    return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+  }
   if (target < base) {
     if (naturalWin <= 0 || Math.random() >= 1 - target / base) return natural;
     let best = natural;
@@ -264,7 +369,7 @@ export function drawWithinHold<R>(
   noteDraw(gameId, bestWin);
   const goal = state ? steerTarget(state) : null;
   if (state && goal) {
-    best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance);
+    best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance, betAmount);
     bestWin = winOf(best);
   }
   for (let i = 0; i < MAX_DRAWS && bestWin > allowance + 1e-9; i++) {

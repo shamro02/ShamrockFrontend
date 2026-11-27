@@ -48,6 +48,7 @@ const AdminLobbyGamesPage = lazy(() =>
   import("./admin/AdminLobbyGamesPage").then((m) => ({ default: m.AdminLobbyGamesPage }))
 );
 const AdminGameHoldPage = lazy(() => import("./admin/AdminGameHoldPage").then((m) => ({ default: m.AdminGameHoldPage })));
+const AdminHoldReportPage = lazy(() => import("./admin/AdminHoldReportPage").then((m) => ({ default: m.AdminHoldReportPage })));
 const AdminVendorEarningsPage = lazy(() =>
   import("./admin/AdminVendorEarningsPage").then((m) => ({ default: m.AdminVendorEarningsPage }))
 );
@@ -258,6 +259,14 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminGameHoldPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="hold-report"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminHoldReportPage />
           </Suspense>
         }
       />

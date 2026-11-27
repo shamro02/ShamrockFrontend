@@ -41,7 +41,7 @@ export interface KenoGameSettings {
 export type KenoRtpConfig = Record<KenoGameId, KenoGameSettings>;
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-keno-rtp-config";
-export const DEFAULT_KENO_TARGET_RTP_PERCENT = 90;
+export const DEFAULT_KENO_TARGET_RTP_PERCENT = 75; // was 90 until 2026-11-24 (the default paytables below are re-balanced to it)
 
 /** Fewest hits that can win for a pick count — fewer always pays nothing. 10 picks needs at
  * least 4 hits; every other pick count can win from any hit the paytable pays. */
@@ -195,7 +195,17 @@ export function balanceAllRows(settings: KenoGameSettings): number[][] {
 
 // --- Settings storage ------------------------------------------------------------------------
 
+/** The default paytables (written for 90%) re-balanced to DEFAULT_KENO_TARGET_RTP_PERCENT. */
+let balancedDefault: KenoRtpConfig | null = null;
 export function getKenoDefaultConfig(): KenoRtpConfig {
+  if (!balancedDefault) {
+    balancedDefault = rawKenoDefaultConfig();
+    for (const s of Object.values(balancedDefault)) s.paytable = balanceAllRows(s);
+  }
+  return JSON.parse(JSON.stringify(balancedDefault)) as KenoRtpConfig;
+}
+
+function rawKenoDefaultConfig(): KenoRtpConfig {
   return {
     "hexa-keno": {
       targetRtpPercent: DEFAULT_KENO_TARGET_RTP_PERCENT,

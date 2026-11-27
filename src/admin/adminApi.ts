@@ -1597,8 +1597,6 @@ export interface VendorEarningsGame {
   rewards: number;
   net: number;
   spins: number;
-  /** What the Vendor's players can still win in this game (its house hold). */
-  hold: number;
 }
 
 export interface VendorEarningsRow {
@@ -1617,6 +1615,7 @@ export interface VendorEarningsRow {
   net: number;
   rtpActual: number | null;
   spins: number;
+  /** The Vendor's one house hold (all games) — can be below 0. */
   holdTotal: number;
   games: VendorEarningsGame[];
 }
@@ -1628,28 +1627,144 @@ export interface VendorEarningsResponse {
 }
 
 /** Dashboard → Game Hold (backEnd routes/admin/gameHold.ts). */
-export interface GameHoldSettingValues {
-  enabled: boolean;
-  minAmount: number;
-  maxAmount: number;
-  rtpMin: number;
-  rtpMax: number;
+export interface GameHoldStage {
+  /** Collect until the benchmark pool holds this much (what was carried in counts)… */
+  collect: number;
+  /** …then pay exactly this much back (more than the pool holds: the rest from the house hold pool). */
+  release: number;
+  /** This segment's RTP while collecting (below 100). */
+  collectRtp: number;
+  /** This segment's RTP while releasing (above 100). */
+  releaseRtp: number;
+  /** % of what's left after the release that goes to the house hold pool; the rest carries on. */
+  percent: number;
 }
 
-export interface GameHoldRow {
-  gameId: string;
-  name: string;
+export interface GameHoldSettingValues {
+  enabled: boolean;
+  /** 4 segments, played in turn, then from segment 1 again. */
+  stages: GameHoldStage[];
+}
+
+/** Each Vendor's one house hold (all games) right now, with its own Game Hold setting. */
+export interface VendorHoldRow {
+  /** The Vendor's id, or "none" for players without a Vendor. */
+  vendorKey: string;
+  vendor: string;
   setting: GameHoldSettingValues & { updatedAt: string | null };
-  /** Each Vendor's hold for the game right now (bets − wins) and its phase. */
-  vendors: { vendor: string; hold: number; phase: "collect" | "pay" }[];
+  /** The benchmark pool: bets − wins − the house hold pool (the money in play). */
+  hold: number;
+  /** The house hold pool: what the house kept from the segments (out of play). */
+  housePool: number;
+  /** bets × each game's RTP − wins (what normal play can still pay) */
+  payable: number;
+  phase: "collect" | "pay";
+  /** Hold mode on: the stage (1-4) and how far its current phase has got (`done` of `amount`). */
+  cycle: { stage: number; phase: "collect" | "pay"; done: number; amount: number; targetRtp: number } | null;
+}
+
+/** Dashboard → Hold Report (backEnd routes/admin/holdReport.ts). */
+export type HoldReportRange = "today" | "7d" | "30d" | "all";
+
+export interface HoldReportPlayer {
+  userId: string;
+  username: string;
+  /** Every balance added (staff top-ups, starting balance, bonuses). */
+  deposited: number;
+  /** Removed by staff or withdrawn. */
+  removed: number;
+  balance: number;
+  /** balance − (deposited − removed): above 0 = up on what they put in. */
+  nowAbove: number;
+  peakBalance: number;
+  /** The most they were ever up on what they had put in so far (null = never played). */
+  peakAbove: number | null;
+  spins: number;
+  bet: number;
+  won: number;
+  rtp: number | null;
+  lastSpinAt: string | null;
+}
+
+export interface HoldReportPhase {
+  stage: number;
+  phase: "collect" | "pay";
+  amount: number;
+  change: number;
+  /** A release: what moved to the house hold pool when it was done (the segment's %). */
+  toHouse: number;
+  /** A collect: what the house hold pool topped up for a release bigger than the benchmark pool. */
+  fromHouse: number;
+  startHold: number;
+  endHold: number;
+  wagered: number | null;
+  won: number | null;
+  rtp: number | null;
+  startedAt: string | null;
+  endedAt: string;
+  endedBy: "done" | "restart";
+}
+
+export interface HoldReportData {
+  vendors: { vendorKey: string; vendor: string }[];
+  vendorKey: string;
+  range: HoldReportRange;
+  hold: {
+    mode: "normal" | "hold";
+    /** The benchmark pool (in play). */
+    hold: number;
+    /** The house hold pool (kept by the house). */
+    housePool: number;
+    payable: number;
+    stages: GameHoldStage[] | null;
+    rtpMin: number | null;
+    rtpMax: number | null;
+    current: {
+      stage: number;
+      phase: "collect" | "pay";
+      done: number;
+      amount: number;
+      targetRtp: number;
+      startedAt: string | null;
+      startHold: number;
+      wagered: number | null;
+      won: number | null;
+    } | null;
+  };
+  /** collected = players' net loss in the collects; released = paid back; toHouse / fromHouse = moved to / taken
+   * from the house hold pool; kept = toHouse − fromHouse. */
+  totals: { collected: number; released: number; toHouse: number; fromHouse: number; kept: number; cyclesDone: number; phases: number };
+  perStage: { stage: number; collects: number; releases: number; collected: number; released: number; toHouse: number; fromHouse: number }[];
+  log: HoldReportPhase[];
+  spins: { spins: number; wagered: number; won: number; rtp: number | null; hitRate: number | null; players: number };
+  summary: {
+    players: number;
+    everAbove: number;
+    above50: number;
+    nowAbove: number;
+    deposited: number;
+    removed: number;
+    balances: number;
+    negativeBalances: number;
+  };
+  players: HoldReportPlayer[];
+}
+
+export interface GameHoldData {
+  paySpinCapPercent: number;
+  paySpinMinBetX: number;
+  vendors: VendorHoldRow[];
 }
 
 export const adminApi = {
-  listGameHold: async (): Promise<{ paySpinCapPercent: number; games: GameHoldRow[] }> =>
-    (await apiClient.get("/api/admin/game-hold")).data,
+  getGameHold: async (): Promise<GameHoldData> => (await apiClient.get("/api/admin/game-hold")).data,
 
-  saveGameHold: async (gameId: string, values: GameHoldSettingValues): Promise<void> => {
-    await apiClient.put(`/api/admin/game-hold/${gameId}`, values);
+  getHoldReport: async (vendor: string | null, range: HoldReportRange): Promise<HoldReportData> =>
+    (await apiClient.get("/api/admin/hold-report", { params: { ...(vendor ? { vendor } : {}), range } })).data,
+
+  /** Saves one Vendor's own Game Hold setting ("none" = players without a Vendor). */
+  saveGameHold: async (vendorKey: string, values: GameHoldSettingValues): Promise<void> => {
+    await apiClient.put(`/api/admin/game-hold/${vendorKey}`, values);
   },
 
   getVendorEarnings: async (range: VendorEarningsRange): Promise<VendorEarningsResponse> =>
