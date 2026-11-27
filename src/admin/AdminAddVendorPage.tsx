@@ -22,6 +22,8 @@ import { VendorBalanceModal } from "./vendorBalance";
 import { formatBalance } from "./format";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, Vendor, VendorStatusFilter } from "./adminApi";
+import { useLiveEvent } from "./liveEvents";
+import { SearchBox } from "./SearchBox";
 import {
   ALL_VENDOR_PERMISSIONS,
   DEFAULT_VENDOR_PERMISSIONS,
@@ -494,6 +496,12 @@ export function AdminAddVendorPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [status, setStatus] = useState<VendorStatusFilter>("active");
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  // search the table by vendor username or full name
+  const [vendorSearch, setVendorSearch] = useState("");
+  const vendorQuery = vendorSearch.trim().toLowerCase();
+  const shownVendors = vendorQuery
+    ? vendors.filter((v) => v.username.toLowerCase().includes(vendorQuery) || (v.fullName ?? "").toLowerCase().includes(vendorQuery))
+    : vendors;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The table row whose permission list is open. */
@@ -527,6 +535,27 @@ export function AdminAddVendorPage() {
   useEffect(() => {
     load(status);
   }, [status, load]);
+
+  // live: a Vendor changed its own password (Profile → Change password) → re-fetch quietly so the
+  // Password column shows the new one straight away (the event itself carries no password)
+  useLiveEvent((e) => {
+    if (e.type !== "vendor") return;
+    adminApi
+      .listVendors(status)
+      .then((list) => {
+        setVendors(list);
+        const who = list.find((v) => v._id === e.data.vendorId);
+        void Swal.fire({
+          toast: true,
+          position: "top-end",
+          icon: "info",
+          title: `${who?.username ?? "A vendor"} changed their password`,
+          showConfirmButton: false,
+          timer: 2600,
+        });
+      })
+      .catch(() => {});
+  });
 
   /** Replaces a vendor in the table (or drops it when it no longer belongs to the open tab). */
   const replaceVendor = (v: Vendor) => {
@@ -783,8 +812,13 @@ export function AdminAddVendorPage() {
       {/* ---------------- vendors table ---------------- */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-slate-800">
-          Vendors <span className="font-normal text-slate-500">({vendors.length})</span>
+          Vendors{" "}
+          <span className="font-normal text-slate-500">
+            ({vendorQuery ? `${shownVendors.length} of ${vendors.length}` : vendors.length})
+          </span>
         </h2>
+        {/* search: vendor username or full name (instant, within the open tab) */}
+        <SearchBox value={vendorSearch} onChange={setVendorSearch} placeholder="Search vendor…" label="Search vendors by username or name" />
         <div role="tablist" aria-label="Vendor status" className="flex w-fit gap-1 rounded-lg border border-slate-200 bg-white p-1">
           {STATUS_TABS.map((t) => (
             <button
@@ -821,7 +855,7 @@ export function AdminAddVendorPage() {
           </thead>
           <tbody className="bg-white">
             {!loading &&
-              vendors.map((v) => {
+              shownVendors.map((v) => {
                 const open = expanded === v._id;
                 const count = v.permissions.length;
                 const deleted = Boolean(v.deletedAt);
@@ -917,13 +951,15 @@ export function AdminAddVendorPage() {
                   </Fragment>
                 );
               })}
-            {!loading && vendors.length === 0 && (
+            {!loading && shownVendors.length === 0 && (
               <tr>
                 <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
                   {loadError ??
-                    (status === "deleted"
-                      ? "No deleted vendors."
-                      : "No vendors yet — add the first one with the form above.")}
+                    (vendorQuery && vendors.length > 0
+                      ? `No vendors match "${vendorSearch.trim()}".`
+                      : status === "deleted"
+                        ? "No deleted vendors."
+                        : "No vendors yet — add the first one with the form above.")}
                 </td>
               </tr>
             )}

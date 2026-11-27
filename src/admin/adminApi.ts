@@ -265,6 +265,20 @@ export interface StaffProfile {
   permissions: string[];
 }
 
+/** A Vendor's announcement to its players, as the dashboard lists it. */
+export interface DashboardAnnouncement {
+  id: string;
+  title: string;
+  message: string;
+  createdAt: string;
+  /** set once edited (players then see it as "Updated" and unread again) */
+  editedAt: string | null;
+  /** how many of the Vendor's players have read it (since its last edit) */
+  readCount: number;
+  /** Super Admin's list only */
+  vendorUsername?: string;
+}
+
 /** What "Reset all data" cleared (Super Admin → Overview → Danger zone). */
 export interface DataResetResult {
   ok: true;
@@ -1557,6 +1571,17 @@ export const adminApi = {
   resetAllData: async (password: string): Promise<DataResetResult> =>
     (await apiClient.post("/api/admin/reset-data", { confirm: "RESET", password }, { timeout: 120000 })).data,
 
+  /** Announcements — a Vendor: its own (it can add / edit / delete); the Super Admin: all, read-only. */
+  listAnnouncements: async (): Promise<{ readOnly: boolean; announcements: DashboardAnnouncement[] }> =>
+    (await apiClient.get("/api/admin/announcements")).data,
+  createAnnouncement: async (title: string, message: string): Promise<DashboardAnnouncement> =>
+    (await apiClient.post("/api/admin/announcements", { title, message })).data.announcement,
+  updateAnnouncement: async (id: string, title: string, message: string): Promise<DashboardAnnouncement> =>
+    (await apiClient.put(`/api/admin/announcements/${id}`, { title, message })).data.announcement,
+  deleteAnnouncement: async (id: string): Promise<void> => {
+    await apiClient.delete(`/api/admin/announcements/${id}`);
+  },
+
   getProfile: async (): Promise<StaffProfile> => (await apiClient.get("/api/admin/profile")).data.profile,
 
   /** Empty strings clear a field. */
@@ -1567,6 +1592,10 @@ export const adminApi = {
   setAvatar: async (image: string): Promise<StaffProfile> => (await apiClient.put("/api/admin/profile/avatar", { image })).data.profile,
 
   removeAvatar: async (): Promise<StaffProfile> => (await apiClient.delete("/api/admin/profile/avatar")).data.profile,
+  /** Profile → Change password: the logged-in Super Admin / Vendor's own password. */
+  changeOwnPassword: async (password: string, confirmPassword: string): Promise<void> => {
+    await apiClient.put("/api/admin/profile/password", { password, confirmPassword });
+  },
 
   listVendors: async (status: VendorStatusFilter = "active"): Promise<Vendor[]> =>
     (await apiClient.get("/api/admin/vendors", { params: { status } })).data.vendors,

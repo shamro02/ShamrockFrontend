@@ -25,6 +25,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserCircle,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -60,6 +61,8 @@ const NAV: NavItem[] = [
   { path: "earnings", label: "Earnings", icon: TrendingUp, perm: "earnings.view" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },
   { path: "balance-report", label: "Balance Report", icon: ReceiptText, perm: "balance_report.view" },
+  // messages to the Vendor's own players (home page megaphone); the Super Admin views them read-only
+  { path: "announcements", label: "Announcements", icon: Megaphone, perm: "announcements.manage" },
   // Now the Player Rewards page (AdminForceOutcomePage.tsx) — Super Admin only: no Vendor
   // permission grants it (the server allows only the Super Admin too).
   { path: "force-outcome", label: "Force Outcome", icon: Zap, perm: "super_admin.only" },

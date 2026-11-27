@@ -87,7 +87,7 @@ export function AdminPlayerDetailPage() {
 
   useEffect(load, [id]);
   // live: this player's balance, spins and balance history refresh as they play
-  useLiveRefresh(load, { filter: (e) => e.data.userId === id, delayMs: 600 });
+  useLiveRefresh(load, { filter: (e) => e.type !== "vendor" && e.data.userId === id, delayMs: 600 });
 
   if (!user)
     return (

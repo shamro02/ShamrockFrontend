@@ -205,27 +205,42 @@ interface VStyle {
 const VSTYLES = {
   linesLbl: { face: "c", cap: 18, s: 16, ls: 6, wx: 1.4, fill: ["#e6e4ec", "#d4d7db", "#c6d0d0", "#bbcad2", "#b0cad3", "#d4fbff", "#8ea8bc"], o: 2.5, oc: "#3a3d68" },
   linesVal: { face: "r", cap: 26, s: 17, ls: 4, wx: 1.25, fill: ["#f8ecee", "#fffcc8", "#fffcc7", "#fffcc7", "#fffad6", "#f9eded"] },
+  // BET panel: bright cyan label and amount
   playLbl: {
     face: "c",
     cap: 18,
     s: 16,
     ls: 8,
     wx: 1.32,
-    fill: ["#d8faff", "#c0eefa", "#b3edff", "#98cff4", "#8bb7f8", "#6b81db", "#6c65d0", "#776bcd", "#887bd6", "#6054a6"],
+    fill: ["#e6fdff", "#a8f6ff", "#6fecff", "#3fdcff", "#22c8f5", "#1aaee0"],
     depth: 1,
-    dc: "#0e0630",
+    dc: "#04122e",
+    glow: { c: "#22d8ff", w: 1, b: 1.2, a: 0.35 },
   },
-  playVal: { face: "r", cap: 27, s: 14, ls: 8, dotLs: 7, wx: 1.38, fill: ["#ffffcc", "#f9ffb6", "#fbffbb", "#fcfed0", "#fdffd5", "#fbffd8", "#f8ffd8", "#f6fee0"] },
+  playVal: {
+    face: "r",
+    cap: 27,
+    s: 14,
+    ls: 8,
+    dotLs: 7,
+    wx: 1.38,
+    fill: ["#f0feff", "#b8f8ff", "#7cefff", "#45e0ff", "#25cdf8", "#1ab6e8"],
+    glow: { c: "#22d8ff", w: 1, b: 1.2, a: 0.35 },
+  },
+  // WIN / BALANCE labels: cyan
   bigLbl: {
     face: "h",
     cap: 28,
     s: 21,
     ls: 4,
     wx: 1.42,
-    fill: ["#ffffff", "#e6fcff", "#c4f8ff", "#9dfdff", "#86fcff", "#72f0ff", "#5ac6f8", "#64a2f8", "#6b86fa", "#6767f5", "#7a67f8", "#9272fb", "#7a5ae0"],
+    fill: ["#f2feff", "#b6f8ff", "#7ff0ff", "#4ae4ff", "#22d2fa", "#14b8ec", "#109fd8"],
     o: 1.2,
-    oc: "#08002a",
+    oc: "#031436",
+    glow: { c: "#1fd0ff", w: 1, b: 1.4, a: 0.25 },
   },
+  // AUTO key label: white
+  autoLbl: { face: "c", cap: 18, s: 16, ls: 6, wx: 1.4, fill: ["#ffffff", "#f4f0ff", "#e4dcff"], o: 2.5, oc: "#2a0a6a" },
   money: {
     face: "r",
     cap: 38,
@@ -240,7 +255,7 @@ const VSTYLES = {
     dc: "#26062a",
     shine: 0.25,
   },
-  // SPIN key (lit SPIN look, STOP) — matched to the reference video
+  // SPIN key: polished silver-chrome lettering on the orange-gold face (SPIN, STOP, START)
   spinLit: {
     face: "w",
     cap: 43,
@@ -248,12 +263,13 @@ const VSTYLES = {
     ls: 9,
     skew: 7,
     wx: 1.03,
-    fill: ["#ffffff", "#f3f8de", "#dcedbc", "#c8e3a2", "#d6ecb6"],
+    fill: ["#ffffff", "#f4f6fa", "#d4dae4", "#9ea8b8", "#7b8698", "#c8d0dc", "#f2f5f9"],
     o: 4.5,
-    oc: "#0b3000",
+    oc: "#3a2208",
     depth: 4,
-    dc: "#051a00",
-    glow: { c: "#a6f02c", w: 4, b: 3, a: 0.8 },
+    dc: "#241200",
+    glow: { c: "#fff3c4", w: 3, b: 3, a: 0.45 },
+    shine: 0.35,
   },
   stop: {
     face: "w",
@@ -262,14 +278,14 @@ const VSTYLES = {
     ls: 9,
     skew: 7,
     wx: 1.03,
-    fill: ["#f6fadc", "#e9f4c8", "#cfe7ae", "#b9dc98", "#cce8b0"],
+    fill: ["#ffffff", "#f2f4f8", "#cfd6e0", "#9aa4b4", "#c4ccd8", "#eef1f6"],
     o: 5,
-    oc: "#0a4416",
+    oc: "#3a1606",
     depth: 4,
-    dc: "#05280b",
-    glow: { c: "#22e078", w: 6, b: 3.5, a: 0.95 },
+    dc: "#200a00",
+    glow: { c: "#ffd27a", w: 5, b: 3.5, a: 0.6 },
   },
-  holdLit: { face: "c", cap: 19, s: 18, ls: 5, wx: 1.45, fill: ["#fbfdf3", "#e9f0dc", "#d2dec0"], o: 3, oc: "#0f3200", depth: 2, dc: "#061800" },
+  holdLit: { face: "c", cap: 19, s: 18, ls: 5, wx: 1.45, fill: ["#ffffff", "#fff8ea", "#f4e8d4"], o: 3, oc: "#4a2604", depth: 2, dc: "#2a1400" },
 } satisfies Record<string, VStyle>;
 
 /**
@@ -468,7 +484,8 @@ function SteelKey({
   height,
   disabled,
   pulse,
-  frameClass = "p-[4px] bg-[linear-gradient(#e4ecf8,#7d8fb2_45%,#1d2540)]",
+  // polished gunmetal-chrome edge round every key
+  frameClass = "p-[4px] bg-[linear-gradient(#f2f5fa,#a9b1bf_24%,#4b5262_52%,#c9cfd9_78%,#3e4452)]",
   faceClass,
   glossClass = "",
   onClick,
@@ -485,7 +502,7 @@ function SteelKey({
       disabled={disabled}
       onClick={onClick}
       {...buttonProps}
-      className={`absolute box-border cursor-pointer appearance-none rounded-[12px] border-0 shadow-[0_3px_0_#04163a,0_5px_10px_#0008,inset_0_0_0_1px_#0a1430] outline-none [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] transition-[transform,filter] ${
+      className={`absolute box-border cursor-pointer appearance-none rounded-[12px] border-0 shadow-[0_3px_0_#050c2a,0_5px_10px_#0009,inset_0_0_0_1px_#2a2f3a] outline-none [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] transition-[transform,filter] ${
         deepPress
           ? "duration-[80ms] enabled:active:[transform:translateY(1px)_scale(.98)] enabled:active:[filter:brightness(1.08)_saturate(1.45)_contrast(1.15)]"
           : "duration-[80ms] enabled:active:[transform:translateY(2px)_scale(.98)] enabled:active:brightness-[1.2]"
@@ -497,7 +514,7 @@ function SteelKey({
       >
         {/* glossy top highlight (`.face::before`) */}
         <span
-          className={`pointer-events-none absolute left-[6%] right-[6%] top-[4%] h-[38%] [border-radius:8px_8px_40%_40%/8px_8px_100%_100%] bg-[linear-gradient(#ffffff80,#ffffff00)] ${glossClass}`}
+          className={`pointer-events-none absolute left-[6%] right-[6%] top-[4%] h-[30%] [border-radius:8px_8px_40%_40%/8px_8px_100%_100%] bg-[linear-gradient(#ffffff4d,#ffffff00)] ${glossClass}`}
         />
         {children}
         {/* idle pulse: a brightening layer whose opacity animates (GPU-composited) */}
@@ -517,22 +534,27 @@ function SteelKey({
 /* Frame: dark outer line → thin bronze rim → dark inner line → face (no gloss).
  * Two looks: lit SPIN (the default — the reference's hover/flash look, held steady) and STOP
  * (reels spinning). No hover effect and no idle flash. */
+/* glossy orange-gold (SPIN) and a deeper amber while the reels spin (STOP) */
 const SPIN_FACE_LIT =
-  "bg-[linear-gradient(#e6e737_0%,#c1da22_5%,#bbda0c_10%,#aade00_20%,#91dc00_30%,#81d100_35%,#6ebd00_40%,#55a400_50%,#3c8500_55%,#2f7006_60%,#154f00_70%,#073a0b_78%,#023d05_86%,#0c5a04_94%,#1a7f06_100%)]";
+  "bg-[linear-gradient(#fff1b8_0%,#ffd567_6%,#ffc13a_14%,#f9a91f_26%,#f29516_38%,#e98210_50%,#dc700b_62%,#c95e07_74%,#b04d05_86%,#c36410_94%,#dd8a22_100%)]";
 const SPIN_FACE_STOP =
-  "bg-[linear-gradient(105deg,#ffffff14,#ffffff00_45%),linear-gradient(#41ab28_0%,#2adb42_5%,#1fda47_10%,#01d845_15%,#00ca39_20%,#0cb936_25%,#08aa38_30%,#039f36_35%,#008628_40%,#00742f_45%,#056834_50%,#015c34_55%,#005833_60%,#075733_70%,#004e2c_80%,#06492e_90%,#0e412b_100%)]";
+  "bg-[linear-gradient(105deg,#ffffff14,#ffffff00_45%),linear-gradient(#ffc76a_0%,#f6a531_8%,#e98a1c_20%,#d87012_34%,#c25c0b_48%,#a84b07_62%,#8f3d05_76%,#7a3204_88%,#8f420a_100%)]";
 
 /** One stacked look of the SPIN key (face + lettering). Both looks stay mounted and crossfade by
  * opacity — swapping them in/out made SPIN ↔ STOP jump in one frame and rebuilt the glowing
- * lettering each time. `will-change` keeps each look on its own GPU layer so the fade is cheap. */
+ * lettering each time. (No `will-change` here: the bar sits inside the game's scaled stage, and a
+ * promoted layer gets drawn at its unscaled size and stretched — blurry, especially on iPhone.) */
 function SpinLayer({ face, shown, children }: { face: string; shown: boolean; children: React.ReactNode }) {
   return (
     <span
-      className={`absolute inset-0 will-change-[opacity] transition-opacity duration-[220ms] ease-out ${shown ? "opacity-100" : "opacity-0"}`}
+      className={`absolute inset-0 transition-opacity duration-[220ms] ease-out ${shown ? "opacity-100" : "opacity-0"}`}
       aria-hidden={!shown}
     >
-      <span className={`absolute bottom-[7px] left-[7px] right-[7px] top-[7px] overflow-hidden rounded-[6px] ${face}`}>
-        <span className="absolute inset-0 rounded-[7px] shadow-[inset_0_1px_0_#ffffff55,inset_0_0_0_1px_#00000040]" />
+      <span className={`absolute bottom-[7px] left-[7px] right-[7px] top-[7px] overflow-hidden ${SHAPE_SLANT_WIDE} ${face}`}>
+        {/* polished bevel: a crisp light top edge, dark bottom edge, and a glossy upper band */}
+        <span className="absolute inset-x-0 top-0 h-[46%] bg-[linear-gradient(#ffffff66,#ffffff1a_70%,#ffffff00)]" />
+        <span className="absolute inset-x-0 top-0 h-[2px] bg-[#fffbe8]" />
+        <span className="absolute inset-x-0 bottom-0 h-[4px] bg-[#00000050]" />
       </span>
       {children}
     </span>
@@ -567,14 +589,14 @@ function SpinKey({
       type="button"
       aria-label={stop ? "Stop" : label ?? "Spin"}
       {...buttonProps}
-      className={`absolute box-border cursor-pointer appearance-none rounded-[13px] border-0 p-0 shadow-[0_0_0_1px_#0a246080,0_2px_5px_#0008] outline-none [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] bg-[linear-gradient(#0d1530,#101a36_60%,#0a1024)] transition-[filter] duration-200 ease-out ${
+      className={`absolute box-border cursor-pointer appearance-none border-0 p-0 ${SHAPE_SLANT_WIDE} outline-none [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] bg-[linear-gradient(#2a1a0a,#1e1206_60%,#140b04)] transition-[filter] duration-200 ease-out ${
         dimmed ? "brightness-[.72] saturate-[.85]" : ""
       }`}
       style={{ left, top, width: 316, height: 106 }}
     >
-      {/* thin bronze rim with a dark inner line */}
-      <span className="absolute inset-[3px] rounded-[10px] bg-[linear-gradient(#c79458_0%,#9a6a36_20%,#6e4720_50%,#7c5228_72%,#cf9a5c_90%,#a87a46_100%)]">
-        <span className="absolute inset-[3px] rounded-[7px] bg-[#0a1c04]" />
+      {/* polished gold-silver rim with a dark inner line */}
+      <span className={`absolute inset-[3px] ${SHAPE_SLANT_WIDE} bg-[linear-gradient(#fffaf0_0%,#f4dca4_14%,#d6a756_34%,#9a6a26_52%,#c99a4e_70%,#f6dfa8_88%,#b98a44_100%)]`}>
+        <span className={`absolute inset-[3px] ${SHAPE_SLANT_WIDE} bg-[#3a1c04]`} />
       </span>
       <SpinLayer face={SPIN_FACE_LIT} shown={!stop}>
         {label ? (
@@ -592,7 +614,7 @@ function SpinKey({
       {/* press / end-of-spin darkening: a 20% black veil over the face (≈ brightness .8), faded by
           opacity — quick in on press, eased out on release, so it never snaps */}
       <span
-        className={`pointer-events-none absolute bottom-[7px] left-[7px] right-[7px] top-[7px] rounded-[6px] bg-black will-change-[opacity] transition-opacity ease-out ${
+        className={`pointer-events-none absolute bottom-[7px] left-[7px] right-[7px] top-[7px] ${SHAPE_SLANT_WIDE} bg-black transition-opacity ease-out ${
           pressed ? "opacity-20 duration-[90ms]" : ending ? "opacity-20 duration-100" : "opacity-0 duration-[220ms]"
         }`}
       />
@@ -604,17 +626,47 @@ function SpinKey({
 /*  Icons                                                              */
 /* ------------------------------------------------------------------ */
 
+/** Crisp cut-gem facets for the − / + keys (drawn over the face, under the symbol). The face's
+ * clip-path (SHAPE_GEM) gives the outline; these are the stone's flat faces in light → dark tones
+ * with fine bright edges, so it reads as a sharp cut jewel rather than a soft gradient. */
+const GEM_TONES = {
+  ruby: { hi: "#ffd6da", light: "#ff6a76", ml: "#ff3248", mid: "#dc0e28", md: "#a8001c", dark: "#6e0012" },
+  emerald: { hi: "#dcffe4", light: "#66f287", ml: "#30e05c", mid: "#14b83e", md: "#0a8a2c", dark: "#055c1c" },
+} as const;
+
+function GemFacets({ tone }: { tone: keyof typeof GEM_TONES }) {
+  const c = GEM_TONES[tone];
+  const edge = { fill: "none", stroke: "#ffffff", strokeOpacity: 0.55, strokeWidth: 0.9, vectorEffect: "non-scaling-stroke" as const, strokeLinejoin: "round" as const };
+  return (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+      <polygon points="22,0 78,0 74,5 26,5" fill={c.hi} />
+      <polygon points="26,5 74,5 84,27 50,35 16,27" fill={c.light} />
+      <polygon points="22,0 26,5 16,27 0,28" fill={c.ml} />
+      <polygon points="78,0 100,28 84,27 74,5" fill={c.mid} />
+      <polygon points="0,28 16,27 50,35 30,100 14,100" fill={c.mid} />
+      <polygon points="50,35 30,100 70,100" fill={c.md} />
+      <polygon points="50,35 84,27 100,28 86,100 70,100" fill={c.dark} />
+      {/* a bright glint on the table */}
+      <polygon points="32,8 46,8 40,20 28,19" fill="#ffffff" opacity=".45" />
+      <polyline points="26,5 74,5 84,27 50,35 16,27 26,5" {...edge} />
+      <polyline points="16,27 0,28" {...edge} />
+      <polyline points="84,27 100,28" {...edge} />
+      <polyline points="50,35 30,100" {...edge} />
+      <polyline points="50,35 70,100" {...edge} />
+    </svg>
+  );
+}
+
+/* − / +: glowing neon symbols on the gem keys (− pinkish-white on red, + an outlined green cross) */
 const MinusIcon = () => (
-  <svg viewBox="0 0 40 40" className="h-[42px] w-[42px] [filter:drop-shadow(0_1px_0_#fff3a0)]" aria-hidden>
-    <rect x="5" y="15" width="30" height="10" rx="3" fill="#2a0a00" />
-    <rect x="7" y="16" width="26" height="3" rx="1.5" fill="#8a4a10" />
+  <svg viewBox="0 0 40 40" className="h-[40px] w-[40px] [filter:drop-shadow(0_0_3px_#ff4a5a)_drop-shadow(0_0_8px_#ff2a3a)]" aria-hidden>
+    <rect x="6" y="17" width="28" height="6" rx="3" fill="#ffe2e6" />
   </svg>
 );
 
 const PlusIcon = () => (
-  <svg viewBox="0 0 40 40" className="h-[42px] w-[42px] [filter:drop-shadow(0_1px_0_#fff3a0)]" aria-hidden>
-    <path d="M15 5h10v10h10v10H25v10H15V25H5V15h10z" fill="#2a0a00" stroke="#2a0e00" strokeWidth="1" strokeLinejoin="round" />
-    <path d="M17 7h6v3h-6zM7 17h6v2H7z" fill="#8a4a10" />
+  <svg viewBox="0 0 40 40" className="h-[42px] w-[42px] [filter:drop-shadow(0_0_3px_#4dff7a)_drop-shadow(0_0_8px_#22e050)]" aria-hidden>
+    <path d="M16 6h8v10h10v8H24v10h-8V24H6v-8h10z" fill="none" stroke="#c8ffd2" strokeWidth="2.6" strokeLinejoin="round" />
   </svg>
 );
 
@@ -650,20 +702,22 @@ function RocketIcon({ on }: { on: boolean }) {
 
 /** Autoplay arrows for the AUTO key (used when the game has no turbo). */
 const AutoIcon = () => (
-  <svg viewBox="0 0 48 48" className="h-[40px] w-[40px] [filter:drop-shadow(0_2px_1px_#5a0003)]" aria-hidden>
-    <path d="M9 22 A15 15 0 0 1 36.5 13.5" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
-    <path d="M30.5 8.5 L40.5 11.5 L35.5 20.5 Z" fill="#fff" />
-    <path d="M39 26 A15 15 0 0 1 11.5 34.5" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
-    <path d="M17.5 39.5 L7.5 36.5 L12.5 27.5 Z" fill="#fff" />
-    <path d="M20 17.5 L31 24 L20 30.5 Z" fill="#fff" />
+  // glowing cyan arrows + play mark
+  <svg viewBox="0 0 48 48" className="h-[42px] w-[42px] [filter:drop-shadow(0_0_3px_#3fe0ff)_drop-shadow(0_1px_1px_#0a1a5a)]" aria-hidden>
+    <path d="M9 22 A15 15 0 0 1 36.5 13.5" fill="none" stroke="#7aefff" strokeWidth="4.5" strokeLinecap="round" />
+    <path d="M30.5 8.5 L40.5 11.5 L35.5 20.5 Z" fill="#7aefff" />
+    <path d="M39 26 A15 15 0 0 1 11.5 34.5" fill="none" stroke="#7aefff" strokeWidth="4.5" strokeLinecap="round" />
+    <path d="M17.5 39.5 L7.5 36.5 L12.5 27.5 Z" fill="#7aefff" />
+    <path d="M20 17.5 L31 24 L20 30.5 Z" fill="#e8fcff" />
   </svg>
 );
 
 const MenuIcon = () => (
-  <svg viewBox="0 0 48 48" className="h-[30px] w-[30px] [filter:drop-shadow(0_2px_1px_#10063a)]" aria-hidden>
-    <rect x="9" y="11" width="30" height="5.5" rx="2.75" fill="#fff" stroke="#10063a" strokeWidth="1.5" />
-    <rect x="9" y="21.25" width="30" height="5.5" rx="2.75" fill="#fff" stroke="#10063a" strokeWidth="1.5" />
-    <rect x="9" y="31.5" width="30" height="5.5" rx="2.75" fill="#fff" stroke="#10063a" strokeWidth="1.5" />
+  // neon pink bars
+  <svg viewBox="0 0 48 48" className="h-[42px] w-[42px] [filter:drop-shadow(0_0_3px_#ff5cf0)_drop-shadow(0_0_8px_#e020d0)]" aria-hidden>
+    <rect x="9" y="12" width="30" height="4.5" rx="2.25" fill="#ffd8fb" />
+    <rect x="9" y="21.75" width="30" height="4.5" rx="2.25" fill="#ffd8fb" />
+    <rect x="9" y="31.5" width="30" height="4.5" rx="2.25" fill="#ffd8fb" />
   </svg>
 );
 
@@ -685,48 +739,140 @@ const SoundIcon = ({ muted }: { muted: boolean }) => (
 /*  Bar background (`.sc-bar`) and WIN / BALANCE frame (`.sc-center`) */
 /* ------------------------------------------------------------------ */
 
+/* Gunmetal rails top & bottom (with a thin cyan neon line), dark carbon-fibre body. */
 const BAR_BACKGROUND = [
-  "linear-gradient(to bottom,#6a3a00 0,#fff7b0 2px,#ffc400 5px,#b36a00 9px,#2e1a00 11px,transparent 11px)",
-  "linear-gradient(to top,#2e1a00 0,#b36a00 3px,#ffc400 6px,#fff7b0 8px,#6a3a00 10px,transparent 10px)",
-  "linear-gradient(to bottom,#062a7a 11px,#1e90ff 18px,#0a5ce0 60%,#04256e calc(100% - 10px))",
+  "linear-gradient(to bottom,#07080b 0,#b8c0cc 2px,#6c7484 5px,#2c313b 8px,#22d8ff 9px,#07080b 11px,transparent 11px)",
+  "linear-gradient(to top,#07080b 0,#b8c0cc 2px,#6c7484 4px,#2c313b 7px,#22d8ff 8px,#07080b 10px,transparent 10px)",
+  "linear-gradient(to bottom,#000a 11px,#0000 32%,#0000 68%,#000a calc(100% - 10px))",
+  "repeating-linear-gradient(45deg,#14161a 0 3px,#1d2026 3px 6px)",
+  "repeating-linear-gradient(-45deg,#0000 0 3px,#ffffff08 3px 6px)",
+  "#15181d",
 ].join(",");
 
+/* Key shapes (clip-paths) — the same polygon on a key's metal frame and on its face inside it. */
+/** ☰: octagon */
+const SHAPE_OCT = "[clip-path:polygon(28%_0,72%_0,100%_24%,100%_76%,72%_100%,28%_100%,0_76%,0_24%)]";
+/** − / +: a faceted gem, wide on top, narrowing to the bottom */
+const SHAPE_GEM = "[clip-path:polygon(22%_0,78%_0,100%_28%,86%_100%,14%_100%,0_28%)]";
+/** BET panel: a rectangle with cut corners */
+const SHAPE_PANEL = "[clip-path:polygon(6%_0,94%_0,100%_17%,100%_83%,94%_100%,6%_100%,0_83%,0_17%)]";
+/** AUTO / SPIN: a slanted parallelogram */
+const SHAPE_SLANT = "[clip-path:polygon(15%_0,100%_0,85%_100%,0_100%)]";
+const SHAPE_SLANT_WIDE = "[clip-path:polygon(7%_0,100%_0,93%_100%,0_100%)]";
+
+/* ------------------------------------------------------------------ */
+/*  Seg7 — glowing seven-segment digits (the BET readout)               */
+/* ------------------------------------------------------------------ */
+
+const SEG_ON: Record<string, string> = {
+  "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+  "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+};
+
+/** Digits drawn as lit segments (with faint unlit ones behind, like a real display). (x, y) in the
+ * parent's px: y = top of the digits, x = left / centre / right edge per `align`. */
+function Seg7({ text, x, y, cap, align = "right", color = "#5ff2ff" }: { text: string; x: number; y: number; cap: number; align?: "left" | "center" | "right"; color?: string }) {
+  const H = cap;
+  const W = cap * 0.54;
+  const t = cap * 0.13;
+  const gap = cap * 0.2;
+  const dotW = t * 1.8;
+  const hSeg = (x0: number, yc: number) => {
+    const x1 = x0 + t * 0.75, x2 = x0 + W - t * 0.75, h = t / 2;
+    return `${x1},${yc} ${x1 + h},${yc - h} ${x2 - h},${yc - h} ${x2},${yc} ${x2 - h},${yc + h} ${x1 + h},${yc + h}`;
+  };
+  const vSeg = (xc: number, y1: number, y2: number) => {
+    const h = t / 2;
+    return `${xc},${y1} ${xc + h},${y1 + h} ${xc + h},${y2 - h} ${xc},${y2} ${xc - h},${y2 - h} ${xc - h},${y1 + h}`;
+  };
+  const segs = (x0: number): Record<string, string> => ({
+    a: hSeg(x0, t / 2),
+    g: hSeg(x0, H / 2),
+    d: hSeg(x0, H - t / 2),
+    f: vSeg(x0 + t / 2, t * 0.75, H / 2 - t * 0.25),
+    e: vSeg(x0 + t / 2, H / 2 + t * 0.25, H - t * 0.75),
+    b: vSeg(x0 + W - t / 2, t * 0.75, H / 2 - t * 0.25),
+    c: vSeg(x0 + W - t / 2, H / 2 + t * 0.25, H - t * 0.75),
+  });
+  const parts: React.ReactNode[] = [];
+  let cx = t; // a little room for the slant
+  [...text].forEach((ch, i) => {
+    if (ch === ".") {
+      parts.push(<rect key={i} x={cx} y={H - t} width={t} height={t} fill={color} />);
+      cx += dotW;
+      return;
+    }
+    const on = SEG_ON[ch];
+    if (!on) return;
+    const s = segs(cx);
+    for (const k of "abcdefg") {
+      parts.push(<polygon key={`${i}${k}`} points={s[k]} fill={color} opacity={on.includes(k) ? 1 : 0.08} />);
+    }
+    cx += W + gap;
+  });
+  const total = cx - gap + t;
+  const left = align === "right" ? x - total : align === "center" ? x - total / 2 : x;
+  return (
+    <svg
+      className="pointer-events-none absolute overflow-visible"
+      width={total}
+      height={H}
+      viewBox={`0 0 ${total} ${H}`}
+      style={{ left, top: y, filter: `drop-shadow(0 0 1.2px ${color}) drop-shadow(0 0 4px ${color}66)` }}
+      aria-hidden
+    >
+      <g transform={`skewX(-8) translate(${H * 0.07},0)`}>{parts}</g>
+    </svg>
+  );
+}
+
 function CenterFrame() {
+  // Angular frame: rose-gold shell with pointed sides, dark rim, a thin cyan neon line inside, deep
+  // purple screen, gold divider between WIN and BALANCE. Drawn on a 468×156 box stretched to fit.
+  const SHELL = "M10 0 H458 L468 14 L452 52 L463 78 L452 104 L468 142 L458 156 H10 L0 142 L16 104 L5 78 L16 52 L0 14 Z";
+  const RIM = "M16 5 H452 L460 15 L445 52 L456 78 L445 104 L460 141 L452 151 H16 L8 141 L23 104 L12 78 L23 52 L8 15 Z";
+  const NEON = "M20 8.5 H448 L455 16 L440.5 52 L451 78 L440.5 104 L455 140 L448 147.5 H20 L13 140 L27.5 104 L17 78 L27.5 52 L13 16 Z";
+  const SCREEN = "M23 11 H445 L451 17 L437 52 L447 78 L437 104 L451 139 L445 145 H23 L17 139 L31 104 L21 78 L31 52 L17 17 Z";
   return (
     <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 468 156" preserveAspectRatio="none" aria-hidden>
       <defs>
         <linearGradient id="gc2CpBg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#c03aff" />
-          <stop offset=".22" stopColor="#8a10ff" />
-          <stop offset=".5" stopColor="#4010d0" />
-          <stop offset=".8" stopColor="#1e0880" />
-          <stop offset="1" stopColor="#10044a" />
+          <stop offset="0" stopColor="#3c1d6e" />
+          <stop offset=".3" stopColor="#2a1356" />
+          <stop offset=".6" stopColor="#1c0b40" />
+          <stop offset="1" stopColor="#0e0526" />
         </linearGradient>
         <linearGradient id="gc2CpGold" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fff4a0" />
-          <stop offset=".3" stopColor="#ffc400" />
-          <stop offset=".6" stopColor="#b36a00" />
-          <stop offset="1" stopColor="#ffe066" />
+          <stop offset="0" stopColor="#fff0d8" />
+          <stop offset=".22" stopColor="#f2c48a" />
+          <stop offset=".45" stopColor="#b8763c" />
+          <stop offset=".62" stopColor="#f6d49a" />
+          <stop offset=".82" stopColor="#c08446" />
+          <stop offset="1" stopColor="#ffe6c4" />
         </linearGradient>
         <linearGradient id="gc2CpLine" x1="0" x2="1">
-          <stop offset="0" stopColor="#ffc400" stopOpacity="0" />
-          <stop offset=".1" stopColor="#ffc400" />
-          <stop offset=".9" stopColor="#ffc400" />
-          <stop offset="1" stopColor="#ffc400" stopOpacity="0" />
+          <stop offset="0" stopColor="#f2c48a" stopOpacity="0" />
+          <stop offset=".12" stopColor="#ffd998" />
+          <stop offset=".88" stopColor="#ffd998" />
+          <stop offset="1" stopColor="#f2c48a" stopOpacity="0" />
         </linearGradient>
+        <filter id="gc2CpGlow" x="-5%" y="-10%" width="110%" height="120%">
+          <feGaussianBlur stdDeviation="1.6" />
+        </filter>
       </defs>
-      {/* outer gold shell */}
-      <path d="M0 0 H468 C452 28 446 70 450 106 C452 128 452 146 446 156 H22 C16 146 16 128 18 106 C22 70 16 28 0 0 Z" fill="url(#gc2CpGold)" />
-      {/* dark rim */}
-      <path d="M14 4 H454 C440 30 434 70 438 106 C440 126 440 144 436 152 H32 C28 144 28 126 30 106 C34 70 28 30 14 4 Z" fill="#3a1a00" />
-      {/* purple screen */}
-      <path d="M18 6 H450 C437 31 431 70 435 106 C437 126 437 143 433 150 H35 C31 143 31 126 33 106 C37 70 31 31 18 6 Z" fill="url(#gc2CpBg)" />
-      {/* top shine */}
-      <path d="M22 7 H446 C440 18 437 26 435 34 H33 C31 26 28 18 22 7 Z" fill="#ffffff" opacity=".14" />
-      <rect x="34" y="75" width="400" height="2.5" fill="url(#gc2CpLine)" />
-      {/* gold side highlight strokes */}
-      <path d="M4 1 C20 30 26 70 22 106 C20 128 20 146 26 155" fill="none" stroke="#fff6c0" strokeWidth="2" opacity=".7" />
-      <path d="M464 1 C448 30 442 70 446 106 C448 128 448 146 442 155" fill="none" stroke="#fff6c0" strokeWidth="2" opacity=".7" />
+      <path d={SHELL} fill="url(#gc2CpGold)" />
+      <path d={RIM} fill="#1a0a12" />
+      <path d={SCREEN} fill="url(#gc2CpBg)" />
+      {/* cyan neon line (glow + core) */}
+      <path d={NEON} fill="none" stroke="#22d8ff" strokeWidth="2.6" opacity=".7" filter="url(#gc2CpGlow)" />
+      <path d={NEON} fill="none" stroke="#9ff4ff" strokeWidth="1" />
+      {/* soft top shine */}
+      <path d="M30 12 H438 L434 34 H34 Z" fill="#ffffff" opacity=".06" />
+      {/* gold divider between WIN and BALANCE */}
+      <rect x="40" y="76" width="388" height="2.5" fill="url(#gc2CpLine)" />
+      {/* gold accents at the top and bottom middle */}
+      <path d="M176 0 H292 L284 7 H184 Z" fill="#ffe6c4" opacity=".9" />
+      <path d="M176 156 H292 L284 149 H184 Z" fill="#ffe6c4" opacity=".75" />
     </svg>
   );
 }
@@ -865,11 +1011,20 @@ export default function GameController2({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spaceToSpin]);
 
-  const purpleFace = "bg-[linear-gradient(#8a52ff,#5418ff_45%,#2a0099)] flex flex-col items-center justify-center";
-  // − / +: while pressed, sharp gold flows from the top down past the icon to near the bottom edge
-  const orangeFace = "bg-[linear-gradient(#ffe600,#ffb300_30%,#ff7400_70%,#c23400)] [button:enabled:active_&]:bg-[linear-gradient(#ffd21a,#ffc800_40%,#ffb800_78%,#ff9000_92%,#c23400)] flex items-center justify-center";
-  const redFace = "bg-[linear-gradient(#ff3b3b,#e00010_45%,#8a0008)]";
-  const goldFace = "bg-[linear-gradient(#ffd000,#ff8000_45%,#d03a00)]";
+  // key faces (under the gunmetal-chrome edge) — each with its shape (see SHAPE_*)
+  /** ☰ / Info / Sound / LINES: magenta, glowing from inside */
+  const purpleFace = `bg-[radial-gradient(circle_at_50%_32%,#ff86f2,#d81ec8_45%,#8c0c84_78%,#4a0646)] flex flex-col items-center justify-center`;
+  /** −: a faceted ruby (light catches the facets; brighter while pressed) */
+  const minusFace = `${SHAPE_GEM} bg-[#c40c24] [button:enabled:active_&]:brightness-125 flex items-center justify-center`;
+  /** +: a faceted emerald */
+  const plusFace = `${SHAPE_GEM} bg-[#14a83a] [button:enabled:active_&]:brightness-125 flex items-center justify-center`;
+  /** AUTO (off) / TURBO (off): glossy purple-blue, slanted */
+  const redFace = `${SHAPE_SLANT} bg-[linear-gradient(#9a8cff,#6a46f4_35%,#4220c8_70%,#26107e)]`;
+  /** AUTO / TURBO when on: bright gold, so "on" is obvious */
+  const goldFace = `${SHAPE_SLANT} bg-[linear-gradient(#ffe27a,#ffb21a_45%,#d06a00)]`;
+  /** the metal frames for the shaped keys */
+  const KEY_EDGE = "p-[4px] bg-[linear-gradient(#f2f5fa,#a9b1bf_24%,#4b5262_52%,#c9cfd9_78%,#3e4452)]";
+  const AUTO_EDGE = "p-[4px] bg-[linear-gradient(#e8ecff,#8a94d8_30%,#3a3e8a_58%,#b4bcf0_82%,#2e2f6a)]";
   const hasLines = lines !== undefined && !!onCycleLines;
 
   return (
@@ -879,9 +1034,9 @@ export default function GameController2({
       style={{ height: STAGE_H * scale }}
     >
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }}>
-        {/* bar body: gold rails top & bottom, blue body, soft gloss */}
+        {/* bar body: gunmetal rails with a cyan neon line, carbon-fibre body, soft gloss */}
         <div className="absolute inset-0" style={{ background: BAR_BACKGROUND }} />
-        <div className="pointer-events-none absolute left-0 right-0 top-[11px] h-[40px] bg-[linear-gradient(#ffffff24,#ffffff00)]" />
+        <div className="pointer-events-none absolute left-0 right-0 top-[11px] h-[34px] bg-[linear-gradient(#ffffff0d,#ffffff00)]" />
 
         {/* LINES — or Info + Sound stacked in the same slot for games without lines */}
         {hasLines ? (
@@ -905,9 +1060,19 @@ export default function GameController2({
         ) : (
           <>
             {helpIcon === "menu" ? (
-              // Alone in the slot (no Sound key below it) → centred on the slot's middle line
-              // (the slot runs 16-114); with a Sound key it keeps the top half.
-              <SteelKey ariaLabel="Menu" left={12} top={onToggleMute ? 16 : 42} width={68} height={46} faceClass={purpleFace} onClick={onInfo}>
+              // Alone in the slot (no Sound key below it) → a full-height key like − / + (the slot
+              // runs 16-118); with a Sound key it keeps the top half.
+              <SteelKey
+                ariaLabel="Menu"
+                // an octagon key; alone in the slot it's a big octagon, above a Sound key a small one
+                left={onToggleMute ? 12 : 8}
+                top={onToggleMute ? 16 : 20}
+                width={onToggleMute ? 68 : 78}
+                height={onToggleMute ? 46 : 94}
+                frameClass={`${KEY_EDGE} ${SHAPE_OCT}`}
+                faceClass={`${purpleFace} ${SHAPE_OCT}`}
+                onClick={onInfo}
+              >
                 <MenuIcon />
               </SteelKey>
             ) : (
@@ -948,32 +1113,49 @@ export default function GameController2({
           width={72}
           height={102}
           disabled={busy || betDecreaseDisabled}
-          faceClass={orangeFace}
+          frameClass={`${KEY_EDGE} ${SHAPE_GEM}`}
+          faceClass={minusFace}
           onClick={onBetDecrease}
         >
-          <MinusIcon />
+          <GemFacets tone="ruby" />
+          <span className="relative">
+            <MinusIcon />
+          </span>
         </SteelKey>
 
         {/* LINE PLAY / TOTAL PLAY — or TOTAL BET for flat-bet games */}
         <div
-          className="absolute box-border rounded-[10px] p-[3px] shadow-[0_3px_8px_#0008] bg-[linear-gradient(#b8a8ff,#6a3cff_50%,#2a0a8a)]"
+          // dark teal glass panel with cut corners inside a glowing cyan edge; a cyan heartbeat line
+          // under the label
+          className={`absolute box-border p-[3px] [filter:drop-shadow(0_0_6px_#22d8ff90)] bg-[linear-gradient(#b8faff,#36d8ff_45%,#0f86c0)] ${SHAPE_PANEL}`}
           style={{ left: 172, top: 16, width: 224, height: 102 }}
         >
-          <div className="relative box-border h-full w-full rounded-[8px] shadow-[inset_0_0_0_2px_#10063a] bg-[linear-gradient(#4f1fe0,#3110b8_50%,#1c0680)]">
-            <div className="absolute left-[10px] right-[10px] top-[48px] h-[2px] bg-[linear-gradient(90deg,transparent,#ffc400_15%,#ffc400_85%,transparent)]" />
+          <div
+            className={`relative box-border h-full w-full shadow-[inset_0_0_16px_#22d8ff40] bg-[linear-gradient(#0f3040,#082230_50%,#04141e)] ${SHAPE_PANEL}`}
+          >
+            <svg className="absolute left-[8px] right-[8px] top-[36px] h-[24px] w-[calc(100%-16px)]" viewBox="0 0 200 24" preserveAspectRatio="none" aria-hidden>
+              <polyline
+                points="0,12 30,12 38,12 44,6 50,18 56,4 62,20 68,9 74,15 80,12 96,12 102,8 108,16 114,12 130,12 136,3 142,21 148,7 154,16 160,12 200,12"
+                fill="none"
+                stroke="#3fe8ff"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+                style={{ filter: "drop-shadow(0 0 2px #3fe8ff)" }}
+              />
+            </svg>
           </div>
           {linePlay !== undefined ? (
             <>
               <VText text="LINE  PLAY:" st={VSTYLES.playLbl} x={23} y={19} />
               <VText text="TOTAL PLAY:" st={VSTYLES.playLbl} x={23} y={64} />
-              <VText text={fmt(linePlay)} st={VSTYLES.playVal} x={193} y={12} align="right" />
-              <VText text={fmt(betAmount)} st={VSTYLES.playVal} x={193} y={61} align="right" />
+              <Seg7 text={fmt(linePlay)} x={196} y={14} cap={24} />
+              <Seg7 text={fmt(betAmount)} x={196} y={62} cap={24} />
             </>
           ) : (
             <>
-              {/* flat bet: label on the top row, the amount (slightly larger) on the bottom row */}
-              <VText text="BET:" st={VSTYLES.playLbl} x={23} y={19} />
-              <VText text={fmt(betAmount)} st={{ ...VSTYLES.playVal, cap: 30 }} x={193} y={59} align="right" />
+              {/* flat bet: label on the top row, the amount in glowing digital numbers below the line */}
+              <VText text="BET:" st={VSTYLES.playLbl} x={23} y={14} />
+              <Seg7 text={fmt(betAmount)} x={112} y={60} cap={30} align="center" />
             </>
           )}
         </div>
@@ -987,10 +1169,14 @@ export default function GameController2({
           width={74}
           height={102}
           disabled={busy || betIncreaseDisabled}
-          faceClass={orangeFace}
+          frameClass={`${KEY_EDGE} ${SHAPE_GEM}`}
+          faceClass={plusFace}
           onClick={onBetIncrease}
         >
-          <PlusIcon />
+          <GemFacets tone="emerald" />
+          <span className="relative">
+            <PlusIcon />
+          </span>
         </SteelKey>
 
         {/* WIN / BALANCE */}
@@ -1018,6 +1204,7 @@ export default function GameController2({
             top={18}
             width={88}
             height={102}
+            frameClass={`${AUTO_EDGE} ${SHAPE_SLANT}`}
             faceClass={`flex items-center justify-center ${turbo ? goldFace : redFace}`}
             onClick={onToggleTurbo}
           >
@@ -1032,9 +1219,10 @@ export default function GameController2({
             width={88}
             height={102}
             disabled={autoDisabled}
+            frameClass={`${AUTO_EDGE} ${SHAPE_SLANT}`}
             faceClass={`flex flex-col items-center pt-[10px] ${auto ? goldFace : redFace}`}
             onClick={onToggleAuto}
-            overlay={<VText text="AUTO" st={VSTYLES.linesLbl} x={44} y={70} align="center" />}
+            overlay={<VText text="AUTO" st={VSTYLES.autoLbl} x={44} y={70} align="center" />}
           >
             <AutoIcon />
           </SteelKey>

@@ -4,6 +4,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, StaffProfile } from "./adminApi";
 import { useAuth } from "../context/AuthContext";
 import { useDashboard } from "./dashboardContext";
+import { ChangePasswordCard } from "./ChangePasswordCard";
 
 /**
  * Dashboard → Profile — the logged-in Super Admin's or Vendor's own account: profile picture,
@@ -137,12 +138,13 @@ export function AdminProfilePage() {
   const accent = isVendor ? "bg-emerald-600" : "bg-sky-600";
 
   return (
-    <div className="max-w-4xl">
+    <div className="max-w-7xl">
       <AdminPageHeader title="Profile" description="Your account details. Fill in or change them any time." />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
+      {/* picture | account details | change password — one row on wide screens, stacked below that */}
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[260px_1fr] xl:grid-cols-[260px_1fr_340px]">
         {/* ---------- picture + account ---------- */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
+        <div className="h-full rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
           <div className="relative mx-auto h-32 w-32">
             {profile.avatarUrl ? (
               <img src={profile.avatarUrl} alt="Profile picture" className="h-32 w-32 rounded-full object-cover ring-4 ring-slate-100" />
@@ -209,7 +211,7 @@ export function AdminProfilePage() {
         </div>
 
         {/* ---------- details ---------- */}
-        <form onSubmit={save} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <form onSubmit={save} className="flex h-full flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-4 text-sm font-semibold text-slate-800">Account details</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -280,7 +282,7 @@ export function AdminProfilePage() {
             </p>
           )}
 
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="mt-auto flex justify-end gap-2 pt-5">
             {dirty && (
               <button
                 type="button"
@@ -300,6 +302,9 @@ export function AdminProfilePage() {
             </button>
           </div>
         </form>
+
+        {/* ---------- change password (own account only) ---------- */}
+        <ChangePasswordCard />
       </div>
     </div>
   );

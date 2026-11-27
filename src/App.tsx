@@ -37,6 +37,9 @@ const AdminVendorReportPage = lazy(() =>
   import("./admin/AdminVendorReportPage").then((m) => ({ default: m.AdminVendorReportPage }))
 );
 const AdminProfilePage = lazy(() => import("./admin/AdminProfilePage").then((m) => ({ default: m.AdminProfilePage })));
+const AdminAnnouncementsPage = lazy(() =>
+  import("./admin/AdminAnnouncementsPage").then((m) => ({ default: m.AdminAnnouncementsPage }))
+);
 const AdminPlayerDetailPage = lazy(() =>
   import("./admin/AdminPlayerDetailPage").then((m) => ({ default: m.AdminPlayerDetailPage }))
 );
@@ -203,6 +206,14 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminAddVendorPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="announcements"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminAnnouncementsPage />
           </Suspense>
         }
       />
