@@ -214,7 +214,7 @@ export interface VegasHitsRtpConfig {
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-vegashits-rtp-config";
-export const DEFAULT_VEGASHITS_TARGET_RTP_PERCENT = 85.0;
+export const DEFAULT_VEGASHITS_TARGET_RTP_PERCENT = 75; // was 85 until 2026-11-24
 
 /** Default odds — whole-number pays with weights solved (by simulation) to the 85% target. */
 const BASE_TIERS: VegasHitsTierRow[] = [

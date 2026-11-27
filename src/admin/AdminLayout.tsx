@@ -29,6 +29,7 @@ import {
   Banknote,
   Wallet,
   Vault,
+  ChartColumn,
   type LucideIcon,
 } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -67,6 +68,8 @@ const NAV: NavItem[] = [
   { path: "earnings", label: "Earnings", icon: TrendingUp, perm: "earnings.view" },
   // per game: normal play, or collect up to a max hold / pay back down to a min — Super Admin only
   { path: "game-hold", label: "Game Hold", icon: Vault, perm: "super_admin.only" },
+  // one vendor: hold, stages held / released, players vs. their deposit — Super Admin only
+  { path: "hold-report", label: "Hold Report", icon: ChartColumn, perm: "super_admin.only" },
   // what the house earned through each Vendor, and each Vendor's house hold per game — Super Admin only
   { path: "vendor-earnings", label: "Vendor Earnings", icon: Wallet, perm: "super_admin.only" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },

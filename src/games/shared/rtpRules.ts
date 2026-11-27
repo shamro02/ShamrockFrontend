@@ -17,7 +17,7 @@
 /** Lowest target the RTP pages accept (was 80 until 2026-11-23). Defaults stay as they are. */
 export const MIN_TARGET_RTP_PERCENT = 50;
 export const MAX_TARGET_RTP_PERCENT = 92;
-export const DEFAULT_SLOT_TARGET_RTP_PERCENT = 85;
+export const DEFAULT_SLOT_TARGET_RTP_PERCENT = 75; // was 85 until 2026-11-24
 
 /** True when a target is inside the allowed band. */
 export function isTargetRtpInBand(target: number): boolean {

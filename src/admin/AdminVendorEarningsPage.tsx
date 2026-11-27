@@ -110,7 +110,7 @@ export function AdminVendorEarningsPage() {
                     <td className="px-3 py-2 text-slate-500">{v.rtpActual === null ? "—" : `${v.rtpActual.toFixed(1)}%`}</td>
                     <td className="px-3 py-2 text-slate-500">{v.spins.toLocaleString()}</td>
                     <td className="px-3 py-2 text-slate-700">{v.vendorBalance === null ? "—" : formatBalance(v.vendorBalance)}</td>
-                    <td className="px-3 py-2 font-medium text-emerald-700">{formatBalance(v.holdTotal)}</td>
+                    <td className={`px-3 py-2 font-medium ${v.holdTotal < 0 ? "text-rose-600" : "text-emerald-700"}`}>{formatBalance(v.holdTotal)}</td>
                   </tr>
                   {expanded &&
                     v.games.map((g) => (
@@ -126,9 +126,7 @@ export function AdminVendorEarningsPage() {
                         <td className="px-3 py-1.5 text-slate-500">{g.wagered > 0 ? `${((g.won / g.wagered) * 100).toFixed(1)}%` : "—"}</td>
                         <td className="px-3 py-1.5 text-slate-500">{g.spins.toLocaleString()}</td>
                         <td />
-                        <td className="px-3 py-1.5 font-medium text-emerald-700" title="What this vendor's players can still win in this game">
-                          {formatBalance(g.hold)}
-                        </td>
+                        <td />
                       </tr>
                     ))}
                 </Fragment>
@@ -153,8 +151,9 @@ export function AdminVendorEarningsPage() {
       </div>
 
       <p className="mt-3 text-xs text-slate-500">
-        <b>House hold</b> = what that vendor's players can still win (each bet adds its RTP share, each win takes from it). Players never win more
-        than their own vendor's hold, and never from another vendor's.
+        <b>House hold</b> = the vendor's one hold for all its games: what its players can still win (each bet adds its game's RTP share, each win in
+        any game takes from it; in Game Hold mode: bets − wins). Players never win more than their own vendor's hold, and never from another
+        vendor's.
       </p>
     </div>
   );

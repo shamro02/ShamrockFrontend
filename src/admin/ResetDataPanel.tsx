@@ -20,8 +20,10 @@ const ERASED = [
   "Jackpot pools → 0 and the jackpot winners list",
   "Player Rewards and forced outcomes (pending ones too)",
   "Withdrawal requests (pending ones too)",
+  "Game Hold: every vendor's benchmark pool and house hold pool → 0 (back at segment 1) and the Hold Report history",
 ];
-const KEPT = "Every account (Super Admin, vendors, players), passwords, profiles, vendor permissions and games, all game / RTP / jackpot settings and favourite games.";
+const KEPT =
+  "Every account (Super Admin, vendors, players), passwords, profiles, vendor permissions and games, all game / RTP / jackpot / Game Hold settings and favourite games.";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
