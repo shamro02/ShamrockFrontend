@@ -10,7 +10,7 @@ import { apiClient } from "../../api/client";
  * Two modes, set per game by the Super Admin (dashboard → Game Hold):
  *  - normal: every paid spin adds bet × RTP % to the hold, every win takes from it; no spin may pay
  *    more than it holds. The game otherwise plays its own odds.
- *  - hold: the hold is the Vendor's players' bets − wins (all games). It runs through 4 stages, each
+ *  - hold: the hold is the Vendor's players' bets − wins (all games). It runs through 7 segments, each
  *    with its own amounts, then starts over at stage 1: the games *collect* (play near the collect
  *    RTP) until the hold has grown by the stage's collect amount, then *pay back* (near the release
  *    RTP, one spin never winning more than a small share of the release amount, so the money spreads
@@ -46,7 +46,7 @@ interface HoldRules {
   pool: number;
   /** The house hold pool: what the house kept (tops up a release bigger than the benchmark pool). */
   house?: number;
-  /** 4 segments: collect to this much, release that much, then `percent` % of what's left to the
+  /** The segments (7): collect to this much, release that much, then `percent` % of what's left to the
    * house hold pool (backEnd services/houseHold.ts). */
   stages: { collect: number; release: number; collectRtp?: number; releaseRtp?: number; percent?: number }[];
   /** 0-based segment the pool is in. */
@@ -229,7 +229,7 @@ export function commitHold(gameId: string, betAmount: number, winAmount: number)
     const { done, amount } = phaseProgress(h);
     if (!st || done < amount - 1e-6) break;
     if (h.phase === "collect") {
-      const topUp = Math.min(Math.max(st.release - h.pool, 0), Math.max(h.house ?? 0, 0));
+      const topUp = Math.max(st.release - h.pool, 0); // the house hold pool may go below 0
       h.pool = r4(h.pool + topUp);
       h.house = r4((h.house ?? 0) - topUp);
       h.phase = "pay";

@@ -1656,7 +1656,7 @@ export interface GameHoldStage {
 
 export interface GameHoldSettingValues {
   enabled: boolean;
-  /** 4 segments, played in turn, then from segment 1 again. */
+  /** 7 segments, played in turn, then from segment 1 again. */
   stages: GameHoldStage[];
 }
 
@@ -1665,7 +1665,9 @@ export interface VendorHoldRow {
   /** The Vendor's id, or "none" for players without a Vendor. */
   vendorKey: string;
   vendor: string;
-  setting: GameHoldSettingValues & { updatedAt: string | null };
+  /** savedSegments: how many segments the saved setting plays — fewer than `stages` (saved when there
+   * were 4): the rest are defaults shown to edit, played once saved. */
+  setting: GameHoldSettingValues & { savedSegments?: number; updatedAt: string | null };
   /** The benchmark pool: bets − wins − the house hold pool (the money in play). */
   hold: number;
   /** The house hold pool: what the house kept from the segments (out of play). */
@@ -1801,9 +1803,10 @@ export const adminApi = {
   setInspectLock: async (inspectLock: boolean): Promise<SiteProtection> =>
     (await apiClient.put("/api/admin/site-protection", { inspectLock })).data,
 
-  /** Super Admin → Overview → Danger zone: every balance / history back to 0 (accounts kept). */
-  resetAllData: async (password: string): Promise<DataResetResult> =>
-    (await apiClient.post("/api/admin/reset-data", { confirm: "RESET", password }, { timeout: 120000 })).data,
+  /** Super Admin → Overview → Danger zone: balances / history back to 0 (accounts kept). `vendor`:
+   * "all" = everything, a Vendor's id = only that Vendor's data, "none" = players without a Vendor. */
+  resetAllData: async (password: string, vendor: string = "all"): Promise<DataResetResult> =>
+    (await apiClient.post("/api/admin/reset-data", { confirm: "RESET", password, vendor }, { timeout: 120000 })).data,
 
   /** Announcements — a Vendor: its own (it can add / edit / delete); the Super Admin: all, read-only. */
   listAnnouncements: async (): Promise<{ readOnly: boolean; announcements: DashboardAnnouncement[] }> =>
