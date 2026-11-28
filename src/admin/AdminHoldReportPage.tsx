@@ -120,7 +120,7 @@ export function AdminHoldReportPage() {
           {/* --- the hold now --- */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Tile label="Benchmark pool" value={formatBalance(h.hold)} valueClass={h.hold < 0 ? "text-rose-600" : "text-slate-800"} sub="in play: bets − wins − house hold pool" />
-            <Tile label="House hold pool" value={formatBalance(h.housePool)} valueClass="text-indigo-700" sub="kept by the house (each segment's %)" />
+            <Tile label="House hold pool" value={formatBalance(h.housePool)} valueClass={h.housePool < 0 ? "text-rose-600" : "text-indigo-700"} sub={h.housePool < 0 ? "below 0: paid out in advance, comes back from the segments' %" : "kept by the house (each segment's %)"} />
             <Tile
               label="Can still pay (normal)"
               value={formatBalance(h.payable)}
@@ -196,7 +196,7 @@ export function AdminHoldReportPage() {
                           {r.stage}
                           {c?.stage === r.stage && <span className="ml-1 text-xs text-amber-700">(now)</span>}
                         </td>
-                        <td className={`${TD} text-slate-500`}>{st ? `${formatBalance(st.collect)} / ${formatBalance(st.release)} / ${st.percent ?? 0}%` : "—"}</td>
+                        <td className={`${TD} text-slate-500`}>{st ? `${formatBalance(st.collect)} / ${formatBalance(st.release)} / ${st.percent ?? 0}%` : "not saved yet"}</td>
                         <td className={TD}>{formatCount(r.collects)}</td>
                         <td className={`${TD} text-amber-700`}>{formatBalance(r.collected)}</td>
                         <td className={TD}>{formatCount(r.releases)}</td>

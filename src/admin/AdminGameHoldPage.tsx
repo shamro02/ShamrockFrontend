@@ -7,10 +7,10 @@ import { formatBalance } from "./format";
 
 /**
  * Game Hold (Super Admin only): EACH vendor has its own setting for its benchmark pool (all its
- * games; every game keeps its own RTP). In hold mode the benchmark pool runs through 4 segments: each
+ * games; every game keeps its own RTP). In hold mode the benchmark pool runs through 7 segments: each
  * collects up to its amount at about its collect RTP, releases exactly its release amount at about
  * its release RTP, then sends its % of what's left to the house hold pool and carries the rest into
- * the next segment; after segment 4, segment 1 again. backEnd routes/admin/gameHold.ts and
+ * the next segment; after segment 7, segment 1 again. backEnd routes/admin/gameHold.ts and
  * services/houseHold.ts.
  */
 
@@ -30,57 +30,30 @@ const toDraft = (s: GameHoldSettingValues): Draft => ({
 
 const nums = (st: StageDraft) => ({ collect: Number(st.collect), release: Number(st.release), percent: Number(st.percent) || 0 });
 
-/** One pass of the 4 segments from segment 1, starting with the pools as they are now (`pool` in
- * play, `house` kept), every collect reaching just its amount — as the server runs them. */
+/** One pass of the segments from segment 1, starting with the pools as they are now (`pool` in
+ * play, `house` kept), every collect reaching just its amount — as the server runs them. A release
+ * bigger than the pool takes the rest from the house hold pool, which may go below 0. */
 function preview(d: Draft, pool: number, house: number) {
   let p = Math.max(pool, 0);
-  let h = Math.max(house, 0);
+  let h = house;
   return d.stages.map((raw) => {
     const st = nums(raw);
     const carried = p;
     const lose = Math.max(st.collect - p, 0);
     p = Math.max(p, st.collect);
-    const fromHouse = Math.min(Math.max(st.release - p, 0), h);
-    const short = Math.max(st.release - p - h, 0);
+    const fromHouse = Math.max(st.release - p, 0);
     h -= fromHouse;
     p += fromHouse;
     p -= Math.min(st.release, p);
     const toHouse = (p * st.percent) / 100;
     h += toHouse;
     p -= toHouse;
-    return { carried, lose, fromHouse, short, toHouse, carriesOn: p, houseAfter: h };
+    return { carried, lose, fromHouse, toHouse, carriesOn: p, houseAfter: h };
   });
 }
 
-/** The server's check: two passes of the segments; a release that would need more from the house
- * hold pool than it has then → the message. */
-function planProblem(d: Draft, pool: number, house: number): string | null {
-  const r2 = (n: number) => Math.round(n * 100) / 100;
-  let p = Math.max(pool, 0);
-  let h = Math.max(house, 0);
-  for (let loop = 0; loop < 2; loop++) {
-    for (const [i, raw] of d.stages.entries()) {
-      const st = nums(raw);
-      p = Math.max(p, st.collect);
-      if (st.release > p + 1e-6) {
-        const need = st.release - p;
-        if (need > h + 1e-6) {
-          return `Segment ${i + 1}: it releases ${r2(st.release)} but would hold only ${r2(p)}, and the house hold pool would have ${r2(h)} — not the ${r2(need)} more it needs.`;
-        }
-        h -= need;
-        p += need;
-      }
-      p -= st.release;
-      const keep = (p * st.percent) / 100;
-      h += keep;
-      p -= keep;
-    }
-  }
-  return null;
-}
-
 /** What's wrong with a draft, or null. Same rules as the server. */
-function problem(d: Draft, pool: number, house: number): string | null {
+function problem(d: Draft): string | null {
   if (!d.enabled) return null;
   const fields = d.stages.flatMap((st) => [st.collect, st.release, st.collectRtp, st.releaseRtp, st.percent]);
   if (!fields.map(Number).every(Number.isFinite) || fields.some((f) => f === "")) return "Fill in every field.";
@@ -91,7 +64,7 @@ function problem(d: Draft, pool: number, house: number): string | null {
     if (cr < 0 || cr >= 100) return `Segment ${i + 1}: collect RTP must be below 100%.`;
     if (rr <= 100 || rr > 300) return `Segment ${i + 1}: release RTP must be above 100% (up to 300%).`;
   }
-  return planProblem(d, pool, house);
+  return null;
 }
 
 const INPUT = "w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 disabled:bg-slate-100 disabled:text-slate-400";
@@ -121,7 +94,7 @@ export function AdminGameHoldPage() {
 
   const save = async (row: VendorHoldRow) => {
     const d = drafts[row.vendorKey];
-    const issue = problem(d, row.hold, row.housePool);
+    const issue = problem(d);
     if (issue) {
       await Swal.fire({ title: "Can't save", text: issue, icon: "warning" });
       return;
@@ -169,17 +142,17 @@ export function AdminGameHoldPage() {
             <b>Normal:</b> that vendor's games play their own RTP (set on each game's RTP page).
           </li>
           <li>
-            <b>Hold:</b> the benchmark pool goes through <b>4 segments</b>, each with its own RTPs. A segment <b>collects</b> until the pool holds its
+            <b>Hold:</b> the benchmark pool goes through <b>7 segments</b>, each with its own RTPs. A segment <b>collects</b> until the pool holds its
             collect amount (what was carried in counts, so if it already holds that much it skips straight on). Then it <b>releases exactly</b> its
             release amount, never more.
           </li>
           <li>
-            If a release is bigger than what the pool holds, the difference comes from the <b>house hold pool</b>. If the house hold pool wouldn't have
-            enough, the settings can't be saved.
+            If a release is bigger than what the pool holds, the difference comes from the <b>house hold pool</b>, even if that takes it
+            below $0 (the house pays it in advance and gets it back from the next segments' %).
           </li>
           <li>
             After the release, the segment's <b>% to house</b> of what's left goes to the house hold pool, and the rest carries into the next segment
-            (after segment 4, segment 1). E.g. 300 left at 50%: 150 to the house hold pool, 150 into segment 1.
+            (after the last segment, segment 1). E.g. 300 left at 50%: 150 to the house hold pool, 150 into segment 1.
           </li>
           <li>
             While releasing, one spin never wins more than {capPercent}% of the segment's release amount or {minBetX}× its bet, whichever is bigger,
@@ -201,7 +174,7 @@ export function AdminGameHoldPage() {
         {data?.vendors.map((v) => {
           const d = drafts[v.vendorKey];
           if (!d) return null;
-          const issue = problem(d, v.hold, v.housePool);
+          const issue = problem(d);
           const rows = preview(d, v.hold, v.housePool);
           const c = v.cycle;
           return (
@@ -302,9 +275,11 @@ export function AdminGameHoldPage() {
                             {money(pv.lose)}
                             {pv.carried > 0 && <span className="ml-1 text-xs text-slate-400">({money(pv.carried)} carried in)</span>}
                           </td>
-                          <td className={`whitespace-nowrap px-2 py-1 ${pv.short > 0 ? "text-rose-600" : "text-slate-600"}`}>
+                          <td className="whitespace-nowrap px-2 py-1 text-slate-600">
                             {pv.fromHouse > 0 ? money(pv.fromHouse) : "—"}
-                            {pv.short > 0 && <span className="ml-1 text-xs">({money(pv.short)} short)</span>}
+                            {pv.fromHouse > 0 && pv.houseAfter - pv.toHouse < 0 && (
+                              <span className="ml-1 text-xs text-rose-600">(house at {money(pv.houseAfter - pv.toHouse)})</span>
+                            )}
                           </td>
                           <td className="whitespace-nowrap px-2 py-1 text-indigo-700">{pv.toHouse > 0 ? money(pv.toHouse) : "—"}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-emerald-700">{money(pv.carriesOn)}</td>
@@ -313,10 +288,16 @@ export function AdminGameHoldPage() {
                     })}
                   </tbody>
                 </table>
+                {v.setting.enabled && (v.setting.savedSegments ?? d.stages.length) < d.stages.length && (
+                  <p className="mt-2 px-2 text-xs font-medium text-amber-700">
+                    This vendor still plays the {v.setting.savedSegments} segments saved before. Segments {(v.setting.savedSegments ?? 0) + 1}–
+                    {d.stages.length} are new: set them and Save to play all {d.stages.length} (it starts again at segment 1).
+                  </p>
+                )}
                 <p className="mt-2 px-2 text-xs text-slate-500">
                   One pass from segment 1 with the pools as they are now ({formatBalance(v.hold)} in play, {formatBalance(v.housePool)} in the house
-                  hold pool), each collect reaching just its amount. After segment 4 the house hold pool would have{" "}
-                  <b className="text-indigo-700">{money(rows[rows.length - 1]?.houseAfter ?? 0)}</b> and segment 1 starts again with{" "}
+                  hold pool), each collect reaching just its amount. After segment {d.stages.length} the house hold pool would have{" "}
+                  <b className={(rows[rows.length - 1]?.houseAfter ?? 0) < 0 ? "text-rose-600" : "text-indigo-700"}>{money(rows[rows.length - 1]?.houseAfter ?? 0)}</b> and segment 1 starts again with{" "}
                   <b>{money(rows[rows.length - 1]?.carriesOn ?? 0)}</b>.
                 </p>
               </div>
