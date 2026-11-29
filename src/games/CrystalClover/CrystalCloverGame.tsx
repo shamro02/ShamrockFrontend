@@ -348,7 +348,7 @@ export function CrystalCloverGame() {
         >
 
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="crystal-clover" />
+          <GameJackpotBar gameId="crystal-clover" show="slot" busy={spinning} />
           {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
           {/* Row 1: canvas (reels) */}

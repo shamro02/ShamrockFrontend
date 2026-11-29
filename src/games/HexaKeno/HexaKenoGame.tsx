@@ -15,7 +15,6 @@ import { logKenoDraw, syncKenoRtpConfigFromServer } from "../shared/keno";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import { HexaKenoScene, CANVAS_WIDTH, CANVAS_HEIGHT, type HexaKenoHandlers, type HexaKenoView } from "./pixi/HexaKenoScene";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const INFO_THEME: InfoTheme = {
   background: "radial-gradient(ellipse at 50% 0%, #3b1f73 0%, #1a1035 50%, #08051a 100%)",
   accent: "#ff9f1c",
@@ -448,7 +447,6 @@ export function HexaKenoGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="hexa-keno" />
 
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 

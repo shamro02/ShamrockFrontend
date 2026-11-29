@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, R
 import axios from "axios";
 import { AuthUser, loginRequest, meRequest } from "../api/authApi";
 import { clearToken, getToken, setToken } from "../api/client";
+import { SERVER_BALANCE_EVENT, type ServerBalanceDetail } from "../api/spinLogQueue";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -75,6 +76,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setBalance = useCallback((balance: number) => {
     setUser((prev) => (prev ? { ...prev, balance } : prev));
+  }, []);
+
+  // The server's word on the balance after a spin report (api/spinLogQueue.ts): a win it paid less
+  // than the game showed, a spin it refused, a jackpot paid with a spin — so the shown balance
+  // follows the real one.
+  useEffect(() => {
+    const onServerBalance = (e: Event) => {
+      const d = (e as CustomEvent<ServerBalanceDetail>).detail;
+      if (!d || typeof d.add !== "number") return;
+      setUser((prev) => {
+        if (!prev || prev.role !== "user") return prev;
+        const balance = Math.max(Math.round((prev.balance + d.add) * 100) / 100, 0);
+        return Number.isFinite(balance) ? { ...prev, balance } : prev;
+      });
+    };
+    window.addEventListener(SERVER_BALANCE_EVENT, onServerBalance);
+    return () => window.removeEventListener(SERVER_BALANCE_EVENT, onServerBalance);
   }, []);
 
   const updateUser = useCallback((changes: Partial<AuthUser>) => {

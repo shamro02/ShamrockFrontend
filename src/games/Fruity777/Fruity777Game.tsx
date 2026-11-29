@@ -28,6 +28,7 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
@@ -487,6 +488,8 @@ export function Fruity777Game() {
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CANVAS_HEIGHT * fitScale;
   const inFreeGames = freeGames !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeGames);
   // While the FREE GAMES intro is up SPIN is live again — pressing it starts the round.
   const introUp = freeIntro !== null;
   const spinDisabled =
@@ -505,7 +508,7 @@ export function Fruity777Game() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="fruity-777" />
+          <GameJackpotBar gameId="fruity-777" show="slot" busy={spinning} />
 
           <div className="absolute top-0 z-10 flex w-full items-center justify-center px-3 py-2">
             {inFreeGames && (

@@ -331,7 +331,7 @@ export function FiveXRewindGame() {
       }}
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-      <GameJackpotBar gameId="5x-rewind" />
+      <GameJackpotBar gameId="5x-rewind" show="slot" busy={spinning} />
       {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
       {/* <CelebrationGifOverlay

@@ -22,7 +22,6 @@ import {
   type SuperKenoBallsView,
 } from "./pixi/SuperKenoBallsScene";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 const INFO_THEME: InfoTheme = {
   background: "radial-gradient(ellipse at 50% 0%, #1d3a63 0%, #0e1b2e 50%, #050a12 100%)",
   accent: "#38bdf8",
@@ -466,7 +465,6 @@ export function SuperKenoBallsGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="super-keno-balls" />
 
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 

@@ -15,6 +15,7 @@ import GameController4, { GC4_STAGE_H } from "../shared/GameController4";
 import { InfoScreen } from "./InfoScreen";
 import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
@@ -84,6 +85,8 @@ export function ShamrockSpinGame() {
 
   const betAmount = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpinsRemaining > 0;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
   const freeSpinsRemainingRef = useRef(0);
   freeSpinsRemainingRef.current = freeSpinsRemaining;
   const maxTotalFreeSpins = config?.maxTotalFreeSpins ?? DEFAULT_MAX_TOTAL_FREE_SPINS;

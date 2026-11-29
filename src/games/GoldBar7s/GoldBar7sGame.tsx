@@ -27,6 +27,11 @@ import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, GOLD_BAR_7S_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/echobrainz-casino-96-bitrates.mp3";
 
 /** Design space: the frame art (frame.webp, 1832x859) at its own pixel size near the top, the
  * control bar under it; the whole card is CSS-scaled to fit the viewport (see useFitScale). */
@@ -89,6 +94,8 @@ export function GoldBar7sGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
@@ -110,6 +117,8 @@ export function GoldBar7sGame() {
 
   const bet = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpins !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
 
   const [rtpReady, setRtpReady] = useState(false);
   useEffect(() => watchPlayerReward(), []);
@@ -394,7 +403,7 @@ export function GoldBar7sGame() {
             transformOrigin: "top left",
           }}
         >
-          <GameJackpotBar gameId={GOLD_BAR_7S_GAME_ID} />
+          <GameJackpotBar gameId={GOLD_BAR_7S_GAME_ID} show="slot" busy={spinning} />
 
           {/* Frame art: its silver drums are the reel background; the reels draw on top. */}
           <img

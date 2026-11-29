@@ -12,8 +12,9 @@ const VISIBLE_ROWS = 3;
  * nudge-up), only their stop times are staggered. */
 const SPIN_DURATION_MS = 900;
 const REEL_STOP_STAGGER_MS = 300;
-/** Suspense: how much longer the last reel spins when the first two payline symbols match. */
-const ANTICIPATION_EXTRA_MS = 3000;
+/** Suspense: how much longer the last reel spins when the first two payline symbols match — with
+ * its stagger, the suspense runs about 1.5 s. */
+const ANTICIPATION_EXTRA_MS = 1200;
 /** The payline wire: gold at rest, blue while a winning combination sits on it (like Crazy 777). */
 const PAYLINE_COLOR_IDLE = 0xe8c15a;
 const PAYLINE_COLOR_WIN = 0x2ea3ff;

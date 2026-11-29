@@ -460,6 +460,12 @@ let musicSource: AudioBufferSourceNode | null = null;
 let streamingMusic: HTMLAudioElement | null = null;
 let streamingMusicNode: MediaElementAudioSourceNode | null = null;
 let musicToken = 0;
+/** The game's own track (what free games switch away from and back to). */
+let gameMusic: { url: string; streaming: boolean; trimEndSeconds?: number } | null = null;
+/** Free games music is playing (setFreeGamesMusic). */
+let freeGamesMusicOn = false;
+/** Every game's free games / free spins round plays this track, then goes back to its own. */
+export const FREE_GAMES_MUSIC_URL = "/Sound/bgfreegamemusic.mp3";
 
 function loadMusicBuffer(ctx: AudioContext, url: string, trimEndSeconds?: number): Promise<AudioBuffer> {
   const cacheKey = trimEndSeconds ? `${url}#${trimEndSeconds}` : url;
@@ -505,7 +511,14 @@ export function preloadBackgroundMusic(url: string, trimEndSeconds?: number): vo
  * start. Same trimBuffer helper the reel-spin loop above uses.
  */
 export function startBackgroundMusic(url: string, trimEndSeconds?: number): void {
-  stopBackgroundMusic();
+  gameMusic = { url, streaming: false, trimEndSeconds };
+  // during free games the game's track waits (it comes back when the round ends)
+  if (freeGamesMusicOn) return;
+  playBufferMusic(url, trimEndSeconds);
+}
+
+function playBufferMusic(url: string, trimEndSeconds?: number): void {
+  stopMusicPlayback();
   const token = ++musicToken;
   const ctx = getContext();
 
@@ -534,7 +547,13 @@ export function startBackgroundMusic(url: string, trimEndSeconds?: number): void
  * `trimEndSeconds`.
  */
 export function startStreamingMusic(url: string): void {
-  stopBackgroundMusic();
+  gameMusic = { url, streaming: true };
+  if (freeGamesMusicOn) return;
+  playStreamingMusic(url);
+}
+
+function playStreamingMusic(url: string): void {
+  stopMusicPlayback();
   const ctx = getContext();
 
   if (!musicGain) {
@@ -553,7 +572,30 @@ export function startStreamingMusic(url: string): void {
   audio.play().catch(() => {});
 }
 
+/** Stops the music (the game is leaving): its own track and free games music both. */
 export function stopBackgroundMusic(): void {
+  gameMusic = null;
+  freeGamesMusicOn = false;
+  stopMusicPlayback();
+}
+
+/**
+ * A free games / free spins round started (true) or ended (false): FREE_GAMES_MUSIC_URL plays for
+ * the round, then the game's own track comes back (from its start).
+ */
+export function setFreeGamesMusic(on: boolean): void {
+  if (on === freeGamesMusicOn) return;
+  freeGamesMusicOn = on;
+  if (on) {
+    playStreamingMusic(FREE_GAMES_MUSIC_URL);
+    return;
+  }
+  if (!gameMusic) stopMusicPlayback();
+  else if (gameMusic.streaming) playStreamingMusic(gameMusic.url);
+  else playBufferMusic(gameMusic.url, gameMusic.trimEndSeconds);
+}
+
+function stopMusicPlayback(): void {
   musicToken++;
   if (streamingMusic) {
     streamingMusic.pause();

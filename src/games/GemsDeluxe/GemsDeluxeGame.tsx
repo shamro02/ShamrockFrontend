@@ -508,7 +508,7 @@ export function GemsDeluxeGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="gems-deluxe" />
+          <GameJackpotBar gameId="gems-deluxe" show="slot" busy={spinning} />
 
           <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
             <GameHomeButton size={81} />

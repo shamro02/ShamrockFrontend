@@ -10,6 +10,10 @@ import { getFishGameConfig, type FishSessionSummary } from "./api";
 import { useFishSession } from "./useFishSession";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { GameHomeButton } from "../shared/GameHomeButton";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
 
 // Bet/credit controls around the gun, in canvas px (the whole card is scaled as one unit, so
 // these line up with the gun at any screen size). Tune here if the gun art moves.
@@ -34,6 +38,8 @@ export function FishGameGame() {
   const navigate = useNavigate();
 
   const [ready, setReady] = useState(false);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, ready);
   const [autoFire, setAutoFireState] = useState(false);
   const [autoTarget, setAutoTargetState] = useState(false);
   const [betLevels, setBetLevels] = useState<number[]>([0.1]);

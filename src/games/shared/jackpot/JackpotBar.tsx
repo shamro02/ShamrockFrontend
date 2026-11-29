@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { JackpotInfo, JackpotRecordsTab } from "./jackpotApi";
+import { SlotJackpot } from "./SlotJackpot";
+import type { JackpotCardTheme } from "./JackpotWinCard";
 import { JackpotTierGroup } from "./JackpotTicker";
 import { JackpotRecords } from "./JackpotRecords";
 import { useJackpot } from "./useJackpot";
@@ -15,8 +17,8 @@ interface JackpotBarProps {
 }
 
 /**
- * The shared jackpot bar across the top of every pool game — Jackpot + Mega on the left, a
- * see-through gap in the middle for the game's logo, Major + Mini on the right, on a blue bar with
+ * The shared jackpot bar across the top of every pool game — Jackpot + Major on the left, a
+ * see-through gap in the middle for the game's logo, Minor + Mini on the right, on a blue bar with
  * a sloped notch. Tapping a tier opens the Jackpot Record screen on that tier's tab.
  *
  * Drop it anywhere inside the game's scaled card (the `relative` element sized to the game's
@@ -48,8 +50,8 @@ export function JackpotBar({ info, onRecordsOpenChange }: JackpotBarProps) {
 
   const barScale = box.width / BASE_WIDTH;
   const recordsScale = Math.min(box.width / BASE_WIDTH, box.height / BASE_HEIGHT);
-  const left = info.tiers.filter((t) => t.key === "jackpot" || t.key === "mega");
-  const right = info.tiers.filter((t) => t.key === "major" || t.key === "mini");
+  const left = info.tiers.filter((t) => t.key === "jackpot" || t.key === "major");
+  const right = info.tiers.filter((t) => t.key === "minor" || t.key === "mini");
 
   return (
     // No z-index here on purpose: that would trap the Record screen below the game's own z-10
@@ -79,7 +81,7 @@ export function JackpotBar({ info, onRecordsOpenChange }: JackpotBarProps) {
           />
         </div>
 
-        {/* Jackpot + Mega */}
+        {/* Jackpot + Major */}
         <div className="relative flex-shrink-0">
           <JackpotTierGroup tiers={left} onTierClick={setRecordsTab} />
         </div>
@@ -87,7 +89,7 @@ export function JackpotBar({ info, onRecordsOpenChange }: JackpotBarProps) {
         {/* Empty, transparent space so the game logo shows through */}
         <div className="flex-1" />
 
-        {/* Major + Mini */}
+        {/* Minor + Mini */}
         <div className="relative flex-shrink-0">
           <JackpotTierGroup tiers={right} onTierClick={setRecordsTab} />
         </div>
@@ -115,9 +117,37 @@ export function JackpotBar({ info, onRecordsOpenChange }: JackpotBarProps) {
   );
 }
 
-/** For games that only show the jackpot (they can't force a feature to deliver one yet): runs the
- * jackpot stream itself and renders the bar. One line per game: `<GameJackpotBar gameId="..." />`. */
-export function GameJackpotBar({ gameId, onRecordsOpenChange }: { gameId: string; onRecordsOpenChange?: (open: boolean) => void }) {
-  const { info } = useJackpot(gameId);
-  return <JackpotBar info={info} onRecordsOpenChange={onRecordsOpenChange} />;
+/**
+ * Every slot game with the jackpot bar: runs the jackpot stream itself and renders the bar (a tier
+ * whose hit is locked shows "in progress"); its players can be picked as winners. One line per game:
+ * `<GameJackpotBar gameId="..." show="slot" busy={spinning} />`.
+ *
+ * How the win shows:
+ *  - "slot": a slot game — when the jackpot picks this player, the congratulations card shows without
+ *    a spin (after the spin playing, if any, has shown its result), and stays until clicked: that pays
+ *    it into the balance. The game passes `busy` while a spin plays (SlotJackpot).
+ *  - "simple" (default): just the bar.
+ */
+export function GameJackpotBar({
+  gameId,
+  onRecordsOpenChange,
+  show = "simple",
+  busy = false,
+  theme,
+}: {
+  gameId: string;
+  onRecordsOpenChange?: (open: boolean) => void;
+  show?: "simple" | "slot";
+  busy?: boolean;
+  theme?: JackpotCardTheme;
+}) {
+  // only a slot game delivers a jackpot (shows its card); the others just show the bar
+  const { info, pending, takePending, claim } = useJackpot(gameId, { canDeliver: show === "slot" });
+
+  return (
+    <>
+      <JackpotBar info={info} onRecordsOpenChange={onRecordsOpenChange} />
+      {show === "slot" && <SlotJackpot gameId={gameId} busy={busy} pending={pending} takePending={takePending} claim={claim} theme={theme} />}
+    </>
+  );
 }
