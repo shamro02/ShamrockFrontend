@@ -1,4 +1,5 @@
 import axios from "axios";
+import { IDLE_TIMEOUT_EVENT, markActivity, requestIsActivity } from "../auth/activity";
 
 const TOKEN_KEY = "texas-slots-token";
 
@@ -54,7 +55,20 @@ apiClient.interceptors.request.use((config) => {
   if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  // a player action (a spin — autoplay too —, a bet, collecting a bonus…) keeps them logged in
+  // (auth/IdleLogout.tsx); the page's automatic background requests don't
+  // (a spin report being re-sent later by api/spinLogQueue.ts is not the player doing something)
+  if (requestIsActivity(config.method, config.url) && !(config as { _spinLogRetry?: boolean })._spinLogRetry) markActivity();
   return config;
+});
+
+// The server logged this player out for being idle 5 minutes (backEnd services/playerIdle.ts):
+// tell IdleLogout, which logs out here too.
+apiClient.interceptors.response.use(undefined, (error) => {
+  if (axios.isAxiosError(error) && error.response?.status === 401 && (error.response.data as { code?: string } | undefined)?.code === "IDLE_TIMEOUT") {
+    window.dispatchEvent(new Event(IDLE_TIMEOUT_EVENT));
+  }
+  return Promise.reject(error);
 });
 
 export function getToken(): string | null {

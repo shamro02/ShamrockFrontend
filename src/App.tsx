@@ -16,6 +16,8 @@ import { firstSegment, looksLikeVendorSlug, vendorBase } from "./admin/vendorPat
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
+import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
+import { IdleLogout } from "./auth/IdleLogout";
 import { GameAccessGate } from "./components/GameAccessGate";
 import { FishGameGame } from "./games/FishGame/FishGameGame";
 
@@ -648,6 +650,8 @@ function AppShell() {
               <ProtectedRoute>
                 <GameAccessGate slug="fish-game">
                   <FishGameGame />
+                  {/* same lost-graphics recovery as every GamePage game */}
+                  <GraphicsRecovery />
                 </GameAccessGate>
               </ProtectedRoute>
             }
@@ -702,6 +706,8 @@ export function App() {
           {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website). */}
           {IS_NATIVE && <NativeAppBridge />}
           <AppShell />
+          {/* players: logged out after 5 minutes without activity (30-second warning first) */}
+          <IdleLogout />
         </LoginModalProvider>
       </BrowserRouter>
     </AuthProvider>
