@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/client";
+import { jackpotGate } from "./jackpot/jackpotSpin";
 
 /**
  * The player's Vendor's house hold — ONE per Vendor, shared by all its games; each game keeps its
@@ -155,6 +156,8 @@ async function fetchHold(gameId: string): Promise<void> {
 
 /** Makes sure the game's hold is known (and fresh). Awaited at the start of every spin. */
 export async function ensureHold(gameId: string): Promise<void> {
+  // a jackpot congratulations card showing: this spin waits until it's collected
+  await jackpotGate(gameId);
   const state = holds.get(gameId);
   if (state && Date.now() - state.loadedAt < REFRESH_MS) return;
   let pending = loading.get(gameId);

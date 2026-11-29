@@ -6,15 +6,15 @@ import { AMOUNT_GRADIENT, JACKPOT_FONT, TIER_STYLE, formatAmount, gradientText, 
 const TABS: { key: JackpotRecordsTab; label: string }[] = [
   { key: "total", label: "Total" },
   { key: "jackpot", label: "Jackpot" },
-  { key: "mega", label: "Mega" },
   { key: "major", label: "Major" },
+  { key: "minor", label: "Minor" },
   { key: "mini", label: "Mini" },
 ];
 
 /** Stars above each tier on the left — more for bigger tiers. */
-const TIER_STARS: Record<JackpotTierKey, number> = { jackpot: 6, mega: 4, major: 2, mini: 1 };
+const TIER_STARS: Record<JackpotTierKey, number> = { jackpot: 6, major: 4, minor: 2, mini: 1 };
 /** Each tier's display shrinks a little going down, like a podium. */
-const TIER_SCALE: Record<JackpotTierKey, number> = { jackpot: 1, mega: 0.93, major: 0.86, mini: 0.8 };
+const TIER_SCALE: Record<JackpotTierKey, number> = { jackpot: 1, major: 0.93, minor: 0.86, mini: 0.8 };
 
 const TITLE_GRADIENT = "linear-gradient(180deg, #fffbd0 0%, #ffd23f 45%, #ff8a00 75%, #e0301e 100%)";
 const PANEL_BLUE = "linear-gradient(180deg, #1d5fd0, #123f9c)";

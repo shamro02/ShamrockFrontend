@@ -34,6 +34,11 @@ import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, PRESIDENT45_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/what-s-next-nick-petrov-main-version-48836-02-22.mp3";
 
 /** Design space: a 16:9 card (so it fills a widescreen display with no side bands), with the
  * frame art (forground.webp, 1673×940, at its own pixel size) centred at the top and the casino
@@ -121,6 +126,8 @@ export function President45Game() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
@@ -157,6 +164,8 @@ export function President45Game() {
 
   const bet = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpins !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
 
   const [rtpReady, setRtpReady] = useState(false);
   // Player Rewards: know about a waiting reward before the next spin.
@@ -498,7 +507,7 @@ export function President45Game() {
             className="pointer-events-none absolute left-0 top-0 h-full w-full select-none object-cover"
           />
 
-          <GameJackpotBar gameId={PRESIDENT45_GAME_ID} />
+          <GameJackpotBar gameId={PRESIDENT45_GAME_ID} show="slot" busy={spinning} />
 
           {/* Reel panel behind the symbols — deep maroon, brighter in free games. */}
           <div

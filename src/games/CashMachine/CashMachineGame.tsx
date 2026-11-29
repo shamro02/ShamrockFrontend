@@ -313,7 +313,7 @@ export function CashMachineGame() {
       }}
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-      <GameJackpotBar gameId="cash-machine" />
+      <GameJackpotBar gameId="cash-machine" show="slot" busy={spinning} />
       {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
       <div className="relative mt-1 overflow-hidden rounded-lg">

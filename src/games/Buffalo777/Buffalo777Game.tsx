@@ -24,6 +24,7 @@ import { useJackpot } from "../shared/jackpot/useJackpot";
 import { JackpotBar } from "../shared/jackpot/JackpotBar";
 import { JackpotPending } from "../shared/jackpot/jackpotApi";
 import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -107,6 +108,8 @@ export function Buffalo777Game() {
   const [muted, setMuted] = useState(false);
   const [turbo, setTurbo] = useState(false);
   const [freeSpinsLeft, setFreeSpinsLeft] = useState<number | null>(null);
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(freeSpinsLeft !== null);
   /** The winning board: `from` is where the amount counts up from; `autoCloseMs` closes it by
    * itself (a tap still closes it sooner); without it, it stays until tapped. */
   const [bonusBoard, setBonusBoard] = useState<{
@@ -378,8 +381,8 @@ export function Buffalo777Game() {
     // Let the last free spin's pattern show for the full reveal time before the board covers it.
     await wait(Math.max(WIN_REVEAL_DELAY_MS - FREE_SPIN_PAUSE_MS, 0));
 
-    // A forced jackpot bonus is paid first, so the board can show it: "MINI WIN" (or MAJOR /
-    // MEGA / JACKPOT), then "BONUS WIN", then "TOTAL WIN" counting up from the jackpot to the
+    // A forced jackpot bonus is paid first, so the board can show it: "MINI WIN" (or MINOR /
+    // MAJOR / JACKPOT), then "BONUS WIN", then "TOTAL WIN" counting up from the jackpot to the
     // sum. If the payout fails (it then waits for an admin retry), only the bonus board shows.
     const paid = jackpotHit ? await claimJackpot(jackpotHit.hitId) : null;
     if (paid) {

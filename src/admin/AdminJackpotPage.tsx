@@ -18,8 +18,8 @@ const LOCK_BEFORE_MS = 2 * 60_000;
 
 const TIER_ACCENT: Record<JackpotTierKey, string> = {
   jackpot: "bg-rose-500",
-  mega: "bg-purple-500",
-  major: "bg-blue-500",
+  major: "bg-purple-500",
+  minor: "bg-blue-500",
   mini: "bg-emerald-500",
 };
 
@@ -42,6 +42,8 @@ function formatMinutes(minutes: number): string {
 }
 
 const gameNameFor = (slug: string) => slotGames.find((g) => g.slug === slug)?.name ?? slug;
+/** The jackpot is for the slot games only — Keno can't be a pool game (backEnd services/jackpot.ts NON_SLOT_GAMES). */
+const POOL_GAME_OPTIONS = slotGames.filter((g) => g.slug !== "hexa-keno" && g.slug !== "super-keno-balls");
 
 export function AdminJackpotPage() {
   const [overview, setOverview] = useState<JackpotOverview | null>(null);
@@ -74,6 +76,11 @@ export function AdminJackpotPage() {
 
   const saveSettings = async () => {
     if (!settings) return;
+    const sharesSum = Object.values(settings.shares ?? {}).reduce((a, b) => a + (Number(b) || 0), 0);
+    if (settings.shares && Math.abs(sharesSum - 100) > 0.01) {
+      setSettingsMessage(`The tiers' shares must add up to 100% (now ${Math.round(sharesSum * 100) / 100}%)`);
+      return;
+    }
     setSavingSettings(true);
     try {
       await adminApi.updateJackpotSettings(settings);
@@ -111,6 +118,7 @@ export function AdminJackpotPage() {
         title="Jackpot"
         description="Four jackpot tiers shared by the pool games. Every pool-game bet fills them equally up to each tier's max (a full tier's share goes to the others). A tier hits on its date, or in Auto mode as soon as it's full; the winner gets whatever it has collected."
       />
+      <NowClock />
 
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard
@@ -171,9 +179,47 @@ export function AdminJackpotPage() {
           </label>
         </div>
 
+        {/* How the contribution is split between the tiers */}
+        <div className="mt-4 text-xs font-medium text-slate-500">Contribution split between the tiers (must add up to 100%)</div>
+        <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-6">
+          {overview.tiers.map((t) => (
+            <label key={t.key} className="text-xs text-slate-500">
+              {t.label} share %
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={0.1}
+                value={settings.shares?.[t.key] ?? 25}
+                onChange={(e) =>
+                  editSettings({
+                    shares: { ...(settings.shares ?? { jackpot: 25, major: 25, minor: 25, mini: 25 }), [t.key]: Number(e.target.value) },
+                  })
+                }
+                className="mt-1 w-full bg-white rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"
+              />
+            </label>
+          ))}
+          {(() => {
+            const shares = settings.shares ?? { jackpot: 25, major: 25, minor: 25, mini: 25 };
+            const sum = Math.round(Object.values(shares).reduce((a, b) => a + (Number(b) || 0), 0) * 100) / 100;
+            const c = settings.baseContributionPercent;
+            return (
+              <div className="col-span-2 self-end text-xs">
+                <div className={Math.abs(sum - 100) > 0.01 ? "font-semibold text-rose-600" : "text-emerald-700"}>Total: {sum}%</div>
+                <div className="mt-0.5 text-slate-400">
+                  Of every $100 bet ({c}% = ${c.toFixed(2)}):{" "}
+                  {overview.tiers.map((t) => `${t.label} $${((c * (Number(shares[t.key]) || 0)) / 100).toFixed(2)}`).join(" · ")}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+        <p className="mt-1 text-[11px] text-slate-400">A full tier's share goes to the tiers still filling, in these same proportions.</p>
+
         <div className="mt-4 text-xs font-medium text-slate-500">Pool games</div>
         <div className="mt-2 flex flex-wrap gap-2">
-          {slotGames.map((g) => {
+          {POOL_GAME_OPTIONS.map((g) => {
             const on = settings.poolGames.includes(g.slug);
             return (
               <button
@@ -224,7 +270,14 @@ export function AdminJackpotPage() {
                 <td className="px-3 py-2 font-medium text-amber-600">{h.label}</td>
                 <td className="px-3 py-2 text-slate-700">{h.username ?? h.userId}</td>
                 <td className="px-3 py-2 text-slate-500">{h.gameId ? gameNameFor(h.gameId) : "—"}</td>
-                <td className="px-3 py-2 text-slate-700">{formatBalance(h.amount)}</td>
+                <td className="px-3 py-2 text-slate-700">
+                  {formatBalance(h.amount)}
+                  {(h.seedAmount ?? 0) > 0 && (
+                    <div className="text-xs text-slate-400">
+                      {formatBalance(Math.max(h.amount - (h.seedAmount ?? 0), 0))} bets + {formatBalance(h.seedAmount ?? 0)} seed
+                    </div>
+                  )}
+                </td>
                 <td className="px-3 py-2 text-slate-500">{h.winnerMode === "random" ? "Random" : "Admin"}</td>
                 <td className="px-3 py-2 text-slate-500">{h.trigger === "auto" ? "Auto (full)" : "Date"}</td>
                 <td className="px-3 py-2">
@@ -315,13 +368,45 @@ function StatCard({ label, value, note, highlight }: { label: string; value: str
 function hitStatusText(tier: JackpotTierOverview): { label: string; tone: string } {
   const hit = tier.hit;
   if (!hit) return tier.auto.enabled ? { label: "Auto — hits when full", tone: "bg-violet-500" } : { label: "Not scheduled", tone: "bg-slate-400" };
-  if (hit.status === "scheduled") return { label: "Scheduled", tone: "bg-indigo-500" };
+  if (hit.status === "scheduled") return { label: `Scheduled · ${fullDateTime(hit.scheduledAt)}`, tone: "bg-indigo-500" };
   if (hit.paymentFailed) return { label: "Payment failed", tone: "bg-rose-500" };
   const due = new Date(hit.scheduledAt).getTime() <= Date.now();
   if (!hit.userId) return { label: "Locked — waiting for a player", tone: "bg-amber-500" };
-  if (!due) return { label: "Locked", tone: "bg-sky-600" };
-  if (tier.balance < 0.01) return { label: "Waiting for funds", tone: "bg-amber-500" };
+  if (!due) return { label: `Locked · hits ${fullDateTime(hit.scheduledAt)}`, tone: "bg-sky-600" };
+  if ((tier.total ?? tier.balance) < tier.amount - 0.005) return { label: "Waiting for the tier to fill", tone: "bg-amber-500" };
   return { label: `Waiting for ${hit.username ?? "winner"} to play`, tone: "bg-amber-500" };
+}
+
+/** A hit's full date and time, e.g. "Sat, 29 Nov 2026, 3:00 PM". */
+const fullDateTime = (at: string | number | Date) =>
+  new Date(at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+/** Just the time, e.g. "2:58 PM". */
+const timeOnly = (at: string | number | Date) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** The current date and time, ticking every second — to schedule hits against. */
+function NowClock({ compact = false }: { compact?: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const date = new Date(now).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const time = new Date(now).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  if (compact) {
+    return (
+      <span className="mt-1 block text-[11px] text-slate-500">
+        Now: <b className="font-mono tabular-nums text-slate-700">{time}</b> · {date}
+      </span>
+    );
+  }
+  return (
+    <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm">
+      <CalendarClock size={16} className="text-indigo-500" />
+      <span>Current time:</span>
+      <b className="font-mono tabular-nums text-slate-800">{time}</b>
+      <span className="text-slate-400">· {date}</span>
+    </div>
+  );
 }
 
 /** Live time left until a date hit, ticking every second ("2d 03h 14m 05s"), with the full hit
@@ -350,7 +435,7 @@ function HitCountdown({ at }: { at: string }) {
         {days}d {pad(hours)}h {pad(minutes)}m {pad(seconds)}s
       </div>
       <div className="text-[11px] text-indigo-400">
-        {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+        {fullDateTime(at)}
       </div>
     </div>
   );
@@ -552,8 +637,13 @@ function TierCard({
 
       <div className="mt-2 flex items-baseline gap-2">
         <span className="text-2xl font-bold text-slate-800">{formatBalance(tier.balance)}</span>
-        <span className="text-xs text-slate-400">collected · max {formatBalance(tier.amount)}</span>
+        <span className="text-xs text-slate-400">collected from bets · max {formatBalance(tier.amount)}</span>
       </div>
+      {(tier.seed ?? 0) > 0 && (
+        <div className="mt-0.5 text-xs text-slate-500">
+          + {formatBalance(tier.seed)} house seed · the winner gets <b className="text-slate-700">{formatBalance(tier.total)}</b>
+        </div>
+      )}
 
       <div className="mt-3">
         <div className="flex justify-between text-xs text-slate-500">
@@ -565,7 +655,7 @@ function TierCard({
         </div>
         <div className={`mt-1 text-xs ${lateWarning ? "font-medium text-amber-600" : "text-slate-400"}`}>
           {eta}
-          {lateWarning && " — won't reach max by the hit time; the winner gets whatever is collected"}
+          {lateWarning && " — won't be full by the hit time; it hits once bets have filled it"}
         </div>
       </div>
 
@@ -598,7 +688,10 @@ function TierCard({
         <div className="mt-4 space-y-1 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
           <div>
             <span className="text-slate-400">{hit.trigger === "auto" ? "Hit when full at:" : "Hits at:"}</span>{" "}
-            {formatDateTime(hit.scheduledAt)}
+            <span className="font-medium text-slate-700">{fullDateTime(hit.scheduledAt)}</span>
+            {hit.trigger === "date" && hit.status === "scheduled" && (
+              <span className="text-xs text-slate-400"> · locks at {timeOnly(new Date(hit.scheduledAt).getTime() - LOCK_BEFORE_MS)}</span>
+            )}
           </div>
           <div className="text-slate-400">Winner{locked ? " (locked)" : ""}:</div>
           {hit.userId ? (
@@ -609,7 +702,7 @@ function TierCard({
           {hit.paymentFailed && (
             <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-700">
               <div className="font-medium">Payout failed{hit.lastError ? `: ${hit.lastError}` : ""}</div>
-              <div className="mt-0.5 text-rose-500">The tier keeps its {formatBalance(tier.balance)} until the winner is paid.</div>
+              <div className="mt-0.5 text-rose-500">The tier keeps its {formatBalance(tier.total ?? tier.balance)} until the winner is paid.</div>
               <button
                 onClick={() => void run(() => adminApi.retryJackpotHit(hit._id), "Could not retry")}
                 disabled={busy}
@@ -628,6 +721,7 @@ function TierCard({
         <div className="mt-4 space-y-2">
           <label className="block text-xs text-slate-500">
             Hit date & time
+            {!autoOn && <NowClock compact />}
             <input
               type="datetime-local"
               value={autoOn ? "" : when}
@@ -637,6 +731,11 @@ function TierCard({
               className="mt-1 w-full rounded-lg border bg-white border-slate-300 px-3 py-2 text-sm text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
             />
             {autoOn && <span className="mt-1 block text-[11px] text-violet-500">Auto is on — it hits as soon as the tier is full</span>}
+            {!autoOn && when && !Number.isNaN(new Date(when).getTime()) && (
+              <span className="mt-1 block text-[11px] text-indigo-600">
+                Hits on <b>{fullDateTime(when)}</b> · winner locked at {timeOnly(new Date(when).getTime() - LOCK_BEFORE_MS)}
+              </span>
+            )}
           </label>
           <div className="flex gap-2 text-sm">
             {(["random", "player"] as const).map((mode) => (
@@ -679,7 +778,7 @@ function TierCard({
                 : "Next round goes to a random player playing a pool game"}
             </div>
           )}
-          {!autoOn && hit && <div className="text-xs text-slate-400">Locks 2 minutes before {formatDateTime(hit.scheduledAt)}</div>}
+          {!autoOn && hit && <div className="text-xs text-slate-400">Now set to {fullDateTime(hit.scheduledAt)} · locks 2 minutes before</div>}
         </div>
       )}
       {error && <div className="mt-2 text-xs text-rose-600">{error}</div>}

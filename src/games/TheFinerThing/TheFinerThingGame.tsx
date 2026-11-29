@@ -28,6 +28,11 @@ import * as sound from "../shared/sound/soundEngine";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
 /** Design space = bg.webp / freespinBg.webp's own pixel size; every overlay below (reel canvas,
  * value wells, payline tabs, buttons) is positioned in these units, measured straight off the
  * art, and the whole card is then CSS-scaled to fit the viewport (see useFitScale). */
@@ -196,6 +201,8 @@ export function TheFinerThingGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   const [autoplay, setAutoplay] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [muted, setMuted] = useState(() => sound.isMuted());
@@ -239,6 +246,8 @@ export function TheFinerThingGame() {
   const bet = betLevels[betIndex] ?? betLevels[0];
   const balance = user?.balance ?? 0;
   const inFreeSpins = freeSpins !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
@@ -668,7 +677,7 @@ export function TheFinerThingGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="the-finer-thing" />
+          <GameJackpotBar gameId="the-finer-thing" show="slot" busy={spinning} />
 
           {/* Cabinet art. The free-games layer is only mounted during a round (a hidden, always-mounted
               copy still held its decoded pixels in GPU memory); it's preloaded on mount (see

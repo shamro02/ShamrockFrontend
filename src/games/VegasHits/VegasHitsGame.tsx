@@ -18,6 +18,7 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
@@ -93,6 +94,8 @@ export function VegasHitsGame() {
   const betLevel = betLevels[betIndex] ?? betLevels[0];
   const totalBet = betLevel;
   const inFreeGames = freeGames !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeGames);
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
@@ -389,7 +392,7 @@ export function VegasHitsGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="vegas-hits" />
+          <GameJackpotBar gameId="vegas-hits" show="slot" busy={spinning} />
 
           {/* Animated cabinet background — isolated in CabinetBackground so frame ticks don't re-render the game */}
           <CabinetBackground />

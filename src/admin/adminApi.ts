@@ -2068,11 +2068,13 @@ export const adminApi = {
     (await apiClient.get("/api/admin/jackpot/history")).data.history,
 };
 
-export type JackpotTierKey = "jackpot" | "mega" | "major" | "mini";
+export type JackpotTierKey = "jackpot" | "major" | "minor" | "mini";
 
 export interface JackpotSettings {
   amounts: Record<JackpotTierKey, number>;
   baseContributionPercent: number;
+  /** How the contribution is split between the tiers, in % (adding up to 100). */
+  shares: Record<JackpotTierKey, number>;
   poolGames: string[];
 }
 
@@ -2101,8 +2103,12 @@ export interface JackpotTierOverview {
   auto: { enabled: boolean; userId: string | null; username: string | null };
   /** The tier's max — it stops filling here. */
   amount: number;
-  /** Collected so far — what a winner would get right now. */
+  /** Collected from bets so far (the house seed not counted). */
   balance: number;
+  /** House seed in the tier (services/jackpot.ts JACKPOT_SEED_PERCENT) — paid out with it. */
+  seed: number;
+  /** What a winner would get right now: collected + seed. */
+  total: number;
   fillPercent: number;
   /** Estimated minutes until it reaches its max at the current rate; null when nothing is coming in. */
   minutesToFull: number | null;
@@ -2128,6 +2134,8 @@ export interface JackpotHistoryEntry {
   tier: JackpotTierKey;
   label: string;
   amount: number;
+  /** Of `amount`, the tier's house seed (the rest came from bets). */
+  seedAmount?: number;
   winnerMode: "random" | "player";
   trigger: "date" | "auto";
   userId: string | null;

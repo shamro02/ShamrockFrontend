@@ -27,6 +27,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
 const START_BG_URL = "/symbols/zeusVsHades/bgStart.webp";
@@ -98,6 +99,8 @@ export function ZeusVsHadesGame() {
   const [special, setSpecial] = useState<SpecialBet>("none");
   const [busy, setBusy] = useState(false);
   const [inFreeSpins, setInFreeSpins] = useState(false);
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
   const [message, setMessage] = useState<Message>({ kind: "idle" });
   const [idleIndex, setIdleIndex] = useState(0);
   const [turbo, setTurbo] = useState(false);
@@ -358,7 +361,7 @@ export function ZeusVsHadesGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="zeus-vs-hades" />
+          <GameJackpotBar gameId="zeus-vs-hades" show="slot" busy={busy} />
 
           <div ref={canvasHostRef} style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 

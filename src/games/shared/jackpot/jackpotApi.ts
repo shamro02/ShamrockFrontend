@@ -1,6 +1,6 @@
 import { apiClient, resolveApiBaseUrl } from "../../../api/client";
 
-export type JackpotTierKey = "jackpot" | "mega" | "major" | "mini";
+export type JackpotTierKey = "jackpot" | "major" | "minor" | "mini";
 
 export interface JackpotTierInfo {
   key: JackpotTierKey;
@@ -9,6 +9,8 @@ export interface JackpotTierInfo {
   amount: number;
   /** The admin's cap: the tier stops filling here and its share goes to the others. */
   max: number;
+  /** Its hit is locked (a winner is being paid): the banner shows "in progress", not the amount. */
+  inProgress?: boolean;
 }
 
 /** A jackpot hit that's ready for this player right now — the game should force its feature on
@@ -43,8 +45,9 @@ export async function jackpotStreamTicketRequest(): Promise<string> {
   return data.ticket;
 }
 
-/** `canDeliver`: this game can force its feature and pay a jackpot. Games that can't yet only
- * show the bar, and are never picked as a random winner's game. */
+/** `canDeliver`: this game can pay a jackpot (Buffalo 777 forces its feature; every game with the
+ * jackpot bar gets it paid with a spin — GameJackpotBar). Only such games' players are picked as a
+ * random winner. */
 export function jackpotStreamUrl(ticket: string, gameId: string, canDeliver: boolean): string {
   const params = new URLSearchParams({ ticket, gameId, canDeliver: canDeliver ? "1" : "0" });
   return `${resolveApiBaseUrl()}/api/jackpot/stream?${params}`;
@@ -94,3 +97,11 @@ export function getJackpotRtpScale(gameId: string, rtpPercent: number): number {
   if (contribution <= 0 || rtpPercent <= 0) return 1;
   return Math.max(0, (rtpPercent - contribution) / rtpPercent);
 }
+
+/** The tier coins (public/images/jackpot-coins), on the congratulations card. */
+export const JACKPOT_COIN_URL: Record<JackpotTierKey, string> = {
+  jackpot: "/images/jackpot-coins/jackpot.webp",
+  major: "/images/jackpot-coins/Major.webp",
+  minor: "/images/jackpot-coins/minor.webp",
+  mini: "/images/jackpot-coins/mini.webp",
+};

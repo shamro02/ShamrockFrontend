@@ -29,6 +29,8 @@ const CLAIM_RETRY_MS = 2_000;
  */
 export function useJackpot(gameId: string, { canDeliver = false }: { canDeliver?: boolean } = {}) {
   const [info, setInfo] = useState<JackpotInfo | null>(null);
+  /** The hit ready for this player right now (games that can deliver) — GameJackpotBar's card. */
+  const [pending, setPending] = useState<JackpotPending | null>(null);
   const pendingRef = useRef<JackpotPending | null>(null);
   /** The hit currently being delivered — the server keeps offering it until it's claimed, so
    * repeats are ignored instead of forcing a second feature. */
@@ -54,7 +56,10 @@ export function useJackpot(gameId: string, { canDeliver = false }: { canDeliver?
           });
           source.addEventListener("pending", (event) => {
             const hit = JSON.parse((event as MessageEvent).data) as JackpotPending;
-            if (hit.hitId !== takenHitIdRef.current) pendingRef.current = hit;
+            if (hit.hitId !== takenHitIdRef.current) {
+              pendingRef.current = hit;
+              setPending((p) => (p?.hitId === hit.hitId ? p : hit));
+            }
           });
           source.onerror = () => {
             source?.close();
@@ -83,6 +88,7 @@ export function useJackpot(gameId: string, { canDeliver = false }: { canDeliver?
   const takePending = useCallback((): JackpotPending | null => {
     const hit = pendingRef.current;
     pendingRef.current = null;
+    setPending(null);
     if (hit) takenHitIdRef.current = hit.hitId;
     return hit;
   }, []);
@@ -106,5 +112,5 @@ export function useJackpot(gameId: string, { canDeliver = false }: { canDeliver?
     [gameId]
   );
 
-  return { info, takePending, claim };
+  return { info, pending, takePending, claim };
 }

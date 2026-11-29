@@ -35,6 +35,11 @@ import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, CRAZY7_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/atlasaudio-game-game-music-576637.mp3";
 import { waitWinReveal } from "../shared/winReveal";
 
 /** Design space: a near-16:9 card (so it fills a widescreen display with no side bands), with the
@@ -122,6 +127,8 @@ export function Crazy7Game() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
@@ -158,6 +165,8 @@ export function Crazy7Game() {
 
   const bet = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpins !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
 
   const [rtpReady, setRtpReady] = useState(false);
   // Player Rewards: know about a waiting reward before the next spin.
@@ -503,7 +512,7 @@ export function Crazy7Game() {
             transformOrigin: "top left",
           }}
         >
-          <GameJackpotBar gameId={CRAZY7_GAME_ID} />
+          <GameJackpotBar gameId={CRAZY7_GAME_ID} show="slot" busy={spinning} />
 
           <ReelBackdrop inFreeSpins={inFreeSpins} reelsSpinning={reelsSpinning} />
 

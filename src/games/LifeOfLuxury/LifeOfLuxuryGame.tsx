@@ -27,6 +27,11 @@ import GameController from "../shared/GameController";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
 export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
@@ -164,6 +169,8 @@ export function LifeOfLuxuryGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
   const [initError, setInitError] = useState<string | null>(null);
@@ -213,6 +220,8 @@ export function LifeOfLuxuryGame() {
   const bet = betLevels[betIndex] ?? betLevels[0];
   // const balance = user?.balance ?? 0;
   const inFreeSpins = freeSpins !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeSpins);
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
@@ -663,7 +672,7 @@ export function LifeOfLuxuryGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="life-of-luxury" />
+          <GameJackpotBar gameId="life-of-luxury" show="slot" busy={spinning} />
 
           {/* Header */}
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">

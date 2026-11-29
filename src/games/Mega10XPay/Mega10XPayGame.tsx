@@ -337,7 +337,7 @@ export function Mega10XPayGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="mega-10x-pay" />
+          <GameJackpotBar gameId="mega-10x-pay" show="slot" busy={spinning} />
           {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
           <div className="relative">

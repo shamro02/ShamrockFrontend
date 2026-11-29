@@ -22,6 +22,10 @@ import { useFitScale } from "../shared/useFitScale";
 import { SlotConsole, type SlotConsoleTheme } from "../shared/SlotConsole";
 import { GameMenu, PANCNCKS_GOLD_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { useGameMusic } from "../shared/sound/useGameMusic";
+
+/** This game's background music (public/Sound — each game its own track where there are enough). */
+const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 
 /** Design space: a 1920x1080 card, CSS-scaled to fit the viewport (see useFitScale). The wooden
  * frame (frame.webp, 1024x572 — its visible wood is x 136-887, y 54-475, the rest transparent) is
@@ -99,6 +103,8 @@ export function PancncksGoldGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  // the game's own background music (free games switch it for the shared free games track)
+  useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   const [initError, setInitError] = useState<string | null>(null);
   const [initRetryKey, setInitRetryKey] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
@@ -311,7 +317,7 @@ export function PancncksGoldGame() {
             transformOrigin: "top left",
           }}
         >
-          <GameJackpotBar gameId={PANCNCKS_GOLD_GAME_ID} />
+          <GameJackpotBar gameId={PANCNCKS_GOLD_GAME_ID} show="slot" busy={spinning} />
 
 
           {/* The wooden frame: its dark window is the reels' background; the reels draw on top. */}

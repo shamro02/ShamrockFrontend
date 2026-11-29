@@ -45,6 +45,7 @@ import { RewardPayout, claimPlayerReward, pickRewardBoard, rewardWaiting, watchP
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { waitWinReveal } from "../shared/winReveal";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
+import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -636,6 +637,8 @@ export function SizzlingSevensGame() {
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = cardHeight * fitScale;
   const inFreeGames = freeGames !== null;
+  // free games / free spins: the shared free games music plays instead of the game's own
+  useFreeGamesMusic(inFreeGames);
   // (old footer only)
   // const spinButtonLabel = awaitingStop ? "STOP" : spinning ? "..." : "SPIN";
   // const spinButtonDisabled = !ready || inFreeGames || (spinning && !awaitingStop);
@@ -658,7 +661,7 @@ export function SizzlingSevensGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="sizzling-7s" />
+          <GameJackpotBar gameId="sizzling-7s" show="slot" busy={spinning} />
 
           <img src={BG_URL} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 

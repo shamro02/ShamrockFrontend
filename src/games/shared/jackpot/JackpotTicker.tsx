@@ -4,15 +4,16 @@ import { JackpotTierInfo, JackpotTierKey } from "./jackpotApi";
 /** Segment background + label gradient per tier. */
 export const TIER_STYLE: Record<JackpotTierKey, { bg: string; label: string }> = {
   jackpot: { bg: "linear-gradient(180deg, #ef3b3f 0%, #b3141a 45%, #6e070b 100%)", label: "linear-gradient(180deg, #fffbc2, #ffd23f 55%, #f59e0b)" },
-  mega: { bg: "linear-gradient(180deg, #3fcf63 0%, #15913a 45%, #0a5420 100%)", label: "linear-gradient(180deg, #fbffc4, #d4ff5c 55%, #7ee03b)" },
-  major: { bg: "linear-gradient(180deg, #4a8cf5 0%, #1f4fc4 45%, #0e2670 100%)", label: "linear-gradient(180deg, #e8fdff, #7fe3ff 55%, #2bb6f5)" },
-  mini: { bg: "linear-gradient(180deg, #c04ef0 0%, #8a1fc0 45%, #4a0a70 100%)", label: "linear-gradient(180deg, #fff0ff, #ff9be8 55%, #f052c8)" },
+  // colours match the tier coins (public/images/jackpot-coins): Major purple, Minor blue, Mini green
+  major: { bg: "linear-gradient(180deg, #c04ef0 0%, #8a1fc0 45%, #4a0a70 100%)", label: "linear-gradient(180deg, #fff0ff, #ff9be8 55%, #f052c8)" },
+  minor: { bg: "linear-gradient(180deg, #4a8cf5 0%, #1f4fc4 45%, #0e2670 100%)", label: "linear-gradient(180deg, #e8fdff, #7fe3ff 55%, #2bb6f5)" },
+  mini: { bg: "linear-gradient(180deg, #3fcf63 0%, #15913a 45%, #0a5420 100%)", label: "linear-gradient(180deg, #fbffc4, #d4ff5c 55%, #7ee03b)" },
 };
 
 export const AMOUNT_GRADIENT = "linear-gradient(180deg, #fffde0 0%, #ffe14d 50%, #f2a20c 100%)";
 const GOLD_RIM = "linear-gradient(180deg, #fff6b8 0%, #f5c518 35%, #b8780a 70%, #ffe27a 100%)";
 /** Both pills are this wide (design px), so the left and right sides always match. Wide enough
- * for "JACKPOT $x,xxx.xx" + "MEGA $xxx.xx" — raise it if the admin sets bigger amounts. */
+ * for "JACKPOT $x,xxx.xx" + "MAJOR $xxx.xx" — raise it if the admin sets bigger amounts. */
 const PILL_WIDTH = 440;
 export const JACKPOT_FONT = '"Lilita One", "Rajdhani", system-ui, sans-serif';
 
@@ -32,6 +33,28 @@ const COUNT_UP_MS = 900;
 
 /** Rolls a displayed amount from its previous value to `target` (ease-out) whenever the live
  * jackpot stream pushes a new balance, so the bar counts up instead of jumping. */
+/** How often the banner's amounts step up to the tier's real amount. */
+const STEP_MS = 10_000;
+
+/** The tier's real amount, shown in steps: every STEP_MS it catches up with what bets have collected
+ * since (never more than the tier really holds). A drop (the tier was just won) shows at once. */
+export function useSteppedAmount(amount: number): number {
+  const [shown, setShown] = useState(amount);
+  const latest = useRef(amount);
+  latest.current = amount;
+
+  useEffect(() => {
+    if (amount < shown) setShown(amount);
+  }, [amount, shown]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setShown((s) => (latest.current > s ? latest.current : s)), STEP_MS);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return shown;
+}
+
 export function useCountUp(target: number): number {
   const [shown, setShown] = useState(target);
   const shownRef = useRef(target);
@@ -84,7 +107,9 @@ function TierSegment({
   onClick?: (tier: JackpotTierKey) => void;
 }) {
   const s = TIER_STYLE[tier.key];
-  const shown = useCountUp(tier.amount);
+  // the real amount collected from bets, stepping up every 10 s (counting up each step); it reaches
+  // the prize exactly when the tier is full — the moment it pays
+  const shown = useCountUp(useSteppedAmount(tier.amount));
   // A button when tappable (opens the Jackpot Record screen); pointer-events-auto re-enables taps
   // inside the bar, which is otherwise click-through.
   const Tag = onClick ? "button" : "div";
@@ -107,9 +132,16 @@ function TierSegment({
       <span className="text-[22px] uppercase leading-none tracking-wide" style={{ fontFamily: JACKPOT_FONT, ...gradientText(s.label) }}>
         {tier.label}
       </span>
-      <span className="text-[26px] leading-none" style={{ fontFamily: JACKPOT_FONT, ...gradientText(AMOUNT_GRADIENT) }}>
-        {formatAmount(shown)}
-      </span>
+      {tier.inProgress ? (
+        // its hit is locked — a winner is being paid: no amount until it's collected
+        <span className="animate-pulse text-[20px] uppercase leading-none" style={{ fontFamily: JACKPOT_FONT, ...gradientText(AMOUNT_GRADIENT) }}>
+          In progress
+        </span>
+      ) : (
+        <span className="text-[26px] leading-none" style={{ fontFamily: JACKPOT_FONT, ...gradientText(AMOUNT_GRADIENT) }}>
+          {formatAmount(shown)}
+        </span>
+      )}
     </Tag>
   );
 }
