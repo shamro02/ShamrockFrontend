@@ -1,0 +1,303 @@
+/*
+ * GameController4 — the gold-framed navy slot control bar (Home, Sound, Settings, −, BET, +, WIN,
+ * Autoplay, Spin). A straight port of the "Slot Control Bar" HTML reference: same sizes, colours,
+ * gradients and shadows, all in design pixels on a fixed stage that the component scales to its
+ * container (see GameController4.tsx). Every class is prefixed gc4- so nothing leaks into the game.
+ */
+
+.gc4-stage {
+  font-family: "Poppins", "Segoe UI", Arial, sans-serif;
+}
+
+/* ---------- Outer bar ---------- */
+.gc4-bar-shadow {
+  position: absolute;
+  border-radius: 60px;
+  background: #0d1330;
+  filter: blur(1px);
+}
+.gc4-bar {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 18px;
+  /* light gold, matched to Shamrock Spin's frames (title #fffd55, reels #e3d846, buckle #dec16e);
+     was #e6b445 → #b8862a → #7a5a1c */
+  background: linear-gradient(180deg, #fff6a0 0%, #ecdc6a 40%, #d8c060 100%);
+  padding: 4px;
+  box-shadow:
+    0 8px 0 #0c1230,
+    0 12px 18px rgba(0, 0, 0, 0.25);
+}
+.gc4-bar-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(60, 80, 150, 0.25), transparent 60%),
+    linear-gradient(180deg, #1a2450 0%, #141c42 45%, #10173a 100%);
+  overflow: hidden;
+}
+/* subtle texture */
+.gc4-bar-inner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    radial-gradient(rgba(0, 0, 0, 0.25) 1px, transparent 1px);
+  background-size: 5px 5px, 7px 7px;
+  background-position: 0 0, 2px 3px;
+  opacity: 0.8;
+}
+/* cyan glowing rim near the bottom */
+.gc4-glow-line {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 12px;
+  height: 3px;
+  border-radius: 3px;
+  background: #2fd3e8;
+  box-shadow: 0 0 6px #22c8e6, 0 0 14px rgba(34, 200, 230, 0.7);
+}
+.gc4-glow-line-top {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  top: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(47, 211, 232, 0.55);
+  box-shadow: 0 0 6px rgba(34, 200, 230, 0.5);
+}
+.gc4-glow-left,
+.gc4-glow-right {
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  width: 3px;
+  background: #2fd3e8;
+  box-shadow: 0 0 8px #22c8e6;
+  border-radius: 3px;
+}
+.gc4-glow-left {
+  left: 10px;
+}
+.gc4-glow-right {
+  right: 10px;
+}
+.gc4-bar-bottom-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 12px;
+  background: linear-gradient(180deg, #121a40, #0c1230);
+}
+
+/* ---------- Generic gold-framed keys ---------- */
+.gc4-el {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  border-radius: 18px;
+  padding: 4px;
+  background: linear-gradient(180deg, #f3c552 0%, #c9952f 50%, #8c6420 100%);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.08s ease,
+    filter 0.12s ease,
+    opacity 0.12s ease;
+}
+@media (hover: hover) {
+  .gc4-el:not(:disabled):not(.gc4-panel):not(.gc4-dim):hover {
+    filter: brightness(1.08);
+  }
+}
+.gc4-el:not(:disabled):not(.gc4-panel):not(.gc4-dim):active,
+.gc4-el.gc4-pressed {
+  transform: translateY(2px) scale(0.98);
+}
+.gc4-el:disabled,
+.gc4-el.gc4-dim {
+  cursor: default;
+  filter: grayscale(0.55) brightness(0.72);
+}
+.gc4-el:focus-visible {
+  outline: 3px solid #2fd3e8;
+  outline-offset: 2px;
+}
+
+.gc4-face {
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+.gc4-el svg {
+  display: block;
+  position: relative;
+  z-index: 1;
+}
+
+/* purple faces */
+.gc4-purple .gc4-face {
+  background: linear-gradient(180deg, #a63ef0 0%, #8a26d6 45%, #6a12b4 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -5px 6px rgba(40, 0, 80, 0.55);
+}
+.gc4-purple .gc4-face::after {
+  content: "";
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 6%;
+  height: 32%;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+/* autoplay while ON: the Spin key's gold, so "on" is obvious; its arrows keep turning */
+.gc4-purple.gc4-on .gc4-face {
+  background: linear-gradient(180deg, #ffd03d 0%, #ffbd2a 45%, #f7a417 80%, #ef8f0f 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 220, 0.55),
+    inset 0 -6px 8px rgba(200, 90, 0, 0.55);
+}
+.gc4-on svg {
+  animation: gc4-rot 1.4s linear infinite;
+}
+.gc4-turn svg {
+  animation: gc4-rot 0.6s linear;
+}
+@keyframes gc4-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* home: dark teal face */
+.gc4-home .gc4-face {
+  background: linear-gradient(180deg, #213558 0%, #18264a 55%, #121c3a 100%);
+  box-shadow:
+    inset 0 0 0 3px #2b8fa6,
+    inset 0 0 10px rgba(43, 200, 230, 0.45);
+}
+
+/* display panels (BET / WIN) */
+.gc4-panel {
+  border-radius: 22px;
+  cursor: default;
+}
+.gc4-panel .gc4-face {
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1d1f2a 0%, #15161f 55%, #101118 100%);
+  flex-direction: column;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.8);
+}
+.gc4-label {
+  font-weight: 700;
+  font-size: 23px;
+  letter-spacing: 0.5px;
+  color: #f4ead6;
+  line-height: 1;
+  margin-top: 2px;
+}
+.gc4-value {
+  font-weight: 700;
+  font-size: 40px;
+  line-height: 1;
+  margin-top: 6px;
+  background: linear-gradient(180deg, #ffd85a 0%, #f7b623 55%, #e59a12 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: 0.3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* WIN while it counts up: a soft gold glow */
+.gc4-counting .gc4-value {
+  filter: drop-shadow(0 0 6px rgba(255, 200, 60, 0.75));
+}
+
+/* ---------- Spin ---------- */
+.gc4-spin {
+  border-radius: 24px;
+  padding: 5px;
+  background: linear-gradient(180deg, #ffe28a 0%, #e3a730 45%, #b5741a 100%);
+  /* crisp edge: a thin dark outline and a hard drop shadow (no soft orange glow, which blurred it) */
+  box-shadow:
+    0 0 0 2px #5a3a08,
+    0 5px 0 #0c1230;
+}
+.gc4-spin .gc4-face {
+  border-radius: 19px;
+  background: linear-gradient(180deg, #ffd03d 0%, #ffbd2a 45%, #f7a417 80%, #ef8f0f 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 220, 0.55),
+    inset 0 -6px 8px rgba(200, 90, 0, 0.55);
+}
+.gc4-spin .gc4-face::after {
+  content: "";
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 5%;
+  height: 38%;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0));
+}
+.gc4-spin-label {
+  position: relative;
+  z-index: 1;
+  font-weight: 800;
+  font-size: 62px;
+  color: #141838;
+  letter-spacing: 0.5px;
+  line-height: 1;
+  margin-top: -4px;
+}
+
+/* WIN | BALANCE side by side in the WIN panel */
+.gc4-panel .gc4-face.gc4-split {
+  flex-direction: row;
+  align-items: stretch;
+  padding: 0 10px;
+}
+.gc4-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.gc4-divider {
+  flex: none;
+  align-self: center;
+  width: 2px;
+  height: 64%;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(243, 197, 82, 0), #f3c552 30%, #c9952f 70%, rgba(201, 149, 47, 0));
+}
+/* only WIN glows while it counts up */
+.gc4-counting .gc4-split .gc4-value {
+  filter: none;
+}
+.gc4-counting .gc4-split .gc4-win-cell .gc4-value {
+  filter: drop-shadow(0 0 6px rgba(255, 200, 60, 0.75));
+}

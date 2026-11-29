@@ -71,7 +71,7 @@ export function GiftBox({ c1, c2, opened, locked }: { c1: string; c2: string; op
     list.map((t, i) => <path key={i} d={t.d} fill={t.light ? "#fff" : "#000"} fillOpacity={t.o} />);
 
   return (
-    <svg className="db-gift-svg" viewBox="0 0 100 80" aria-hidden>
+    <svg className="db-gift-svg" viewBox="-1 -3 105 83" aria-hidden>
       <defs>
         <linearGradient id={g("gem")} x1="0" y1="0" x2="0.4" y2="1">
           <stop offset="0" stopColor={c1} />
@@ -106,10 +106,21 @@ export function GiftBox({ c1, c2, opened, locked }: { c1: string; c2: string; op
         <clipPath id={g("bodyClip")}>
           <path d={BODY} />
         </clipPath>
+        {/* the 3D side faces: the gem's dark colour, shaded darker towards the back */}
+        <linearGradient id={g("side")} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor={c2} />
+          <stop offset="1" stopColor="#000" stopOpacity="0.85" />
+        </linearGradient>
       </defs>
+
+      {/* soft shadow on the floor under the chest */}
+      <ellipse cx="54" cy="74.5" rx="45" ry="3.4" fill="#000" fillOpacity="0.4" />
 
       {/* ---- Body + base ---- */}
       <g className="db-body-g">
+        {/* 3D depth: the body's right side face, receding up and to the right */}
+        <path d="M92,35 L100,29 L98.5,58 L90.5,64 Z" fill={url("side")} stroke="#000" strokeOpacity="0.35" strokeWidth="0.5" strokeLinejoin="round" />
+        <path d="M94,63 L102,57 V63 L94,69 Z" fill="#8a5508" stroke="#5a3200" strokeWidth="0.4" />
         <path d={BODY} fill={url("gem")} />
         <g clipPath={url("bodyClip")}>
           {facets(BODY_FACETS)}
@@ -160,6 +171,13 @@ export function GiftBox({ c1, c2, opened, locked }: { c1: string; c2: string; op
 
       {/* ---- Lid (flies off when opened) ---- */}
       <g className="db-lid">
+        {/* 3D depth: the lid's back top edge and its right side face */}
+        <path d="M17,9 L25,3 H91 L83,9 Z" fill={c1} stroke="#000" strokeOpacity="0.3" strokeWidth="0.5" strokeLinejoin="round" />
+        <path d="M17,9 L25,3 H91 L83,9 Z" fill="#fff" fillOpacity="0.35" />
+        <path d="M83,9 L91,3 L101,15 L93,21 Z" fill={url("side")} stroke="#000" strokeOpacity="0.35" strokeWidth="0.5" strokeLinejoin="round" />
+        <path d="M93,21 L101,15 V29 L93,35 Z" fill={url("side")} stroke="#000" strokeOpacity="0.35" strokeWidth="0.5" strokeLinejoin="round" />
+        <path d="M94.5,32.5 L102.5,26.5 V31 L94.5,37 Z" fill="#8a5508" stroke="#5a3200" strokeWidth="0.4" />
+        <path d="M25,3 H91" stroke="#f6c94a" strokeWidth="1.2" strokeLinecap="round" />
         <path d={LID} fill={url("gem")} />
         <g clipPath={url("lidClip")}>
           {facets(LID_FACETS)}

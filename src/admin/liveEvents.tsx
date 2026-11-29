@@ -13,7 +13,7 @@ import { resolveApiBaseUrl } from "../api/client";
  * connection are needed — connect() retries until it's back.
  */
 
-export type LiveEventType = "spin" | "balance" | "presence";
+export type LiveEventType = "spin" | "balance" | "presence" | "vendor";
 
 export interface LiveSpinPayload {
   userId: string;
@@ -48,10 +48,20 @@ export interface LivePresencePayload {
   inGame?: string | null;
 }
 
+/** A Vendor account changed (e.g. its password) — the Super Admin's stream only; no secrets in it. */
+export interface LiveVendorPayload {
+  vendorId: string;
+  change: "password";
+}
+
 export type LiveEvent =
   | { type: "spin"; data: LiveSpinPayload }
   | { type: "balance"; data: LiveBalancePayload }
-  | { type: "presence"; data: LivePresencePayload };
+  | { type: "presence"; data: LivePresencePayload }
+  | { type: "vendor"; data: LiveVendorPayload };
+
+/** The player events (most pages react only to these). */
+const PLAYER_TYPES: LiveEventType[] = ["spin", "balance", "presence"];
 
 type Listener = (event: LiveEvent) => void;
 
@@ -63,7 +73,7 @@ interface LiveEventsValue {
 const LiveEventsContext = createContext<LiveEventsValue>({ connected: false, subscribe: () => () => {} });
 
 const RECONNECT_DELAY_MS = 2000;
-const TYPES: LiveEventType[] = ["spin", "balance", "presence"];
+const TYPES: LiveEventType[] = ["spin", "balance", "presence", "vendor"];
 
 export function LiveEventsProvider({ children }: { children: ReactNode }) {
   const [connected, setConnected] = useState(false);
@@ -135,6 +145,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
  * player is online), a money change sets the new balance, presence sets online / offline.
  */
 export function patchPlayers<T extends { _id: string; balance: number; online?: boolean; inGame?: string | null }>(list: T[], event: LiveEvent): T[] {
+  if (event.type === "vendor") return list; // not about a player
   let changed = false;
   const next = list.map((p) => {
     if (p._id !== event.data.userId) return p;
@@ -197,7 +208,8 @@ export function useLiveRefresh(
   const timer = useRef<number | null>(null);
 
   useLiveEvent((event) => {
-    if (types && !types.includes(event.type)) return;
+    // no `types` given → the player events only (spins, money, presence)
+    if (!(types ?? PLAYER_TYPES).includes(event.type)) return;
     if (filter && !filter(event)) return;
     if (timer.current !== null) return; // one reload is already coming
     timer.current = window.setTimeout(() => {

@@ -60,6 +60,11 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
     permissions: [{ key: "force_outcome.manage", label: "Force Outcome", description: "Set the result of a player's next spin" }],
   },
   {
+    id: "messages",
+    title: "Messages (their own players)",
+    permissions: [{ key: "announcements.manage", label: "Announcements", description: "Post, edit and delete announcements their players see on the home page" }],
+  },
+  {
     id: "site",
     title: "Site-wide settings (affect every player)",
     permissions: [
@@ -91,6 +96,7 @@ export const DEFAULT_VENDOR_PERMISSIONS: string[] = [
   "players.delete",
   "balance.add",
   "balance.remove",
+  "announcements.manage",
 ];
 export const VENDOR_PERMISSION_LABELS: Record<string, string> = Object.fromEntries(
   ALL_VENDOR_PERMISSIONS.map((p) => [p.key, p.label])

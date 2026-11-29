@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   // LuGift,
   LuLock,
-  LuPlus,
   LuShoppingCart,
   LuBanknote,
 } from "react-icons/lu";
@@ -15,7 +14,13 @@ import { HOME_IMAGES } from "../shared/images";
 import { GAME_TAGS } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { useFavoriteGames } from "../../../api/favoritesApi";
-import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_IMAGES, HOME_CARD_IMAGE_FIT } from "../../../games/thumbnails";
+import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_ANIMATIONS, HOME_CARD_IMAGES, HOME_CARD_IMAGE_FIT } from "../../../games/thumbnails";
+import { PixiCardArt } from "./PixiCardArt";
+import { HEADER_PILL_SIZE, LevelBadge } from "./LevelBadge";
+import { SoundSettingsPopup } from "../../../games/shared/SoundSettings";
+import { useAnnouncements } from "../../../api/announcementsApi";
+import { AnnouncementsModal } from "../../../components/AnnouncementsModal";
+import { LeaderboardModal } from "../../../components/LeaderboardModal";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { useAuth } from "../../../context/AuthContext";
 import { useLoginModal } from "../../../context/LoginModalContext";
@@ -62,10 +67,14 @@ type HomeGame = ReturnType<typeof toHomeGames>[number];
 
 const HEADER_ICONS = [
   { src: HOME_IMAGES.bonusReward, alt: "Reward", dot: true, dailyBonus: true },
-  { src: HOME_IMAGES.cashPrize, alt: "Cash prize" },
-  { src: HOME_IMAGES.settings, alt: "Settings" },
-  { src: HOME_IMAGES.trophy, alt: "Trophy" },
-  { src: HOME_IMAGES.notification, alt: "Announcements", dot: true },
+  // hidden for now — uncomment to bring the "Cash prize" (BONUS) icon back
+  // { src: HOME_IMAGES.cashPrize, alt: "Cash prize" },
+  // opens the same sound settings popup the games use (works signed out too)
+  { src: HOME_IMAGES.settings, alt: "Settings", soundSettings: true },
+  // top 10 players of the player's own vendor (biggest single win)
+  { src: HOME_IMAGES.trophy, alt: "Trophy", leaderboard: true },
+  // the player's own vendor's announcements; red badge only while some are unread
+  { src: HOME_IMAGES.notification, alt: "Announcements", dot: true, announcements: true },
 ];
 
 /** Which games the card row shows — picked in the footer. */
@@ -128,7 +137,11 @@ function jackpotStart(slug: string): number {
 function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favorite: boolean; onToggleFavorite: () => void }) {
   const { user } = useAuth();
   const { openLogin } = useLoginModal();
-  const art = game.image ? (
+  // a card with a frame sequence plays it with PixiJS (still picture until it runs)
+  const animation = HOME_CARD_ANIMATIONS[game.slug];
+  const art = animation && game.image ? (
+    <PixiCardArt frames={animation.frames} fps={animation.fps} fallbackSrc={game.image} alt={game.title} />
+  ) : game.image ? (
     <img
       src={game.image}
       alt={game.title}
@@ -392,10 +405,6 @@ function UserAvatar({ name, src }: { name: string; src?: string | null }) {
   return <>{name.trim().charAt(0).toUpperCase() || "?"}</>;
 }
 
-/** Auto-open the daily bonus once per browser session per player (the "Daily Bonus" footer
- * button and the header reward icon open it any time). */
-const DAILY_BONUS_SEEN_KEY = "texas-slots-daily-bonus-seen";
-
 /** How long the header balance takes to count up to a new value. */
 const BALANCE_COUNT_MS = 1600;
 
@@ -454,6 +463,35 @@ export function Home2Page() {
   const { setBalance, logout } = useAuth();
   // the profile popup (tap your picture in the header)
   const [profileOpen, setProfileOpen] = useState(false);
+  // the gear icon's sound settings popup (shared with the games)
+  const [soundOpen, setSoundOpen] = useState(false);
+  // the megaphone: the player's own vendor's announcements (server-scoped), red badge while unread
+  const {
+    announcements,
+    unreadCount: announcementsUnread,
+    loaded: announcementsLoaded,
+    refresh: refreshAnnouncements,
+    markAllRead: markAnnouncementsRead,
+    clearAll: clearAnnouncements,
+  } = useAnnouncements(user?.id);
+  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  // the trophy: this vendor's top 10 biggest winners
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const closeLeaderboard = useCallback(() => setLeaderboardOpen(false), []);
+  const openAnnouncements = useCallback(() => {
+    setAnnouncementsOpen(true);
+    // opening = reading them: the badge goes (saved on the server)
+    void markAnnouncementsRead();
+  }, [markAnnouncementsRead]);
+  const closeAnnouncements = useCallback(() => {
+    setAnnouncementsOpen(false);
+    // refresh so the "NEW" tags are gone next time it opens
+    void refreshAnnouncements();
+  }, [refreshAnnouncements]);
+  useEffect(() => {
+    if (!user) setAnnouncementsOpen(false);
+  }, [user]);
+  const closeSound = useCallback(() => setSoundOpen(false), []);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
   useEffect(() => {
     if (!user) setProfileOpen(false);
@@ -529,26 +567,11 @@ export function Home2Page() {
   const [showSplash, setShowSplash] = useState(true);
   const finishSplash = useCallback(() => setShowSplash(false), []);
 
-  // Once the splash is gone: pop the daily bonus open if today's is waiting (once per session) —
-  // never while it's locked.
-  const userId = user?.id;
-  const bonusReady = bonusTimer.loaded && !bonusTimer.locked;
-  const bonusPending = bonusTimer.pending;
-  useEffect(() => {
-    if (showSplash || !userId || !bonusReady) return;
-    // A won-but-not-collected prize always comes back up, so it's never lost.
-    if (bonusPending) {
-      setBonusOpen(true);
-      return;
-    }
-    try {
-      if (sessionStorage.getItem(DAILY_BONUS_SEEN_KEY) === userId) return;
-      sessionStorage.setItem(DAILY_BONUS_SEEN_KEY, userId);
-    } catch {
-      /* storage blocked — open it anyway */
-    }
-    setBonusOpen(true);
-  }, [showSplash, userId, bonusReady, bonusPending]);
+  // The daily bonus never opens by itself — the player opens it from the footer's "Daily Bonus" or
+  // the header's reward icon. While today's bonus is NOT collected yet (ready to open, or a won
+  // prize still waiting for COLLECT), both show a red badge; once it's collected the badge goes and
+  // the footer shows the countdown to the next one (and the badge comes back when that runs out).
+  const bonusNotCollected = Boolean(user) && bonusTimer.loaded && !bonusTimer.locked;
   if (showSplash) {
     // Same 90° landscape rotation as the page itself on phones/tablets held upright — the
     // splash's own fixed full-screen root fills this rotated box (see index.css).
@@ -607,35 +630,31 @@ export function Home2Page() {
                 )}
               </button>
 
-              <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-[#0a1230]/80 px-1.5 py-1 lg:gap-2 lg:px-2.5 lg:py-1.5 xl:gap-3 xl:rounded-xl xl:px-3 xl:py-2">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-yellow-300 to-amber-500 text-[10px] font-bold text-amber-900 lg:h-6 lg:w-6 lg:text-xs xl:h-8 xl:w-8 xl:text-sm">
-                  $
-                </span>
+              {/* fixed size (HEADER_PILL_SIZE, shared with the level badge): the pill never grows or
+                  shrinks between ***** and the balance */}
+              <div className={`flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/70 bg-[#0a1230]/80 px-1.5 lg:gap-2 lg:px-2.5 xl:gap-3 xl:rounded-xl xl:px-3 ${HEADER_PILL_SIZE}`}>
+                <img
+                  src="/images/currency-icon.webp"
+                  alt=""
+                  aria-hidden
+                  draggable={false}
+                  className="h-6 w-6 shrink-0 object-contain lg:h-8 lg:w-8 xl:h-10 xl:w-10"
+                />
                 {/* masked until tapped: signed out → login, signed in → show / hide the live balance */}
                 <button
                   type="button"
                   onClick={requireAuth(() => setShowBalance((v) => !v))}
                   aria-label={user ? (showBalance ? "Hide balance" : "Show balance") : "Log in to see your balance"}
-                  className={`font-stats text-xs font-bold text-white lg:text-base xl:text-xl ${user && showBalance ? "" : "tracking-[0.25em]"}`}
+                  // fills the rest of the pill and centres its text; equal-width digits so a
+                  // counting balance doesn't wobble either
+                  className={`min-w-0 flex-1 truncate text-center font-stats text-sm font-bold tabular-nums text-white lg:text-lg xl:text-[26px] ${user && showBalance ? "" : "tracking-[0.25em]"}`}
                 >
                   {user && showBalance ? <CountingBalance value={user.balance} gain={bonusGain} /> : "*****"}
                 </button>
-                <button
-                  type="button"
-                  onClick={requireAuth()}
-                  aria-label="Add funds"
-                  className="flex h-5 w-5 items-center justify-center rounded-full border border-amber-400 bg-black/60 text-amber-400 transition-colors hover:bg-amber-400 hover:text-black lg:h-6 lg:w-6 xl:h-8 xl:w-8"
-                >
-                  <LuPlus className="h-3 w-3 xl:h-4 xl:w-4" />
-                </button>
               </div>
 
-              <div className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-[#0a1230]/80 px-1.5 py-1 lg:gap-2 lg:px-3 lg:py-1.5 xl:gap-3 xl:rounded-xl xl:px-4 xl:py-2">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-sky-300 to-blue-500 text-[9px] text-white lg:h-6 lg:w-6 lg:text-xs xl:h-8 xl:w-8 xl:text-sm">
-                  ★
-                </span>
-                <span className="font-stats text-xs font-bold tracking-[0.25em] text-white lg:text-base xl:text-xl">*****</span>
-              </div>
+              {/* the player's level (tier + RP); tap → the level path */}
+              <LevelBadge signedIn={Boolean(user)} onLoginNeeded={() => openLogin()} />
             </div>
 
             <div className="flex items-center gap-2 xl:gap-3">
@@ -672,7 +691,17 @@ export function Home2Page() {
                 <button
                   key={ic.alt}
                   type="button"
-                  onClick={ic.dailyBonus ? openDailyBonus : requireAuth()}
+                  onClick={
+                    ic.dailyBonus
+                      ? openDailyBonus
+                      : "soundSettings" in ic
+                        ? () => setSoundOpen(true)
+                        : "announcements" in ic
+                          ? requireAuth(openAnnouncements)
+                          : "leaderboard" in ic
+                            ? requireAuth(() => setLeaderboardOpen(true))
+                            : requireAuth()
+                  }
                   aria-label={ic.alt}
                   className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-[#0d1838]/85 transition-transform hover:scale-110 active:scale-90 lg:h-11 lg:w-11 xl:h-16 xl:w-16 xl:rounded-xl"
                 >
@@ -685,7 +714,8 @@ export function Home2Page() {
                   ) : (
                     <img src={ic.src} alt="" className="h-6 w-6 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
                   )}
-                  {ic.dot && !(ic.dailyBonus && bonusTimer.locked) && (
+                  {/* red badge: the reward icon's only while today's daily bonus isn't collected */}
+                  {ic.dot && (ic.dailyBonus ? bonusNotCollected : "announcements" in ic ? announcementsUnread > 0 : true) && (
                     <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#070d24] xl:-right-1 xl:-top-1 xl:h-3 xl:w-3" />
                   )}
                 </button>
@@ -716,11 +746,20 @@ export function Home2Page() {
                   } ${selected ? "bg-[#FBC227]/20 shadow-[inset_0_2px_0_#FBC227]" : ""}`}
                 >
                   {item.dailyBonus && user ? (
-                    <BonusClockIcon
-                      src={item.icon}
-                      progress={bonusTimer.progress}
-                      className="h-7 w-7 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
-                    />
+                    <span className="relative inline-flex">
+                      <BonusClockIcon
+                        src={item.icon}
+                        progress={bonusTimer.progress}
+                        className="h-7 w-7 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
+                      />
+                      {/* red badge while today's daily bonus isn't collected (then the timer shows instead) */}
+                      {bonusNotCollected && (
+                        <span
+                          aria-label="Daily bonus ready"
+                          className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#070d24] lg:h-3 lg:w-3 xl:-right-1.5 xl:-top-1 xl:h-4 xl:w-4"
+                        />
+                      )}
+                    </span>
                   ) : (
                     <img
                       src={item.icon}
@@ -750,6 +789,16 @@ export function Home2Page() {
         </div>
 
         {bonusOpen && user && <DailyBonusModal onClose={closeDailyBonus} onClaimed={onBonusClaimed} />}
+        {soundOpen && <SoundSettingsPopup onClose={closeSound} className="force-landscape-wrapper" />}
+        {leaderboardOpen && user && <LeaderboardModal onClose={closeLeaderboard} />}
+        {announcementsOpen && user && (
+          <AnnouncementsModal
+            announcements={announcements}
+            loaded={announcementsLoaded}
+            onClose={closeAnnouncements}
+            onClear={clearAnnouncements}
+          />
+        )}
         {withdrawOpen && user && <WithdrawModal onClose={closeWithdraw} onBalance={setBalance} />}
         {profileOpen && user && (
           <PlayerProfileModal

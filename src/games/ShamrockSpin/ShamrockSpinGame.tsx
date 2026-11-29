@@ -10,7 +10,8 @@ import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 import { GameMenu, SHAMROCK_MENU_THEME } from "../shared/GameMenu";
-import GameController2 from "../shared/GameController2";
+// import GameController2 from "../shared/GameController2"; // the previous control bar (see below)
+import GameController4, { GC4_STAGE_H } from "../shared/GameController4";
 import { InfoScreen } from "./InfoScreen";
 import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
@@ -18,8 +19,12 @@ import { waitWinReveal } from "../shared/winReveal";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const DEFAULT_MAX_TOTAL_FREE_SPINS = 29;
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
-/** GameController2's height at this game's width (its 136px design height, scaled by width / 1440). */
-const CONTROL_BAR_HEIGHT = Math.round((136 * CANVAS_WIDTH) / 1440);
+/** The shared win fanfare (soundEngine.playCelebration) for each win card: BIG WIN, HUGE WIN, MEGA WIN. */
+const WIN_CARD_FANFARE = { 1: "BIG WIN", 2: "MEGA WIN", 3: "JACKPOT" } as const;
+/** The control bar's height. GameController4 is capped to it (maxHeight), which sets its key size:
+ * 68.5% of the design size, so the bar never covers the bottom reel row (the room there is what
+ * GameController2 took, Math.round((136 * CANVAS_WIDTH) / 1440)). */
+const CONTROL_BAR_HEIGHT = Math.round(GC4_STAGE_H * 0.685);
 /** The scene's background art, reused (blurred) to fill the screen around the game. */
 const BACKDROP = "/symbols/shamrockSpin/bg.webp";
 const BACKDROP_FREE_SPINS = "/symbols/shamrockSpin/bg_freespin.webp";
@@ -259,7 +264,8 @@ export function ShamrockSpinGame() {
 
         if (showsBigWin) {
           setBigWin({ amount: result.winAmount, tier: tier as 1 | 2 | 3 });
-          sound.playFreeSpinsWin();
+          // the win fanfare as the card appears, bigger for each card (BIG / HUGE / MEGA WIN)
+          sound.playCelebration(WIN_CARD_FANFARE[tier as 1 | 2 | 3]);
         }
 
         if (result.freeSpinsAwarded > 0) {
@@ -273,7 +279,8 @@ export function ShamrockSpinGame() {
           setFreeSpinCelebration({ count: result.freeSpinsAwarded });
         }
 
-        if (result.winAmount > 0) sound.playWinChime();
+        // small wins chime; a win card has its own fanfare (above)
+        if (result.winAmount > 0 && !showsBigWin) sound.playWinChime();
       } catch (err) {
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
@@ -556,6 +563,43 @@ export function ShamrockSpinGame() {
 
       {/* Raised above the "PLAY TO START" banner so its SPIN button can start the free spins */}
       <div className={`absolute bottom-0 w-full ${freeSpinCelebration ? "z-40" : ""}`}>
+        {/* The new gold-framed control bar (GameController4): Home, Sound, −, BET, +, WIN / BALANCE,
+            Autoplay, Spin. Home opens the game menu (lobby, sound settings, game info). */}
+        <GameController4
+          // free-spin wins wait in WIN and are only added to the balance when the round's card closes
+          credit={user?.balance ?? 0}
+          betAmount={inFreeSpins ? lockedBetRef.current : betAmount}
+          onBetDecrease={() => changeBet(-1)}
+          onBetIncrease={() => changeBet(1)}
+          betDecreaseDisabled={betIndex === 0 || inFreeSpins || freeSpinsDoneWon !== null}
+          betIncreaseDisabled={betIndex === betLevels.length - 1 || inFreeSpins || freeSpinsDoneWon !== null}
+          win={winAmount}
+          // the free-spin bonus round runs on its own, so the bar stays busy for all of it —
+          // except while "PLAY TO START" is up, when Spin reads Start and pressing it starts the round
+          spinning={spinning || (inFreeSpins && !freeSpinCelebration)}
+          spinDisabled={
+            !ready || spinning || freeSpinsDoneWon !== null || (inFreeSpins && !freeSpinCelebration) || freeSpinStartRequested
+          }
+          onSpin={() => {
+            if (freeSpinCelebration) {
+              sound.resumeAudio();
+              setFreeSpinStartRequested(true);
+              return;
+            }
+            runSpin(false);
+          }}
+          spinLabel={freeSpinCelebration ? "START" : undefined}
+          // ShamrockSpin's reels can't be cut short once a spin starts
+          allowQuickStop={false}
+          auto={autoplay}
+          onToggleAuto={() => setAutoplay((v) => !v)}
+          autoDisabled={inFreeSpins || freeSpinsDoneWon !== null}
+          // Home opens the game menu (Home → lobby, sound settings, game info) — no separate gear key
+          onHome={() => setShowMenu((v) => !v)}
+          maxHeight={CONTROL_BAR_HEIGHT}
+        />
+        {/* Previous control bar — to switch back, restore this block and its import, and the
+            CONTROL_BAR_HEIGHT formula at the top.
         <GameController2
           credit={user?.balance ?? 0}
           betAmount={inFreeSpins ? lockedBetRef.current : betAmount}
@@ -599,6 +643,7 @@ export function ShamrockSpinGame() {
             setShowMenu((v) => !v);
           }}
         />
+        */}
       </div>
 
       {showMenu && (
@@ -608,9 +653,10 @@ export function ShamrockSpinGame() {
           onToggleSound={() => {}}
           onInfo={() => setShowInfo(true)}
           onClose={() => setShowMenu(false)}
-          // Just above the info key at the bar's left end, in design pixels; this canvas is
-          // smaller than the usual 1920x1080, so the menu is scaled to match the other games.
-          style={{ left: Math.round((14 * CANVAS_WIDTH) / 1440), bottom: CONTROL_BAR_HEIGHT + 12 }}
+          // Just above the bar's Home key (x 59 on GameController4's stage, which is scaled to
+          // the bar's height here), in design pixels; this canvas is smaller than the usual
+          // 1920x1080, so the menu is scaled to match the other games.
+          style={{ left: Math.round((59 * CONTROL_BAR_HEIGHT) / GC4_STAGE_H), bottom: CONTROL_BAR_HEIGHT + 12 }}
           scale={CANVAS_HEIGHT / 1080}
         />
       )}

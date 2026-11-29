@@ -25,6 +25,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserCircle,
+  Megaphone,
   Banknote,
   Wallet,
   Vault,
@@ -73,6 +74,8 @@ const NAV: NavItem[] = [
   { path: "vendor-earnings", label: "Vendor Earnings", icon: Wallet, perm: "super_admin.only" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },
   { path: "balance-report", label: "Balance Report", icon: ReceiptText, perm: "balance_report.view" },
+  // messages to the Vendor's own players (home page megaphone); the Super Admin views them read-only
+  { path: "announcements", label: "Announcements", icon: Megaphone, perm: "announcements.manage" },
   // players' withdrawal (redeem) requests — every Vendor approves its own players'; the Super Admin
   // sees them all (and decides only for players without a Vendor)
   { path: "withdrawals", label: "Withdrawals", icon: Banknote, perm: ALL_STAFF },

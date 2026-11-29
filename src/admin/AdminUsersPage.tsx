@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
 import { UserPlus, Copy, Check, ChevronDown, Store } from "lucide-react";
+import { SearchBox } from "./SearchBox";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, AdminUser, Vendor } from "./adminApi";
 import { formatBalance } from "./format";
@@ -94,6 +95,10 @@ export function AdminUsersPage() {
   // Super Admin: the Vendors (for the filter, and to choose who a new player belongs to)
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [vendorFilter, setVendorFilter] = useState("");
+  // search by player username (instant, within the current tab / vendor filter)
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const matches = query ? users.filter((u) => u.username.toLowerCase().includes(query)) : users;
 
   useEffect(() => {
     if (isVendor) return;
@@ -286,6 +291,7 @@ export function AdminUsersPage() {
       )}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchBox value={search} onChange={setSearch} placeholder="Search player username…" label="Search players by username" />
         <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1 w-fit">
           {(["active", "deleted", "all"] as StatusFilter[]).map((s) => (
             <button
@@ -318,7 +324,11 @@ export function AdminUsersPage() {
       </div>
 
       {/* Super Admin: every vendor with the players under it (a tree) */}
-      {!isVendor && (
+      {/* searching: a flat results table with each player's vendor; otherwise the vendor tree */}
+      {!isVendor && query && (
+        <PlayerSearchResults players={matches} vendors={vendors} query={search.trim()} loading={loading} base={base} />
+      )}
+      {!isVendor && !query && (
         <PlayerTree users={users} vendors={vendors} loading={loading} base={base} showPasswords={showPasswords} vendorFilter={vendorFilter} />
       )}
 
@@ -339,7 +349,7 @@ export function AdminUsersPage() {
             </tr>
           </thead>
           <tbody className="bg-white">
-            {users.map((u) => (
+            {matches.map((u) => (
               <tr key={u._id} className="border-t border-slate-200 even:bg-slate-50 hover:bg-sky-50">
                 <td className="px-3 py-2">
                   <Link to={`${base}/users/${u._id}`} className="text-indigo-600 hover:underline">
@@ -427,10 +437,10 @@ export function AdminUsersPage() {
                 </td>
               </tr>
             ))}
-            {!loading && users.length === 0 && (
+            {!loading && matches.length === 0 && (
               <tr>
                 <td colSpan={6 + (showPasswords ? 1 : 0) + (isVendor ? 0 : 1)} className="px-3 py-6 text-center text-slate-500">
-                  No players found.
+                  {query ? `No players match "${search.trim()}".` : "No players found."}
                 </td>
               </tr>
             )}
@@ -438,6 +448,87 @@ export function AdminUsersPage() {
         </table>
       </div>
       )}
+    </div>
+  );
+}
+
+/** Super Admin search results: one row per matching player, with the vendor it belongs to. */
+function PlayerSearchResults({
+  players,
+  vendors,
+  query,
+  loading,
+  base,
+}: {
+  players: AdminUser[];
+  vendors: Vendor[];
+  query: string;
+  loading: boolean;
+  base: string;
+}) {
+  const vendorName = new Map(vendors.map((v) => [v._id, v.username]));
+  return (
+    <div>
+      <p className="mb-2 text-xs text-slate-500">
+        {loading ? "Searching…" : `${players.length} player${players.length === 1 ? "" : "s"} found for "${query}"`}
+      </p>
+      <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <table className="w-full text-sm">
+          <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+            <tr>
+              {["Player", "Player name", "Vendor", "Balance", "Status", "Joined"].map((h) => (
+                <th key={h} className="whitespace-nowrap px-3 py-2">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="bg-white">
+            {players.map((u) => {
+              const vendor = u.vendorUsername ?? (u.vendorId ? vendorName.get(u.vendorId) : null);
+              return (
+                <tr key={u._id} className="border-t border-slate-200 even:bg-slate-50 hover:bg-sky-50">
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <Link to={`${base}/users/${u._id}`} className="font-medium text-indigo-600 hover:underline">
+                      {u.username}
+                    </Link>
+                    {u.online && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" title="Online" />}
+                  </td>
+                  <td className="px-3 py-2 text-slate-700">{u.fullName ?? "-"}</td>
+                  <td className="px-3 py-2">
+                    {vendor ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-700">
+                        <Store size={12} />
+                        {vendor}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">No vendor</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-amber-600">{formatBalance(u.balance)}</td>
+                  <td className="px-3 py-2">
+                    {u.deletedAt ? (
+                      <span className="rounded bg-rose-500 px-2 py-0.5 text-xs font-medium text-white">deleted</span>
+                    ) : u.disabled ? (
+                      <span className="rounded bg-slate-400 px-2 py-0.5 text-xs font-medium text-white">disabled</span>
+                    ) : (
+                      <span className="rounded bg-sky-500 px-2 py-0.5 text-xs font-medium text-white">active</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-slate-500">{new Date(u.createdAt).toLocaleDateString()}</td>
+                </tr>
+              );
+            })}
+            {!loading && players.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
+                  No players match "{query}".
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

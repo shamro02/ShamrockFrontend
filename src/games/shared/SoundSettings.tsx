@@ -41,7 +41,10 @@ const KEYS: Record<Group, { volume: keyof SoundSettings; muted: keyof SoundSetti
   sound: { volume: "soundVolume", muted: "soundMuted" },
 };
 
-export function SoundSettingsPopup({ onClose }: { onClose: () => void }) {
+/** `className`: extra classes on the full-screen layer — the home page passes
+ * "force-landscape-wrapper" so the popup turns with its CSS-rotated landscape page on phones held
+ * upright (the games pass nothing). */
+export function SoundSettingsPopup({ onClose, className = "" }: { onClose: () => void; className?: string }) {
   const settings = useSoundSettings();
 
   useEffect(() => {
@@ -56,7 +59,7 @@ export function SoundSettingsPopup({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className={`fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px] ${className}`}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

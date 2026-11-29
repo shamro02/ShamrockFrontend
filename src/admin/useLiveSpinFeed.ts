@@ -174,16 +174,11 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
     setSpins((prev) => merge(prev, [row]));
   });
   // no live stream right now → quietly re-load the list every few seconds instead
+  // (the newest page, same filters as the feed; merged in so older pages already loaded stay)
   useOfflinePoll(() => {
-    const f = filterRef.current;
     adminApi
-      .recentSpins({
-        username: f.username || undefined,
-        gameId: f.gameId && f.gameId !== "all" ? f.gameId : undefined,
-        limit: MAX_ENTRIES,
-      })
-      // recentSpins returns a page ({ spins, hasMore }); merge it so rows already loaded stay.
-      .then((latest) => setSpins((prev) => merge(prev, latest.spins.map(toLiveEvent))))
+      .recentSpins(query())
+      .then((page) => setSpins((prev) => merge(prev, page.spins.map(toLiveEvent))))
       .catch(() => {});
   });
 

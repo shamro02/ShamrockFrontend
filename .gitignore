@@ -19,3 +19,6 @@ dist/
 *.jks
 *.keystore
 keystore.properties
+
+# original full-size card sprites (source art; the game uses the optimised mainCardSprite copies)
+public/symbols/*/* main card sprite/

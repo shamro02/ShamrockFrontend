@@ -62,13 +62,22 @@
 .db-close svg { width: 100%; height: 100%; filter: drop-shadow(0 calc(var(--u) * 0.15) 0 #0a1436); }
 .db-close:hover { transform: scale(1.1) rotate(90deg); }
 
-/* Title: a big 3D gold "DAILY BONUS". */
+/* Title: a big 3D gold "DAILY BONUS".
+ * The gentle pulse runs on this WRAPPER, as its own GPU layer: the gold text (gradient fill +
+ * outline + stacked shadows) is drawn once and only scaled. Animating the text element itself made
+ * the browser redraw that whole stack every frame — jittery / blurry on phones, flickering in
+ * iPhone Safari (gradient-clipped text under an animated transform). */
 .db-title-row {
   position: relative;
   z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
+  transform: translateZ(0);
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  animation: db-title-pulse 2.8s ease-in-out infinite;
 }
 .db-title {
   position: relative;
@@ -79,17 +88,20 @@
   letter-spacing: calc(var(--u) * 0.1);
   line-height: 1;
   white-space: nowrap;
+  /* a little room round the letters, so the gold fill covers their outline right to the edges */
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 0.6);
   background: linear-gradient(180deg, #fffbe2 0%, #ffe48a 30%, #f5b92a 58%, #c98410 82%, #fff0b0 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  -webkit-text-fill-color: transparent;
   -webkit-text-stroke: calc(var(--u) * 0.12) #7a4600;
   filter:
     drop-shadow(0 calc(var(--u) * 0.3) 0 #9a5d06)
     drop-shadow(0 calc(var(--u) * 0.3) 0 #5e3300)
     drop-shadow(0 calc(var(--u) * 0.7) calc(var(--u) * 0.7) rgba(0, 0, 0, 0.7))
     drop-shadow(0 0 calc(var(--u) * 1.4) rgba(255, 205, 90, 0.4));
-  animation: db-title-pulse 2.8s ease-in-out infinite;
+  /* (no animation here — see .db-title-row) */
 }
 
 /* The message banner: a navy plaque with pointed ends inside a gold edge, glowing blue. */
@@ -103,13 +115,16 @@
 }
 .db-subtitle {
   position: relative;
-  width: calc(var(--u) * 56);
-  height: calc(var(--u) * 6.4);
+  /* the instruction ("Select any box to open it and claim your daily bonus!") on ONE line, smaller */
+  width: calc(var(--u) * 72);
+  height: calc(var(--u) * 5.6);
+  padding: 0 calc(var(--u) * 3.6);
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  font-size: calc(var(--u) * 3.1);
+  white-space: nowrap;
+  font-size: calc(var(--u) * 2.25);
   font-weight: 800;
   letter-spacing: calc(var(--u) * 0.05);
   color: #fbecc8;
@@ -139,6 +154,71 @@
 .db-subtitle.is-empty { color: #cbd5e1; text-shadow: none; }
 .db-subtitle-anim { display: inline-block; animation: db-text-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1); }
 
+/* "How it works" strip under the banner (while choosing): 3 gold-edged pills — icon, number, short
+ * label — joined by gold arrows. Sized off --u like the rest of the popup, so it scales with every
+ * screen; if a screen is ever too narrow the pills wrap onto a second line instead of overflowing. */
+.db-howto {
+  position: relative;
+  z-index: 3;
+  list-style: none;
+  margin: calc(var(--u) * 1.5) auto 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: calc(var(--u) * 0.8) calc(var(--u) * 0.6);
+  animation: db-text-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.db-howto-step {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.6);
+}
+.db-howto-icon {
+  width: calc(var(--u) * 4.4);
+  height: calc(var(--u) * 4.4);
+  flex-shrink: 0;
+  border-radius: 50%;
+  padding: calc(var(--u) * 0.55);
+  background: radial-gradient(circle at 50% 35%, #26408a, #0c1a45 75%);
+  border: calc(var(--u) * 0.25) solid #e2ad3c;
+  box-shadow: 0 0 calc(var(--u) * 1) rgba(60, 140, 255, 0.6);
+}
+.db-howto-icon svg { width: 100%; height: 100%; display: block; }
+.db-howto-text {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(var(--u) * 0.55) calc(var(--u) * 1.4) calc(var(--u) * 0.55) calc(var(--u) * 0.6);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(30, 55, 125, 0.85), rgba(10, 22, 60, 0.85));
+  border: calc(var(--u) * 0.18) solid rgba(226, 173, 60, 0.75);
+  font-size: calc(var(--u) * 1.85);
+  font-weight: 700;
+  color: #e6eeff;
+  white-space: nowrap;
+  text-shadow: 0 calc(var(--u) * 0.2) 0 rgba(0, 0, 0, 0.6);
+}
+.db-howto-text b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--u) * 2.5);
+  height: calc(var(--u) * 2.5);
+  margin-right: calc(var(--u) * 0.3);
+  border-radius: 50%;
+  font-size: calc(var(--u) * 1.6);
+  color: #3b1700;
+  background: linear-gradient(180deg, #fff1b0, #f2b52a);
+}
+.db-howto-arrow {
+  margin-left: calc(var(--u) * 0.6);
+  font-size: calc(var(--u) * 3.4);
+  line-height: 1;
+  font-weight: 900;
+  color: #f2c14e;
+}
+
 .db-grid {
   position: relative;
   z-index: 3;
@@ -165,11 +245,15 @@
 .db-box:disabled { cursor: default; }
 .db-box.is-opened,
 .db-box.is-shaking { animation: none; }
+/* Hover (or keyboard focus) on a box that can be opened: it lifts, glows in its colour and shakes
+ * in a quick wiggle, as if something is rattling inside (the tap's own stronger shake is separate). */
 .db-box:not(:disabled):hover .db-gift,
 .db-box:not(:disabled):focus-visible .db-gift {
-  transform: translateY(calc(var(--u) * -1)) scale(1.06);
   filter: drop-shadow(0 0 calc(var(--u) * 2) var(--glow));
+  animation: db-hover-shake 0.5s ease-in-out infinite;
 }
+.db-box:not(:disabled):hover,
+.db-box:not(:disabled):focus-visible { animation-play-state: paused; }
 
 /* Glowing blue ring on the floor under each chest (the same for every colour, as in the design). */
 .db-box::before {
@@ -213,6 +297,7 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+  /* (no tilt: the chest's own deep side / top faces in GiftBox give the 3D look) */
 }
 
 /* Moving shine across the box (user units: the box body spans x 13-87). */
@@ -252,7 +337,7 @@
   transform-origin: 10% 100%;
   transition: transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0.5s;
 }
-.db-box:not(:disabled):hover .db-lid { transform: translateY(-3px) rotate(-3deg); }
+/* (the hover shake moves the whole chest, lid included) */
 .db-box.is-opened .db-lid {
   transform: translate(-20px, -60px) rotate(-40deg);
   opacity: 0;
@@ -425,10 +510,17 @@
 @keyframes db-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes db-pop-in { from { opacity: 0; transform: scale(0.6) translateY(6%); } to { opacity: 1; transform: none; } }
 @keyframes db-spin { to { transform: rotate(360deg); } }
-@keyframes db-title-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
+@keyframes db-title-pulse { 0%, 100% { transform: translateZ(0) scale(1); } 50% { transform: translateZ(0) scale(1.035); } }
 @keyframes db-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(var(--u) * -0.9)); } }
 @keyframes db-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
 @keyframes db-q { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(-6deg); } }
+@keyframes db-hover-shake {
+  0%, 100% { transform: translateY(calc(var(--u) * -1)) scale(1.06) rotate(0); }
+  20% { transform: translateY(calc(var(--u) * -1)) scale(1.06) rotate(-4deg); }
+  40% { transform: translateY(calc(var(--u) * -1.2)) scale(1.06) rotate(3.5deg); }
+  60% { transform: translateY(calc(var(--u) * -1)) scale(1.06) rotate(-3deg); }
+  80% { transform: translateY(calc(var(--u) * -1.2)) scale(1.06) rotate(2deg); }
+}
 @keyframes db-shake {
   0%, 100% { transform: rotate(0) translateX(0); }
   20% { transform: rotate(-9deg) translateX(-3%); }
@@ -475,5 +567,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .db-box, .db-medal-q, .db-title, .db-shine-bar, .db-spark, .db-button { animation: none !important; }
+  .db-box, .db-gift, .db-medal-q, .db-title, .db-title-row, .db-shine-bar, .db-spark, .db-button, .db-howto { animation: none !important; }
 }
