@@ -12,8 +12,9 @@ import { vendorBase } from "../admin/vendorPath";
  */
 interface LoginModalValue {
   isOpen: boolean;
-  /** next: page to open after a successful login (e.g. the game the player tapped) */
-  openLogin: (next?: string) => void;
+  /** next: page to open after a successful login (e.g. the game the player tapped); notice: a short
+   * note shown above the form (e.g. "logged out after 5 minutes of inactivity") */
+  openLogin: (next?: string, notice?: string) => void;
   closeLogin: () => void;
 }
 
@@ -22,9 +23,14 @@ const LoginModalContext = createContext<LoginModalValue | null>(null);
 export function LoginModalProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [state, setState] = useState<{ open: boolean; next?: string }>({ open: false });
+  const [state, setState] = useState<{ open: boolean; next?: string; notice?: string }>({ open: false });
 
-  const openLogin = useCallback((next?: string) => setState({ open: true, next }), []);
+  // A call without a notice keeps one already showing (e.g. the idle logout's note, when a game
+  // page then sends the player here with LoginRedirect).
+  const openLogin = useCallback(
+    (next?: string, notice?: string) => setState((s) => ({ open: true, next, notice: notice ?? (s.open ? s.notice : undefined) })),
+    []
+  );
   const closeLogin = useCallback(() => setState({ open: false }), []);
 
   const onLoggedIn = useCallback(
@@ -45,7 +51,7 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
   return (
     <LoginModalContext.Provider value={value}>
       {children}
-      {isOpen && <LoginModal onClose={closeLogin} onLoggedIn={onLoggedIn} />}
+      {isOpen && <LoginModal onClose={closeLogin} onLoggedIn={onLoggedIn} notice={state.notice} />}
     </LoginModalContext.Provider>
   );
 }

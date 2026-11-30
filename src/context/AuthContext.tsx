@@ -1,3 +1,4 @@
+import { markActivity, resetActivity } from "../auth/activity";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import axios from "axios";
 import { AuthUser, loginRequest, meRequest } from "../api/authApi";
@@ -61,12 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (identifier: string, password: string) => {
     const { token, user: loggedInUser } = await loginRequest(identifier, password);
     setToken(token);
+    // a fresh login starts a fresh 5-minute idle clock (auth/IdleLogout.tsx)
+    markActivity();
     setUser(loggedInUser);
     return loggedInUser;
   }, []);
 
   const logout = useCallback(() => {
     clearToken();
+    resetActivity();
     setUser(null);
   }, []);
 

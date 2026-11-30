@@ -30,8 +30,13 @@ interface Props {
   alt: string;
 }
 
-/** most cards animating at the same time (the row shows ~5.5 cards; a little headroom for scrolling) */
-const MAX_LIVE = 8;
+/** Phones / tablets: little graphics memory, and a game opened from here needs its own WebGL context. */
+const IS_TOUCH = typeof window !== "undefined" && !!window.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+/** most cards animating at the same time (the row shows ~5.5 cards; a little headroom for scrolling).
+ * Fewer on phones, so less graphics memory is in use when a game starts. */
+const MAX_LIVE = IS_TOUCH ? 4 : 8;
+/** sharpest a card renders at (device pixels per CSS pixel) — a little lower on phones */
+const MAX_RES = IS_TOUCH ? 2 : 2.5;
 /** how long a card stays alive after leaving the screen before it's torn down (fast swipes back) */
 const TEARDOWN_DELAY_MS = 2500;
 
@@ -123,7 +128,7 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
             backgroundAlpha: 0,
             antialias: false,
             autoDensity: true,
-            resolution: Math.min((window.devicePixelRatio || 1) * screenScale(), 2.5),
+            resolution: Math.min((window.devicePixelRatio || 1) * screenScale(), MAX_RES),
             resizeTo: host,
             preference: "webgl",
           });
@@ -134,6 +139,14 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
           s.app = pixi;
           Object.assign(pixi.canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
           host.appendChild(pixi.canvas);
+          // The phone took this card's WebGL context away: show the still picture instead of a
+          // blank card, and go back to the animation if the browser gives the context back.
+          pixi.canvas.addEventListener("webglcontextlost", () => {
+            if (s.alive && !unmounted) setRunning(false);
+          });
+          pixi.canvas.addEventListener("webglcontextrestored", () => {
+            if (s.alive && !unmounted) setRunning(true);
+          });
 
           const loaded = await PIXI.Assets.load(frames);
           if (!s.alive) return;
@@ -156,7 +169,7 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
           s.fit();
           pixi.renderer.on("resize", s.fit);
           s.ro = new ResizeObserver(() => {
-            pixi.renderer.resolution = Math.min((window.devicePixelRatio || 1) * screenScale(), 2.5);
+            pixi.renderer.resolution = Math.min((window.devicePixelRatio || 1) * screenScale(), MAX_RES);
             pixi.resize();
           });
           s.ro.observe(host);

@@ -1,9 +1,10 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
 import { ensureHold } from "../games/shared/houseHold";
 import { useAuth } from "../context/AuthContext";
+import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
 
 export function GamePage() {
   const { slug } = useParams();
@@ -96,19 +97,8 @@ export function GamePage() {
       <Suspense fallback={<div className="text-center text-white/70">Loading game...</div>}>
         <GameComponent />
       </Suspense>
-      {contextLost && (
-        <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-4 bg-slate-950 px-10 text-center text-slate-100">
-          <p className="text-lg font-bold">Something went wrong</p>
-          <p className="text-sm text-slate-400">The game's graphics ran into a problem and couldn't continue.</p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-full bg-gradient-to-b from-amber-400 to-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:brightness-110"
-          >
-            Tap to reload
-          </button>
-        </div>
-      )}
+      {/* the phone dropping the game's WebGL context: "Restoring graphics…", then a reload offer */}
+      <GraphicsRecovery />
     </div>
   );
 }
