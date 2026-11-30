@@ -23,6 +23,7 @@ import { SlotConsole, type SlotConsoleTheme } from "../shared/SlotConsole";
 import { GameMenu, PANCNCKS_GOLD_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { useGameMusic } from "../shared/sound/useGameMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
@@ -170,7 +171,9 @@ export function PancncksGoldGame() {
           }
           scene.setPaylines(PAYLINES as PaylinePattern[]);
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           app.canvas.remove();
           app.destroy(true, { children: true });

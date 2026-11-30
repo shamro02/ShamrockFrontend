@@ -3,7 +3,7 @@
  * round guarantees a minimum total.
  *
  * Every bonus round pays at least a random minimum, drawn when the round starts from
- * BONUS_ROUND_MIN_WEIGHTS (2x-8x of the bet, weighted towards the low end). The whole round is
+ * BONUS_ROUND_MIN_WEIGHTS (4x-10x of the bet, weighted towards the low end). The whole round is
  * decided up front (planBonusRound): its spins are rolled normally, and if they fall short of the
  * drawn minimum the gap is covered by one or two real wins placed on *random* losing spins — first,
  * middle or last, never a fixed position. If every spin already won, the smallest win is upgraded.
@@ -14,12 +14,13 @@
 
 /** Weighted table for a bonus round's minimum total, in x of the bet (weights in %). */
 export const BONUS_ROUND_MIN_WEIGHTS: ReadonlyArray<{ minX: number; weight: number }> = [
-  { minX: 2, weight: 35 },
-  { minX: 3, weight: 25 },
-  { minX: 4, weight: 15 },
-  { minX: 5, weight: 12 },
-  { minX: 6, weight: 7 },
-  { minX: 8, weight: 6 },
+  { minX: 4, weight: 30 },
+  { minX: 5, weight: 22 },
+  { minX: 6, weight: 16 },
+  { minX: 7, weight: 12 },
+  { minX: 8, weight: 9 },
+  { minX: 9, weight: 6 },
+  { minX: 10, weight: 5 },
 ];
 
 /** Lowest and highest possible round minimum, in x of the bet (for info screens). */
@@ -38,7 +39,7 @@ export const DEFAULT_MIN_RANGE: MinRange = { minX: BONUS_ROUND_MIN_LOW_X, maxX: 
 export const MAX_MIN_RANGE_X = 50;
 
 /** A saved range made safe: whole numbers, 1 <= min <= max <= MAX_MIN_RANGE_X; anything else
- * (or nothing saved) is the default 2x-8x. */
+ * (or nothing saved) is the default 4x-10x. */
 export function normalizeMinRange(range: unknown): MinRange {
   const r = range as Partial<MinRange> | null | undefined;
   const ok = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_MIN_RANGE_X;
@@ -48,7 +49,7 @@ export function normalizeMinRange(range: unknown): MinRange {
 
 /**
  * The weighted table for a range — lower amounts more often, like the default. The default range
- * (2x-8x) is exactly BONUS_ROUND_MIN_WEIGHTS, so a game left on it plays exactly as before. Any
+ * (4x-10x) is exactly BONUS_ROUND_MIN_WEIGHTS, so a game left on it plays exactly as before. Any
  * other range spreads over every whole value from min to max, each step about 0.72x as likely as
  * the one below it.
  */
@@ -392,7 +393,7 @@ function choosePositions<T>(plan: T[], losing: number[], parts: TopUpWin[], keyO
  *                   gets the outcome it replaces, so a game can build on that spin's own reels.
  * @param canReplace optional: false for a spin that must stay as rolled (e.g. a retrigger).
  * @param rng        optional random source (a seeded one keeps an RTP simulation repeatable).
- * @param weights    optional: the game's own minimum table (see minimumWeights); default 2x-8x.
+ * @param weights    optional: the game's own minimum table (see minimumWeights); default 4x-10x.
  * @param style      optional: varied wins + no streaks (see BonusPlanStyle).
  */
 export function planBonusRound<T>(

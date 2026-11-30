@@ -23,11 +23,13 @@ import {
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import GameController3rd from "../shared/GameController3rd";
+import { GameMenu, type GameMenuTheme } from "../shared/GameMenu";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
 const START_BG_URL = "/symbols/zeusVsHades/bgStart.webp";
@@ -38,6 +40,23 @@ const IDLE_MESSAGES = ["PLACE YOUR BETS!"];
 
 type Modal = "buy" | "special" | "info" | "settings" | null;
 type Banner = { kind: "fsIntro" } | { kind: "fsOutro"; amount: number; capped: boolean };
+/** The shared control bar keeps its own 1878×147 shape across the game's full width, at the bottom. */
+const CONTROLLER_HEIGHT = Math.round((CANVAS_WIDTH * 147) / 1878);
+const CONTROLLER_TOP = CANVAS_HEIGHT - CONTROLLER_HEIGHT;
+
+/** Zeus vs Hades' menu: Olympus gold and sky blue against Hades' fire. */
+const ZEUS_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(28,40,92,0.96), rgba(10,14,40,0.97))",
+  panelBorder: "rgba(255,214,110,0.8)",
+  faceBorder: "rgba(255,232,160,0.85)",
+  iconShadow: "rgba(20,10,0,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff4c0 0%, #ffd23f 30%, #d18f00 65%, #7a4a00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #d6f0ff 0%, #5fb8ff 30%, #1f6fd1 65%, #0b2f70 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd0a8 0%, #ff7a2e 30%, #c2360c 65%, #5e1204 100%)",
+  },
+};
+
 type Message = { kind: "idle" } | { kind: "luck" } | { kind: "win"; amount: number; winner: boolean } | { kind: "fsLeft"; left: number; total: number };
 
 const PROFILE_INFO: Record<Profile, { name: string; volatility: string }> = {
@@ -161,7 +180,9 @@ export function ZeusVsHadesGame() {
         return;
       }
       sceneRef.current = scene;
-      setReady(true);
+      // every image the game loaded goes to the graphics card now, under the loading screen — the
+      // first spin no longer stutters drawing them for the first time
+      void warmGameTextures(appRef.current).finally(() => setReady(true));
     });
 
     return () => {
@@ -392,40 +413,52 @@ export function ZeusVsHadesGame() {
             />
           )}
 
-          <BottomBar
-            balance={balance}
-            bet={spinCost(bet, special)}
-            message={message}
-            idleText={IDLE_MESSAGES[idleIndex]}
-            busy={busy}
-            locked={locked}
-            canDecrease={betIndex > 0}
-            canIncrease={betIndex < BET_LEVELS.length - 1}
-            autoplay={autoplay}
-            muted={muted}
-            hideCenter={modal === "buy"}
-            onDecrease={() => changeBet(-1)}
-            onIncrease={() => changeBet(1)}
-            onSpin={() => void runSpin()}
-            onAutoplay={() => {
-              sound.resumeAudio();
-              setAutoplay((v) => !v);
-            }}
-            onInfo={() => setModal("info")}
-            onMenu={() => setModal(modal === "settings" ? null : "settings")}
-            onMute={() => {
-              sound.resumeAudio();
-              setMuted(sound.toggleMuted());
-            }}
-          />
+          <CenterMessage message={message} idleText={IDLE_MESSAGES[idleIndex]} hidden={modal === "buy"} />
+
+          {/* The shared control bar (as every other slot game): spin, bet −/+, auto, turbo, and the
+              Menu key that opens Home / Sound / Info. */}
+          {/* hidden while the Buy panel is open — it has its own TOTAL BET −/+ in this strip */}
+          <div className="absolute z-40" style={{ left: 0, top: CONTROLLER_TOP, width: CANVAS_WIDTH, display: modal === "buy" ? "none" : undefined }}>
+            <GameController3rd
+              betAmount={spinCost(bet, special)}
+              credit={balance}
+              onBetDecrease={() => changeBet(-1)}
+              onBetIncrease={() => changeBet(1)}
+              betDecreaseDisabled={locked || betIndex <= 0}
+              betIncreaseDisabled={locked || betIndex >= BET_LEVELS.length - 1}
+              turbo={turbo}
+              onToggleTurbo={() => setTurbo((v) => !v)}
+              win={message.kind === "win" ? message.amount : message.kind === "fsLeft" ? message.total : 0}
+              spinning={busy}
+              spinDisabled={locked}
+              onSpin={() => void runSpin()}
+              auto={autoplay}
+              onToggleAuto={() => {
+                sound.resumeAudio();
+                setAutoplay((v) => !v);
+              }}
+              muted={muted}
+              onToggleMute={() => {
+                sound.resumeAudio();
+                setMuted(sound.toggleMuted());
+              }}
+              helpIcon="menu"
+              onInfo={() => {
+                sound.resumeAudio();
+                setModal(modal === "settings" ? null : "settings");
+              }}
+            />
+          </div>
 
           {modal === "settings" && (
-            <SettingsPopover
-              turbo={turbo}
+            <GameMenu
+              theme={ZEUS_MENU_THEME}
               muted={muted}
-              onTurbo={() => setTurbo((v) => !v)}
-              onMute={() => setMuted(sound.toggleMuted())}
+              onToggleSound={() => {}}
+              onInfo={() => setModal("info")}
               onClose={() => setModal(null)}
+              // just above the controller's Menu key, at its left end
+              style={{ left: 18, bottom: CANVAS_HEIGHT - CONTROLLER_TOP + 8 }}
             />
           )}
 
@@ -465,8 +498,6 @@ export function ZeusVsHadesGame() {
               </button>
             </div>
           )}
-
-          <GameHomeButton size={54} anchor="bottom-left" className="absolute bottom-[6px] left-[10px] z-10" />
 
           {!showLoadingScreen && !profile && <ProfileChooser onChoose={(p) => setProfile(p)} />}
         </div>
@@ -720,165 +751,43 @@ function SpecialBetsPanel({
 // Bottom bar
 // ------------------------------------------------------------------------------------------
 
-function BottomBar(props: {
-  balance: number;
-  bet: number;
-  message: Message;
-  idleText: string;
-  busy: boolean;
-  locked: boolean;
-  canDecrease: boolean;
-  canIncrease: boolean;
-  autoplay: boolean;
-  muted: boolean;
-  hideCenter: boolean;
-  onDecrease: () => void;
-  onIncrease: () => void;
-  onSpin: () => void;
-  onAutoplay: () => void;
-  onInfo: () => void;
-  onMenu: () => void;
-  onMute: () => void;
-}) {
-  const { message } = props;
+/** The centre of the bottom area: the idle text / GOOD LUCK / the win / free spins left — just
+ * above the shared controller. */
+function CenterMessage({ message, idleText, hidden }: { message: Message; idleText: string; hidden: boolean }) {
+  if (hidden) return null;
   return (
     <>
-      <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-[90px] bg-gradient-to-t from-black/70 to-transparent" />
-      {/* menu / sound / info */}
-      <button aria-label="Menu" onClick={props.onMenu} className="absolute left-[130px] top-[644px] flex h-[22px] w-[22px] items-center justify-center rounded-full border border-white/80 bg-black/50">
-        <MenuIcon />
-      </button>
-      <button aria-label={props.muted ? "Unmute" : "Mute"} onClick={props.onMute} className="absolute left-[130px] top-[679px] flex h-[22px] w-[22px] items-center justify-center rounded-full border border-white/80 bg-black/50">
-        <SoundIcon muted={props.muted} />
-      </button>
-      <button aria-label="Information" onClick={props.onInfo} className="absolute left-[159px] top-[650px] flex h-[44px] w-[44px] items-center justify-center rounded-full border-2 border-white/90 bg-black/50 text-[26px] italic text-white" style={{ fontFamily: "Georgia, serif" }}>
-        i
-      </button>
-
-      <div className="absolute left-[228px] top-[648px] leading-[25px]">
-        <div className="text-[22px]">
-          <span style={gold}>CREDIT </span>
-          <span className="text-white drop-shadow-[0_2px_0_rgba(0,0,0,0.8)]">{money(props.balance)}</span>
-        </div>
-        <div className="text-[22px]">
-          <span style={gold}>BET </span>
-          <span className="text-white drop-shadow-[0_2px_0_rgba(0,0,0,0.8)]">{money(props.bet)}</span>
-        </div>
-      </div>
-
-      {!props.hideCenter && (
-        <div className="pointer-events-none absolute left-[480px] top-[634px] flex w-[320px] flex-col items-center leading-none text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]">
-          {message.kind === "idle" && <span className="mt-[10px] text-[30px]">{props.idleText}</span>}
-          {message.kind === "luck" && <span className="mt-[10px] text-[30px]">GOOD LUCK!</span>}
-          {message.kind === "win" && (
-            <>
-              <span className="mt-[6px] text-[32px]">
-                <span style={gold}>WIN </span>
-                {money(message.amount)}
-              </span>
-              {message.winner && <span className="mt-[2px] text-[15px]">WINNER</span>}
-            </>
-          )}
-          {message.kind === "fsLeft" && (
-            <>
-              {message.total > 0 && (
-                <span className="text-[32px]">
-                  <span style={gold}>WIN </span>
-                  {money(message.total)}
-                </span>
-              )}
-              <span className={message.total > 0 ? "mt-[2px] text-[15px]" : "mt-[16px] text-[18px]"}>FREE SPINS LEFT {message.left}</span>
-            </>
-          )}
-        </div>
-      )}
-
-      <CircleButton ariaLabel="Decrease bet" x={870} y={630} size={42} disabled={props.locked || !props.canDecrease} onClick={props.onDecrease}>
-        <span className="block h-[3px] w-[18px] rounded bg-white" />
-      </CircleButton>
-      <CircleButton ariaLabel="Increase bet" x={1066} y={630} size={42} disabled={props.locked || !props.canIncrease} onClick={props.onIncrease}>
-        <span className="relative block h-[18px] w-[18px]">
-          <span className="absolute left-0 top-[7.5px] h-[3px] w-[18px] rounded bg-white" />
-          <span className="absolute left-[7.5px] top-0 h-[18px] w-[3px] rounded bg-white" />
-        </span>
-      </CircleButton>
-
-      <button
-        aria-label="Spin"
-        onClick={props.onSpin}
-        disabled={props.locked}
-        className="absolute left-[931px] top-[592px] flex h-[118px] w-[118px] items-center justify-center rounded-full border-[3px] border-white bg-black/55 shadow-[0_0_18px_rgba(0,0,0,0.6)] transition active:scale-95"
+      <div className="pointer-events-none absolute left-0 right-0 h-[120px] bg-gradient-to-t from-black/70 to-transparent" style={{ top: CONTROLLER_TOP - 70 }} />
+      <div
+        className="pointer-events-none absolute left-[440px] flex w-[400px] flex-col items-center leading-none text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]"
+        style={{ top: CONTROLLER_TOP - 52 }}
       >
-        {props.busy ? (
-          <span className="block h-[44px] w-[44px] rounded-[6px] border-[3px] border-red-500 bg-red-900/40" />
-        ) : (
-          <img src={UI.spinArrows} alt="" draggable={false} className="h-[86px] w-[86px] object-contain" />
+        {message.kind === "idle" && <span className="mt-[10px] text-[30px]">{idleText}</span>}
+        {message.kind === "luck" && <span className="mt-[10px] text-[30px]">GOOD LUCK!</span>}
+        {message.kind === "win" && (
+          <>
+            <span className="mt-[6px] text-[32px]">
+              <span style={gold}>WIN </span>
+              {money(message.amount)}
+            </span>
+            {message.winner && <span className="mt-[2px] text-[15px]">WINNER</span>}
+          </>
         )}
-      </button>
-      <button
-        onClick={props.onAutoplay}
-        className={`absolute left-[927px] top-[691px] flex h-[26px] w-[126px] items-center justify-center gap-1 rounded-full border-2 text-[15px] ${
-          props.autoplay ? "border-amber-300 bg-amber-400 text-black" : "border-white bg-black/70 text-white"
-        }`}
-      >
-        <span className="text-[12px] tracking-[-2px]">❯❯❯</span> {props.autoplay ? "STOP" : "AUTOPLAY"}
-      </button>
+        {message.kind === "fsLeft" && (
+          <>
+            {message.total > 0 && (
+              <span className="text-[32px]">
+                <span style={gold}>WIN </span>
+                {money(message.total)}
+              </span>
+            )}
+            <span className={message.total > 0 ? "mt-[2px] text-[15px]" : "mt-[16px] text-[18px]"}>FREE SPINS LEFT {message.left}</span>
+          </>
+        )}
+      </div>
     </>
   );
 }
-
-function CircleButton({
-  ariaLabel,
-  x,
-  y,
-  size,
-  disabled,
-  onClick,
-  children,
-}: {
-  ariaLabel: string;
-  x: number;
-  y: number;
-  size: number;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      aria-label={ariaLabel}
-      onClick={onClick}
-      disabled={disabled}
-      className="absolute flex items-center justify-center rounded-full border-2 border-white bg-black/55 transition active:scale-95 disabled:opacity-40"
-      style={{ left: x, top: y, width: size, height: size }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function SettingsPopover(props: { turbo: boolean; muted: boolean; onTurbo: () => void; onMute: () => void; onClose: () => void }) {
-  const row = (label: string, on: boolean, toggle: () => void) => (
-    <button onClick={toggle} className="flex w-full items-center justify-between py-2 text-[20px] text-white">
-      {label}
-      <span className={`flex h-[26px] w-[50px] items-center rounded-full p-[3px] ${on ? "bg-emerald-500" : "bg-white/25"}`}>
-        <span className={`h-[20px] w-[20px] rounded-full bg-white transition ${on ? "translate-x-[24px]" : ""}`} />
-      </span>
-    </button>
-  );
-  return (
-    <div className="absolute inset-0 z-30" onClick={props.onClose}>
-      <div className="absolute bottom-[86px] left-[120px] w-[300px] rounded-xl bg-black/85 px-5 py-3" onClick={(e) => e.stopPropagation()}>
-        {row("QUICK SPIN", props.turbo, props.onTurbo)}
-        {row("SOUND", !props.muted, props.onMute)}
-      </div>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------------------------------
-// Buy free spins
-// ------------------------------------------------------------------------------------------
 
 function BuyPanel(props: {
   profile: Profile;
@@ -1466,20 +1375,3 @@ function InfoScreen({ profile, bet, onClose }: { profile: Profile; bet: number; 
 // ------------------------------------------------------------------------------------------
 // Icons
 // ------------------------------------------------------------------------------------------
-
-function MenuIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" stroke="white" strokeWidth="3" strokeLinecap="round">
-      <path d="M4 6h16M4 12h16M4 18h16" />
-    </svg>
-  );
-}
-
-function SoundIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.4">
-      <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinejoin="round" fill="white" />
-      {muted ? <path d="M17 9 22 15M22 9l-5 6" strokeLinecap="round" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7" strokeLinecap="round" />}
-    </svg>
-  );
-}

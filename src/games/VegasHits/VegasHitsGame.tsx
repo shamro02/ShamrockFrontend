@@ -14,11 +14,12 @@ import { GAME_EXIT_PATH } from "../shared/gameExit";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
@@ -160,7 +161,9 @@ export function VegasHitsGame() {
             return;
           }
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.
@@ -397,7 +400,8 @@ export function VegasHitsGame() {
           {/* Animated cabinet background — isolated in CabinetBackground so frame ticks don't re-render the game */}
           <CabinetBackground />
 
-          <div className="absolute top-0 z-10 w-full flex items-center justify-between px-14 py-1">
+          {/* below the jackpot bar, so Home doesn't sit on it */}
+          <div className="absolute z-10 w-full flex items-center justify-between px-14 py-1" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
             <Link
               to={GAME_EXIT_PATH}
               className="flex bg-white h-[88px] w-[100px] items-center justify-center rounded-xl border-4 border-black text-black font-bold hover:bg-white"

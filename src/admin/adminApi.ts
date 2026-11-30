@@ -2023,7 +2023,8 @@ export const adminApi = {
   ): Promise<{ rewards: PlayerReward[]; games: string[]; recoveryRtpPercent: number; recoveryIdleDays: number }> =>
     (await apiClient.get("/api/admin/player-rewards", { params: { status } })).data,
 
-  createPlayerReward: async (payload: { userId: string; amount: number; keepAmount?: number; note?: string }): Promise<PlayerReward> =>
+  /** getBack: how much goes back to the vendor's house hold pool once it's paid (from its benchmark pool). */
+  createPlayerReward: async (payload: { userId: string; amount: number; getBack?: number; keepAmount?: number; note?: string }): Promise<PlayerReward> =>
     (await apiClient.post("/api/admin/player-rewards", payload)).data.reward,
 
   cancelPlayerReward: async (id: string): Promise<PlayerReward> =>

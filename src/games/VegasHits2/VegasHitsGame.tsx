@@ -14,6 +14,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 const BG_FRAMES = ["/symbols/vegasHit/bg/bg_000.webp", "/symbols/vegasHit/bg/bg_001.webp"];
 const BG_FRAME_MS = 1000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -137,7 +138,9 @@ export function VegasHitsGame() {
             return;
           }
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.

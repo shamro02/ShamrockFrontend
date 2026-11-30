@@ -11,6 +11,7 @@ import { useFishSession } from "./useFishSession";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { GameHomeButton } from "../shared/GameHomeButton";
 import { useGameMusic } from "../shared/sound/useGameMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/alex-morgan-video-game-pixel-chiptune-music-583271.mp3";
@@ -129,7 +130,9 @@ export function FishGameGame() {
         }
         scene.setCoinTarget(coinTarget);
         sceneRef.current = scene;
-        setReady(true);
+        // every image the game loaded goes to the graphics card now, under the loading screen — the
+        // first spin no longer stutters drawing them for the first time
+        void warmGameTextures(appRef.current).finally(() => setReady(true));
       });
 
     return () => {

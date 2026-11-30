@@ -24,8 +24,9 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundSettings";
 import { InfoScreen } from "./InfoScreen";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
  * bonus trigger (see runSpin). */
@@ -236,7 +237,9 @@ export function TopDollarGame() {
           // A fresh scene starts on the top screen — line the art up with it (matters on a retry).
           scene.onCameraMove(0);
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.
@@ -508,7 +511,7 @@ export function TopDollarGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="top-dollar" show="slot" busy={spinning} />
 
-          <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
+          <div className="absolute z-10 w-full flex items-center justify-start px-3 py-2" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
             <GameHomeButton size={81} />
           </div>
 

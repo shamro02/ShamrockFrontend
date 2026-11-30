@@ -200,7 +200,7 @@ export interface RubberDuckTierRow {
 export interface RubberDuckRtpConfig {
   targetRtpPercent: number;
   tiers: RubberDuckTierRow[];
-  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -348,7 +348,7 @@ export function computeRubberDuckRtpPercent(config: RubberDuckRtpConfig): number
   const avgFreeSpins = FREE_SPINS_BASE * (1 + pTrig * FREE_SPINS_RETRIGGER);
   const freeSpinRtp = pTrig * avgFreeSpins * (FREE_SPIN_WIN_MULTIPLIER * baseRtp);
 
-  // Round minimum: each round pays at least a random 2x-8x — the exact expected top-up over its
+  // Round minimum: each round pays at least a random 4x-10x — the exact expected top-up over its
   // natural wins (see shared/bonusRoundMinimum.ts). Computed on the base 15 spins: a retriggered
   // round has 25+ spins at 3x pays and is never short in practice.
   const minimumRtp = pTrig * freeRoundTopUpX(weightOf, payoutOf, minimumWeights(config.freeSpinMinRange));
@@ -366,7 +366,7 @@ export function computeRubberDuckFreeSpinsRtpPercent(config: RubberDuckRtpConfig
 }
 
 // --- Free-spin round minimum -----------------------------------------------------------------
-// Every round pays at least a random 2x-8x minimum, decided up front (retriggers included) with
+// Every round pays at least a random 4x-10x minimum, decided up front (retriggers included) with
 // any top-up on random blank spins — see shared/bonusRoundMinimum.ts.
 
 /** Pays (x of the bet) a top-up can land: one paying symbol on one reel, at the free-spin 3x. */

@@ -188,7 +188,7 @@ export interface TheFinerThingRtpConfig {
   tiers: { key: TheFinerThingSymbol; frequencyPercent: number }[];
   symbolPayouts: Record<RegularSymbol, { x3: number; x4: number; x5: number }>;
   scatterRules: { chancePercent: number; x3: number; x4: number; x5: number; freeSpinsAwarded: number };
-  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
   /** Share (%) of paid spins whose only win is a plain line win that are turned into a losing
    * board — raises the losing spins to pay for a bigger free spins minimum without touching the
@@ -202,7 +202,7 @@ const RTP_CONFIG_STORAGE_KEY = "texas-slots-thefinerthing-rtp-config";
  * Luxury's (this game is its replica). */
 const BASE_TIERS: { key: TheFinerThingSymbol; frequencyPercent: number }[] = [
   // Fitted by solveTheFinerThingWeights to the pays below (~79.5% of spins lose), with the Coin
-  // chance below, so the default config returns the 85% target (random 2x-8x free-spin round
+  // chance below, so the default config returns the 85% target (random 4x-10x free-spin round
   // minimum included) — measured by simulation: 85.16% over 4M rounds.
   { key: "AEROPLANE", frequencyPercent: 4.066 },
   { key: "BOAT", frequencyPercent: 6.0989 },
@@ -588,7 +588,7 @@ function withForcedLoss(grid: Grid, config: TheFinerThingRtpConfig, rng: () => n
 // --- Free-spin round minimum ---------------------------------------------------------------
 
 /** The lowest a round's minimum can be, in x of the bet (for the info screen): every free-spins
- * round pays at least a random 2x-8x of its bet in total, after the wild bonus. */
+ * round pays at least a random 4x-10x of its bet in total, after the wild bonus. */
 export const FREE_SPIN_ROUND_MIN_WIN_X = BONUS_ROUND_MIN_LOW_X;
 
 function countWilds(grid: Grid): number {

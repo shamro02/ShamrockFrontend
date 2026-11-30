@@ -2,12 +2,27 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
+import { ensureHold } from "../games/shared/houseHold";
+import { useAuth } from "../context/AuthContext";
 
 export function GamePage() {
   const { slug } = useParams();
   const game = slug ? getGameBySlug(slug) : undefined;
   const pageRef = useRef<HTMLDivElement>(null);
   const [contextLost, setContextLost] = useState(false);
+  const { user } = useAuth();
+  const signedIn = !!user;
+
+  /**
+   * The game's Game Hold data (shared/houseHold.ts) is fetched as soon as the game opens, while it
+   * loads — the first spin used to wait for it (a server round trip plus several database reads),
+   * which is what made a game's first spin slow, most of all on the live server. Later spins
+   * refresh it in the background. (The game's address is its server id; the Fish game has none.)
+   */
+  useEffect(() => {
+    if (!slug || !signedIn || slug === "fish-game") return;
+    void ensureHold(slug).catch(() => {});
+  }, [slug, signedIn]);
 
   /**
    * Safety net for WebGL context loss — normally rare, but a real risk on mobile Safari

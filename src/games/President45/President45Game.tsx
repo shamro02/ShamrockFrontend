@@ -36,6 +36,7 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/what-s-next-nick-petrov-main-version-48836-02-22.mp3";
@@ -219,7 +220,9 @@ export function President45Game() {
           sceneRef.current = scene;
           // Registers the payline patterns/colours (buildWinGroups traces lines with them).
           scene.setAllPaylinesVisible(false, PAYLINES as PaylinePattern[], LINE_COLORS);
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           app.canvas.remove();
           app.destroy(true, { children: true });

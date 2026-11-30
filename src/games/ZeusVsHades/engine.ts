@@ -57,7 +57,7 @@ export type BuyOption = "standard" | "super";
 export type SpecialBet = "none" | "super1" | "super2";
 
 /** Cost per spin in coins (one normal bet = 10 coins). The special bets' prices are admin-set. */
-export const SPECIAL_BET_COINS: Record<SpecialBet, number> = { none: 10, super1: 100, super2: 3000 };
+export const SPECIAL_BET_COINS: Record<SpecialBet, number> = { none: 10, super1: 260, super2: 10100 };
 /** Multiplier of the guaranteed wild in SUPER SPIN 2. */
 export const SUPER2_MULTIPLIER = 250;
 
@@ -65,18 +65,20 @@ export type Paytable = Record<number, [number, number, number]>;
 
 /** PAYTABLES[profile][symbol] = [pays for 3, 4, 5 of a kind] in coins. Both profiles start
  * with the original game's shared paytable; the admin page can set each one separately. */
+// every symbol pays its own amount (× the bet = coins / 10), from the wild down to the ten — the
+// lowest win is 1× the bet (solved to 75% RTP 2026-11-30: losses more often, Super prices raised)
 const DEFAULT_PAYTABLE: Paytable = {
-  2: [20, 100, 200],
-  3: [20, 100, 200],
-  4: [10, 50, 100],
-  5: [10, 50, 100],
-  6: [5, 25, 50],
-  7: [5, 25, 50],
-  8: [1, 5, 10],
-  9: [1, 5, 10],
-  10: [1, 5, 10],
-  11: [1, 5, 10],
-  12: [1, 5, 10],
+  2: [100, 250, 500],
+  3: [80, 200, 400],
+  4: [60, 150, 300],
+  5: [50, 125, 250],
+  6: [40, 100, 200],
+  7: [30, 75, 150],
+  8: [25, 50, 125],
+  9: [20, 40, 100],
+  10: [15, 30, 75],
+  11: [12, 25, 60],
+  12: [10, 20, 50],
 };
 export const PAYTABLES: Record<Profile, Paytable> = {
   olympus: JSON.parse(JSON.stringify(DEFAULT_PAYTABLE)) as Paytable,
@@ -106,8 +108,8 @@ export const MULTIPLIER_VALUES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 25, 50, 100] a
 
 /** Buy-feature cost in x total bet. */
 export const BUY_COST_X: Record<Profile, Record<BuyOption, number>> = {
-  olympus: { standard: 10, super: 20 },
-  hades: { standard: 15, super: 30 },
+  olympus: { standard: 10, super: 208 },
+  hades: { standard: 15, super: 255 },
 };
 
 // ---------------------------------------------------------------------------------------

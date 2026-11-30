@@ -209,7 +209,7 @@ export interface VegasHitsRtpConfig {
    * scales the whole RTP — free games included — by exactly (1 - share). Lets the game keep
    * generous pays (Any 7 mix at 2x) at the target with more losing spins. Omitted = 0. */
   forcedLossPercent?: number;
-  /** Free games round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free games round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -219,7 +219,7 @@ export const DEFAULT_VEGASHITS_TARGET_RTP_PERCENT = 75; // was 85 until 2026-11-
 /** Default odds — whole-number pays with weights solved (by simulation) to the 85% target. */
 const BASE_TIERS: VegasHitsTierRow[] = [
   // Whole-number pays (x bet x 30); weights + center-row chance tuned for the 85% default target
-  // with the random 2x-8x free-games round minimum included — 85.00% averaged over 4 x 3M
+  // with the random 4x-10x free-games round minimum included — 85.00% averaged over 4 x 3M
   // simulated rounds (computeVegasHitsStats), the same odds as VegasHits2.
   { key: "GREEN_7", frequencyPercent: 30.7657, payoutMultiplier: 210 },
   { key: "DOUBLE_GREEN_7", frequencyPercent: 6.8282, payoutMultiplier: 510 },
@@ -588,7 +588,7 @@ export async function solveVegasHitsWeights(
 }
 
 // --- Free-games round minimum --------------------------------------------------------------
-// Every free-games round pays at least a random 2x-8x minimum: its first batch of spins (grid and
+// Every free-games round pays at least a random 4x-10x minimum: its first batch of spins (grid and
 // Chili Multiplier each) is decided at the trigger, with any top-up on random blank spins — see
 // shared/bonusRoundMinimum.ts. Retrigger spins after that batch roll fresh (they only add wins).
 

@@ -41,6 +41,7 @@ import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/atlasaudio-game-game-music-576637.mp3";
 import { waitWinReveal } from "../shared/winReveal";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** Design space: a near-16:9 card (so it fills a widescreen display with no side bands), with the
  * frame art (frame.webp, 1821x864, at its own pixel size) attached to the top and the casino background
@@ -220,7 +221,9 @@ export function Crazy7Game() {
           sceneRef.current = scene;
           // Registers the payline patterns/colours (buildWinGroups traces lines with them).
           scene.setAllPaylinesVisible(false, PAYLINES as PaylinePattern[], LINE_COLORS);
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           app.canvas.remove();
           app.destroy(true, { children: true });

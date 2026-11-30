@@ -215,7 +215,7 @@ export function FreeSpinsPanel({
       )}
       {!valid && <p className="mt-2 text-sm text-rose-600">Whole numbers from 1 to {MAX_MIN_RANGE_X}, min not above max.</p>}
       <p className="mt-3 text-xs text-slate-500">
-        Every free spins round pays at least a random {current.minX}x–{current.maxX}x of its bet (lower amounts more often{isDefault ? ", the standard 2x–8x" : ""}).
+        Every free spins round pays at least a random {current.minX}x–{current.maxX}x of its bet (lower amounts more often{isDefault ? ", the standard 4x–10x" : ""}).
         Applying a new range or free spins chance keeps the target RTP: only the losing spins go up (or down) to pay for it — the symbol
         frequencies and pays stay as they are.{frequencyNote ? ` The free spins chance is set through ${frequencyNote}.` : ""}
       </p>

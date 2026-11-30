@@ -15,10 +15,11 @@ import * as sound from "../shared/sound/soundEngine";
 import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
 import { GameHomeButton } from "../shared/GameHomeButton";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 1000;
@@ -168,7 +169,9 @@ export function Crazy777Game() {
             return;
           }
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.
@@ -495,7 +498,7 @@ export function Crazy777Game() {
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="crazy-777" show="slot" busy={spinning} />
 
-      <div className="absolute top-0 z-10 w-full flex items-center justify-start px-3 py-2">
+      <div className="absolute z-10 w-full flex items-center justify-start px-3 py-2" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
         <GameHomeButton size={70} />
       </div>
 

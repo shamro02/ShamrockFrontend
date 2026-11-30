@@ -171,7 +171,7 @@ export interface ShamrockRtpConfig {
   targetRtpPercent: number;
   freeSpinsGranted: number;
   outcomes: ShamrockOutcomeRow[];
-  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -198,7 +198,7 @@ const BASE_OUTCOMES: ShamrockOutcomeRow[] = [
 ];
 
 const DEFAULT_FREE_SPINS_GRANTED = 3;
-/** Every free-spin round's own spins pay at least a random 2x-8x of its bet in total (see
+/** Every free-spin round's own spins pay at least a random 4x-10x of its bet in total (see
  * shared/bonusRoundMinimum.ts) — fixed, not admin-editable. */
 export const FREE_SPIN_MIN_WIN_MULTIPLIER = BONUS_ROUND_MIN_LOW_X;
 
@@ -488,7 +488,7 @@ function freeTopUpPays(outcomes: ShamrockOutcomeRow[]): number[] {
  * spins roll the Free Spin trigger at half weight, see `rollOutcome`). Each round is worth its
  * spins plus every spin they retrigger (`perSpin`, a geometric series — the 29-free-spin cap is
  * ignored there, so it slightly overestimates when retriggers are frequent), and — when a minimum
- * is on (`freeSpinMinWin` > 0) — the exact expected top-up to the random 2x-8x minimum over the
+ * is on (`freeSpinMinWin` > 0) — the exact expected top-up to the random 4x-10x minimum over the
  * whole round as planFreeRound builds it (expectedTopUpPerPaidSpin). */
 function computeRtpFromOutcomes(
   outcomes: ShamrockOutcomeRow[],

@@ -142,7 +142,7 @@ export const MYSTERY_PICK_SELECTION_WEIGHT = 20;
 export const RETRIGGER_ENABLED = true;
 
 /** Every Free Games round's own spins pay at least a random minimum of this range x the (locked)
- * bet in total — drawn per round from shared/bonusRoundMinimum.ts's weighted 2x-8x table. The
+ * bet in total — drawn per round from shared/bonusRoundMinimum.ts's weighted 4x-10x table. The
  * covering win lands on a random one of the round's starting spins (see api.ts's
  * shouldForceCoverNow), not always the last. */
 export const FREE_GAMES_MIN_WIN_X: [number, number] = [BONUS_ROUND_MIN_LOW_X, BONUS_ROUND_MIN_HIGH_X];
