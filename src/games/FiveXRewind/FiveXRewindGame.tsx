@@ -17,6 +17,7 @@ const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
@@ -140,7 +141,9 @@ export function FiveXRewindGame() {
           sceneRef.current = scene;
           if (scene.backgroundCanvas) backdropRef.current?.appendChild(scene.backgroundCanvas);
           setImgBackground(!scene.backgroundCanvas);
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.

@@ -2,12 +2,48 @@ import { Suspense, useEffect, useRef } from "react";
 import { useParams, Navigate } from "react-router-dom";
 import { getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
+import { ensureHold } from "../games/shared/houseHold";
+import { useAuth } from "../context/AuthContext";
 import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
 
 export function GamePage() {
   const { slug } = useParams();
   const game = slug ? getGameBySlug(slug) : undefined;
   const pageRef = useRef<HTMLDivElement>(null);
+  const [contextLost, setContextLost] = useState(false);
+  const { user } = useAuth();
+  const signedIn = !!user;
+
+  /**
+   * The game's Game Hold data (shared/houseHold.ts) is fetched as soon as the game opens, while it
+   * loads — the first spin used to wait for it (a server round trip plus several database reads),
+   * which is what made a game's first spin slow, most of all on the live server. Later spins
+   * refresh it in the background. (The game's address is its server id; the Fish game has none.)
+   */
+  useEffect(() => {
+    if (!slug || !signedIn || slug === "fish-game") return;
+    void ensureHold(slug).catch(() => {});
+  }, [slug, signedIn]);
+
+  /**
+   * Safety net for WebGL context loss — normally rare, but a real risk on mobile Safari
+   * specifically, which has a low ceiling on concurrent WebGL contexts. Any cause of context
+   * loss (backgrounding, OS memory pressure, a different mobile browser's own limits) would
+   * otherwise be a silent, unrecoverable dead end — the game just sits on its loading screen
+   * forever with nothing telling the player anything went wrong. `webglcontextlost` bubbles, so
+   * one listener up here catches it regardless of which game/canvas underneath it fires it.
+   */
+  useEffect(() => {
+    setContextLost(false);
+    const node = pageRef.current;
+    if (!node) return;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    node.addEventListener("webglcontextlost", handleContextLost);
+    return () => node.removeEventListener("webglcontextlost", handleContextLost);
+  }, [slug]);
 
   /**
    * Try to unlock audio right away, on the same tick as mount — the tap/click that

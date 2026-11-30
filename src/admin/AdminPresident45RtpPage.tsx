@@ -451,7 +451,7 @@ export function AdminPresident45RtpPage() {
           </div>
           <p className="mt-3 text-xs text-slate-500">
             Trump and Joker are rolled on every cell at their own chance, before the symbol weights. Neither pays a prize. Trumps and Jokers on the same
-            spin add their free games together. Every free games round pays at least a random 2x–8x of the bet.
+            spin add their free games together. Every free games round pays at least a random 4x–10x of the bet.
           </p>
           {!scatterValid && <p className="mt-2 text-sm text-rose-600">Trump + Joker chance must stay under 30%.</p>}
         </div>

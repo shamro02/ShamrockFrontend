@@ -25,6 +25,7 @@ import { JackpotBar } from "../shared/jackpot/JackpotBar";
 import { JackpotPending } from "../shared/jackpot/jackpotApi";
 import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -196,7 +197,9 @@ export function Buffalo777Game() {
             return;
           }
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.
@@ -326,7 +329,7 @@ export function Buffalo777Game() {
     let balance = balanceAtStart;
     // Starts from the trigger spin's held win.
     let bonusTotal = triggerWin;
-    // The whole round, decided now: its random minimum (the admin's range, default 2x-8x) is already
+    // The whole round, decided now: its random minimum (the admin's range, default 4x-10x) is already
     // in it, as varied real wins on random spins (see planBuffaloFreeSpins).
     // A Player Reward's round: its wins add up to exactly the reward (cents included).
     const rewardPlan = reward ? planBuffaloRewardSpins(betAmount, reward.amount) : null;

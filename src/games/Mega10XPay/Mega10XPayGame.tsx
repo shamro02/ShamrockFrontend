@@ -15,6 +15,7 @@ import { InfoScreen } from "./InfoScreen";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 /** A win at least this many times the bet gets the coin shower. */
@@ -129,7 +130,9 @@ export function Mega10XPayGame() {
             return;
           }
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.

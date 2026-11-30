@@ -46,6 +46,7 @@ import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { waitWinReveal } from "../shared/winReveal";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -230,7 +231,9 @@ export function SizzlingSevensGame() {
             return;
           }
           sceneRef.current = scene;
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.
@@ -497,7 +500,7 @@ export function SizzlingSevensGame() {
     try {
       await new Promise((r) => window.setTimeout(r, FREE_SPIN_AUTO_STOP_MS));
       const freeBetLevel = betLevels[freeGames.lockedBetIndex];
-      // One of the round's starting spins, with the round still under its random 2x-8x floor: this
+      // One of the round's starting spins, with the round still under its random 4x-10x floor: this
       // spin may land a real winning board that covers it (1 in starting-spins-left, so the covering
       // win falls on a random spin — always by the last one). Multiplier drawn first so the pick can
       // account for it.

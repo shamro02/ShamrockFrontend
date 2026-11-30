@@ -14,7 +14,7 @@
  *    (Both on one spin: the free games add up.) Neither pays a prize of its own.
  *  - During free games every Trump that lands adds +1 free game (one Trump = one more free game;
  *    no multiplier). Jokers never appear during free games.
- *  - Every free games round pays at least a random 2x–8x of the bet in total
+ *  - Every free games round pays at least a random 4x–10x of the bet in total
  *    (shared/bonusRoundMinimum.ts) — the whole round is decided up front when it starts.
  */
 
@@ -180,7 +180,7 @@ export interface President45RtpConfig {
   /** x of the whole bet (win = bet × x). */
   symbolPayouts: Record<RegularSymbol, { x3: number; x4: number; x5: number }>;
   scatterRules: ScatterRules;
-  /** Free games round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free games round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
   /** Share (%) of paid spins whose only win is a line win that are turned into a losing board —
    * raises the losing spins without touching the symbol weights, the pays or the Trump / Joker
@@ -509,7 +509,7 @@ function gridPaying(config: President45RtpConfig, payX: number, replaced: Grid, 
 
 /**
  * Decides a whole free games round up front, in play order: spins are drawn until the free games
- * run out (each Trump adds trumpExtraFreeGames), then the random 2x–8x round minimum is applied
+ * run out (each Trump adds trumpExtraFreeGames), then the random 4x–10x round minimum is applied
  * (shared/bonusRoundMinimum.ts) — only to spins without a Trump, so the round's length stays
  * exactly as drawn.
  */

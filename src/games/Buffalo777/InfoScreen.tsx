@@ -59,7 +59,7 @@ const ROWS: { key: Buffalo777TierKey; name: string; icons: BuffaloSymbol[] }[] =
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
   // Read fresh on open so the popup always reflects the admin's live RTP config.
   const [tiers] = useState(() => getBuffaloRtpConfig().tiers);
-  /** This game's free spins minimum range (admin-set, default 2x-8x). */
+  /** This game's free spins minimum range (admin-set, default 4x-10x). */
   const [minRange] = useState(() => normalizeMinRange(getBuffaloRtpConfig().freeSpinMinRange));
   const tierOf = (key: Buffalo777TierKey) => tiers.find((t) => t.key === key);
   const payout = (key: Buffalo777TierKey) => tierOf(key)?.payoutMultiplier ?? 0;

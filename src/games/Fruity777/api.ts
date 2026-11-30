@@ -148,7 +148,7 @@ export interface Fruity777RtpConfig {
    * MIN_FREE_SPINS/MAX_FREE_SPINS), not read from this field. */
   freeSpinsGranted: number;
   tiers: FruityTierRow[];
-  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -276,7 +276,7 @@ export function computeFruityRtpPercent(config: Fruity777RtpConfig): number {
     return baseRtp * 100;
   }
 
-  // Each round: its natural free-spin wins plus any top-up to its random 2x-8x minimum — exact,
+  // Each round: its natural free-spin wins plus any top-up to its random 4x-10x minimum — exact,
   // see shared/bonusRoundMinimum.ts.
   const freeSpinRtp = (freeSpinRow.frequencyPercent / 100) * expectedFreeRoundTotalX(config);
 
@@ -291,7 +291,7 @@ export function computeFruityFreeSpinsRtpPercent(config: Fruity777RtpConfig): nu
 }
 
 // --- Free-spin round minimum -----------------------------------------------------------------
-// Every round pays at least a random 2x-8x minimum, decided up front with any top-up on random
+// Every round pays at least a random 4x-10x minimum, decided up front with any top-up on random
 // spins — see shared/bonusRoundMinimum.ts.
 
 /** A free spin's pay in x of the bet — exactly what spinRequest pays (0 = losing spin). */

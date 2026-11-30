@@ -16,7 +16,7 @@ import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi
 import { useFavoriteGames } from "../../../api/favoritesApi";
 import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_ANIMATIONS, HOME_CARD_IMAGES, HOME_CARD_IMAGE_FIT } from "../../../games/thumbnails";
 import { PixiCardArt } from "./PixiCardArt";
-import { HEADER_PILL_SIZE, LevelBadge } from "./LevelBadge";
+import { HEADER_PILL_SIZE /* , LevelBadge — hidden for now (see the header) */ } from "./LevelBadge";
 import { SoundSettingsPopup } from "../../../games/shared/SoundSettings";
 import { useAnnouncements } from "../../../api/announcementsApi";
 import { AnnouncementsModal } from "../../../components/AnnouncementsModal";
@@ -455,11 +455,14 @@ function CountingBalance({ value, gain }: { value: number; gain: { amount: numbe
 export function Home2Page() {
   const { user, requireAuth, goToDashboard, hasDashboard } = useHomeAuthActions();
   const { openLogin } = useLoginModal();
-  /** balance stays masked (*****) until a signed-in player taps it; signed out, a tap goes to login */
-  const [showBalance, setShowBalance] = useState(false);
+  /** a signed-in player's balance shows straight away; a tap hides it (*****), another shows it
+   * again. Signed out it's masked and a tap goes to login. */
+  const [showBalance, setShowBalance] = useState(true);
+  const signedIn = !!user;
   useEffect(() => {
-    if (!user) setShowBalance(false);
-  }, [user]);
+    // logging in shows it; logging out masks it
+    setShowBalance(signedIn);
+  }, [signedIn]);
   const { setBalance, logout } = useAuth();
   // the profile popup (tap your picture in the header)
   const [profileOpen, setProfileOpen] = useState(false);
@@ -640,7 +643,7 @@ export function Home2Page() {
                   draggable={false}
                   className="h-6 w-6 shrink-0 object-contain lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                 />
-                {/* masked until tapped: signed out → login, signed in → show / hide the live balance */}
+                {/* signed in: the live balance, a tap hides / shows it; signed out: masked, a tap → login */}
                 <button
                   type="button"
                   onClick={requireAuth(() => setShowBalance((v) => !v))}
@@ -653,8 +656,8 @@ export function Home2Page() {
                 </button>
               </div>
 
-              {/* the player's level (tier + RP); tap → the level path */}
-              <LevelBadge signedIn={Boolean(user)} onLoginNeeded={() => openLogin()} />
+              {/* the player's level (tier + RP); tap → the level path — hidden for now */}
+              {/* <LevelBadge signedIn={Boolean(user)} onLoginNeeded={() => openLogin()} /> */}
             </div>
 
             <div className="flex items-center gap-2 xl:gap-3">

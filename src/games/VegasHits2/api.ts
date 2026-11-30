@@ -480,7 +480,7 @@ export async function solveVegasHitsPays(
   const atOne = (await computeVegasHitsStats(config, { onProgress: part(0) })).rtpPercent;
   const atZero = (await computeVegasHitsStats(scaleVegasHitsPays(config, 0), { onProgress: part(1) })).rtpPercent;
   let factor = atOne > atZero ? Math.max(0, (targetRtpPercent - atZero) / (atOne - atZero)) : 1;
-  // The free-games round minimum (a random 2x-8x top-up) isn't linear in the pays, so check the
+  // The free-games round minimum (a random 4x-10x top-up) isn't linear in the pays, so check the
   // solved pays on the same seed and correct once from there.
   const atFactor = (await computeVegasHitsStats(scaleVegasHitsPays(config, factor), { onProgress: part(2) })).rtpPercent;
   if (factor > 0 && atFactor > atZero) factor = Math.max(0, (factor * (targetRtpPercent - atZero)) / (atFactor - atZero));
@@ -490,7 +490,7 @@ export async function solveVegasHitsPays(
 }
 
 // --- Free-games round minimum --------------------------------------------------------------
-// Every free-games round pays at least a random 2x-8x minimum: its first batch of spins (grid and
+// Every free-games round pays at least a random 4x-10x minimum: its first batch of spins (grid and
 // Chili Multiplier each) is decided at the trigger, with any top-up on random blank spins — see
 // shared/bonusRoundMinimum.ts. Retrigger spins after that batch roll fresh (they only add wins).
 

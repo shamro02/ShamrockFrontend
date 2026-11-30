@@ -65,7 +65,7 @@ export interface SpinResponse {
 export const BONUS_FREE_SPINS = 10;
 
 /** The lowest the free spins' minimum can be by default (x of the bet) — each round draws its own
- * minimum from the config's freeSpinMinRange (default 2x-8x, see rollBuffaloRoundMinimum) and the
+ * minimum from the config's freeSpinMinRange (default 4x-10x, see rollBuffaloRoundMinimum) and the
  * last free spin makes up any shortfall (see Buffalo777Game.tsx). */
 export const BONUS_MIN_WIN_BET_MULTIPLE = 2;
 
@@ -99,7 +99,7 @@ export interface Buffalo777TierRow {
 export interface Buffalo777RtpConfig {
   targetRtpPercent: number;
   tiers: Buffalo777TierRow[];
-  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free spins round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -168,7 +168,7 @@ export const DEFAULT_BUFFALO_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCEN
  * RTP %, exact: the line pays (Σ frequency x payout) plus the free spins bonus — 3x Gold Coin (no
  * prize of its own) starts BONUS_FREE_SPINS free spins, played without the coin row (it can't
  * retrigger). The round is planned up front like every other game's (planBuffaloFreeSpins): a
- * round short of its random minimum (the config's range, default 2x-8x) gets real wins on random
+ * round short of its random minimum (the config's range, default 4x-10x) gets real wins on random
  * losing spins — counted exactly by the shared expectedBonusRoundTotalX.
  */
 export function computeBuffaloRtpPercent(tiers: TierRow[], freeSpinMinRange?: MinRange): number {
@@ -525,7 +525,7 @@ export async function logSpinResult(params: {
 
 /**
  * Decides a whole free spins round up front — BONUS_FREE_SPINS rows, in play order. A round short
- * of its random minimum (the config's range, default 2x-8x) gets real wins on random losing spins,
+ * of its random minimum (the config's range, default 4x-10x) gets real wins on random losing spins,
  * as 1-3 different symbols, and the round is re-ordered so no symbol wins 3 spins in a row (see
  * planBonusRound). Buffalo777Game.tsx plays them one by one through spinRequest.
  */
@@ -604,7 +604,7 @@ export function planBuffaloRewardSpins(bet: number, amount: number): { tiers: Ti
 }
 
 /** A free spins round's minimum (x of the bet), drawn when the round starts from the config's
- * range (default 2x-8x, lower amounts more often). */
+ * range (default 4x-10x, lower amounts more often). */
 export function rollBuffaloRoundMinimum(): number {
   return rollBonusRoundMinimum(Math.random, minimumWeights(getBuffaloRtpConfig().freeSpinMinRange));
 }

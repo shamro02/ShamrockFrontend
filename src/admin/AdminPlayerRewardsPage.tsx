@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
 import { Gift, Search } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
-import { adminApi, type AdminUser, type PlayerReward, type PlayerRewardStatus } from "./adminApi";
+import { adminApi, type AdminUser, type PlayerReward, type PlayerRewardStatus, type VendorHoldRow } from "./adminApi";
 import { formatBalance } from "./format";
 import { useLiveRefresh } from "./liveEvents";
 import { gameName } from "./VendorGamesModal";
@@ -14,6 +14,10 @@ import { gameName } from "./VendorGamesModal";
  * land and their symbol wins add up to exactly the amount — the player just sees a lucky round.
  * No expiry; a reward can be cancelled until the player gets it. The server credits reward spins
  * only up to the amount (backEnd services/playerRewards.ts).
+ *
+ * Pick the vendor first (its house hold pool shows — the reward is paid from it), then one of its
+ * players, the amount, and how much to get back: once the reward is paid, that much moves from the
+ * vendor's benchmark pool back to its house hold pool (backEnd services/houseHold.ts rewardGetBack).
  */
 
 const STATUS_TABS: { id: PlayerRewardStatus | "all"; label: string }[] = [
@@ -39,12 +43,14 @@ const apiError = (err: unknown, fallback: string) =>
 
 export function AdminPlayerRewardsPage() {
   const [players, setPlayers] = useState<AdminUser[]>([]);
+  /** Every vendor with its pools (the Game Hold data) — "none" = players without a vendor. */
+  const [vendors, setVendors] = useState<VendorHoldRow[]>([]);
+  const [vendorKey, setVendorKey] = useState("");
   const [search, setSearch] = useState("");
   const [playerId, setPlayerId] = useState("");
   const [amount, setAmount] = useState("");
-  const [keep, setKeep] = useState("");
+  const [getBack, setGetBack] = useState("");
   const [note, setNote] = useState("");
-  const [recoveryInfo, setRecoveryInfo] = useState({ rtp: 50, idleDays: 7 });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -61,13 +67,22 @@ export function AdminPlayerRewardsPage() {
       .catch(() => setPlayers([]));
   }, []);
 
+  const loadVendors = () =>
+    adminApi
+      .getGameHold()
+      .then((d) => setVendors(d.vendors))
+      .catch(() => setVendors([]));
+  useEffect(() => {
+    void loadVendors();
+  }, []);
+  const vendor = vendors.find((v) => v.vendorKey === vendorKey) ?? null;
+
   const load = (which: PlayerRewardStatus | "all") =>
     adminApi
       .listPlayerRewards(which)
       .then((r) => {
         setRewards(r.rewards);
         setGames(r.games);
-        if (r.recoveryRtpPercent) setRecoveryInfo({ rtp: r.recoveryRtpPercent, idleDays: r.recoveryIdleDays });
         setLoadError(null);
       })
       .catch(() => setLoadError("Couldn't load the rewards."));
@@ -80,11 +95,13 @@ export function AdminPlayerRewardsPage() {
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // only the chosen vendor's players
+    const ofVendor = vendorKey ? players.filter((p) => (vendorKey === "none" ? !p.vendorId : p.vendorId === vendorKey)) : [];
     const list = q
-      ? players.filter((p) => p.username.toLowerCase().includes(q) || (p.fullName ?? "").toLowerCase().includes(q))
-      : players;
+      ? ofVendor.filter((p) => p.username.toLowerCase().includes(q) || (p.fullName ?? "").toLowerCase().includes(q))
+      : ofVendor;
     return list.slice(0, 50);
-  }, [players, search]);
+  }, [players, search, vendorKey]);
   const picked = players.find((p) => p._id === playerId) ?? null;
 
   const submit = async (e: FormEvent) => {
@@ -93,6 +110,10 @@ export function AdminPlayerRewardsPage() {
     setFormError(null);
     setSuccess(null);
     const value = Math.round(Number(amount) * 100) / 100;
+    if (!vendor) {
+      setFormError("Pick a vendor.");
+      return;
+    }
     if (!picked) {
       setFormError("Pick a player.");
       return;
@@ -101,18 +122,19 @@ export function AdminPlayerRewardsPage() {
       setFormError("Enter an amount of at least 0.01.");
       return;
     }
-    const keepValue = keep.trim() === "" ? null : Math.round(Number(keep) * 100) / 100;
-    if (keepValue !== null && (!Number.isFinite(keepValue) || keepValue < 0 || keepValue > value)) {
-      setFormError("Minimum must be from 0 up to the reward amount (or empty).");
+    const back = getBack.trim() === "" ? 0 : Math.round(Number(getBack) * 100) / 100;
+    if (!Number.isFinite(back) || back < 0 || back > value) {
+      setFormError("Get back must be from 0 up to the reward amount (or empty).");
       return;
     }
-    const lossBack = keepValue !== null ? Math.round((value - keepValue) * 100) / 100 : 0;
+    const short = value > vendor.housePool;
     const ok = await Swal.fire({
       title: `Give ${picked.username} ${formatBalance(value)}?`,
       text:
+        `Paid from ${vendor.vendor}'s house hold pool (${formatBalance(vendor.housePool)} now${short ? " — it goes below $0" : ""}). ` +
         "On their very next spin (in a game that supports rewards) free spins land and pay exactly this amount." +
-        (lossBack > 0
-          ? ` Then they lose ${formatBalance(lossBack)} back gradually (keeping ${formatBalance(keepValue!)}) before play goes normal.`
+        (back > 0
+          ? ` Once it's paid, ${formatBalance(back)} goes back to the house hold pool from ${vendor.vendor}'s benchmark pool (from everyone's normal play) — the player plays normally.`
           : ""),
       icon: "question",
       showCancelButton: true,
@@ -126,12 +148,13 @@ export function AdminPlayerRewardsPage() {
       const reward = await adminApi.createPlayerReward({
         userId: picked._id,
         amount: value,
-        keepAmount: keepValue ?? undefined,
+        getBack: back > 0 ? back : undefined,
         note: note.trim() || undefined,
       });
       setSuccess(`${formatBalance(reward.amount)} reward waiting for ${reward.username}'s next spin.`);
       setAmount("");
-      setKeep("");
+      setGetBack("");
+      void loadVendors();
       setNote("");
       setPlayerId("");
       setSearch("");
@@ -171,6 +194,38 @@ export function AdminPlayerRewardsPage() {
 
       <form onSubmit={(e) => void submit(e)} className="mb-6 max-w-3xl rounded-xl border border-slate-200 bg-white p-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-vendor">
+              Vendor <span className="text-rose-500">*</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                id="reward-vendor"
+                value={vendorKey}
+                onChange={(e) => {
+                  setVendorKey(e.target.value);
+                  setPlayerId("");
+                  setSearch("");
+                }}
+                className={`${INPUT} max-w-xs`}
+              >
+                <option value="">Choose a vendor…</option>
+                {vendors.map((v) => (
+                  <option key={v.vendorKey} value={v.vendorKey}>
+                    {v.vendor}
+                  </option>
+                ))}
+              </select>
+              {vendor && (
+                <span className="text-sm text-slate-600">
+                  House hold pool:{" "}
+                  <b className={vendor.housePool < 0 ? "text-rose-600" : "text-indigo-700"}>{formatBalance(vendor.housePool)}</b>
+                  <span className="text-slate-400"> · benchmark pool {formatBalance(vendor.hold)}</span>
+                </span>
+              )}
+            </div>
+          </div>
+          {vendor && (
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-player-search">
               Player <span className="text-rose-500">*</span>
@@ -214,11 +269,12 @@ export function AdminPlayerRewardsPage() {
                       <span className="text-xs text-slate-500">{formatBalance(p.balance)}</span>
                     </button>
                   ))}
-                  {matches.length === 0 && <p className="px-3 py-2 text-xs text-slate-500">No players found.</p>}
+                  {matches.length === 0 && <p className="px-3 py-2 text-xs text-slate-500">No players of this vendor found.</p>}
                 </div>
               </>
             )}
           </div>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-amount">
               Amount (money) <span className="text-rose-500">*</span>
@@ -235,17 +291,17 @@ export function AdminPlayerRewardsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-keep">
-              Minimum — player keeps <span className="text-slate-400">(optional)</span>
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-getback">
+              Get back to the house hold pool <span className="text-slate-400">(optional)</span>
             </label>
             <input
-              id="reward-keep"
+              id="reward-getback"
               type="number"
               min={0}
               step="0.01"
-              value={keep}
-              onChange={(e) => setKeep(e.target.value)}
-              placeholder="empty = keeps it all"
+              value={getBack}
+              onChange={(e) => setGetBack(e.target.value)}
+              placeholder="e.g. 90 of a 100 reward"
               className={INPUT}
             />
           </div>
@@ -260,13 +316,13 @@ export function AdminPlayerRewardsPage() {
           Paid on the player's very next spin in{" "}
           <b>{games.length ? games.map(gameName).join(", ") : "Crazy 7, President 45, Buffalo 777, Life of Luxury"}</b> — free spins land and their wins add
           up to exactly this amount at whatever bet they play. In other games the reward waits. It never expires. A reward far bigger than the
-          player's bet (hundreds of times) still pays exactly, but the round then looks unusually lucky. The reward is taken out of the player's
-          vendor's house hold for that game (it can go below $0).
+          player's bet (hundreds of times) still pays exactly, but the round then looks unusually lucky. The reward is paid from the chosen
+          vendor's <b>house hold pool</b> (it can go below $0); its benchmark pool isn't touched.
         </p>
         <p className="mt-2 text-xs text-slate-500">
-          <b>Minimum:</b> e.g. reward $200, minimum $50 → once the $200 is paid, every game plays at about {recoveryInfo.rtp}% RTP for this
-          player (still random, they still win sometimes) until they've lost $150 back, then play goes normal. Counts bets − wins in all games.
-          Dropped if the player doesn't play for {recoveryInfo.idleDays} days.
+          <b>Get back:</b> e.g. reward $100, get back $90 → once the $100 is paid, $90 moves from the vendor's benchmark pool back to its house
+          hold pool. If the benchmark is <b>collecting</b>, it then collects $90 more from everyone's normal play before it releases; if it's{" "}
+          <b>releasing</b>, the $90 counts as part of the release (that much less is paid back). The rewarded player plays completely normally.
         </p>
         {formError && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{formError}</p>}
         {success && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{success}</p>}
@@ -304,7 +360,7 @@ export function AdminPlayerRewardsPage() {
         <table className="w-full text-sm">
           <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
             <tr>
-              {["Player", "Amount", "Paid", "Keeps", "Losing back", "Status", "Game", "Note", "Created", "Paid at", ""].map((h, i) => (
+              {["Player", "Amount", "Paid", "Keeps", "Get back", "Status", "Game", "Note", "Created", "Paid at", ""].map((h, i) => (
                 <th key={i} className="whitespace-nowrap px-3 py-2">
                   {h}
                 </th>
@@ -332,11 +388,12 @@ export function AdminPlayerRewardsPage() {
                   ) : r.status !== "paid" ? (
                     <span className="text-slate-500">{formatBalance(r.amount - r.keepAmount)} after it's paid</span>
                   ) : r.recoveryLeft > 0 ? (
+                    // a reward given before get-back moved to the benchmark: still lost back the old way
                     <span className="font-medium text-amber-700" title="This player's total still to lose back (all their rewards)">
                       {formatBalance(r.recoveryLeft)} left
                     </span>
                   ) : (
-                    <span className="text-emerald-700">done</span>
+                    <span className="text-emerald-700">{formatBalance(r.amount - r.keepAmount)} back in the house hold pool</span>
                   )}
                 </td>
                 <td className="px-3 py-2">

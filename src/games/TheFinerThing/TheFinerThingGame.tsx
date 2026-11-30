@@ -26,10 +26,11 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 import GameController from "../shared/GameController";
 import * as sound from "../shared/sound/soundEngine";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-120443.mp3";
@@ -307,7 +308,9 @@ export function TheFinerThingGame() {
         // Registers the payline patterns/colours with the scene (buildWinGroups needs them to
         // trace a line past its matched cells) without actually drawing the reference overlay.
         scene.setAllPaylinesVisible(false, PAYLINES, LINE_COLORS);
-        setReady(true);
+        // every image the game loaded goes to the graphics card now, under the loading screen — the
+        // first spin no longer stutters drawing them for the first time
+        void warmGameTextures(appRef.current).finally(() => setReady(true));
       });
 
     return () => {
@@ -703,7 +706,7 @@ export function TheFinerThingGame() {
           </div>
 
           {/* Home — over the art's red lamp in the top-left corner (EXIT used to be a cabinet button). */}
-          <div className="absolute z-30" style={{ left: 14, top: 12 }}>
+          <div className="absolute z-30" style={{ left: 14, top: jackpotBarHeight(CANVAS_WIDTH) + 6 }}>
             <GameHomeButton size={56} />
           </div>
 

@@ -25,10 +25,11 @@ import { useFitScale } from "../shared/useFitScale";
 import { GameHomeButton } from "../shared/GameHomeButton";
 import GameController from "../shared/GameController";
 
-import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
+import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
@@ -285,7 +286,9 @@ export function LifeOfLuxuryGame() {
           // hides it again once the player actually spins (see setPaylinesVisible(false)
           // there).
           scene.setAllPaylinesVisible(false, PAYLINES, LINE_DOT_COLORS);
-          setReady(true);
+          // every image the game loaded goes to the graphics card now, under the loading screen — the
+          // first spin no longer stutters drawing them for the first time
+          void warmGameTextures(appRef.current).finally(() => setReady(true));
         } catch (err) {
           // Scene/asset creation failed after the canvas was already mounted — tear it down
           // fully so a retry starts from a clean slate instead of stacking a second canvas.
@@ -674,10 +677,15 @@ export function LifeOfLuxuryGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="life-of-luxury" show="slot" busy={spinning} />
 
+          <div className="absolute z-20" style={{ left: 40, top: jackpotBarHeight(CANVAS_WIDTH) + 6 }}>
+            <GameHomeButton size={81} />
+          </div>
+
           {/* Header */}
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">
-              <GameHomeButton size={81} />
+              {/* Home's place in the header (the button itself sits below the jackpot bar) */}
+              <div aria-hidden style={{ width: 81, height: 81 }} />
               {/* <div className="flex items-center gap-2 rounded-full border-2 border-amber-300 bg-black/70 px-5 py-2 shadow-[0_0_12px_rgba(0,0,0,0.6)]">
                 <CoinIcon size={30} />
                 <span className="text-2xl font-black text-white">{balance.toFixed(2)}</span>

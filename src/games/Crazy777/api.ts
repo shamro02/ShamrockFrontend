@@ -135,7 +135,7 @@ export interface Crazy777RtpConfig {
   tiers: LineTierRow[];
   specialReelTiers: SpecialTierRow[];
   respinRange: { min: number; max: number };
-  /** Respin round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Respin round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -371,7 +371,7 @@ export function computeCrazy777RespinRtpPercent(config: Crazy777RtpConfig): numb
 }
 
 // --- Respin round minimum ------------------------------------------------------------------
-// Every respin round pays at least a random 2x-8x minimum, decided up front with any top-up on
+// Every respin round pays at least a random 4x-10x minimum, decided up front with any top-up on
 // random respins — see shared/bonusRoundMinimum.ts.
 
 const payOfLineTier = (t: LineTierRow) => (t.key === "loss" ? 0 : t.payoutMultiplier ?? 0);

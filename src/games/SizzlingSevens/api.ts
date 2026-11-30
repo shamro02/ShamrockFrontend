@@ -141,7 +141,7 @@ export interface SizzlingRtpConfig {
   /** Natural loss rate (%) of these weights/pays without any forcing — measured by the admin's
    * simulation and saved with the config, since the forcing chance is derived from it. */
   naturalLossPercent?: number;
-  /** Free Games round minimum range (x of the bet), set on the admin RTP page — default 2x-8x. */
+  /** Free Games round minimum range (x of the bet), set on the admin RTP page — default 4x-10x. */
   freeSpinMinRange?: MinRange;
 }
 
@@ -188,7 +188,7 @@ export function getSizzlingDefaultConfig(): SizzlingRtpConfig {
     // Any 3 Bars 2x, Any 3 Sevens 1x.
     mixedPays: { anyBar: 60, anySeven: 30 },
     // 79.07% of paid spins lose → 85% RTP (natural RTP of these weights/pays ≈ 211.3% with the
-    // random 2x-8x Free Games minimum, measured by computeSizzlingStats over 8M rounds; 84.92% on a
+    // random 4x-10x Free Games minimum, measured by computeSizzlingStats over 8M rounds; 84.92% on a
     // fresh 3M check). The natural loss rate (~47.98%) is saved so the forcing chance is known
     // before the admin page has measured anything.
     lossPercent: 79.07,
@@ -340,7 +340,7 @@ export async function spinRequest(
 
 // --- Free Games round minimum -------------------------------------------------------------
 //
-// Each round draws a random 2x-8x floor (shared/bonusRoundMinimum.ts). While the round's own spins
+// Each round draws a random 4x-10x floor (shared/bonusRoundMinimum.ts). While the round's own spins
 // are still under it, each of its starting spins lands a covering board with chance 1 / (starting
 // spins left) — so the covering win falls on a random spin, and on the last starting spin for sure
 // if the round is still short. A covering board: fresh landings are drawn and the lowest-paying
@@ -419,7 +419,7 @@ export function avoidStreak(grid: Grid, draw: () => Grid, keyOf: (grid: Grid) =>
 }
 
 /** The round's floor, in money — a random amount from the config's minimum range (default
- * 2x-8x) of the bet, drawn once per round. */
+ * 4x-10x) of the bet, drawn once per round. */
 export function drawFreeGamesFloor(
   betLevel: number,
   rng: () => number = Math.random,

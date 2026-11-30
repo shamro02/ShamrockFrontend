@@ -8,6 +8,14 @@ import { useJackpot } from "./useJackpot";
 
 /** The bar and the Jackpot Record screen are laid out at this size, then scaled to each game. */
 const BASE_WIDTH = 1672;
+/** The bar's height at BASE_WIDTH (its pills, padding and shadow). */
+const BAR_HEIGHT = 72;
+
+/** How tall the jackpot bar is in a game card `cardWidth` design px wide — anything at the top of
+ * the game (its Home button) goes below this, so it never sits on the bar. */
+export function jackpotBarHeight(cardWidth: number): number {
+  return Math.ceil((cardWidth / BASE_WIDTH) * BAR_HEIGHT);
+}
 const BASE_HEIGHT = 941;
 
 interface JackpotBarProps {

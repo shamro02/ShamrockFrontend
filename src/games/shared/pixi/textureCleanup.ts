@@ -15,10 +15,25 @@ function cacheKeys(): unknown[] {
   return map ? [...map.keys()] : [];
 }
 
+/** The textures in the cache when the open game mounted (warmTextures uploads only the game's own). */
+let texturesAtMount: Set<Texture> | null = null;
+
+function cachedTextureValues(): Texture[] {
+  const map = (Cache as unknown as CacheInternals)._cache;
+  return map ? [...map.values()].filter((v): v is Texture => v instanceof Texture) : [];
+}
+
+/** Every texture the open game has loaded since it mounted (all cached ones if none is tracked). */
+export function texturesSinceGameMounted(): Texture[] {
+  const all = cachedTextureValues();
+  return texturesAtMount ? all.filter((t) => !texturesAtMount!.has(t)) : all;
+}
+
 /** Call when a game mounts (before it loads any art); call the returned function on unmount,
  * after the app/scene are destroyed. */
 export function trackGameTextures(): () => void {
   const before = new Set(cacheKeys());
+  texturesAtMount = new Set(cachedTextureValues());
   return function releaseGameTextures() {
     const urls: string[] = [];
     for (const key of cacheKeys()) {
