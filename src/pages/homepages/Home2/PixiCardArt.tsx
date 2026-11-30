@@ -148,9 +148,14 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
             if (s.alive && !unmounted) setRunning(true);
           });
 
-          const loaded = await PIXI.Assets.load(frames);
+          // Each frame on its own: one missing or broken frame file (e.g. a folder with 15 of its 16
+          // frames) must not stop the whole card — it plays the frames that did load, in order.
+          const results = await Promise.allSettled(frames.map((url) => PIXI.Assets.load<import("pixi.js").Texture>(url)));
           if (!s.alive) return;
-          const textures = frames.map((url) => loaded[url]);
+          const textures = results.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []));
+          const missing = frames.filter((_, i) => results[i].status === "rejected");
+          if (missing.length) console.warn(`Card animation: ${missing.length} frame(s) couldn't load and are skipped:`, missing);
+          if (textures.length < 2) throw new Error("not enough frames to animate");
           const sprite = new PIXI.AnimatedSprite(textures);
           sprite.anchor.set(0.5);
           // the ticker runs at ~60 fps: advance fps/60 frames per tick

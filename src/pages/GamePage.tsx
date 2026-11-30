@@ -10,7 +10,6 @@ export function GamePage() {
   const { slug } = useParams();
   const game = slug ? getGameBySlug(slug) : undefined;
   const pageRef = useRef<HTMLDivElement>(null);
-  const [contextLost, setContextLost] = useState(false);
   const { user } = useAuth();
   const signedIn = !!user;
 
@@ -24,26 +23,6 @@ export function GamePage() {
     if (!slug || !signedIn || slug === "fish-game") return;
     void ensureHold(slug).catch(() => {});
   }, [slug, signedIn]);
-
-  /**
-   * Safety net for WebGL context loss — normally rare, but a real risk on mobile Safari
-   * specifically, which has a low ceiling on concurrent WebGL contexts. Any cause of context
-   * loss (backgrounding, OS memory pressure, a different mobile browser's own limits) would
-   * otherwise be a silent, unrecoverable dead end — the game just sits on its loading screen
-   * forever with nothing telling the player anything went wrong. `webglcontextlost` bubbles, so
-   * one listener up here catches it regardless of which game/canvas underneath it fires it.
-   */
-  useEffect(() => {
-    setContextLost(false);
-    const node = pageRef.current;
-    if (!node) return;
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-      setContextLost(true);
-    };
-    node.addEventListener("webglcontextlost", handleContextLost);
-    return () => node.removeEventListener("webglcontextlost", handleContextLost);
-  }, [slug]);
 
   /**
    * Try to unlock audio right away, on the same tick as mount — the tap/click that
