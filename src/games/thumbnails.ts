@@ -61,11 +61,11 @@ export const GAME_THUMBNAILS: Record<string, string> = {
 
 /**
  * Home page cards played as a frame-by-frame animation with PixiJS (Home2/PixiCardArt.tsx): each
- * game's 16-frame "main card sprite", from an optimised copy in public/symbols/<game>/mainCardSprite/
+ * game's "main card sprite" (16 frames unless set below), from an optimised copy in public/symbols/<game>/mainCardSprite/
  * (520×800 WebP, about 0.4–1.6 MB per game; the full-size originals stay in each game's
  * "… main card sprite" folder). Add a game here once it has a mainCardSprite folder.
  */
-const CARD_SPRITES: Record<string, { folder: string; prefix: string }> = {
+const CARD_SPRITES: Record<string, { folder: string; prefix: string; frames?: number }> = {
   "shamrock-spin": { folder: "shamrockSpin", prefix: "shamrock-spin" },
   "5x-rewind": { folder: "5xRewind", prefix: "5x-rewind" },
   "buffalo-777": { folder: "buffalo777", prefix: "buffalo" },
@@ -76,18 +76,20 @@ const CARD_SPRITES: Record<string, { folder: string; prefix: string }> = {
   "fruity-777": { folder: "fruity777", prefix: "fruity-classic" },
   "gems-deluxe": { folder: "gemsDeluxe", prefix: "gems-deluxe" },
   "hexa-keno": { folder: "hexaKeno", prefix: "hexa-keno" },
-  "life-of-luxury": { folder: "lifeOfLuxury", prefix: "life-of-luxury" },
+  // 15 frames (-00 … -14), not the usual 16
+  "life-of-luxury": { folder: "lifeOfLuxury", prefix: "life-of-luxury", frames: 15 },
   "mega-10x-pay": { folder: "mega10x", prefix: "mega-10x-pay" },
   "cash-machine": { folder: "moneyMachine", prefix: "cash-machine" },
   "rubber-duck": { folder: "rubberDuck", prefix: "little-rubber-ducky" },
   "sizzling-7s": { folder: "sizzling7s", prefix: "sizzling-7s" },
 };
+/** frames per card unless a game says otherwise (`frames` above) */
 const SPRITE_FRAMES = 16;
 /** playback speed for every card animation: 10 fps → one loop every 1.6 s (relaxed) */
 const SPRITE_FPS = 10;
 
-const spriteFrames = ({ folder, prefix }: { folder: string; prefix: string }) =>
-  Array.from({ length: SPRITE_FRAMES }, (_, i) => `/symbols/${folder}/mainCardSprite/${prefix}-${String(i).padStart(2, "0")}.webp`);
+const spriteFrames = ({ folder, prefix, frames = SPRITE_FRAMES }: { folder: string; prefix: string; frames?: number }) =>
+  Array.from({ length: frames }, (_, i) => `/symbols/${folder}/mainCardSprite/${prefix}-${String(i).padStart(2, "0")}.webp`);
 
 export const HOME_CARD_ANIMATIONS: Record<string, { frames: string[]; fps: number }> = Object.fromEntries(
   Object.entries(CARD_SPRITES).map(([slug, s]) => [slug, { frames: spriteFrames(s), fps: SPRITE_FPS }])
