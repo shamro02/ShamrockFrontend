@@ -52,6 +52,8 @@ export function AdminPlayerRewardsPage() {
   const [getBack, setGetBack] = useState("");
   /** The RTP the player's slot games play at until they've gained the reward. */
   const [boostRtp, setBoostRtp] = useState("150");
+  /** How often (%) the reward's wins come as free-spins rounds (several rounds, never all in one). */
+  const [freeSpins, setFreeSpins] = useState("30");
   /** Display only — not sent anywhere and has no effect on play. */
   const [getBackRtp, setGetBackRtp] = useState("40");
   const [note, setNote] = useState("");
@@ -134,6 +136,11 @@ export function AdminPlayerRewardsPage() {
       setFormError("Boost RTP must be above 100% (up to 500%).");
       return;
     }
+    const freeSpinsValue = freeSpins.trim() === "" ? 30 : Math.round(Number(freeSpins));
+    if (!Number.isFinite(freeSpinsValue) || freeSpinsValue < 0 || freeSpinsValue > 100) {
+      setFormError("Free spins % must be from 0 to 100.");
+      return;
+    }
     const short = value > vendor.housePool;
     const ok = await Swal.fire({
       title: `Give ${picked.username} ${formatBalance(value)}?`,
@@ -157,6 +164,7 @@ export function AdminPlayerRewardsPage() {
         amount: value,
         getBack: back > 0 ? back : undefined,
         boostRtp: boostValue,
+        freeSpinsPercent: freeSpinsValue,
         note: note.trim() || undefined,
       });
       setSuccess(`${formatBalance(reward.amount)} reward started for ${reward.username} — given through their next slot spins.`);
@@ -346,6 +354,22 @@ export function AdminPlayerRewardsPage() {
             />
           </div>
           <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-freespins">
+              Free spins chance % <span className="text-slate-400">(default 30)</span>
+            </label>
+            <input
+              id="reward-freespins"
+              type="number"
+              min={0}
+              max={100}
+              step="1"
+              value={freeSpins}
+              onChange={(e) => setFreeSpins(e.target.value)}
+              placeholder="30"
+              className={INPUT}
+            />
+          </div>
+          <div>
             <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-note">
               Note <span className="text-slate-400">(optional, only admins see it)</span>
             </label>
@@ -354,8 +378,10 @@ export function AdminPlayerRewardsPage() {
         </div>
         <p className="mt-3 text-xs text-slate-500">
           <b>How it's given:</b> from the player's next spin, their <b>slot games</b> play at the boost RTP (default 150%) with only about half the
-          spins losing — more wins, fewer losses — until their net gain (wins − bets) reaches exactly this amount; the spin that reaches it is
-          capped. While more than 50× their bet is still to give, free-spins rounds land about 3× as often. No expiry: if they stop, it carries on
+          spins losing — more wins, fewer losses — until their net gain (wins − bets) reaches exactly this amount; the spin that reaches it may
+          go up to one bet over (paid like a normal win). <b>Free spins chance %:</b> how often the reward's wins come as free-spins
+          rounds (e.g. 60% → free spins come often) — each round pays at most about a third of the reward, so it's given over several
+          rounds, never all in one. No expiry: if they stop, it carries on
           whenever they play again, in any slot game. Paid from the chosen vendor's <b>house hold pool</b> (it can go below $0); its benchmark pool
           and other players aren't touched.
         </p>
