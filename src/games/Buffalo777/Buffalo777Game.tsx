@@ -188,16 +188,8 @@ export function Buffalo777Game() {
         }
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
-        // If a phone's browser still drops the WebGL context (out of graphics memory), say so and
-        // offer Retry instead of leaving a blank canvas behind the DOM controls.
-        app.canvas.addEventListener("webglcontextlost", (e) => {
-          e.preventDefault();
-          if (cancelled) return;
-          console.error("Buffalo 777: WebGL context lost");
-          setInitError("The game's graphics were interrupted. Please try again.");
-          setReady(false);
-          setShowLoadingScreen(true); // bring the loading screen back so its Retry is reachable
-        });
+        // A phone dropping the WebGL context is handled for every game by GraphicsRecovery (on
+        // GamePage): PixiJS redraws once the browser restores it, and a reload is offered if not.
         try {
           const scene = await Buffalo777Scene.create(app);
           if (cancelled) {

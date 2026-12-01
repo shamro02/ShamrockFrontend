@@ -24,9 +24,11 @@ const SERIF = "[font-family:Ultra,Georgia,serif]";
 interface Props {
   onClose: () => void;
   onLoggedIn: (user: AuthUser) => void;
+  /** a short note above the form, e.g. why the player has to log in again */
+  notice?: string;
 }
 
-export function LoginModal({ onClose, onLoggedIn }: Props) {
+export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -104,6 +106,11 @@ export function LoginModal({ onClose, onLoggedIn }: Props) {
               </button>
             </div>
 
+            {notice && (
+              <p role="status" className="mb-[1.6cqw] rounded-[1.6cqw] border border-amber-300/40 bg-amber-400/10 px-[3cqw] py-[1.4cqw] text-center text-[max(12px,2.2cqw)] font-semibold text-amber-200">
+                {notice}
+              </p>
+            )}
             <form onSubmit={submit}>
               {/* ---- dark inner panel: the two rows ---- */}
               <div className="rounded-[2.4cqw] border border-sky-400/25 bg-[#050a1e] px-[4cqw] py-[6.5cqw] shadow-[inset_0_0.4cqw_1.4cqw_rgba(0,0,0,0.65)]">
