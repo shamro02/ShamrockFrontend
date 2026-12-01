@@ -275,7 +275,11 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
         const roundX = plan ? plan.spins.reduce((sum, sp) => sum + sp.lineWinX + sp.brickWinX, 0) + plan.consolationX : 0;
         return { g, plan, win: cents((e.lineWinX + roundX) * bet) };
       },
-      (c) => c.win
+      (c) => c.win,
+      undefined,
+      undefined,
+      // a reward boost with a lot left: free-spins rounds land more often
+      { isBonus: (c) => c.plan !== null }
     );
     grid = chosen.g;
     heldPlan = chosen.plan;

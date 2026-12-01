@@ -50,6 +50,10 @@ export function AdminPlayerRewardsPage() {
   const [playerId, setPlayerId] = useState("");
   const [amount, setAmount] = useState("");
   const [getBack, setGetBack] = useState("");
+  /** The RTP the player's slot games play at until they've gained the reward. */
+  const [boostRtp, setBoostRtp] = useState("150");
+  /** Display only — not sent anywhere and has no effect on play. */
+  const [getBackRtp, setGetBackRtp] = useState("40");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -57,7 +61,6 @@ export function AdminPlayerRewardsPage() {
 
   const [status, setStatus] = useState<PlayerRewardStatus | "all">("all");
   const [rewards, setRewards] = useState<PlayerReward[] | null>(null);
-  const [games, setGames] = useState<string[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,7 +85,6 @@ export function AdminPlayerRewardsPage() {
       .listPlayerRewards(which)
       .then((r) => {
         setRewards(r.rewards);
-        setGames(r.games);
         setLoadError(null);
       })
       .catch(() => setLoadError("Couldn't load the rewards."));
@@ -127,12 +129,17 @@ export function AdminPlayerRewardsPage() {
       setFormError("Get back must be from 0 up to the reward amount (or empty).");
       return;
     }
+    const boostValue = boostRtp.trim() === "" ? 150 : Number(boostRtp);
+    if (!Number.isFinite(boostValue) || boostValue <= 100 || boostValue > 500) {
+      setFormError("Boost RTP must be above 100% (up to 500%).");
+      return;
+    }
     const short = value > vendor.housePool;
     const ok = await Swal.fire({
       title: `Give ${picked.username} ${formatBalance(value)}?`,
       text:
         `Paid from ${vendor.vendor}'s house hold pool (${formatBalance(vendor.housePool)} now${short ? " — it goes below $0" : ""}). ` +
-        "On their very next spin (in a game that supports rewards) free spins land and pay exactly this amount." +
+        `From their next spin, their slot games play at ${boostValue}% RTP with about half the spins losing — a good run — until they've gained exactly this amount (no expiry, in any slot game).` +
         (back > 0
           ? ` Once it's paid, ${formatBalance(back)} goes back to the house hold pool from ${vendor.vendor}'s benchmark pool (from everyone's normal play) — the player plays normally.`
           : ""),
@@ -149,9 +156,10 @@ export function AdminPlayerRewardsPage() {
         userId: picked._id,
         amount: value,
         getBack: back > 0 ? back : undefined,
+        boostRtp: boostValue,
         note: note.trim() || undefined,
       });
-      setSuccess(`${formatBalance(reward.amount)} reward waiting for ${reward.username}'s next spin.`);
+      setSuccess(`${formatBalance(reward.amount)} reward started for ${reward.username} — given through their next slot spins.`);
       setAmount("");
       setGetBack("");
       void loadVendors();
@@ -189,7 +197,7 @@ export function AdminPlayerRewardsPage() {
     <div>
       <AdminPageHeader
         title="Player Rewards"
-        description="Give a player a one-time reward — on their next spin free spins land and pay exactly that amount through symbol wins."
+        description="Give a player a reward — their slot games run hot (more wins, fewer losses) until they've gained exactly that amount."
       />
 
       <form onSubmit={(e) => void submit(e)} className="mb-6 max-w-3xl rounded-xl border border-slate-200 bg-white p-4">
@@ -306,6 +314,38 @@ export function AdminPlayerRewardsPage() {
             />
           </div>
           <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-getback-rtp">
+              Get back RTP % <span className="text-slate-400">(default 40 — not connected, has no effect)</span>
+            </label>
+            <input
+              id="reward-getback-rtp"
+              type="number"
+              min={0}
+              max={100}
+              step="1"
+              value={getBackRtp}
+              onChange={(e) => setGetBackRtp(e.target.value)}
+              placeholder="40"
+              className={INPUT}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-boost">
+              Boost RTP % <span className="text-slate-400">(default 150)</span>
+            </label>
+            <input
+              id="reward-boost"
+              type="number"
+              min={101}
+              max={500}
+              step="1"
+              value={boostRtp}
+              onChange={(e) => setBoostRtp(e.target.value)}
+              placeholder="150"
+              className={INPUT}
+            />
+          </div>
+          <div>
             <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-note">
               Note <span className="text-slate-400">(optional, only admins see it)</span>
             </label>
@@ -313,11 +353,11 @@ export function AdminPlayerRewardsPage() {
           </div>
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          Paid on the player's very next spin in{" "}
-          <b>{games.length ? games.map(gameName).join(", ") : "Crazy 7, President 45, Buffalo 777, Life of Luxury"}</b> — free spins land and their wins add
-          up to exactly this amount at whatever bet they play. In other games the reward waits. It never expires. A reward far bigger than the
-          player's bet (hundreds of times) still pays exactly, but the round then looks unusually lucky. The reward is paid from the chosen
-          vendor's <b>house hold pool</b> (it can go below $0); its benchmark pool isn't touched.
+          <b>How it's given:</b> from the player's next spin, their <b>slot games</b> play at the boost RTP (default 150%) with only about half the
+          spins losing — more wins, fewer losses — until their net gain (wins − bets) reaches exactly this amount; the spin that reaches it is
+          capped. While more than 50× their bet is still to give, free-spins rounds land about 3× as often. No expiry: if they stop, it carries on
+          whenever they play again, in any slot game. Paid from the chosen vendor's <b>house hold pool</b> (it can go below $0); its benchmark pool
+          and other players aren't touched.
         </p>
         <p className="mt-2 text-xs text-slate-500">
           <b>Get back:</b> e.g. reward $100, get back $90 → once the $100 is paid, $90 moves from the vendor's benchmark pool back to its house

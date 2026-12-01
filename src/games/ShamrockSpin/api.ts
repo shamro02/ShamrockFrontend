@@ -998,7 +998,10 @@ export async function spinRequest(
         return { grid, plan: awarded > 0 ? planFreeRound(config, Math.min(awarded, MAX_TOTAL_FREE_SPINS)) : null };
       },
       ({ grid, plan }) => Math.round((payOf(grid) + (plan ? plan.reduce((s, p) => s + p.pay, 0) * betAmount : 0)) * 100) / 100,
-      () => ({ grid: buildLossGrid(), plan: null })
+      () => ({ grid: buildLossGrid(), plan: null }),
+      undefined,
+      // a reward boost with a lot left: free-spins rounds land more often
+      { isBonus: (c) => c.plan !== null }
     );
     reels = chosen.grid;
     heldPlan = chosen.plan;

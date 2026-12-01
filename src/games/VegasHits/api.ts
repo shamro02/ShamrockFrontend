@@ -918,7 +918,11 @@ export async function spinRequest(betLevel: number, isFreeSpin: boolean, current
         const roundWin = plan ? plan.reduce((s, p) => s + p.pay, 0) * totalBet : 0;
         return { g, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
       },
-      (c) => c.win
+      (c) => c.win,
+      undefined,
+      undefined,
+      // a reward boost with a lot left: free-spins rounds land more often
+      { isBonus: (c) => c.plan !== null }
     );
     grid = chosen.g;
     heldPlan = chosen.plan;
