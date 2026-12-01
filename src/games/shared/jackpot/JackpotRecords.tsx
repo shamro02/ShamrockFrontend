@@ -210,11 +210,11 @@ function RecordRow({ rank, record }: { rank: number; record: JackpotRecord }) {
   );
 }
 
-/** One tier's collected amount (live): stars, a name badge, and the amount in odometer-style digit boxes. */
+/** One tier's prize (the amount the admin set): stars, a name badge, and the amount in odometer-style digit boxes. */
 function TierDisplay({ tier }: { tier: JackpotTierInfo }) {
   const style = TIER_STYLE[tier.key];
   const scale = TIER_SCALE[tier.key];
-  const chars = formatAmount(useCountUp(tier.amount)).split("");
+  const chars = formatAmount(useCountUp(tier.max)).split("");
 
   return (
     <div className="flex flex-col items-center" style={{ transform: `scale(${scale})`, margin: `${(scale - 1) * 40}px 0` }}>
