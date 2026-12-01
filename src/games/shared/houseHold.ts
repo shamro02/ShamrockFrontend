@@ -75,8 +75,16 @@ interface HoldState {
   /** A Player Reward being given by a boost (backEnd services/rewardBoost.ts), ahead of everything:
    * play at `rtpPercent` with about `lossPercent` % of spins losing, never paying more than `left`
    * (the server pays it from the house hold pool, the benchmark pool doesn't move); free-spins rounds
-   * more often while `left` is more than `bigLeftX` × the bet. */
-  boost: { left: number; rtpPercent: number; lossPercent: number; bigLeftX: number } | null;
+   * as free-spins rounds `freeSpinsPercent` % of the time (each round at most about a third of
+   * `amount`); the last win may go over by up to `overshootX` × the bet (paid as a normal win). */
+  boost: {
+    left: number;
+    amount: number;
+    rtpPercent: number;
+    lossPercent: number;
+    freeSpinsPercent: number;
+    overshootX: number;
+  } | null;
   loadedAt: number;
 }
 
@@ -180,8 +188,12 @@ export async function ensureHold(gameId: string): Promise<void> {
 export function holdAllowance(gameId: string, betAmount: number): number {
   const state = holds.get(gameId);
   if (!state) return Infinity;
-  // a reward boost: a spin may win back its bet plus what's left of the reward (the server caps it there)
-  if (state.boost) return Math.max(0, Math.floor((betAmount + state.boost.left) * 100) / 100);
+  // a reward boost: a spin may win back its bet plus what's left of the reward, plus up to
+  // overshootX × the bet over it for the finishing win (the server caps it there)
+  if (state.boost) {
+    const over = betAmount * (state.boost.overshootX ?? 0);
+    return Math.max(0, Math.floor((betAmount + state.boost.left + over) * 100) / 100);
+  }
   if (!state.hold) return Math.max(state.payable, 0) + (betAmount * state.rtpPercent) / 100;
   const h = state.hold;
   const pool = Math.max(h.pool + betAmount, 0);
@@ -264,28 +276,24 @@ export function commitHold(gameId: string, betAmount: number, winAmount: number)
   h.targetRtp = targetRtp(h);
 }
 
-/** A boost: the game's free-spins round lands this many × as often while a lot is left to give. */
-const BOOST_BONUS_FACTOR = 3;
-/** Draws tried to find a free-spins trigger for a boost. */
+/** A boost never leaves fewer than this share of spins losing (so it looks natural). */
+const BOOST_MIN_LOSS = 0.4;
+/** Draws tried to find a free-spins round that fits a boost. */
 const BONUS_SEARCH_DRAWS = 400;
-/** How often a fresh draw starts the game's free-spins round (games that pass isBonus) — learned. */
-const bonusStats = new Map<string, { draws: number; bonus: number }>();
+/** A boost's free-spins round pays at most this share of the reward (so it comes over several rounds)
+ * — but always room for BOOST_ROUND_MIN_X × the bet. */
+const BOOST_ROUND_MAX_SHARE = 1 / 3;
+const BOOST_ROUND_MIN_X = 5;
 
-function noteBonus(gameId: string, bonus: boolean): void {
-  const s = bonusStats.get(gameId) ?? { draws: 0, bonus: 0 };
-  s.draws += 1;
-  if (bonus) s.bonus += 1;
-  if (s.draws > 20_000) {
-    s.draws /= 2;
-    s.bonus /= 2;
+/** A boost: a draw that starts the game's free-spins round and pays something, within `cap` (null: none found). */
+function bonusWin<R>(gameId: string, draw: () => R, winOf: (r: R) => number, isBonus: (r: R) => boolean, cap: number): R | null {
+  for (let i = 0; i < BONUS_SEARCH_DRAWS; i++) {
+    const next = draw();
+    const w = winOf(next);
+    noteDraw(gameId, w);
+    if (isBonus(next) && w > 0 && w <= cap + 1e-9) return next;
   }
-  bonusStats.set(gameId, s);
-}
-
-/** The game's natural free-spins trigger rate (a modest guess until enough draws are seen). */
-function bonusRate(gameId: string): number {
-  const s = bonusStats.get(gameId);
-  return s && s.draws > 300 ? Math.min(Math.max(s.bonus / s.draws, 0.002), 0.2) : 0.01;
+  return null;
 }
 
 function noteDraw(gameId: string, win: number): void {
@@ -324,6 +332,36 @@ function smallWin<R>(gameId: string, draw: () => R, winOf: (r: R) => number, all
   return pick;
 }
 
+/** A boost's last stretch: a winning draw paying more than the bet, preferring one that reaches
+ * `finish` (bet + what's left: it finishes the reward; the allowance leaves a little room over it) —
+ * else the biggest found (null: none). */
+function finishWin<R>(
+  gameId: string,
+  draw: () => R,
+  winOf: (r: R) => number,
+  allowance: number,
+  betAmount: number,
+  finish: number
+): R | null {
+  let pick: R | null = null;
+  let pickWin = 0;
+  for (let i = 0; i < STEER_DRAWS * 2; i++) {
+    const next = draw();
+    const w = winOf(next);
+    noteDraw(gameId, w);
+    if (w <= betAmount || w > allowance + 1e-9) continue;
+    // better: one that finishes it with the least over; else the biggest short of finishing
+    const finishes = w >= finish - 1e-9;
+    const pickFinishes = pickWin >= finish - 1e-9;
+    if (pick === null || (finishes && (!pickFinishes || w < pickWin)) || (!finishes && !pickFinishes && w > pickWin)) {
+      pick = next;
+      pickWin = w;
+    }
+    if (finishes && w <= finish + betAmount * 0.25) break;
+  }
+  return pick;
+}
+
 /**
  * Game Hold mode: turns the game's natural draw into one that plays at the hold's target RTP on
  * average. Below the game's own RTP, a share of draws is replaced by the least-paying of a few
@@ -338,7 +376,8 @@ function steer<R>(
   draw: () => R,
   winOf: (r: R) => number,
   allowance: number,
-  betAmount: number
+  betAmount: number,
+  isBonus?: (r: R) => boolean
 ): R {
   const base = Math.max(state.rtpPercent, 1);
   const target = Math.max(goal.target + correctionFor(gameId, goal.key), 0);
@@ -346,18 +385,39 @@ function steer<R>(
     // A reward boost: toward the boost RTP with about lossPercent % of spins losing. A losing draw
     // (share L = 1 − hitRate) swapped with chance k for a win: k = (L − loss) / L brings the loss
     // rate to `loss`; k = (target − base) / (L·X·100) brings the RTP to the target — the larger.
-    if (naturalWin > allowance + 1e-9) return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
-    if (naturalWin > 0) return natural;
+    // The last stretch (one ordinary win could finish it): wins are capped at bet + what's left, so
+    // small ones would just trade back and forth with the losses — the wins swapped in pay close to
+    // what's left instead, finishing it in a few spins.
+    // Free spins: freeSpinsPercent % of the wins it gives are the game's free-spins round (games that
+    // say which draws start one), each paying at most about a third of the reward — so it comes over
+    // several rounds, never all in one.
+    const boost = state.boost;
+    const tail = boost.left <= RELEASE_WIN_MAX_X * betAmount;
+    const roundCap = Math.min(allowance, Math.max(boost.amount * BOOST_ROUND_MAX_SHARE, betAmount * BOOST_ROUND_MIN_X));
+    const wantRound = () => !!isBonus && Math.random() < Math.min(Math.max(boost.freeSpinsPercent / 100, 0), 1);
+    const pickWin = () =>
+      (!tail && wantRound() ? bonusWin(gameId, draw, winOf, isBonus!, roundCap) : null) ??
+      (tail ? finishWin(gameId, draw, winOf, allowance, betAmount, betAmount + boost.left) : null) ??
+      smallWin(gameId, draw, winOf, allowance, betAmount);
+    if (naturalWin > allowance + 1e-9) return pickWin() ?? natural;
+    // a natural free-spins round too big for one round of the reward: a smaller win instead
+    if (isBonus && naturalWin > roundCap + 1e-9 && isBonus(natural)) return pickWin() ?? natural;
+    if (naturalWin > 0 && !(tail && naturalWin < betAmount)) return natural;
     const s = hitStats.get(gameId);
     const hitRate = Math.min(Math.max(s && s.draws > 50 ? s.wins / s.draws : 0.3, 0.05), 0.95);
     const L = 1 - hitRate;
     const loss = Math.min(Math.max(state.boost.lossPercent / 100, 0), 1);
+    // the last stretch: a win smaller than the bet (it would lose ground) becomes one that finishes
+    if (naturalWin > 0) return pickWin() ?? natural;
     const avgX = releaseWinX.get(gameId) ?? (RELEASE_WIN_MIN_X + RELEASE_WIN_MAX_X) / 2;
     const kLoss = L > loss ? (L - loss) / L : 0;
     const kRtp = (target - base) / (L * avgX * 100);
-    const k = Math.min(Math.max(kLoss, kRtp, 0), 1);
+    // …but never so many swaps that fewer than BOOST_MIN_LOSS of spins lose: some losses keep it
+    // looking natural (the reward then just takes a few more spins — free-spins rounds help it along)
+    const kMax = L > BOOST_MIN_LOSS ? (L - BOOST_MIN_LOSS) / L : 0;
+    const k = Math.min(Math.max(kLoss, kRtp, 0), kMax, 1);
     if (Math.random() >= k) return natural;
-    return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+    return pickWin() ?? natural;
   }
   if (goal.key === "pay" && betAmount > 0) {
     // Releasing — always toward wins, never the "make it lose" path below:
@@ -414,9 +474,8 @@ function steer<R>(
  * it pays now differs from what was checked (e.g. a free-games trigger checked with room for its
  * round, whose spins are then checked one by one).
  *
- * A reward boost with more than `bigLeftX` × the bet still to give: the game's free-spins round lands
- * about BOOST_BONUS_FACTOR × as often as it naturally would — for games that pass `opts.isBonus`
- * (which draws start one). The round itself plays naturally.
+ * A reward boost: `opts.isBonus` (which draws start the game's free-spins round) lets the boost give
+ * part of its wins as free-spins rounds (the reward's free spins %). The round itself plays naturally.
  */
 export function drawWithinHold<R>(
   gameId: string,
@@ -432,31 +491,9 @@ export function drawWithinHold<R>(
   let best = draw();
   let bestWin = winOf(best);
   noteDraw(gameId, bestWin);
-  const isBonus = opts?.isBonus;
-  if (isBonus) noteBonus(gameId, isBonus(best));
-  const boost = state?.boost;
-  if (boost && isBonus && betAmount > 0 && boost.left > boost.bigLeftX * betAmount && !isBonus(best)) {
-    // the extra rounds: (factor − 1) × the natural trigger rate of the spins that didn't land one
-    const rate = bonusRate(gameId);
-    const extra = Math.min(((BOOST_BONUS_FACTOR - 1) * rate) / Math.max(1 - rate, 0.05), 0.5);
-    if (Math.random() < extra) {
-      for (let i = 0; i < BONUS_SEARCH_DRAWS; i++) {
-        const next = draw();
-        const w = winOf(next);
-        noteDraw(gameId, w);
-        const bonus = isBonus(next);
-        noteBonus(gameId, bonus);
-        if (bonus && w <= allowance + 1e-9) {
-          if (state) noteSpin(gameId, state, betAmount, w);
-          commitHold(gameId, betAmount, committedWin ? committedWin(next) : w);
-          return next;
-        }
-      }
-    }
-  }
   const goal = state ? steerTarget(state) : null;
   if (state && goal) {
-    best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance, betAmount);
+    best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance, betAmount, opts?.isBonus);
     bestWin = winOf(best);
   }
   for (let i = 0; i < MAX_DRAWS && bestWin > allowance + 1e-9; i++) {

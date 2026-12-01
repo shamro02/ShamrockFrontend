@@ -101,13 +101,14 @@ export interface PancncksGoldRtpConfig {
   forcedLossPercent?: number;
 }
 
-/** The pays agreed for the game (x the line bet). */
+/** The pays agreed for the game (x the line bet; ÷ 30 = x the total bet). The lowest (3 cards) pays
+ * 1x the total bet; every symbol pays differently. */
 const DEFAULT_PAYOUTS: Record<PayKey, PayRow> = {
-  BEER: { x3: 3, x4: 15, x5: 90 },
-  HAT: { x3: 3, x4: 15, x5: 75 },
-  HORSESHOE: { x3: 3, x4: 15, x5: 75 },
-  PIPE: { x3: 3, x4: 15, x5: 60 },
-  CARDS: { x3: 3, x4: 9, x5: 45 },
+  BEER: { x3: 75, x4: 210, x5: 750 },
+  HAT: { x3: 66, x4: 180, x5: 450 },
+  HORSESHOE: { x3: 45, x4: 120, x5: 360 },
+  PIPE: { x3: 36, x4: 90, x5: 240 },
+  CARDS: { x3: 30, x4: 60, x5: 150 },
 };
 
 /** Default table 1 — ~86.8% from the reels alone (1M spins), DEFAULT_FORCED_LOSS brings it to the
@@ -132,7 +133,8 @@ const DEFAULT_WILD_MULTIPLIERS: PancncksGoldRtpConfig["wildMultipliers"] = [
   { value: 5, weight: 8 },
 ];
 
-export const DEFAULT_FORCED_LOSS = 1.35;
+/** With 1x-the-bet minimum pays the reels alone pay ~620%; this brings it to ~75%. */
+export const DEFAULT_FORCED_LOSS = 87.9;
 
 export function cloneConfig(c: PancncksGoldRtpConfig): PancncksGoldRtpConfig {
   return {
