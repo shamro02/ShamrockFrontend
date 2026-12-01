@@ -729,7 +729,11 @@ export async function spinRequest(
         const roundWin = plan ? plan.reduce((s, t) => s + resolveSpin(betAmount, t, FROZEN_RESPIN_TIER, config, true).finalWin, 0) : 0;
         return { ...c, plan, win: Math.round((c.result.finalWin + roundWin) * 100) / 100 };
       },
-      (c) => c.win
+      (c) => c.win,
+      undefined,
+      undefined,
+      // a reward boost with a lot left: free-spins rounds land more often
+      { isBonus: (c) => c.plan !== null }
     );
     lineTier = chosen.lineTier;
     specialTier = chosen.specialTier;

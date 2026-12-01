@@ -510,7 +510,10 @@ export async function spinRequest(
         return { t, awarded, plan, win: Math.round((base + round) * 100) / 100 };
       },
       (c) => c.win,
-      lossTier ? () => ({ t: lossTier, awarded: 0, plan: null, win: 0 }) : undefined
+      lossTier ? () => ({ t: lossTier, awarded: 0, plan: null, win: 0 }) : undefined,
+      undefined,
+      // a reward boost with a lot left: free-spins rounds land more often
+      { isBonus: (c) => c.plan !== null }
     );
     tier = chosen.t;
     held = { awarded: chosen.awarded, plan: chosen.plan };

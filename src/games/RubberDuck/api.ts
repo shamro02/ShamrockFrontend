@@ -684,7 +684,11 @@ export async function spinRequest(bet: number, isFreeSpin = false, currentBalanc
         const roundWin = plan ? plan.reduce((sum, p) => sum + evaluateSpin(p.reels, paytable, bet, true).finalWin, 0) : 0;
         return { r, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
       },
-      (c) => c.win
+      (c) => c.win,
+      undefined,
+      undefined,
+      // a reward boost with a lot left: free-spins rounds land more often
+      { isBonus: (c) => c.plan !== null }
     );
     reels = chosen.r;
     heldPlan = chosen.plan;

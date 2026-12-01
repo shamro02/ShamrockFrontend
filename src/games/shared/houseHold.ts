@@ -72,10 +72,15 @@ interface HoldState {
   /** The player is losing back a Player Reward: play at `rtpPercent` until `left` is lost (ahead of
    * the game's own RTP and of Game Hold mode). backEnd services/playerRecovery.ts. */
   recovery: { left: number; rtpPercent: number } | null;
+  /** A Player Reward being given by a boost (backEnd services/rewardBoost.ts), ahead of everything:
+   * play at `rtpPercent` with about `lossPercent` % of spins losing, never paying more than `left`
+   * (the server pays it from the house hold pool, the benchmark pool doesn't move); free-spins rounds
+   * more often while `left` is more than `bigLeftX` × the bet. */
+  boost: { left: number; rtpPercent: number; lossPercent: number; bigLeftX: number } | null;
   loadedAt: number;
 }
 
-type SteerKey = "collect" | "pay" | "recovery";
+type SteerKey = "collect" | "pay" | "recovery" | "boost";
 
 const holds = new Map<string, HoldState>();
 const loading = new Map<string, Promise<void>>();
@@ -100,6 +105,7 @@ function correctionFor(gameId: string, key: SteerKey): number {
 
 /** The RTP this spin should be steered toward, or null when the game plays its own odds. */
 function steerTarget(state: HoldState): { key: SteerKey; target: number } | null {
+  if (state.boost) return { key: "boost", target: state.boost.rtpPercent };
   if (state.recovery) return { key: "recovery", target: state.recovery.rtpPercent };
   if (state.hold) return { key: state.hold.phase, target: state.hold.targetRtp };
   return null;
@@ -108,7 +114,7 @@ function steerTarget(state: HoldState): { key: SteerKey; target: number } | null
 function noteSpin(gameId: string, state: HoldState, betAmount: number, winAmount: number): void {
   const t = steerTarget(state);
   if (!t) return;
-  const r = recent.get(gameId) ?? { bet: 0, won: 0, correction: { collect: 0, pay: 0, recovery: 0 } };
+  const r = recent.get(gameId) ?? { bet: 0, won: 0, correction: { collect: 0, pay: 0, recovery: 0, boost: 0 } };
   r.bet = r.bet * (1 - RECENT_WEIGHT) + betAmount;
   r.won = r.won * (1 - RECENT_WEIGHT) + winAmount;
   if (r.bet > 0) {
@@ -147,6 +153,7 @@ async function fetchHold(gameId: string): Promise<void> {
       rtpPercent: data.rtpPercent,
       hold: data.hold ?? null,
       recovery: data.recovery ?? null,
+      boost: data.boost ?? null,
       loadedAt: Date.now(),
     });
   } catch {
@@ -173,6 +180,8 @@ export async function ensureHold(gameId: string): Promise<void> {
 export function holdAllowance(gameId: string, betAmount: number): number {
   const state = holds.get(gameId);
   if (!state) return Infinity;
+  // a reward boost: a spin may win back its bet plus what's left of the reward (the server caps it there)
+  if (state.boost) return Math.max(0, Math.floor((betAmount + state.boost.left) * 100) / 100);
   if (!state.hold) return Math.max(state.payable, 0) + (betAmount * state.rtpPercent) / 100;
   const h = state.hold;
   const pool = Math.max(h.pool + betAmount, 0);
@@ -217,6 +226,13 @@ export function commitHold(gameId: string, betAmount: number, winAmount: number)
   const state = holds.get(gameId);
   if (!state) return;
   state.payable = Math.round((state.payable + (betAmount * state.rtpPercent) / 100 - winAmount) * 10_000) / 10_000;
+  if (state.boost) {
+    // a boosted spin: paid from the house hold pool (the benchmark pool doesn't move) and counted
+    // toward the reward — fully given, play goes normal
+    state.boost.left = Math.round((state.boost.left - (winAmount - betAmount)) * 10_000) / 10_000;
+    if (state.boost.left <= 0.005) state.boost = null;
+    return;
+  }
   if (state.recovery) {
     state.recovery.left = Math.round((state.recovery.left - (betAmount - winAmount)) * 10_000) / 10_000;
     if (state.recovery.left <= 0.005) state.recovery = null; // lost back: plays normally again
@@ -246,6 +262,30 @@ export function commitHold(gameId: string, betAmount: number, winAmount: number)
     h.mark = h.pool;
   }
   h.targetRtp = targetRtp(h);
+}
+
+/** A boost: the game's free-spins round lands this many × as often while a lot is left to give. */
+const BOOST_BONUS_FACTOR = 3;
+/** Draws tried to find a free-spins trigger for a boost. */
+const BONUS_SEARCH_DRAWS = 400;
+/** How often a fresh draw starts the game's free-spins round (games that pass isBonus) — learned. */
+const bonusStats = new Map<string, { draws: number; bonus: number }>();
+
+function noteBonus(gameId: string, bonus: boolean): void {
+  const s = bonusStats.get(gameId) ?? { draws: 0, bonus: 0 };
+  s.draws += 1;
+  if (bonus) s.bonus += 1;
+  if (s.draws > 20_000) {
+    s.draws /= 2;
+    s.bonus /= 2;
+  }
+  bonusStats.set(gameId, s);
+}
+
+/** The game's natural free-spins trigger rate (a modest guess until enough draws are seen). */
+function bonusRate(gameId: string): number {
+  const s = bonusStats.get(gameId);
+  return s && s.draws > 300 ? Math.min(Math.max(s.bonus / s.draws, 0.002), 0.2) : 0.01;
 }
 
 function noteDraw(gameId: string, win: number): void {
@@ -302,6 +342,23 @@ function steer<R>(
 ): R {
   const base = Math.max(state.rtpPercent, 1);
   const target = Math.max(goal.target + correctionFor(gameId, goal.key), 0);
+  if (goal.key === "boost" && betAmount > 0 && state.boost) {
+    // A reward boost: toward the boost RTP with about lossPercent % of spins losing. A losing draw
+    // (share L = 1 − hitRate) swapped with chance k for a win: k = (L − loss) / L brings the loss
+    // rate to `loss`; k = (target − base) / (L·X·100) brings the RTP to the target — the larger.
+    if (naturalWin > allowance + 1e-9) return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+    if (naturalWin > 0) return natural;
+    const s = hitStats.get(gameId);
+    const hitRate = Math.min(Math.max(s && s.draws > 50 ? s.wins / s.draws : 0.3, 0.05), 0.95);
+    const L = 1 - hitRate;
+    const loss = Math.min(Math.max(state.boost.lossPercent / 100, 0), 1);
+    const avgX = releaseWinX.get(gameId) ?? (RELEASE_WIN_MIN_X + RELEASE_WIN_MAX_X) / 2;
+    const kLoss = L > loss ? (L - loss) / L : 0;
+    const kRtp = (target - base) / (L * avgX * 100);
+    const k = Math.min(Math.max(kLoss, kRtp, 0), 1);
+    if (Math.random() >= k) return natural;
+    return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+  }
   if (goal.key === "pay" && betAmount > 0) {
     // Releasing — always toward wins, never the "make it lose" path below:
     //  - a win too big for the per-spin cap → a small win instead (not a redraw down to a loss);
@@ -356,6 +413,10 @@ function steer<R>(
  * losing outcome). The chosen outcome is committed to the local hold — with `committedWin` when what
  * it pays now differs from what was checked (e.g. a free-games trigger checked with room for its
  * round, whose spins are then checked one by one).
+ *
+ * A reward boost with more than `bigLeftX` × the bet still to give: the game's free-spins round lands
+ * about BOOST_BONUS_FACTOR × as often as it naturally would — for games that pass `opts.isBonus`
+ * (which draws start one). The round itself plays naturally.
  */
 export function drawWithinHold<R>(
   gameId: string,
@@ -363,13 +424,36 @@ export function drawWithinHold<R>(
   draw: () => R,
   winOf: (r: R) => number,
   fallback?: () => R,
-  committedWin?: (r: R) => number
+  committedWin?: (r: R) => number,
+  opts?: { isBonus?: (r: R) => boolean }
 ): R {
   const state = holds.get(gameId);
   const allowance = holdAllowance(gameId, betAmount);
   let best = draw();
   let bestWin = winOf(best);
   noteDraw(gameId, bestWin);
+  const isBonus = opts?.isBonus;
+  if (isBonus) noteBonus(gameId, isBonus(best));
+  const boost = state?.boost;
+  if (boost && isBonus && betAmount > 0 && boost.left > boost.bigLeftX * betAmount && !isBonus(best)) {
+    // the extra rounds: (factor − 1) × the natural trigger rate of the spins that didn't land one
+    const rate = bonusRate(gameId);
+    const extra = Math.min(((BOOST_BONUS_FACTOR - 1) * rate) / Math.max(1 - rate, 0.05), 0.5);
+    if (Math.random() < extra) {
+      for (let i = 0; i < BONUS_SEARCH_DRAWS; i++) {
+        const next = draw();
+        const w = winOf(next);
+        noteDraw(gameId, w);
+        const bonus = isBonus(next);
+        noteBonus(gameId, bonus);
+        if (bonus && w <= allowance + 1e-9) {
+          if (state) noteSpin(gameId, state, betAmount, w);
+          commitHold(gameId, betAmount, committedWin ? committedWin(next) : w);
+          return next;
+        }
+      }
+    }
+  }
   const goal = state ? steerTarget(state) : null;
   if (state && goal) {
     best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance, betAmount);

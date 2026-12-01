@@ -107,9 +107,9 @@ function TierSegment({
   onClick?: (tier: JackpotTierKey) => void;
 }) {
   const s = TIER_STYLE[tier.key];
-  // the real amount collected from bets, stepping up every 10 s (counting up each step); it reaches
-  // the prize exactly when the tier is full — the moment it pays
-  const shown = useCountUp(useSteppedAmount(tier.amount));
+  // the tier's prize — the amount the admin set (a tier only pays when it's full, so this is
+  // exactly what its winner gets); not what's collected so far
+  const shown = tier.max;
   // A button when tappable (opens the Jackpot Record screen); pointer-events-auto re-enables taps
   // inside the bar, which is otherwise click-through.
   const Tag = onClick ? "button" : "div";
