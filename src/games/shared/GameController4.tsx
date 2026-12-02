@@ -150,7 +150,7 @@ export default function GameController4({
   const busy = spinning || auto;
 
   /* ---------- WIN count-up (+ BALANCE counting up from its old value, over the same time) ---------- */
-  const countMs = Math.min(1800, 500 + win * 60);
+  const countMs = Math.min(2700, 750 + win * 90);
   const shownWin = useCountUp(win, countMs);
   const counting = shownWin < win;
   const shownBalance = useBalanceCountUp(credit ?? 0, countMs);

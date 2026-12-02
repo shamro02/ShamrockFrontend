@@ -36,7 +36,9 @@ export const DISPLAY_FONT = "'Lilita One', 'Arial Black', sans-serif";
 const MS_PER_CELL = { normal: 48, turbo: 22 };
 const MIN_TRAVEL = { normal: 13, turbo: 6 };
 const STAGGER = { normal: 4, turbo: 1 };
-const ANTICIPATION_EXTRA = 24;
+/** How much longer the last reel spins for the scatter suspense — Matches Shamrock Spin's suspense (its ANTICIPATION_EXTRA_MS).
+ * Turned into extra symbols at the current speed, so turbo gets the same suspense time. */
+const ANTICIPATION_EXTRA_MS = 1200;
 
 /** Big-win tiers by multiple of the bet, smallest first. */
 export const BIG_WIN_TIERS = [
@@ -471,7 +473,7 @@ export class ZeusVsHadesScene {
             strip: strips[r],
             stop: result.stops[r],
             landed: result.landed[r],
-            travelCells: MIN_TRAVEL[speed] + r * STAGGER[speed] + (anticipate && r === 4 ? ANTICIPATION_EXTRA : 0),
+            travelCells: MIN_TRAVEL[speed] + r * STAGGER[speed] + (anticipate && r === 4 ? Math.round(ANTICIPATION_EXTRA_MS / MS_PER_CELL[speed]) : 0),
             msPerCell: MS_PER_CELL[speed],
           },
           this.isAlive,

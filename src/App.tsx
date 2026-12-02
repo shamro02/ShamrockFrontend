@@ -300,13 +300,15 @@ function AppShell() {
         }
       />
       <Route
-        path="force-outcome"
+        path="reward"
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminForceOutcomePage />
           </Suspense>
         }
       />
+      {/* the page's old address (it was "Force Outcome") */}
+      <Route path="force-outcome" element={<Navigate to="../reward" replace />} />
       <Route
         path="rtp"
         element={

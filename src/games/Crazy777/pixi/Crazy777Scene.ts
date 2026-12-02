@@ -112,8 +112,8 @@ function formatLcd(value: number): string {
 }
 
 const PAYLINE_COLOR_IDLE = 0xf5ff2e;
-/** How much longer reel 4 spins (with its box glowing) when reels 1-3 have won. */
-const SUSPENSE_EXTRA_MS = 5800;
+/** How much longer reel 4 spins (with its box glowing) when reels 1-3 have won. Matches Shamrock Spin's suspense (its ANTICIPATION_EXTRA_MS). */
+const SUSPENSE_EXTRA_MS = 1200;
 const PAYLINE_COLOR_WIN = 0x2ea3ff;
 const PAYLINE_TRIANGLE_SIZE = 50;
 

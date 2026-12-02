@@ -18,6 +18,10 @@ export type LiveEventType = "spin" | "balance" | "presence" | "vendor";
 export interface LiveSpinPayload {
   userId: string;
   username: string;
+  /** The player's full name (null when not set). */
+  fullName?: string | null;
+  /** The player's Vendor (null = none). */
+  vendorId?: string | null;
   gameId: string;
   bet: number;
   winAmount: number;

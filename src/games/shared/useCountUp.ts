@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 /** Default count-up length for the controllers' WIN and BALANCE readouts. A game that credits the
  * balance only after WIN has finished counting waits this long. */
-export const COUNT_UP_MS = 1000;
+export const COUNT_UP_MS = 1600;
 
 /**
  * A readout value that counts up: when `target` goes up it counts from whatever is currently
@@ -37,7 +37,7 @@ export function useCountUp(target: number, durationMs = COUNT_UP_MS, snapFirstLo
 
     const start = performance.now();
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs);
+      const t = Math.min(1, Math.max(0, (now - start) / durationMs));
       const eased = 1 - Math.pow(1 - t, 3);
       set(t < 1 ? from + (target - from) * eased : target);
       if (t < 1) raf.current = requestAnimationFrame(tick);

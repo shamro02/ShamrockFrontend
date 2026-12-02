@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/AuthContext";
 import {
   ColorType,
   CrosshairMode,
@@ -62,7 +63,20 @@ const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatBalanc
 /** The chart puts each spin at position 1, 2, 3… (evenly spaced); the real times are kept beside. */
 const pos = (i: number) => (i + 1) as UTCTimestamp;
 
-export function LiveFeedChart({ gameId, username, from, to }: { gameId: string; username: string; from: string; to: string }) {
+export function LiveFeedChart({
+  gameId,
+  username,
+  vendorId = "all",
+  from,
+  to,
+}: {
+  gameId: string;
+  username: string;
+  /** Super Admin: a Vendor's id, "none" or "all". */
+  vendorId?: string;
+  from: string;
+  to: string;
+}) {
   const [range, setRange] = useState<Range>("today");
   const [data, setData] = useState<FeedBalanceLine | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +91,11 @@ export function LiveFeedChart({ gameId, username, from, to }: { gameId: string; 
   const pointsRef = useRef<FeedLinePoint[]>([]);
   const dataRef = useRef<FeedBalanceLine | null>(null);
   dataRef.current = data;
-  const filterRef = useRef({ gameId, username, to });
-  filterRef.current = { gameId, username, to };
+  const filterRef = useRef({ gameId, username, vendorId, to });
+  filterRef.current = { gameId, username, vendorId, to };
+  const { user } = useAuth();
+  const meRef = useRef(user);
+  meRef.current = user;
   /** Spans more than a day: times show the date too. */
   const longRef = useRef(false);
 
@@ -168,6 +185,7 @@ export function LiveFeedChart({ gameId, username, from, to }: { gameId: string; 
         .feedBalanceLine({
           gameId: gameId !== "all" ? gameId : undefined,
           username: username.trim() || undefined,
+          vendorId: vendorId !== "all" ? vendorId : undefined,
           from: custom ? dayStart(from) : rangeStart(RANGES.find((r) => r.id === range)!.days),
           to: custom ? dayEnd(to) : undefined,
         })
@@ -187,7 +205,7 @@ export function LiveFeedChart({ gameId, username, from, to }: { gameId: string; 
       window.clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, custom, gameId, username, from, to]);
+  }, [range, custom, gameId, username, vendorId, from, to]);
 
   // Live: every spin / jackpot that matches adds its point at the end. Fish visits come in with the
   // minute refresh (their live events carry running totals, not single plays).
@@ -200,9 +218,16 @@ export function LiveFeedChart({ gameId, username, from, to }: { gameId: string; 
     const kind = p.kind ?? "spin";
     if (kind === "fish") return;
     if (f.gameId !== "all" && p.gameId !== f.gameId) return;
+    // a Vendor's chart: its own players only (the server already sends only those — a second guard)
+    if (meRef.current?.role === "vendor" && p.vendorId !== undefined && p.vendorId !== meRef.current.id) return;
+    if (f.vendorId !== "all" && (p.vendorId ?? null) !== (f.vendorId === "none" ? null : f.vendorId)) return;
     if (d.mode === "player") {
       if (p.userId !== d.player?.id) return;
-    } else if (f.username.trim() && !p.username.toLowerCase().includes(f.username.trim().toLowerCase())) {
+    } else if (
+      f.username.trim() &&
+      !p.username.toLowerCase().includes(f.username.trim().toLowerCase()) &&
+      !(p.fullName ?? "").toLowerCase().includes(f.username.trim().toLowerCase())
+    ) {
       return;
     }
     const pts = pointsRef.current;

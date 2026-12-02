@@ -37,9 +37,11 @@ const SHOW_DEBUG_PAYLINES = false;
 
 /** MULTIPLIER_2X combo build-up anticipation (see spin()): once reels 1 and 2 both land a 2x,
  * reel 3 spins for this long — instead of its normal ~1.6s — with proportionally more filler so
- * it still reads as fast, not just slow-motion, while its border glows (startFrameGlow([2])). */
-const MULTIPLIER_ANTICIPATION_DURATION_MS = 3500;
-const MULTIPLIER_ANTICIPATION_FILLER_COUNT = 54;
+ * it still reads as fast, not just slow-motion, while its border glows (startFrameGlow([2])).
+ * Its normal ~1.6s plus 1.2s of suspense — Matches Shamrock Spin's suspense (its ANTICIPATION_EXTRA_MS). */
+const MULTIPLIER_ANTICIPATION_DURATION_MS = 2800;
+/** Same scroll speed as before at the shorter time (was 54 symbols over 3.5s). */
+const MULTIPLIER_ANTICIPATION_FILLER_COUNT = 43;
 
 /** The 9 standard paylines (mirrors backend config.ts's PAYLINES exactly — see that file's
  * comment) — kept as a plain constant here (not fetched from GET /config) since it's small,

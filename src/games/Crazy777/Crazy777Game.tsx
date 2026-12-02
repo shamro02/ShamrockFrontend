@@ -34,7 +34,8 @@ const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 // flow still continues instead of hanging forever and freezing the SPIN button.
 const SPECIAL_REVEAL_TIMEOUT_MS = 3500;
 /** Pause between the WIN box finishing its count-up and the win being added to the balance. */
-const BALANCE_CREDIT_DELAY_MS = 1200;
+/** Just past GameController's WIN count-up (1700ms), so the balance moves once WIN has landed. */
+const BALANCE_CREDIT_DELAY_MS = 1900;
 
 function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);

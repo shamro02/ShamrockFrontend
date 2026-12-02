@@ -767,7 +767,7 @@ export function SizzlingSevensGame() {
               award (SPIN starts the round, same as tapping the banner). `key` gives each queued
               banner a fresh mount, so its zoom-in and count-up replay. */}
           {banners[0]?.kind === "bigWin" && (
-            <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={collectRoundWin} contained />
+            <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={collectRoundWin} heading="CONGRATULATIONS" contained />
           )}
           {banners[0]?.kind === "freeSpins" && (
             <FreeSpinsBanner

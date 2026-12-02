@@ -21,7 +21,7 @@ const ERASED = [
   "Daily bonus history (everyone can collect a bonus again)",
   "Fish game sessions",
   "Jackpot pools → 0 and the jackpot winners list",
-  "Player Rewards and forced outcomes (pending ones too)",
+  "Rewards (pending ones too)",
   "Withdrawal requests (pending ones too)",
   "Game Hold: every vendor's benchmark pool and house hold pool → 0 (back at segment 1) and the Hold Report history",
 ];
@@ -37,7 +37,7 @@ function vendorErased(name: string | null): string[] {
     `Balance history of ${name ? `${name} and its players` : players} — money added / removed, starting balances`,
     `Daily bonus history of ${players} (they can collect a bonus again)`,
     `Fish game sessions played under ${name ?? "no vendor"}`,
-    `Player Rewards, forced outcomes and withdrawal requests of ${players} (pending ones too)`,
+    `Rewards and withdrawal requests of ${players} (pending ones too)`,
     `Game Hold: the benchmark pool and house hold pool of ${name ?? "the players without a vendor"} → 0 (back at segment 1) and its Hold Report history`,
   ];
 }
@@ -124,8 +124,8 @@ export function ResetDataPanel({ onDone }: { onDone?: () => void }) {
         ["Daily bonuses deleted", summary.dailyBonusesDeleted],
         ["Fish sessions deleted", summary.fishSessionsDeleted],
         ...(all ? ([["Jackpot hits deleted", summary.jackpotHitsDeleted]] as [string, number][]) : []),
-        ["Player rewards deleted", summary.playerRewardsDeleted],
-        ["Forced outcomes deleted", summary.forcedOutcomesDeleted],
+        ["Rewards deleted", summary.playerRewardsDeleted],
+        ["Old rewards deleted", summary.forcedOutcomesDeleted],
         ["Withdrawal requests deleted", summary.withdrawalsDeleted ?? 0],
       ];
       onDone?.();

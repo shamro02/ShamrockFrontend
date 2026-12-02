@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useFitScale } from "../shared/useFitScale";
+import { CountUpAmount } from "../shared/CountUpAmount";
 
 
 interface FreeSpinOutroProps {
@@ -51,12 +52,15 @@ export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, trigg
           alt="Congratulations"
           className="block max-h-[90vh] max-w-[92vw] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
         />
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 pt-[14%]">
+          <span className="text-6xl font-black italic tracking-wider text-amber-200" style={{ textShadow: "0 3px 0 #7a1d00, 0 4px 16px rgba(0,0,0,0.85)" }}>
+            BIG WIN
+          </span>
           <span
             className="text-8xl font-black text-amber-300"
             style={{ textShadow: "0 4px 16px rgba(0,0,0,0.85)" }}
           >
-            {finalWin.toFixed(2)}
+            <CountUpAmount value={finalWin} />
           </span>
           {wildCount > 0 && (
             <span

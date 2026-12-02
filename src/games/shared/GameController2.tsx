@@ -941,7 +941,7 @@ export default function GameController2({
   const stopMode = spinning || spinEnding;
 
   /* ---------- WIN count-up (+ BALANCE counting up from its old value, over the same time) ---------- */
-  const countMs = turbo ? 400 : Math.min(1800, 500 + win * 60);
+  const countMs = turbo ? 600 : Math.min(2700, 750 + win * 90);
   const [shownWin, counting] = useCountUp(win, countMs);
   const shownBalance = useBalanceCountUp(credit, countMs);
 

@@ -21,6 +21,7 @@ import { GameMenu, BUFFALO_MENU_THEME } from "../shared/GameMenu";
 import * as sound from "../shared/sound/soundEngine";
 import { claimPlayerReward, rewardWaiting, watchPlayerReward } from "../shared/playerReward";
 import { useJackpot } from "../shared/jackpot/useJackpot";
+import { keepRendering } from "../shared/pixi/keepRendering";
 import { JackpotBar } from "../shared/jackpot/JackpotBar";
 import { JackpotPending } from "../shared/jackpot/jackpotApi";
 import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
@@ -187,6 +188,8 @@ export function Buffalo777Game() {
           return;
         }
         appRef.current = app;
+        // One failed frame must never leave the canvas black for good.
+        keepRendering(app);
         canvasHostRef.current.appendChild(app.canvas);
         // A phone dropping the WebGL context is handled for every game by GraphicsRecovery (on
         // GamePage): PixiJS redraws once the browser restores it, and a reload is offered if not.
@@ -699,8 +702,9 @@ export function Buffalo777Game() {
         />
       </div>
 
-      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-      <JackpotBar info={jackpotInfo} onRecordsOpenChange={setRecordsOpen} />
+      {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). During free spins its notch
+       * opens wider so BonusSpinBg's "FREE 10 GAMES" title isn't clipped at the F and S. */}
+      <JackpotBar info={jackpotInfo} onRecordsOpenChange={setRecordsOpen} wideNotch={freeSpinsLeft !== null} />
 
       {/* Free spins remaining — beside BonusSpinBg's own "FREE 10 GAMES" title. */}
       {freeSpinsLeft !== null && (
@@ -827,7 +831,7 @@ function BoardAmount({ from, to }: { from: number; to: number }) {
     const start = performance.now();
     let frame = 0;
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / BOARD_COUNT_UP_MS);
+      const t = Math.min(1, Math.max(0, (now - start) / BOARD_COUNT_UP_MS));
       setShown(from + (to - from) * (1 - (1 - t) ** 3));
       if (t < 1) frame = requestAnimationFrame(step);
     };

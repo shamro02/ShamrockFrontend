@@ -13,11 +13,16 @@ function cpuCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRen
 
 /** Texture at `scale` of the art's own size (1 = full size). Below 1 it's drawn through a
  * canvas first, so only the smaller copy is ever uploaded to the GPU. Sprites that fit themselves
- * to a box from the texture's size draw at the same on-screen size either way. */
+ * to a box from the texture's size draw at the same on-screen size either way.
+ *
+ * Always a NEW texture the caller owns (never Pixi's cached one for `img`): scenes rebuild their
+ * background with this and then destroy the old texture. With the cached one, rebuilding from
+ * the same image at full size handed back the very texture on screen, which then got destroyed —
+ * the next frame threw, Pixi's ticker stopped for good, and the game went black after a resize. */
 export function makeScaledTexture(img: HTMLImageElement, scale: number): Texture {
-  if (scale >= 0.98) return Texture.from(img);
+  if (scale >= 0.98) return Texture.from(img, true);
   const [canvas, ctx] = cpuCanvas(img.naturalWidth * scale, img.naturalHeight * scale);
-  if (!ctx) return Texture.from(img);
+  if (!ctx) return Texture.from(img, true);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return Texture.from(canvas);
 }

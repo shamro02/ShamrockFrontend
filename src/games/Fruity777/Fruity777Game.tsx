@@ -511,7 +511,8 @@ export function Fruity777Game() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="fruity-777" show="slot" busy={spinning} />
+          {/* Wide notch: the "777 FRUITS" logo is wider than the normal one, which clipped its ends. */}
+          <GameJackpotBar gameId="fruity-777" show="slot" busy={spinning} wideNotch />
 
           <div className="absolute top-0 z-10 flex w-full items-center justify-center px-3 py-2">
             {inFreeGames && (
@@ -543,7 +544,7 @@ export function Fruity777Game() {
 
           {freeIntro !== null && <FreeGamesIntro spins={freeIntro} onDone={closeFreeIntro} startRequested={freeIntroStartRequested} />}
 
-          {freeGamesTotal !== null && <FreeGamesBigWin totalWin={freeGamesTotal} onClose={collectFreeGamesTotal} />}
+          {freeGamesTotal !== null && <FreeGamesBigWin totalWin={freeGamesTotal} heading="CONGRATULATIONS" onClose={collectFreeGamesTotal} />}
 
           {baseBigWin !== null && <FreeGamesBigWin totalWin={baseBigWin} caption="YOU WIN" onClose={collectBaseBigWin} />}
 

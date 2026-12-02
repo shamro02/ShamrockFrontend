@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "../context/AuthContext";
 import { adminApi, FeedEntry } from "./adminApi";
 import { useLiveConnected, useLiveEvent, useOfflinePoll } from "./liveEvents";
 
@@ -9,6 +10,10 @@ export interface LiveSpinEvent {
   id: string;
   userId: string;
   username: string;
+  /** The player's full name (null when not set). */
+  fullName: string | null;
+  /** Live rows only: the player's Vendor (null = none) — for the Super Admin's Vendor filter. */
+  vendorId?: string | null;
   gameId: string;
   bet: number;
   winAmount: number;
@@ -25,6 +30,8 @@ export interface LiveSpinEvent {
 
 export interface LiveSpinFilter {
   username?: string;
+  /** Super Admin: a Vendor's id, "none" (players without a Vendor), or "" / "all" for everyone. */
+  vendorId?: string;
   gameId?: string;
   /** "YYYY-MM-DD" (the admin's local day) or "". */
   from?: string;
@@ -41,6 +48,7 @@ function toLiveEvent(s: FeedEntry): LiveSpinEvent {
     id: s._id,
     userId: user ? user._id : String(s.userId ?? ""),
     username: user?.username ?? "",
+    fullName: user?.fullName ?? null,
     gameId: s.gameId,
     bet: s.betAmount,
     winAmount: s.winAmount,
@@ -62,7 +70,15 @@ const dayEnd = (d?: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() 
 
 function matchesFilter(s: LiveSpinEvent, filter: LiveSpinFilter): boolean {
   if (filter.gameId && filter.gameId !== "all" && s.gameId !== filter.gameId) return false;
-  if (filter.username && !s.username.toLowerCase().includes(filter.username.toLowerCase())) return false;
+  if (filter.vendorId && filter.vendorId !== "all") {
+    const want = filter.vendorId === "none" ? null : filter.vendorId;
+    if ((s.vendorId ?? null) !== want) return false;
+  }
+  // the search matches the username or the full name (same as the server)
+  if (filter.username) {
+    const q = filter.username.trim().toLowerCase();
+    if (!s.username.toLowerCase().includes(q) && !(s.fullName ?? "").toLowerCase().includes(q)) return false;
+  }
   const t = new Date(s.createdAt).getTime();
   if (filter.from && t < new Date(dayStart(filter.from)!).getTime()) return false;
   if (filter.to && t > new Date(dayEnd(filter.to)!).getTime()) return false;
@@ -91,17 +107,21 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
   const [hasMore, setHasMore] = useState(false);
   const filterRef = useRef(filter);
   filterRef.current = filter;
+  const { user } = useAuth();
+  const meRef = useRef(user);
+  meRef.current = user;
 
   const query = useCallback(
     (before?: string) => ({
       username: filter.username || undefined,
+      vendorId: filter.vendorId && filter.vendorId !== "all" ? filter.vendorId : undefined,
       gameId: filter.gameId && filter.gameId !== "all" ? filter.gameId : undefined,
       from: dayStart(filter.from),
       to: dayEnd(filter.to),
       before,
       limit: PAGE,
     }),
-    [filter.username, filter.gameId, filter.from, filter.to]
+    [filter.username, filter.vendorId, filter.gameId, filter.from, filter.to]
   );
 
   // Server-side search/filter — debounced so fast typing doesn't spam requests.
@@ -155,6 +175,8 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
     const row: LiveSpinEvent = {
       userId: p.userId,
       username: p.username,
+      fullName: p.fullName ?? null,
+      vendorId: p.vendorId ?? null,
       gameId: p.gameId,
       bet: p.bet,
       winAmount: p.winAmount,
@@ -170,6 +192,9 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
       id: kind === "fish" && p.sessionId ? `fish-${p.sessionId}` : `live-${Date.now()}-${liveSeq++}`,
       active: kind === "fish" ? true : undefined,
     };
+    // A Vendor's feed: its own players only (the server already sends only those — a second guard)
+    const me = meRef.current;
+    if (me?.role === "vendor" && p.vendorId !== undefined && p.vendorId !== me.id) return;
     if (!matchesFilter(row, filterRef.current)) return;
     setSpins((prev) => merge(prev, [row]));
   });

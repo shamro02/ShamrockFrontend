@@ -323,7 +323,8 @@ export class Buffalo777Scene {
     this.background.texture = makeScaledTexture(img, scale);
     this.background.width = CANVAS_WIDTH;
     this.background.height = CANVAS_HEIGHT;
-    if (old !== Texture.EMPTY) old.destroy(true);
+    // Never destroy the texture that's on screen (the game would go black).
+    if (old !== Texture.EMPTY && old !== this.background.texture) old.destroy(true);
   }
 
   /** Spills a handful of coins out of the ladder sign for whichever payout line just won,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useFitScale } from "../shared/useFitScale";
+import { CountUpAmount } from "../shared/CountUpAmount";
 
 const GOLD_TEXT: CSSProperties = {
   background: "linear-gradient(180deg, #fffbe0 0%, #ffd23f 45%, #e08a00 80%, #a85a00 100%)",
@@ -50,11 +51,11 @@ export function BonusOutro({
           }}
         >
           <div className="text-[40px] font-black italic tracking-wider text-white" style={{ textShadow: "0 3px 0 #5a1a00, 0 6px 14px rgba(0,0,0,0.7)" }}>
-            GOLD BRICK BONUS COMPLETE
+            CONGRATULATIONS
           </div>
-          <div className="mt-4 text-[30px] font-bold text-white/80">YOU WON</div>
+          <div className="mt-3 text-[56px] font-black italic leading-none tracking-wider" style={GOLD_TEXT}>BIG WIN</div>
           <div className="text-[120px] font-black leading-none" style={GOLD_TEXT}>
-            {roundWin.toFixed(2)}
+            <CountUpAmount value={roundWin} />
           </div>
           <div className="mt-5 rounded-full border border-[#ffd23f]/60 bg-black/40 px-6 py-2 text-[22px] font-bold text-[#ffe48a]">
             in {spinsPlayed} free spin{spinsPlayed === 1 ? "" : "s"}

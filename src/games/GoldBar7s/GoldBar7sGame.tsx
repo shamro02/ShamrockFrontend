@@ -27,6 +27,7 @@ import GameController3rd from "../shared/GameController3rd";
 import { GameMenu, GOLD_BAR_7S_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
@@ -93,6 +94,7 @@ export function GoldBar7sGame() {
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
+  const { collecting, collectingRef, collect } = useCollectRoundWin(setWinAmount, setBalance, balanceRef);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // the game's own background music (free games switch it for the shared free games track)
@@ -224,7 +226,7 @@ export function GoldBar7sGame() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current || spinning || spinLockRef.current) return;
+      if (!sceneRef.current || spinning || spinLockRef.current || collectingRef.current) return;
       if (!isFreeSpin && (!user || user.balance < bet)) {
         setError("Insufficient balance");
         setAutoplay(false);
@@ -239,7 +241,9 @@ export function GoldBar7sGame() {
       const balanceBefore = balanceRef.current;
       let spinResolved = false;
       if (!isFreeSpin) setBalance(cents(balanceBefore - spinBet));
-      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
+      // During free spins the WIN box stays empty — the round's wins add up in its counter;
+      // the total reaches the WIN box when the round's end card is closed (useCollectRoundWin).
+      setWinAmount(0);
       stopWinCycle();
 
       try {
@@ -254,7 +258,6 @@ export function GoldBar7sGame() {
         let balanceAfter = result.balance;
         if (isFreeSpin) {
           roundWinRef.current = cents(roundWinRef.current + result.winAmount);
-          setWinAmount(roundWinRef.current);
           balanceAfter = cents(balanceRef.current + roundWinRef.current);
         } else {
           setWinAmount(result.winAmount);
@@ -351,14 +354,14 @@ export function GoldBar7sGame() {
     const total = roundWinRef.current;
     roundWinRef.current = 0;
     setSummary(null);
-    if (total > 0) setBalance(cents(balanceRef.current + total));
-  }, [setBalance]);
+    collect(total);
+  }, [collect, setBalance]);
 
   useEffect(() => {
-    if (!autoplay || spinning || linesPlaying || !ready || freeSpins || summary || showInfo) return;
+    if (!autoplay || spinning || collecting || linesPlaying || !ready || freeSpins || summary || showInfo) return;
     const id = window.setTimeout(() => void runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, linesPlaying, ready, freeSpins, summary, showInfo, runSpin]);
+  }, [autoplay, spinning, collecting, linesPlaying, ready, freeSpins, summary, showInfo, runSpin]);
 
   useEffect(() => {
     if (!freeSpins || freeSpins.remaining <= 0 || spinning || linesPlaying || !ready || bonusStart !== null || showInfo) return;
@@ -386,7 +389,7 @@ export function GoldBar7sGame() {
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CARD_HEIGHT * fitScale;
-  const spinDisabled = !ready || spinning || summary !== null || bonusStartRequested || (inFreeSpins && bonusStart === null);
+  const spinDisabled = !ready || spinning || summary !== null || bonusStartRequested || (inFreeSpins && bonusStart === null) || collecting;
   const shownBet = inFreeSpins && freeSpins ? betLevels[freeSpins.lockedBetIndex] ?? bet : bet;
 
   return (

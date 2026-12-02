@@ -451,14 +451,14 @@ export function ShamrockSpinGame() {
           <div className="shamrock-complete-card relative rounded-[28px] bg-[linear-gradient(180deg,#fff2a8_0%,#f5c33b_35%,#a86a06_70%,#ffe07a_100%)] p-[6px] shadow-[0_0_60px_rgba(0,150,12,0.9),0_12px_36px_rgba(0,0,0,0.9)]">
             <div className="min-w-[560px] max-w-[660px] rounded-[22px] bg-[linear-gradient(180deg,#118a42_0%,#0a5f2d_55%,#053a1b_100%)] px-14 py-8 text-center shadow-[inset_0_0_0_2px_rgba(255,226,130,0.55)]">
               <div className="text-4xl font-black uppercase tracking-[0.14em] text-[#ffe27a] [text-shadow:0_3px_0_#3a2600]">
-                Free Spins Complete
+                Congratulations
               </div>
               <div className="my-4 flex items-center justify-center gap-5" aria-hidden>
                 <span className="h-[3px] w-24 rounded-full bg-[#f5c33b]" />
                 <span className="text-3xl leading-none text-[#ffe27a]">☘</span>
                 <span className="h-[3px] w-24 rounded-full bg-[#f5c33b]" />
               </div>
-              <div className="text-xl font-bold uppercase tracking-[0.35em] text-[#c9f5d6]">Total Won</div>
+              <div className="text-xl font-bold uppercase tracking-[0.35em] text-[#c9f5d6]">Big Win</div>
               <div className="mt-2 text-7xl font-black tabular-nums leading-none text-white [text-shadow:0_5px_0_#053a1b]">
                 ${freeSpinsDoneWon.toFixed(2)}
               </div>

@@ -57,7 +57,7 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
   {
     id: "game",
     title: "Game control (their own players)",
-    permissions: [{ key: "force_outcome.manage", label: "Force Outcome", description: "Set the result of a player's next spin" }],
+    permissions: [{ key: "force_outcome.manage", label: "Reward", description: "Give a player a reward" }],
   },
   {
     id: "messages",
