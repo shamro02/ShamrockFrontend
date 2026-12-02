@@ -1,5 +1,5 @@
 import axios from "axios";
-import { IDLE_TIMEOUT_EVENT, markActivity, requestIsActivity } from "../auth/activity";
+import { IDLE_TIMEOUT_EVENT, SESSION_REPLACED_EVENT, markActivity, requestIsActivity } from "../auth/activity";
 
 const TOKEN_KEY = "texas-slots-token";
 
@@ -65,8 +65,11 @@ apiClient.interceptors.request.use((config) => {
 // The server logged this player out for being idle 5 minutes (backEnd services/playerIdle.ts):
 // tell IdleLogout, which logs out here too.
 apiClient.interceptors.response.use(undefined, (error) => {
-  if (axios.isAxiosError(error) && error.response?.status === 401 && (error.response.data as { code?: string } | undefined)?.code === "IDLE_TIMEOUT") {
-    window.dispatchEvent(new Event(IDLE_TIMEOUT_EVENT));
+  if (axios.isAxiosError(error) && error.response?.status === 401) {
+    const code = (error.response.data as { code?: string } | undefined)?.code;
+    if (code === "IDLE_TIMEOUT") window.dispatchEvent(new Event(IDLE_TIMEOUT_EVENT));
+    // this account logged in somewhere else: SessionGuard logs out here
+    if (code === "SESSION_REPLACED") window.dispatchEvent(new Event(SESSION_REPLACED_EVENT));
   }
   return Promise.reject(error);
 });
