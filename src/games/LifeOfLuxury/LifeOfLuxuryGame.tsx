@@ -27,6 +27,7 @@ import GameController from "../shared/GameController";
 
 import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
@@ -168,6 +169,7 @@ export function LifeOfLuxuryGame() {
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
+  const { collecting, collectingRef, collect } = useCollectRoundWin(setWinAmount, setBalance, balanceRef);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // the game's own background music (free games switch it for the shared free games track)
@@ -472,7 +474,7 @@ export function LifeOfLuxuryGame() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current || spinning || spinLockRef.current) return;
+      if (!sceneRef.current || spinning || spinLockRef.current || collectingRef.current) return;
       if (!isFreeSpin && (!user || user.balance < bet)) {
         setError("Insufficient balance");
         setAutoplay(false);
@@ -490,7 +492,9 @@ export function LifeOfLuxuryGame() {
       /** Set once the spin result is in — after that a failure must not refund the bet. */
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBet) * 100) / 100);
-      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
+      // During free spins the WIN box stays empty — the round's wins add up in its counter;
+      // the total reaches the WIN box when the round's end card is closed (useCollectRoundWin).
+      setWinAmount(0);
       // setPaylinesVisible(false);
       stopWinCycle();
       if (!sceneRef.current) {
@@ -510,11 +514,10 @@ export function LifeOfLuxuryGame() {
 
         let balanceAfter = result.balance;
         if (isFreeSpin) {
-          // Free-spin wins (and, on the last spin, the round's wild bonus) pile up in the WIN box;
+          // Free-spin wins (and, on the last spin, the round's wild bonus) add up in the round's counter;
           // the balance is only credited when the round's outro is tapped away (see collectRoundWin).
           roundWinRef.current =
             Math.round((roundWinRef.current + result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0)) * 100) / 100;
-          setWinAmount(roundWinRef.current);
           balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
@@ -621,14 +624,14 @@ export function LifeOfLuxuryGame() {
     const total = roundWinRef.current;
     roundWinRef.current = 0;
     setFreeSpinsSummary(null);
-    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
-  }, [setBalance]);
+    collect(total);
+  }, [collect, setBalance]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || freeSpinsSummary) return;
+    if (!autoplay || spinning || collecting || !ready || freeSpins || freeSpinsSummary) return;
     const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, freeSpinsSummary, runSpin]);
+  }, [autoplay, spinning, collecting, ready, freeSpins, freeSpinsSummary, runSpin]);
 
   // Round-ending is handled synchronously inside runSpin (the server's freeSpinRoundResult is
   // authoritative on when the round is over), so freeSpins here is only ever seen with spins
@@ -655,7 +658,7 @@ export function LifeOfLuxuryGame() {
   const scaledHeight = CANVAS_HEIGHT * fitScale;
   // While the free-spins banner is up SPIN is live again — pressing it starts the round.
   const spinDisabled =
-    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null);
+    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null) || collecting;
   /** Whichever line's sidebar dot should blink right now, in step with the canvas — null while
    * nothing's cycling, or while the scatter (no sidebar dot) is the active group. */
   const activeLineNumber = winGroups[activeGroupIndex]?.lineNumber ?? null;
@@ -736,7 +739,7 @@ export function LifeOfLuxuryGame() {
                 <span className="text-white">
                   {freeSpins!.remaining} left (of {freeSpins!.total})
                 </span>
-                <span className="text-lime-300">Win: {freeSpins!.totalWin.toFixed(2)}</span>
+                <span className="text-lime-300">Win: {roundWinRef.current.toFixed(2)}</span>
                 <div ref={wildCounterRef} className="flex items-center gap-1.5 rounded-full border border-sky-300 bg-sky-950/80 px-2.5 py-1">
                   <img src="/symbols/lifeOfLuxury/daimond.webp" alt="Wild" className="h-6 w-6 rounded-full object-cover" />
                   <span ref={wildCountTextRef} className="inline-block text-sky-200">

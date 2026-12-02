@@ -145,7 +145,7 @@ export function AdminPlayerDetailPage() {
           icon={user.online || inGame ? Wifi : WifiOff}
           accent={inGame ? "amber" : user.online ? "emerald" : "indigo"}
         />
-        <StatTile label="Pending forced outcomes" value={String(pending.length)} icon={Coins} accent="indigo" />
+        <StatTile label="Pending rewards" value={String(pending.length)} icon={Coins} accent="indigo" />
       </div>
 
       {actions.length > 0 && (

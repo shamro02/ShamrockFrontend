@@ -81,7 +81,7 @@ const NAV: NavItem[] = [
   { path: "withdrawals", label: "Withdrawals", icon: Banknote, perm: ALL_STAFF },
   // Now the Player Rewards page (AdminForceOutcomePage.tsx) — Super Admin only: no Vendor
   // permission grants it (the server allows only the Super Admin too).
-  { path: "force-outcome", label: "Force Outcome", icon: Zap, perm: "super_admin.only" },
+  { path: "reward", label: "Reward", icon: Zap, perm: "super_admin.only" },
   { path: "jackpot", label: "Jackpot", icon: Trophy, perm: "jackpot.manage" },
   { path: "lobby-games", label: "Lobby Games", icon: LayoutGrid, perm: "lobby_games.manage" },
   { path: "rtp", label: "RTP Control", icon: Sliders, perm: "rtp_control.manage" },
@@ -371,7 +371,9 @@ export function AdminLayout() {
   return (
     <DashboardContext.Provider value={dashboard}>
       {/* one live connection for every dashboard page (liveEvents.tsx) */}
-      <LiveEventsProvider>
+      {/* keyed by the account: logging in as someone else opens a new stream with THEIR scope (a
+       * Vendor must never keep receiving the previous account's events) */}
+      <LiveEventsProvider key={user?.id ?? "signed-out"}>
       <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-100">
         <div className={`flex flex-shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-sm font-medium sm:px-6 ${theme.crumbBar}`}>
           <span>

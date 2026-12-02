@@ -140,3 +140,33 @@
 .big-win-banner--contained .big-win-banner-content {
   width: 1400px;
 }
+
+/* "CONGRATULATIONS" above the art (a free games round's total). The art shrinks a little so the
+   line fits on screen above it. */
+.big-win-banner-heading {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  text-align: center;
+  font-family: "Lilita One", "Arial Black", sans-serif;
+  font-size: 5.6cqw;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #fff7c2 0%, #fcd34d 40%, #f59e0b 70%, #b45309 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0.04em #3b0764;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 0.04em 0 #7c2d12) drop-shadow(0 0.08em 0.06em rgba(0, 0, 0, 0.7));
+}
+
+.big-win-banner--with-heading .big-win-banner-content {
+  width: min(96vw, calc(80vh * 1547 / 1016));
+}
+
+.big-win-banner--contained.big-win-banner--with-heading .big-win-banner-content {
+  width: 1200px;
+}

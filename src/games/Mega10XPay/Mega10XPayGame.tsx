@@ -198,7 +198,7 @@ export function Mega10XPayGame() {
   // timing as GameController2 (bigger wins count a little longer). The balance pill pulses
   // while it's counting.
   const balance = user?.balance ?? 0;
-  const countMs = Math.min(1800, 500 + winAmount * 60);
+  const countMs = Math.min(2700, 750 + winAmount * 90);
   const shownWin = useCountUp(winAmount, countMs);
   const shownBalance = useBalanceCountUp(balance, countMs);
   const balanceCounting = shownBalance < balance;

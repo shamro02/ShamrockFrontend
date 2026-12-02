@@ -91,8 +91,8 @@ const PULSE_CYCLES = 10;
 /** Gap between each reel's win effect starting — reel 1, then 2, then 3, left to right (per
  * user request: 0.5s apart), instead of all 3 glowing in perfect unison. */
 const WIN_EFFECT_STAGGER_MS = 200;
-/** How much longer reel 3 spins when reels 1 and 2 match on the payline (normal / FAST). */
-const SUSPENSE_EXTRA_MS = 2800;
+/** How much longer reel 3 spins when reels 1 and 2 match on the payline (normal / FAST). Matches Shamrock Spin's suspense (its ANTICIPATION_EXTRA_MS). */
+const SUSPENSE_EXTRA_MS = 1200;
 const SUSPENSE_EXTRA_FAST_MS = 1200;
 /** When reel 3's suspense speed-up (with the frame + drum roll) starts, as a fraction of reel 2's
  * spin time — reel 2's ease-out has it looking stopped from about 80% on. */

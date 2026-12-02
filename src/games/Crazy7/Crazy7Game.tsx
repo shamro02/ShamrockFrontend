@@ -41,6 +41,7 @@ import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/atlasaudio-game-game-music-576637.mp3";
 import { waitWinReveal } from "../shared/winReveal";
+import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 /** Design space: a near-16:9 card (so it fills a widescreen display with no side bands), with the
@@ -126,6 +127,7 @@ export function Crazy7Game() {
   /** Reels currently scrolling — their row dividers are hidden so the moving symbols aren't crossed by static lines. */
   const [reelsSpinning, setReelsSpinning] = useState<boolean[]>(() => Array(REEL_COUNT).fill(false));
   const [winAmount, setWinAmount] = useState(0);
+  const { collecting, collectingRef, collect } = useCollectRoundWin(setWinAmount, setBalance, balanceRef);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // the game's own background music (free games switch it for the shared free games track)
@@ -335,7 +337,7 @@ export function Crazy7Game() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current || spinning || spinLockRef.current) return;
+      if (!sceneRef.current || spinning || spinLockRef.current || collectingRef.current) return;
       if (!isFreeSpin && (!user || user.balance < bet)) {
         setError("Insufficient balance");
         setAutoplay(false);
@@ -350,7 +352,9 @@ export function Crazy7Game() {
       const balanceBefore = balanceRef.current;
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBet) * 100) / 100);
-      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
+      // During free spins the WIN box stays empty — the round's wins add up in its counter;
+      // the total reaches the WIN box when the round's end card is closed (useCollectRoundWin).
+      setWinAmount(0);
       stopWinCycle();
 
       try {
@@ -370,7 +374,6 @@ export function Crazy7Game() {
         let balanceAfter = result.balance;
         if (isFreeSpin) {
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          setWinAmount(roundWinRef.current);
           balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
@@ -456,14 +459,14 @@ export function Crazy7Game() {
     const total = roundWinRef.current;
     roundWinRef.current = 0;
     setFreeSpinsSummary(null);
-    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
-  }, [setBalance]);
+    collect(total);
+  }, [collect, setBalance]);
 
   useEffect(() => {
-    if (!autoplay || spinning || linesPlaying || !ready || freeSpins || freeSpinsSummary || showInfo) return;
+    if (!autoplay || spinning || collecting || linesPlaying || !ready || freeSpins || freeSpinsSummary || showInfo) return;
     const id = window.setTimeout(() => void runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, linesPlaying, ready, freeSpins, freeSpinsSummary, showInfo, runSpin]);
+  }, [autoplay, spinning, collecting, linesPlaying, ready, freeSpins, freeSpinsSummary, showInfo, runSpin]);
 
   useEffect(() => {
     if (!freeSpins || freeSpins.remaining <= 0 || spinning || linesPlaying || !ready || freeSpinAward !== null || showInfo) return;
@@ -493,7 +496,7 @@ export function Crazy7Game() {
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CARD_HEIGHT * fitScale;
   const spinDisabled =
-    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null);
+    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null) || collecting;
   const shownBet = inFreeSpins && freeSpins ? betLevels[freeSpins.lockedBetIndex] ?? bet : bet;
 
   return (

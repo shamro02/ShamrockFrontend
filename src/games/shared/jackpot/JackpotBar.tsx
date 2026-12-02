@@ -22,7 +22,15 @@ interface JackpotBarProps {
   info: JackpotInfo | null;
   /** Lets a game pause autoplay while the Jackpot Record screen is open. */
   onRecordsOpenChange?: (open: boolean) => void;
+  /** Widens the see-through notch to the full room between the tier groups, for a game whose art
+   * has a wider title under the bar (Buffalo 777's "FREE 10 GAMES", the 777 FRUITS logo). */
+  wideNotch?: boolean;
 }
+
+/** Clip paths for the blue bar: the notch's top corners, then its bottom corners. */
+const NOTCH_CLIP = "polygon(0 0, 38% 0, 35.5% 100%, 64.5% 100%, 62% 0, 100% 0, 100% 100%, 0 100%)";
+/** As wide as the bar can open without cutting into the tier groups (each ~554px of the 1672). */
+const WIDE_NOTCH_CLIP = "polygon(0 0, 35.1% 0, 34.6% 100%, 65.4% 100%, 64.9% 0, 100% 0, 100% 100%, 0 100%)";
 
 /**
  * The shared jackpot bar across the top of every pool game — Jackpot + Major on the left, a
@@ -33,7 +41,7 @@ interface JackpotBarProps {
  * design width/height): it measures that card and scales itself to fit, so it works whatever the
  * game's design size is.
  */
-export function JackpotBar({ info, onRecordsOpenChange }: JackpotBarProps) {
+export function JackpotBar({ info, onRecordsOpenChange, wideNotch = false }: JackpotBarProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState({ width: BASE_WIDTH, height: BASE_HEIGHT });
   const [recordsTab, setRecordsTab] = useState<JackpotRecordsTab | null>(null);
@@ -84,7 +92,7 @@ export function JackpotBar({ info, onRecordsOpenChange }: JackpotBarProps) {
             className="absolute inset-0"
             style={{
               background: "linear-gradient(180deg, #7cc4ff 0%, #2f86ea 12%, #1163D6 45%, #0b4fb0 80%, #083a85 100%)",
-              clipPath: "polygon(0 0, 38% 0, 35.5% 100%, 64.5% 100%, 62% 0, 100% 0, 100% 100%, 0 100%)",
+              clipPath: wideNotch ? WIDE_NOTCH_CLIP : NOTCH_CLIP,
             }}
           />
         </div>
@@ -142,19 +150,22 @@ export function GameJackpotBar({
   show = "simple",
   busy = false,
   theme,
+  wideNotch = false,
 }: {
   gameId: string;
   onRecordsOpenChange?: (open: boolean) => void;
   show?: "simple" | "slot";
   busy?: boolean;
   theme?: JackpotCardTheme;
+  /** See JackpotBar's wideNotch — for a game whose logo is wider than the normal notch. */
+  wideNotch?: boolean;
 }) {
   // only a slot game delivers a jackpot (shows its card); the others just show the bar
   const { info, pending, takePending, claim } = useJackpot(gameId, { canDeliver: show === "slot" });
 
   return (
     <>
-      <JackpotBar info={info} onRecordsOpenChange={onRecordsOpenChange} />
+      <JackpotBar info={info} onRecordsOpenChange={onRecordsOpenChange} wideNotch={wideNotch} />
       {show === "slot" && <SlotJackpot gameId={gameId} busy={busy} pending={pending} takePending={takePending} claim={claim} theme={theme} />}
     </>
   );

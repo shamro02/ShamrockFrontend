@@ -104,7 +104,7 @@ export function RespinIntro({ count, onDismiss, startRequested = false }: Respin
   );
 }
 
-/** End of a respin round: "CONGRATULATIONS / YOU WIN / {total} / TAP ANYWHERE TO CONTINUE" —
+/** End of a respin round: "CONGRATULATIONS / BIG WIN / {total} / TAP ANYWHERE TO CONTINUE" —
  * the round's total is added to the balance when it's tapped away (see onDismiss's caller). */
 export function RespinOutro({ total, onDismiss }: { total: number; onDismiss: () => void }) {
   return (
@@ -113,7 +113,7 @@ export function RespinOutro({ total, onDismiss }: { total: number; onDismiss: ()
         CONGRATULATIONS
       </span>
       <span className="-mt-6 font-black tracking-tight" style={SMALL}>
-        YOU WIN
+        BIG WIN
       </span>
       <span className="-mt-4 font-black tabular-nums tracking-tighter" style={BIG}>
         {total.toFixed(2)}

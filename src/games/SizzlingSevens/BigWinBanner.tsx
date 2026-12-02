@@ -32,6 +32,8 @@ interface CelebrationBannerProps {
   /** Smaller text lines under the number (e.g. "FREE SPINS"). */
   captions?: string[];
   onDismiss: () => void;
+  /** Gold line above the art (e.g. "CONGRATULATIONS" on a free games round's total). */
+  heading?: string;
   /** Render inside the game card (absolute, design-pixel sized) instead of over the whole
    * viewport, so the game's own controls can sit above it. */
   contained?: boolean;
@@ -44,7 +46,7 @@ interface CelebrationBannerProps {
  * size while `value` counts up from 0, then stays until the player clicks — which plays the
  * reverse (shrinks into the middle of the screen and fades), then calls onDismiss.
  */
-function CelebrationBanner({ imageSrc, alt, value, format, captions = [], onDismiss, contained = false, startRequested = false }: CelebrationBannerProps) {
+function CelebrationBanner({ imageSrc, alt, value, format, captions = [], onDismiss, heading, contained = false, startRequested = false }: CelebrationBannerProps) {
   const [phase, setPhase] = useState<Phase>("entering");
   const [displayValue, setDisplayValue] = useState(0);
   const clickableAt = useRef(performance.now() + ZOOM_IN_MS + MIN_HOLD_MS);
@@ -89,12 +91,13 @@ function CelebrationBanner({ imageSrc, alt, value, format, captions = [], onDism
 
   return (
     <div
-      className={`big-win-banner big-win-banner--${phase} ${contained ? "big-win-banner--contained" : ""}`}
+      className={`big-win-banner big-win-banner--${phase} ${heading ? "big-win-banner--with-heading" : ""} ${contained ? "big-win-banner--contained" : ""}`}
       onClick={handleClick}
       role="button"
       tabIndex={0}
     >
       <div className="big-win-banner-content">
+        {heading && <div className="big-win-banner-heading">{heading}</div>}
         <img className="big-win-banner-image" src={imageSrc} alt={alt} draggable={false} />
         <div className={`big-win-banner-amount ${captions.length > 0 ? "big-win-banner-amount--with-caption" : ""}`}>
           {format(displayValue)}
@@ -110,9 +113,9 @@ function CelebrationBanner({ imageSrc, alt, value, format, captions = [], onDism
 }
 
 /** BigWinBanner.webp with the win amount counting up. */
-export function BigWinBanner({ winAmount, onDismiss, contained }: { winAmount: number; onDismiss: () => void; contained?: boolean }) {
+export function BigWinBanner({ winAmount, onDismiss, contained, heading }: { winAmount: number; onDismiss: () => void; contained?: boolean; heading?: string }) {
   return (
-    <CelebrationBanner imageSrc={BIG_WIN_SRC} alt="Big Win" value={winAmount} format={formatAmount} onDismiss={onDismiss} contained={contained} />
+    <CelebrationBanner imageSrc={BIG_WIN_SRC} alt="Big Win" value={winAmount} format={formatAmount} onDismiss={onDismiss} heading={heading} contained={contained} />
   );
 }
 

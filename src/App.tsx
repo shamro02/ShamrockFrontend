@@ -18,6 +18,7 @@ import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
 import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
 import { IdleLogout } from "./auth/IdleLogout";
+import { SessionGuard } from "./auth/SessionGuard";
 import { GameAccessGate } from "./components/GameAccessGate";
 import { FishGameGame } from "./games/FishGame/FishGameGame";
 
@@ -300,13 +301,15 @@ function AppShell() {
         }
       />
       <Route
-        path="force-outcome"
+        path="reward"
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminForceOutcomePage />
           </Suspense>
         }
       />
+      {/* the page's old address (it was "Force Outcome") */}
+      <Route path="force-outcome" element={<Navigate to="../reward" replace />} />
       <Route
         path="rtp"
         element={
@@ -708,6 +711,8 @@ export function App() {
           <AppShell />
           {/* players: logged out after 5 minutes without activity (30-second warning first) */}
           <IdleLogout />
+          {/* one login per account: logged in on another device / browser → logged out here */}
+          <SessionGuard />
         </LoginModalProvider>
       </BrowserRouter>
     </AuthProvider>

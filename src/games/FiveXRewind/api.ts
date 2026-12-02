@@ -299,7 +299,8 @@ function calculateWin(
   return noWin();
 }
 
-const BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25, 30];
+/** Same bet steps as the other slot games. */
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 
 /** Static reference paytable for the rules popup — cosmetic/display only, matches the backend's
  * own REFERENCE_PAYTABLE exactly (the real payout always comes from calculateWin, and this

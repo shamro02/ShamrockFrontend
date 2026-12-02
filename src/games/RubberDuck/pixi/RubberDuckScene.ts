@@ -10,8 +10,9 @@ const BASE_SPIN_MS = 700;
 const REEL_STAGGER_MS = 260;
 
 /** BONUS suspense: once 2 BONUS have landed (the 3rd triggers free spins), each later reel — one
- * at a time, left to right — spins on for this much longer than the reel before it lands. */
-const SUSPENSE_EXTRA_MS = 2200;
+ * at a time, left to right — spins on for this much longer than the reel before it lands.
+ * Matches Shamrock Spin's suspense (its ANTICIPATION_EXTRA_MS). */
+const SUSPENSE_EXTRA_MS = 1200;
 /** The suspense reel's speed-up when the reel before it lands (same feel as 777 Fruity's). */
 const SUSPENSE_RAMP_MS = 300;
 const SUSPENSE_SPEED_UP = 1.8;

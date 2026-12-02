@@ -18,8 +18,10 @@ import { InfoScreen } from "./InfoScreen";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
+import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { CountUpAmount } from "../shared/CountUpAmount";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
 const FREE_SPIN_GAP_MS = 900;
@@ -75,6 +77,7 @@ export function RubberDuckGame() {
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
+  const { collecting, collectingRef, collect } = useCollectRoundWin(setWinAmount, setBalance, balanceRef);
   const [error, setError] = useState<string | null>(null);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
@@ -95,7 +98,7 @@ export function RubberDuckGame() {
   const [freeSpinAward, setFreeSpinAward] = useState<number | null>(null);
   /** Player pressed SPIN while the free-spins banner was up — plays the banner's exit, then the round starts. */
   const [freeSpinStartRequested, setFreeSpinStartRequested] = useState(false);
-  /** Running total of the current free-spins round — shown in the WIN box during the round and
+  /** Running total of the current free-spins round — shown in the round\'s counter during the round and
    * only credited to the balance once the player taps the "Free Spins Complete" card away. */
   const roundWinRef = useRef(0);
   /** The triggering spin's own win, held in roundWinRef — the round minimum counts free-spin wins only. */
@@ -228,7 +231,7 @@ export function RubberDuckGame() {
 
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
-      if (!sceneRef.current || spinLockRef.current) return;
+      if (!sceneRef.current || spinLockRef.current || collectingRef.current) return;
       setSpinning(true);
       // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
       // added back once the reels land (result.balance = balanceBefore - bet + win).
@@ -251,7 +254,9 @@ export function RubberDuckGame() {
         return;
       }
       // The last win stays in the WIN box until the new spin's reels actually start.
-      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
+      // During free spins the WIN box stays empty — the round's wins add up in its counter;
+      // the total reaches the WIN box when the round's end card is closed (useCollectRoundWin).
+      setWinAmount(0);
 
       try {
         sceneRef.current.setWinPositions([]);
@@ -284,10 +289,9 @@ export function RubberDuckGame() {
 
         let balanceAfter = result.balance;
         if (isFreeSpin) {
-          // Free-spin wins pile up in the WIN box; the balance is only credited when the round's
+          // Free-spin wins add up in the round's counter; the balance is only credited when the round's
           // completion card is closed (see collectRoundWin).
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          setWinAmount(roundWinRef.current);
           balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
@@ -382,11 +386,9 @@ export function RubberDuckGame() {
     // The round's last win may still be showing behind the card — SPIN is about to come back.
     sceneRef.current?.setWinPositions([]);
     winEffectActiveRef.current = false;
-    if (total > 0) {
-      sound.playWinChime();
-      setBalance(Math.round((balanceRef.current + total) * 100) / 100);
-    }
-  }, [setBalance]);
+    if (total > 0) sound.playWinChime();
+    collect(total);
+  }, [collect, setBalance]);
 
   const startManualSpin = useCallback(() => {
     sound.resumeAudio();
@@ -406,7 +408,7 @@ export function RubberDuckGame() {
   }, [betAmount, freeSpins, freeSpinAward, freeSpinsSummary, runSpin, spinning, user]);
 
   useEffect(() => {
-    if (!autoplay || spinning || !ready || freeSpins || freeSpinsSummary || showInfo) return;
+    if (!autoplay || spinning || collecting || !ready || freeSpins || freeSpinsSummary || showInfo) return;
     // After a win, let it stay on screen (highlight + WIN box) for its full minimum time before
     // the next autoplay spin starts and clears it.
     const winShowingLeft = winEffectActiveRef.current
@@ -422,7 +424,7 @@ export function RubberDuckGame() {
       runSpin(false);
     }, Math.max(AUTOPLAY_GAP_MS, winShowingLeft));
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, freeSpins, freeSpinsSummary, showInfo, user, betAmount, runSpin]);
+  }, [autoplay, spinning, collecting, ready, freeSpins, freeSpinsSummary, showInfo, user, betAmount, runSpin]);
 
   useEffect(() => {
     if (!freeSpins || spinning || !ready || freeSpinAward !== null || showInfo) return;
@@ -440,7 +442,7 @@ export function RubberDuckGame() {
   const scaledHeight = CANVAS_HEIGHT * fitScale;
   // While the free-spins banner is up SPIN is live again — pressing it starts the round.
   const spinDisabled =
-    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null);
+    !ready || spinning || freeSpinsSummary !== null || freeSpinStartRequested || (inFreeSpins && freeSpinAward === null) || collecting;
 
   return (
     <>
@@ -470,7 +472,7 @@ export function RubberDuckGame() {
                 <span className="text-white">
                   {freeSpins!.remaining} left (of {freeSpins!.total})
                 </span>
-                <span className="text-lime-300">Win: {freeSpins!.totalWin.toFixed(2)}</span>
+                <span className="text-lime-300">Win: {roundWinRef.current.toFixed(2)}</span>
                 {retriggerToast && <span className="text-amber-300 animate-pulse">+10 MORE!</span>}
               </div>
             )}
@@ -492,26 +494,6 @@ export function RubberDuckGame() {
           {error && (
             <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 mx-3 rounded bg-red-900/60 px-10 py-5 text-4xl text-center text-red-100">
               {error}
-            </div>
-          )}
-
-          {/* Free-spins completion card — tap anywhere to continue; only then is the total credited. */}
-          {freeSpinsSummary && (
-            <div
-              className="absolute inset-0 z-40 cursor-pointer select-none bg-black/50"
-              onClick={collectRoundWin}
-              role="button"
-              tabIndex={0}
-              aria-label="Free Spins Complete - tap to continue"
-            >
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-4 border-sky-400 bg-black/90 px-12 py-8 text-center">
-                <div className="text-5xl font-black text-sky-300 uppercase tracking-wide">Congratulations</div>
-                {freeSpinsSummary.totalSpins > 0 && (
-                  <div className="mt-2 text-xl text-white/80">{freeSpinsSummary.totalSpins} spins played</div>
-                )}
-                <div className="mt-4 text-5xl font-black text-lime-300">{freeSpinsSummary.totalWin.toFixed(2)}</div>
-                <div className="mt-6 rounded-full bg-sky-500 px-8 py-2 font-bold text-2xl text-black">COLLECT TO CONTINUE</div>
-              </div>
             </div>
           )}
 
@@ -586,6 +568,32 @@ export function RubberDuckGame() {
           }}
         />
       )}
+      {/* Free-spins completion card — its overlay covers the whole screen, not just the game; the
+       * card itself is scaled like the game. Tap anywhere to continue; only then is the total
+       * credited. */}
+      {freeSpinsSummary && (
+        <div
+          className="fixed inset-0 z-50 flex cursor-pointer select-none items-center justify-center bg-black/50"
+          onClick={collectRoundWin}
+          role="button"
+          tabIndex={0}
+          aria-label="Free Spins Complete - tap to continue"
+        >
+          <div
+            className="rounded-2xl border-4 border-sky-400 bg-black/90 px-12 py-8 text-center"
+            style={{ transform: fitScale !== 1 ? `scale(${fitScale})` : undefined }}
+          >
+            <div className="text-5xl font-black text-sky-300 uppercase tracking-wide">Congratulations</div>
+            <div className="mt-4 text-4xl font-black italic uppercase tracking-wider text-amber-300">Big Win</div>
+            <div className="mt-1 text-5xl font-black text-lime-300"><CountUpAmount value={freeSpinsSummary.totalWin} /></div>
+            {freeSpinsSummary.totalSpins > 0 && (
+              <div className="mt-2 text-xl text-white/80">{freeSpinsSummary.totalSpins} spins played</div>
+            )}
+            <div className="mt-6 rounded-full bg-sky-500 px-8 py-2 font-bold text-2xl text-black">COLLECT TO CONTINUE</div>
+          </div>
+        </div>
+      )}
+
     </>
   );
 }

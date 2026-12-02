@@ -32,6 +32,8 @@ interface CelebrationBannerProps {
   /** Smaller text line under the number (e.g. "FREE SPINS"). */
   caption?: string;
   onDismiss: () => void;
+  /** Gold line above the art (e.g. "CONGRATULATIONS" on a free games round's total). */
+  heading?: string;
 }
 
 /**
@@ -39,7 +41,7 @@ interface CelebrationBannerProps {
  * middle of the screen while `value` counts up from 0 inside its purple plaque, then stays until
  * the player clicks — which plays the reverse, then calls onDismiss.
  */
-function CelebrationBanner({ imageSrc, alt, value, format, caption, onDismiss }: CelebrationBannerProps) {
+function CelebrationBanner({ imageSrc, alt, value, format, caption, onDismiss, heading }: CelebrationBannerProps) {
   const [phase, setPhase] = useState<Phase>("entering");
   const [displayValue, setDisplayValue] = useState(0);
   const clickableAt = useRef(performance.now() + ZOOM_IN_MS + MIN_HOLD_MS);
@@ -73,8 +75,9 @@ function CelebrationBanner({ imageSrc, alt, value, format, caption, onDismiss }:
   }
 
   return (
-    <div className={`vh-big-win vh-big-win--${phase}`} onClick={handleClick} role="button" tabIndex={0}>
+    <div className={`vh-big-win vh-big-win--${phase} ${heading ? "vh-big-win--with-heading" : ""}`} onClick={handleClick} role="button" tabIndex={0}>
       <div className="vh-big-win-content">
+        {heading && <div className="vh-big-win-heading">{heading}</div>}
         <img className="vh-big-win-image" src={imageSrc} alt={alt} draggable={false} />
         <div className={`vh-big-win-amount ${caption ? "vh-big-win-amount--with-caption" : ""}`}>{format(displayValue)}</div>
         {caption && <div className="vh-big-win-caption">{caption}</div>}
@@ -84,8 +87,8 @@ function CelebrationBanner({ imageSrc, alt, value, format, caption, onDismiss }:
 }
 
 /** bigWinCelebration.png with the win amount counting up. */
-export function BigWinBanner({ winAmount, onDismiss }: { winAmount: number; onDismiss: () => void }) {
-  return <CelebrationBanner imageSrc={BIG_WIN_SRC} alt="Big Win" value={winAmount} format={formatAmount} onDismiss={onDismiss} />;
+export function BigWinBanner({ winAmount, onDismiss, heading }: { winAmount: number; onDismiss: () => void; heading?: string }) {
+  return <CelebrationBanner imageSrc={BIG_WIN_SRC} alt="Big Win" value={winAmount} format={formatAmount} onDismiss={onDismiss} heading={heading} />;
 }
 
 /** FreeSpins.png ("CONGRATULATIONS") with the number of free spins awarded. */

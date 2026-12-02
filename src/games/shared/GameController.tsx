@@ -102,7 +102,7 @@ function useCountUp(target: number, durationMs: number, key: number): number {
     }
     const start = performance.now();
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs);
+      const t = Math.min(1, Math.max(0, (now - start) / durationMs));
       const eased = 1 - Math.pow(1 - t, 3);
       set(t < 1 ? from + (target - from) * eased : target);
       if (t < 1) raf.current = requestAnimationFrame(tick);
@@ -746,7 +746,7 @@ export default function GameController({
     return () => window.clearTimeout(t);
   }, [bigWin]);
 
-  const countDuration = fast ? 450 : 1100;
+  const countDuration = fast ? 700 : 1700;
   const shownWin = useCountUp(win, countDuration, winKey);
 
   // Report when a new win's animation (count-up, plus the 4s sparkle rain on a big win) is done.

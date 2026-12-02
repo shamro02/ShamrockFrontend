@@ -70,11 +70,14 @@ export function FreeGamesBigWin({
   totalWin,
   onClose,
   caption = "TOTAL FREE SPINS WIN",
+  heading,
 }: {
   totalWin: number;
   onClose: () => void;
   /** Line under the amount — the base game's 10x+ Big Win passes its own. */
   caption?: string;
+  /** Gold line above the art — "CONGRATULATIONS" on the free spins round's total. */
+  heading?: string;
 }) {
   const [shown, setShown] = useState(0);
 
@@ -82,7 +85,7 @@ export function FreeGamesBigWin({
     const start = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const t = Math.min((now - start) / COUNT_UP_MS, 1);
+      const t = Math.min(Math.max((now - start) / COUNT_UP_MS, 0), 1);
       setShown(totalWin * (1 - Math.pow(1 - t, 3)));
       if (t < 1) raf = requestAnimationFrame(tick);
     };
@@ -94,6 +97,11 @@ export function FreeGamesBigWin({
     <div className="absolute inset-0 z-30 cursor-pointer select-none" onClick={onClose} role="button" aria-label="Collect free spins win">
       <img src={`${ASSET_BASE}/colorBg.webp`} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} />
       <div className="relative flex h-full flex-col items-center justify-center">
+        {heading && (
+          <div className="-mb-4 text-[84px] font-black leading-none tracking-wider" style={BIG_WIN_AMOUNT_STYLE}>
+            {heading}
+          </div>
+        )}
         <img src={`${ASSET_BASE}/bigWin.webp`} alt="Big Win" width={720} height={573} draggable={false} />
         <div className="-mt-2 text-[150px] font-black leading-none tabular-nums" style={BIG_WIN_AMOUNT_STYLE}>
           {shown.toFixed(2)}

@@ -219,7 +219,7 @@ export interface FeedCandles {
 /** One Live Feed row: a spin, a Fish Game visit (its totals) or a jackpot payout. */
 export interface FeedEntry {
   _id: string;
-  userId: string | { _id: string; username: string } | null;
+  userId: string | { _id: string; username: string; fullName?: string | null } | null;
   gameId: string;
   betAmount: number;
   winAmount: number;
@@ -1950,6 +1950,8 @@ export const adminApi = {
    * oldest row's time (next page); from / to = ISO dates. */
   recentSpins: async (filter?: {
     username?: string;
+    /** Super Admin: a Vendor's id, or "none" (players without a Vendor). */
+    vendorId?: string;
     gameId?: string;
     limit?: number;
     before?: string;
@@ -1960,6 +1962,14 @@ export const adminApi = {
     return { spins: data.spins ?? [], hasMore: Boolean(data.hasMore) };
   },
 
+  /** The Live Feed search box's suggestions: players whose username or full name contains `q`
+   * (a Vendor's own players only; `vendorId` = the Super Admin's Vendor filter). */
+  feedPlayerSuggestions: async (
+    q: string,
+    vendorId?: string
+  ): Promise<{ id: string; username: string; fullName: string | null }[]> =>
+    (await apiClient.get("/api/admin/spins/players", { params: { q, vendorId } })).data.players ?? [],
+
   /** The Live Feed's candlestick chart: the house's running profit per time frame (see FeedCandles). */
   feedCandles: async (params: {
     tf: FeedTimeframe;
@@ -1967,13 +1977,14 @@ export const adminApi = {
     per?: "spin" | "period";
     gameId?: string;
     username?: string;
+    vendorId?: string;
     from?: string;
     to?: string;
     tz: number;
   }): Promise<FeedCandles> => (await apiClient.get("/api/admin/spins/candles", { params })).data,
 
   /** The Live Feed's line chart: the balance at every spin (one player) or all players' result. */
-  feedBalanceLine: async (params: { gameId?: string; username?: string; from?: string; to?: string }): Promise<FeedBalanceLine> =>
+  feedBalanceLine: async (params: { gameId?: string; username?: string; vendorId?: string; from?: string; to?: string }): Promise<FeedBalanceLine> =>
     (await apiClient.get("/api/admin/spins/balance-line", { params })).data,
 
   getSseTicket: async (): Promise<string> => (await apiClient.get("/api/admin/sse-events-ticket")).data.ticket,

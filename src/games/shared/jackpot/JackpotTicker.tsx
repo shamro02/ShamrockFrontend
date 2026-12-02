@@ -26,8 +26,12 @@ export const gradientText = (gradient: string): CSSProperties => ({
   filter: "drop-shadow(0 2px 0 rgba(40,15,0,0.95)) drop-shadow(0 0 1px rgba(40,15,0,0.9))",
 });
 
-export const formatAmount = (n: number) =>
-  `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** "$2,000" for a whole amount (no ".00"), "$1,234.50" when it has cents. */
+export const formatAmount = (n: number) => {
+  const cents = Math.round(n * 100);
+  const digits = cents % 100 === 0 ? 0 : 2;
+  return `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+};
 
 const COUNT_UP_MS = 900;
 
@@ -70,7 +74,7 @@ export function useCountUp(target: number): number {
     const start = performance.now();
     let frame = 0;
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / COUNT_UP_MS);
+      const t = Math.min(1, Math.max(0, (now - start) / COUNT_UP_MS));
       const value = from + (target - from) * (1 - (1 - t) ** 3);
       shownRef.current = value;
       setShown(value);

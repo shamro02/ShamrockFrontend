@@ -14,6 +14,7 @@ import { GameHomeButton } from "../shared/GameHomeButton";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
+import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 const BG_FRAMES = ["/symbols/vegasHit/bg/bg_000.webp", "/symbols/vegasHit/bg/bg_001.webp"];
 const BG_FRAME_MS = 1000;
@@ -53,6 +54,7 @@ export function VegasHitsGame() {
   const [betIndex, setBetIndex] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
+  const { collecting, collectingRef, collect } = useCollectRoundWin(setWinAmount, setBalance, balanceRef);
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
@@ -67,7 +69,7 @@ export function VegasHitsGame() {
     setBanners((q) => q.slice(1));
     setBannerStartRequested(false);
   }, []);
-  /** Running total of the current free-games round — shown in the WIN box during the round and
+  /** Running total of the current free-games round — shown in the round\'s counter during the round and
    * only credited to the balance once the player taps the round's Big Win banner away. */
   const roundWinRef = useRef(0);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
@@ -187,7 +189,7 @@ export function VegasHitsGame() {
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
       sound.resumeAudio();
-      if (!sceneRef.current || spinning || spinLockRef.current) return;
+      if (!sceneRef.current || spinning || spinLockRef.current || collectingRef.current) return;
       if (!isFreeSpin && (!user || user.balance < totalBet)) {
         setError("Insufficient balance");
         setAutoplay(false);
@@ -204,7 +206,9 @@ export function VegasHitsGame() {
       /** Set once the spin result is in — after that a failure must not refund the bet. */
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - spinBetLevel) * 100) / 100);
-      setWinAmount(isFreeSpin ? roundWinRef.current : 0);
+      // During free spins the WIN box stays empty — the round's wins add up in its counter;
+      // the total reaches the WIN box when the round's end card is closed (useCollectRoundWin).
+      setWinAmount(0);
 
       // A previous spin's win highlight must stay visible for at least
       // WIN_HIGHLIGHT_MIN_DISPLAY_MS before this new spin clears it, even if the player hits
@@ -229,10 +233,9 @@ export function VegasHitsGame() {
 
         let balanceAfter = result.balance;
         if (isFreeSpin) {
-          // Free-game wins pile up in the WIN box; the balance is only credited when the round's
+          // Free-game wins add up in the FREE GAMES counter; the balance is only credited when the round's
           // Big Win banner is tapped away (see collectRoundWin).
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          setWinAmount(roundWinRef.current);
           balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
@@ -318,10 +321,10 @@ export function VegasHitsGame() {
   // Autoplay — repeats a normal paid spin on a short delay, same pattern as 7 Crystal Clover.
   // Never fires while a Free Games round is active (that round drives its own spins below).
   useEffect(() => {
-    if (!autoplay || spinning || !ready || inFreeGames || banners.length > 0) return;
+    if (!autoplay || spinning || collecting || !ready || inFreeGames || banners.length > 0) return;
     const id = window.setTimeout(() => runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, ready, inFreeGames, banners.length, runSpin]);
+  }, [autoplay, spinning, collecting, ready, inFreeGames, banners.length, runSpin]);
 
   // Auto-continues the Free Games round until it runs out.
   useEffect(() => {
@@ -342,9 +345,9 @@ export function VegasHitsGame() {
   const collectRoundWin = useCallback(() => {
     const total = roundWinRef.current;
     roundWinRef.current = 0;
-    if (total > 0) setBalance(Math.round((balanceRef.current + total) * 100) / 100);
+    collect(total);
     dismissBanner();
-  }, [dismissBanner, setBalance]);
+  }, [collect, dismissBanner, setBalance]);
 
   const freeSpinsBannerUp = banners[0]?.kind === "freeSpins";
 
@@ -388,7 +391,7 @@ export function VegasHitsGame() {
                 <span>FREE GAMES</span>
                 <span className="text-white">{freeGames!.remaining} left (of {freeGames!.total})</span>
                 {freeGames!.lastChiliMultiplier !== null && <span className="text-orange-400">🌶 x{freeGames!.lastChiliMultiplier}</span>}
-                <span>Win: {freeGames!.totalWin.toFixed(2)}</span>
+                <span>Win: {roundWinRef.current.toFixed(2)}</span>
               </div>
             )}
           </div>
@@ -410,7 +413,7 @@ export function VegasHitsGame() {
 
           {/* `key` gives each queued banner a fresh mount, so its zoom-in and count-up replay. */}
           {banners[0]?.kind === "bigWin" && (
-            <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={collectRoundWin} contained />
+            <BigWinBanner key={banners.length} winAmount={banners[0].winAmount} onDismiss={collectRoundWin} heading="CONGRATULATIONS" contained />
           )}
           {banners[0]?.kind === "freeSpins" && (
             <FreeSpinsBanner
@@ -502,6 +505,7 @@ export function VegasHitsGame() {
                 disabled={
                   !ready ||
                   spinning ||
+                  collecting ||
                   bannerStartRequested ||
                   (freeSpinsBannerUp ? false : inFreeGames || banners.length > 0)
                 }
