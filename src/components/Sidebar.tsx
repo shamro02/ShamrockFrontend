@@ -29,10 +29,7 @@ export function Sidebar({ active, onSelect, open, onClose }: SidebarProps) {
       >
         <div className="mb-8 flex items-center justify-between px-2">
           <Link to="/" className="flex flex-1 items-center justify-center gap-2 text-lg font-black text-white">
-          <img src={Logo} alt="Texas Slots" width={60} />
-            <div className="flex flex-col gap-0">
-              <span className="text-amber-400 leading-none">Texas</span>Slots
-            </div>
+          <img src={Logo} alt="Shamrock Spin" className="h-auto w-40" />
           </Link>
           <button
             type="button"

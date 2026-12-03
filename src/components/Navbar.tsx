@@ -12,7 +12,7 @@ export function Navbar() {
     <nav className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-800 bg-[#163049] px-3 py-2 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-3">
       <Link to="/" className="flex shrink-0 items-center gap-1.5 text-base font-bold tracking-wide text-white sm:gap-2 sm:text-lg">
         <Clover size={18} className="shrink-0 text-amber-400 sm:size-5" />
-        Texas Slots
+        Shamrock Spin
       </Link>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 sm:flex-nowrap sm:gap-4">
         {user ? (

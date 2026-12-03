@@ -19,6 +19,7 @@ import { GamePage } from "./pages/GamePage";
 import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
 import { IdleLogout } from "./auth/IdleLogout";
 import { SessionGuard } from "./auth/SessionGuard";
+import { MaintenanceGate } from "./components/MaintenanceGate";
 import { GameAccessGate } from "./components/GameAccessGate";
 import { FishGameGame } from "./games/FishGame/FishGameGame";
 
@@ -708,7 +709,10 @@ export function App() {
         <LoginModalProvider>
           {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website). */}
           {IS_NATIVE && <NativeAppBridge />}
-          <AppShell />
+          {/* maintenance mode (Super Admin → Overview): players see the maintenance page instead */}
+          <MaintenanceGate>
+            <AppShell />
+          </MaintenanceGate>
           {/* players: logged out after 5 minutes without activity (30-second warning first) */}
           <IdleLogout />
           {/* one login per account: logged in on another device / browser → logged out here */}

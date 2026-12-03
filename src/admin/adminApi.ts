@@ -302,6 +302,10 @@ export interface DataResetResult {
 export interface SiteProtection {
   /** on: the home page and games block right-click and the developer-tools shortcuts */
   inspectLock: boolean;
+  /** on: players see the maintenance page and can't log in or play (Super Admin / Vendors still can) */
+  maintenance: boolean;
+  /** the text on the maintenance page ("" = the default text) */
+  maintenanceMessage: string;
   updatedAt: string | null;
 }
 
@@ -1802,6 +1806,9 @@ export const adminApi = {
   getSiteProtection: async (): Promise<SiteProtection> => (await apiClient.get("/api/admin/site-protection")).data,
   setInspectLock: async (inspectLock: boolean): Promise<SiteProtection> =>
     (await apiClient.put("/api/admin/site-protection", { inspectLock })).data,
+  /** Super Admin: maintenance mode on / off and its message (Overview → Maintenance). */
+  setMaintenance: async (change: { maintenance?: boolean; maintenanceMessage?: string }): Promise<SiteProtection> =>
+    (await apiClient.put("/api/admin/site-protection", change)).data,
 
   /** Super Admin → Overview → Danger zone: balances / history back to 0 (accounts kept). `vendor`:
    * "all" = everything, a Vendor's id = only that Vendor's data, "none" = players without a Vendor. */

@@ -24,6 +24,7 @@ import { useLiveRefresh } from "./liveEvents";
 import { useDashboard } from "./dashboardContext";
 import { VendorBalanceModal, useMyVendorBalance } from "./vendorBalance";
 import { InspectLockSwitch } from "./InspectLockSwitch";
+import { MaintenancePanel } from "./MaintenancePanel";
 import { ResetDataPanel } from "./ResetDataPanel";
 import { useAuth } from "../context/AuthContext";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -356,6 +357,9 @@ export function AdminOverviewPage() {
         </div>
 
       </div>
+
+      {/* Super Admin only: switch the site into maintenance (players see the maintenance page) */}
+      {!isVendor && <MaintenancePanel />}
 
       {stats && (
         <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">

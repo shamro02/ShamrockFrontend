@@ -3,7 +3,7 @@ import path from "node:path";
 import type { CapacitorConfig } from "@capacitor/cli";
 
 /**
- * Texas — Android app (Capacitor), loaded from the server.
+ * Shamrock Spins — Android app (Capacitor), loaded from the server.
  *
  * The app does NOT carry the website or the games: it opens TEXAS_SERVER_URL full screen, and the
  * lobby, login and every game (code + art) come from that server. Upload a new website build → the
@@ -33,7 +33,7 @@ function writeNativeShell(dir: string) {
   const offline = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Texas</title>
+<title>Shamrock Spins</title>
 <style>
   html,body{margin:0;height:100%;background:#050a1e;color:#fff;font-family:system-ui,sans-serif}
   body{display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;box-sizing:border-box}
@@ -45,7 +45,7 @@ function writeNativeShell(dir: string) {
 </style></head>
 <body><main>
   <h1>Can't connect</h1>
-  <p>Texas needs an internet connection. Check your Wi-Fi or mobile data and try again.</p>
+  <p>Shamrock Spins needs an internet connection. Check your Wi-Fi or mobile data and try again.</p>
   <button id="retry">Retry</button>
 </main>
 <script>
@@ -67,7 +67,7 @@ writeNativeShell(path.resolve(WEB_DIR));
 
 const config: CapacitorConfig = {
   appId: "com.texas.app",
-  appName: "Texas",
+  appName: "Shamrock Spins",
   webDir: WEB_DIR,
   backgroundColor: "#050a1e",
   server: {

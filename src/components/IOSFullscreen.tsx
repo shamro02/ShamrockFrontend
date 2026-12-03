@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { isFullscreen } from "../games/shared/fullscreen";
+import { fullscreenWouldInterruptTyping, isFullscreen } from "../games/shared/fullscreen";
 import { SwipeUpPrompt } from "./SwipeUpPrompt";
+import { useTyping } from "./useTyping";
 
 /**
  * Full screen in landscape on iPhone / iPad (every browser there is Safari's WebKit). Mounted by
@@ -76,11 +77,13 @@ function IPadFullscreen() {
     const mql = window.matchMedia(LANDSCAPE_QUERY);
     // turned to landscape: try right away (granted only if the player tapped a moment before)
     const onRotate = () => {
-      if (mql.matches && !isFullscreen() && recentTapActive()) enterFullscreen();
+      if (mql.matches && !isFullscreen() && recentTapActive() && !fullscreenWouldInterruptTyping()) enterFullscreen();
     };
     // any tap in landscape: enter full screen. pointerup — the moment Safari counts the gesture.
-    const onTap = () => {
-      if (mql.matches && !isFullscreen()) enterFullscreen();
+    // Never for a tap on a text field or while typing: Safari leaves full screen when the keyboard
+    // opens, so re-entering on every tap made the login form flick in and out and never take text.
+    const onTap = (e: PointerEvent) => {
+      if (mql.matches && !isFullscreen() && !fullscreenWouldInterruptTyping(e.target)) enterFullscreen();
     };
     mql.addEventListener("change", onRotate);
     document.addEventListener("pointerup", onTap, { capture: true, passive: true });
@@ -103,7 +106,9 @@ function IPhoneSwipeUp() {
   // bumped every time the layer appears, so the text reveal replays
   const [shownCount, setShownCount] = useState(0);
 
-  const visible = landscape && !collapsed;
+  // never over a field the player is typing in (the keyboard brings Safari's bars back — see useTyping)
+  const typing = useTyping();
+  const visible = landscape && !collapsed && !typing;
 
   useEffect(() => {
     // scroll room for the swipe (index.css) — only while this flow is mounted
