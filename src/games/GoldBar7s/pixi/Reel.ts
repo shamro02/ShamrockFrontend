@@ -1,4 +1,4 @@
-import { Container, Sprite } from "pixi.js";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
 import type { Cell, GB7Symbol } from "../engine";
 import type { SymbolTextures } from "./symbols";
@@ -8,6 +8,14 @@ const BOUNCE_PX = 20;
 const BOUNCE_BACK_MS = 170;
 
 const BLANK: Cell = { symbol: "BLANK", value: 0 };
+
+// --- Gold Brick landing pop (see popCell) ---------------------------------------------------
+const POP_MS = 420;
+/** How much the brick grows at the top of its pop. */
+const POP_GROWTH = 0.32;
+const GLOW_MS = 700;
+const LABEL_MS = 1300;
+const LABEL_RISE_PX = 46;
 const isBlank = (c: Cell) => c.symbol === "BLANK";
 
 /** A built cell: `content` is centred in the cell so it can be scaled (pulsed) about its centre. */
@@ -15,6 +23,8 @@ export interface ReelCell {
   view: Container;
   content: Container;
   blank: boolean;
+  /** The symbol's sprite (absent on a blank) — popCell animates it, separately from the win pulse. */
+  sprite?: Sprite;
 }
 
 /**
@@ -38,6 +48,11 @@ export class Reel {
   private pendingFrames: Array<() => void> = [];
   /** Rows 0-2 on screen. */
   private visible: ReelCell[] = [];
+  /** Rows 0-2 of the stop the reel is landing on — on screen from the moment it lands, before the
+   * bounce settles and they become `visible`. */
+  private landing: ReelCell[] = [];
+  /** Running pop / glow / label animations, cancelled on destroy. */
+  private effectFrames = new Set<number>();
   /** Everything kept on screen at rest: the peek above, rows 0-2, the peek below. */
   private kept: ReelCell[] = [];
   /** Whether the topmost cell on the strip at rest (the peek above row 0) is a blank. */
@@ -80,7 +95,7 @@ export class Reel {
     sprite.anchor.set(0.5);
     sprite.scale.set(Math.min(this.symbolW / sprite.texture.width, this.symbolH / sprite.texture.height));
     content.addChild(sprite);
-    return { view, content, blank: false };
+    return { view, content, blank: false, sprite };
   }
 
   /** Adds cells above whatever is on the strip, each one slot higher than the last. */
@@ -144,6 +159,7 @@ export class Reel {
         const extraFiller = this.prependCells(this.filler(extra, kindOf(spinCells)));
         const belowPeek = extraFiller.length > 0 ? extraFiller[extraFiller.length - 1] : spinFiller[spinFiller.length - 1];
         const targetCells = this.prependCells([target[2], target[1], target[0]]).reverse();
+        this.landing = targetCells;
         const [abovePeek] = this.prependCells([this.oppositeOf(target[0])]);
         // Brings target[0] down to row 0: the extra filler, the 3 landing cells and the old peek's slot.
         const distance = (extra + 4) * this.cellHeight;
@@ -218,6 +234,67 @@ export class Reel {
     this.nextSlotAbove = -1;
   }
 
+  /** Gold Brick landing effect on `row` of the stop this reel is landing on (call from its land
+   * callback): a gold flash behind the brick, the brick pops, and `label` (its value) floats up and
+   * fades. Display only — it changes nothing about the result. */
+  popCell(row: number, label: string): void {
+    const cell = this.landing[row] ?? this.visible[row];
+    if (!cell || cell.blank || !cell.sprite) return;
+    const { sprite, content, view } = cell;
+    const baseScale = sprite.scale.x;
+
+    const glow = new Graphics()
+      .ellipse(0, 0, this.symbolW * 0.62, this.symbolH * 0.5)
+      .fill({ color: 0xffd23f, alpha: 0.55 })
+      .ellipse(0, 0, this.symbolW * 0.4, this.symbolH * 0.32)
+      .fill({ color: 0xfff6c8, alpha: 0.7 });
+    glow.blendMode = "add";
+    content.addChildAt(glow, 0);
+
+    const text = new Text({
+      text: label,
+      style: {
+        fontFamily: "Arial Black, Arial, Helvetica, sans-serif",
+        fontSize: 40,
+        fontWeight: "900",
+        fill: "#fff3b0",
+        stroke: { color: "#5a1a00", width: 7 },
+        dropShadow: { color: "#000000", alpha: 0.6, blur: 4, distance: 3, angle: Math.PI / 2 },
+      },
+    });
+    text.anchor.set(0.5);
+    text.x = this.cellWidth / 2;
+    text.y = this.cellHeight / 2;
+    view.addChild(text);
+
+    const start = performance.now();
+    const tick = (now: number) => {
+      this.effectFrames.delete(id);
+      // the strip moved on (next spin) and destroyed this cell — nothing left to animate
+      if (sprite.destroyed || text.destroyed) return;
+      const t = now - start;
+      const p = Math.min(t / POP_MS, 1);
+      sprite.scale.set(baseScale * (1 + POP_GROWTH * Math.sin(p * Math.PI)));
+      const g = Math.min(t / GLOW_MS, 1);
+      glow.alpha = 1 - g;
+      glow.scale.set(0.7 + 0.6 * g);
+      const l = Math.min(t / LABEL_MS, 1);
+      text.y = this.cellHeight / 2 - LABEL_RISE_PX * (1 - Math.pow(1 - l, 2));
+      text.alpha = l < 0.6 ? 1 : 1 - (l - 0.6) / 0.4;
+      text.scale.set(l < 0.15 ? 0.6 + (0.4 * l) / 0.15 : 1);
+      if (t < LABEL_MS) {
+        id = requestAnimationFrame(tick);
+        this.effectFrames.add(id);
+        return;
+      }
+      sprite.scale.set(baseScale);
+      glow.destroy();
+      text.destroy();
+    };
+    let id = requestAnimationFrame(tick);
+    this.effectFrames.add(id);
+  }
+
   /** The on-screen cell at `row` (0-2). */
   cellAt(row: number): ReelCell | undefined {
     return this.visible[row];
@@ -240,6 +317,8 @@ export class Reel {
 
   destroy(): void {
     this.pendingFrames.forEach((cancel) => cancel());
+    this.effectFrames.forEach((id) => cancelAnimationFrame(id));
+    this.effectFrames.clear();
     this.container.destroy({ children: true });
   }
 }

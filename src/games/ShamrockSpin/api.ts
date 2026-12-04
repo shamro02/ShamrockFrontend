@@ -136,7 +136,7 @@ const WILD_SYMBOLS: ReadonlySet<SlotSymbol> = new Set([
 const SEVEN_SYMBOLS: ReadonlySet<SlotSymbol> = new Set(["GREEN_SEVEN", "ORANGE_SEVEN", "YELLOW_SEVEN"]);
 const BAR_SYMBOLS: ReadonlySet<SlotSymbol> = new Set(["TRIPLE_BAR", "DOUBLE_BAR", "SINGLE_BAR"]);
 
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const MAX_TOTAL_FREE_SPINS = 29;
 
 /** Odds of each Shamrock variant whenever a wild is placed on the reels (see `randomWild`), and

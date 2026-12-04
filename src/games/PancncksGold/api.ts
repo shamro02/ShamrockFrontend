@@ -34,7 +34,7 @@ export const DEFAULT_PG_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** Total bets. Most don't split into whole cents over 30 lines, so a spin's win is worked out from
  * its total pay and rounded to the cent once (see resultOf). */
-const BET_LEVELS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 const cents = (x: number) => Math.round(x * 100) / 100;
 

@@ -69,7 +69,7 @@ const SCATTER_TRIGGER_COUNT = 3;
 /** Safety cap on one round's length (Good Lucks keep adding +1). */
 const MAX_FREE_GAMES_PER_ROUND = 500;
 
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 /** The 30 fixed paylines (row per reel, 0 = top), index = line number - 1. */
 export const PAYLINES: [number, number, number, number, number][] = [

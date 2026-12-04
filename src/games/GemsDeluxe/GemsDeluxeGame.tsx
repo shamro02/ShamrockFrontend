@@ -19,9 +19,9 @@ import {
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, GEMS_DELUXE_MENU_THEME } from "../shared/GameMenu";
 
-import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
@@ -197,6 +197,8 @@ export function GemsDeluxeGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
+  /** The pop-up Home / Sound / Info menu, opened from the deck's Menu key. */
+  const [showMenu, setShowMenu] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -513,10 +515,6 @@ export function GemsDeluxeGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="gems-deluxe" show="slot" busy={spinning} />
 
-          <div className="absolute z-10 w-full flex items-center justify-start px-3 py-2" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
-            <GameHomeButton size={81} />
-          </div>
-
           <div className="relative overflow-hidden" style={{ height: CANVAS_HEIGHT }}>
             <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
             {!ready && (
@@ -564,10 +562,18 @@ export function GemsDeluxeGame() {
                 className="flex h-full items-center justify-between gap-8 pl-[180px] pr-[220px]"
                 style={{ transform: "rotateX(24deg)", transformOrigin: "50% 100%" }}
               >
-                {/* Utility keys: rules + sound. */}
+                {/* Utility keys: menu (Home / Sound / Info — same as the other games) + sound. */}
                 <div className="flex items-center gap-[14px]">
-                  <CtrlButton onClick={() => setShowPaytable((v) => !v)} ariaLabel="Paytable" className="h-24 w-24 rounded-full">
-                    <InfoIcon />
+                  <CtrlButton
+                    onClick={() => {
+                      sound.resumeAudio();
+                      setShowMenu((v) => !v);
+                    }}
+                    active={showMenu}
+                    ariaLabel="Menu"
+                    className="h-24 w-24 rounded-full"
+                  >
+                    <MenuIcon />
                   </CtrlButton>
                   <CtrlButton
                     onClick={() => {
@@ -598,6 +604,19 @@ export function GemsDeluxeGame() {
                 <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone || payingOut} spinning={spinning} />
               </div>
             </div>
+          )}
+
+          {showMenu && !bonusViewActive && (
+            <GameMenu
+              theme={GEMS_DELUXE_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {}}
+              onInfo={() => setShowPaytable(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key on the control deck (the deck row's centre sits ~70% down
+              // the card; the key is 96px tall).
+              style={{ left: 170, bottom: "calc(29.5% + 60px)" }}
+            />
           )}
         </div>
       </div>
@@ -859,12 +878,12 @@ function CreditScreen({ balance }: { balance: number }) {
   );
 }
 
-function InfoIcon() {
+function MenuIcon() {
   return (
-    <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
+    <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+      <line x1="5" y1="7" x2="19" y2="7" />
+      <line x1="5" y1="12" x2="19" y2="12" />
+      <line x1="5" y1="17" x2="19" y2="17" />
     </svg>
   );
 }

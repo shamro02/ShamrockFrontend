@@ -156,7 +156,7 @@ const ROW_COUNT = 3;
 const LINE_COUNT = 15;
 const SCATTER_TRIGGER_COUNT = 3;
 
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 /** The 15 fixed payline patterns — one row index (0=top/1=mid/2=bottom) per reel. */
 const PAYLINES: [number, number, number, number, number][] = [

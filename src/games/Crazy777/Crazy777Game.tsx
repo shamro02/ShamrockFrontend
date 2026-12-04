@@ -13,14 +13,14 @@ import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
 // import SlotControlBar from "../shared/SlotControlBar"; // footer swapped for GameController below
 import GameController from "../shared/GameController"; // ported from E:\Office Games\game-controller
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, CRAZY777_MENU_THEME } from "../shared/GameMenu";
 
-import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 1000;
 /** Pixi redraw cap while the reels are idle. Every animation here (reel motion, win-glow
@@ -83,6 +83,8 @@ export function Crazy777Game() {
   const winBoxRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
+  /** The pop-up Home / Sound / Info menu, opened from the control bar's Menu key. */
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
@@ -499,10 +501,6 @@ export function Crazy777Game() {
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="crazy-777" show="slot" busy={spinning} />
 
-      <div className="absolute z-10 w-full flex items-center justify-start px-3 py-2" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
-        <GameHomeButton size={70} />
-      </div>
-
       <div className="relative mt-1 overflow-hidden rounded-lg">
         <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
         {!ready && (
@@ -618,7 +616,12 @@ export function Crazy777Game() {
           allowQuickStop={false}
           fast={turbo}
           onToggleFast={() => setTurbo((v) => !v)}
-          onInfo={() => setShowPaytable((v) => !v)}
+          // Same as the other games: the Menu key opens Home / Sound / Info (no Home button at the top).
+          helpIcon="menu"
+          onInfo={() => {
+            sound.resumeAudio();
+            setShowMenu((v) => !v);
+          }}
           muted={muted}
           onToggleMute={() => {
             sound.resumeAudio();
@@ -626,6 +629,21 @@ export function Crazy777Game() {
           }}
         />
       </div>
+
+      {showMenu && (
+        <GameMenu
+          theme={CRAZY777_MENU_THEME}
+          muted={muted}
+          onToggleSound={() => {}}
+          onInfo={() => setShowPaytable(true)}
+          onClose={() => setShowMenu(false)}
+          // Just above the Menu key at the control bar's left end (key 48 of the bar's 196 design px
+          // from its top, bar scaled to the card's width).
+          style={{ left: Math.round((CANVAS_WIDTH * 70) / 1912), bottom: Math.round((CANVAS_WIDTH * 148) / 1912) + 8 }}
+          // Sized like the other games' menu relative to the card.
+          scale={CANVAS_HEIGHT / 1080}
+        />
+      )}
     </div>
     </div>
 

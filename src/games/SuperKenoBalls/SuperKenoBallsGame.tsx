@@ -32,7 +32,7 @@ const INFO_THEME: InfoTheme = {
 
 const BG_MUSIC_URL = "/Sound/echobrainz-casino-96-bitrates.mp3";
 
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const DEFAULT_POOL_SIZE = 80;
 const DEFAULT_DRAWN_COUNT = 20;
 const DEFAULT_MAX_PICKS = 10;

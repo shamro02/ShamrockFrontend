@@ -81,7 +81,7 @@ const DISPLAY_SYMBOLS: Mega10xSymbol[] = [
   "CHERRY",
 ];
 
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 /** The 4 "bar family" symbols — SEVEN_BAR counts as a bar for the broader mixed-bar category but
  * also has its own narrower pairing with SINGLE_BAR, mirrors 5x Rewind's BAR_FAMILY/WHITE_OR_SEVEN

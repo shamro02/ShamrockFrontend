@@ -30,7 +30,7 @@ import {
 } from "./engine";
 import { applyTuning, readTuning, type ZeusMeasured, type ZeusTuning } from "./rtpSolver";
 
-export const BET_LEVELS = [0.2, 0.4, 0.6, 0.8, 1, 1.5, 2, 3, 4, 5, 10, 15, 20, 25, 50, 100];
+export const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 export const DEFAULT_BET_INDEX = 6;
 
 export interface PlayedRound {

@@ -1,7 +1,7 @@
-import { Application, Container, Graphics } from "pixi.js";
+import { Application, BlurFilter, Container, Graphics } from "pixi.js";
 import { Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
-import type { Cell } from "../engine";
+import { BRICK_TRIGGER_COUNT, type Cell } from "../engine";
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
@@ -36,6 +36,15 @@ const DECEL_CELLS = 4;
 /** Turbo scrolls faster over the same cells: same shape, compressed in time. */
 const TURBO_SPEED_MULTIPLIER = 2.5;
 
+// --- Near-miss suspense: the reels still to stop glow and spin longer ------------------------
+/** Gold Bricks landed before a reel stops that make it a suspense reel (when 5 can still be reached). */
+const SUSPENSE_FROM_BRICKS = 3;
+/** Extra cells each suspense reel scrolls on top of the normal stagger (even: keeps strip phase). */
+const SUSPENSE_EXTRA_CELLS = 16;
+const SUSPENSE_GLOW_PERIOD_MS = 520;
+/** Vertical motion blur on a reel while it spins (cleared as it lands). */
+const SPIN_BLUR = 9;
+
 // --- Win look: winning symbols pulse, the rest dim -------------------------------------------
 const PULSE_PERIOD_MS = 560;
 /** How much a winning symbol grows at the top of its pulse. */
@@ -46,6 +55,34 @@ const DIM_ALPHA = 0.35;
 const LINE_SHOW_MS = 1300;
 
 export type PaylinePattern = readonly [number, number, number, number, number];
+
+export interface SpinEffects {
+  /** Fires as each reel reaches its stop. */
+  onReelLand?: (index: number) => void;
+  /** Fires for every paying Gold Brick as its reel lands; `count` is how many have landed so far this spin. */
+  onBrickLand?: (count: number) => void;
+  /** Text floated over each landing Gold Brick (what it pays, in money) — or null when the bricks
+   * don't pay on this spin: they then land like any other symbol (no pop, no value). */
+  brickLabel?: (cell: Cell) => string | null;
+  /** Suspense starts (some reels will glow and spin longer) — `durationMs` until the last one stops. */
+  onSuspenseStart?: (durationMs: number) => void;
+  /** The last suspense reel has landed. */
+  onSuspenseEnd?: () => void;
+}
+
+/** Which reels get the suspense treatment: those still spinning once `SUSPENSE_FROM_BRICKS` Gold
+ * Bricks have landed, while 5 can still be reached (each reel holds at most 2). Worked out from the
+ * landed reels only, the same way whatever the rest of the result is. */
+export function suspenseReels(grid: Cell[][]): boolean[] {
+  const flags: boolean[] = [];
+  let landed = 0;
+  for (let i = 0; i < grid.length; i++) {
+    const stillPossible = landed + 2 * (grid.length - i) >= BRICK_TRIGGER_COUNT;
+    flags.push(landed >= SUSPENSE_FROM_BRICKS && stillPossible);
+    landed += grid[i].filter((c) => c.symbol === "BRICK").length;
+  }
+  return flags;
+}
 
 export interface WinLine {
   lineNumber: number;
@@ -64,6 +101,12 @@ export class GoldBar7sScene {
   private winners: [number, number][] = [];
   /** The cells pulsing right now (all winners, or the line on show). */
   private pulsing = new Set<string>();
+  /** A gold glow over each reel window, lit while that reel is a suspense reel. */
+  private suspenseGlows: Graphics[] = [];
+  private suspenseRaf = 0;
+  /** Each reel window's motion blur — on while that reel spins. */
+  private blurs: BlurFilter[] = [];
+  private reelWindows: Container[] = [];
 
   private constructor(app: Application, textures: Awaited<ReturnType<typeof loadSymbolTextures>>) {
     this.root = new Container();
@@ -82,6 +125,20 @@ export class GoldBar7sScene {
       holder.addChild(reel.container);
       reelWindow.addChild(holder);
       reel.showRandomIdle();
+      const glow = new Graphics()
+        .rect(0, 0, CELL_WIDTH, GRID_HEIGHT)
+        .fill({ color: 0xffc93c, alpha: 0.16 })
+        .rect(3, 3, CELL_WIDTH - 6, GRID_HEIGHT - 6)
+        .stroke({ color: 0xffe066, width: 6, alpha: 0.95 });
+      glow.blendMode = "add";
+      glow.visible = false;
+      reelWindow.addChild(glow);
+      this.suspenseGlows.push(glow);
+      const blur = new BlurFilter({ strength: 0, quality: 2 });
+      blur.strengthX = 0;
+      blur.strengthY = SPIN_BLUR;
+      this.blurs.push(blur);
+      this.reelWindows.push(reelWindow);
       this.root.addChild(reelWindow);
       this.reels.push(reel);
     }
@@ -97,14 +154,75 @@ export class GoldBar7sScene {
   }
 
   /** Spins every reel and lands on `grid[reel][row]`: all reels scroll together at one speed and
-   * stop left to right. `onReelLand(i)` fires as each reel reaches its stop. */
-  async spin(grid: Cell[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
+   * stop left to right. Gold Bricks pop as they land; once 3 have landed (and 5 can still be
+   * reached) the reels still spinning glow and spin longer. Timing and looks only — the result is
+   * `grid`, decided before the spin. */
+  async spin(grid: Cell[][], turbo = false, effects: SpinEffects = {}): Promise<void> {
     this.clearWinHighlights();
+    this.stopSuspense();
     const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
     const startTime = performance.now();
-    await Promise.all(
-      this.reels.map((reel, i) => reel.spinTo(grid[i], MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS, speed, DECEL_CELLS, startTime, () => onReelLand?.(i)))
-    );
+
+    const suspense = suspenseReels(grid);
+    let extra = 0;
+    const spinCells = this.reels.map((_, i) => {
+      if (suspense[i]) extra += SUSPENSE_EXTRA_CELLS;
+      return MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS + extra;
+    });
+    const firstSuspense = suspense.indexOf(true);
+    const lastSuspense = suspense.lastIndexOf(true);
+
+    // Motion blur on every reel while it scrolls; each one sharpens as it lands.
+    this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
+
+    let bricks = 0;
+    const onLand = (i: number) => {
+      this.reelWindows[i].filters = [];
+      effects.onReelLand?.(i);
+      this.suspenseGlows[i].visible = false;
+      grid[i].forEach((cell, row) => {
+        if (cell.symbol !== "BRICK") return;
+        const label = effects.brickLabel?.(cell) ?? null;
+        if (label === null) return;
+        bricks += 1;
+        this.reels[i].popCell(row, label);
+        effects.onBrickLand?.(bricks);
+      });
+      // The reel before the first suspense reel just landed: light up the ones still to stop.
+      if (firstSuspense > 0 && i === firstSuspense - 1) {
+        this.startSuspense(suspense);
+        const ms = ((spinCells[lastSuspense] - spinCells[i]) * CELL_HEIGHT) / speed;
+        effects.onSuspenseStart?.(ms);
+      }
+      if (i === lastSuspense) {
+        this.stopSuspense();
+        effects.onSuspenseEnd?.();
+      }
+    };
+
+    try {
+      await Promise.all(this.reels.map((reel, i) => reel.spinTo(grid[i], spinCells[i], speed, DECEL_CELLS, startTime, () => onLand(i))));
+    } finally {
+      this.reelWindows.forEach((w) => (w.filters = []));
+    }
+  }
+
+  private startSuspense(suspense: boolean[]): void {
+    suspense.forEach((on, i) => (this.suspenseGlows[i].visible = on));
+    cancelAnimationFrame(this.suspenseRaf);
+    const start = performance.now();
+    const tick = (now: number) => {
+      const wave = 0.5 + 0.5 * Math.sin(((now - start) / SUSPENSE_GLOW_PERIOD_MS) * Math.PI * 2);
+      for (const g of this.suspenseGlows) if (g.visible) g.alpha = 0.55 + 0.45 * wave;
+      this.suspenseRaf = requestAnimationFrame(tick);
+    };
+    this.suspenseRaf = requestAnimationFrame(tick);
+  }
+
+  private stopSuspense(): void {
+    cancelAnimationFrame(this.suspenseRaf);
+    this.suspenseRaf = 0;
+    this.suspenseGlows.forEach((g) => (g.visible = false));
   }
 
   /** Marks the spin's winning cells (line wins and paying / triggering Gold Bricks): they pulse and
@@ -202,6 +320,8 @@ export class GoldBar7sScene {
   destroy(): void {
     this.stopLineShow?.();
     cancelAnimationFrame(this.pulseRaf);
+    cancelAnimationFrame(this.suspenseRaf);
+    this.blurs.forEach((b) => b.destroy());
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });
   }

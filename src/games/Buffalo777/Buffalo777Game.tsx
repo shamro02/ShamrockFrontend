@@ -28,7 +28,7 @@ import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 /** How long the 3x Gold Coin animation plays on the payline before the herd stampede starts. */
 const BONUS_COIN_ANIM_MS = 2500;

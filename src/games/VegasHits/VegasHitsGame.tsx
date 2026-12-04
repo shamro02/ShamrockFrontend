@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, ReactNode, CSSProperties, lazy, Suspense, memo } from "react";
-import { Link } from "react-router-dom";
 import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -10,7 +9,7 @@ import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GAME_EXIT_PATH } from "../shared/gameExit";
+import { GameMenu, VEGAS_HITS_MENU_THEME } from "../shared/GameMenu";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
@@ -65,6 +64,8 @@ export function VegasHitsGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showPaytable, setShowPaytable] = useState(false);
+  /** The pop-up Home / Sound / Info menu, opened from the control bar's Menu key. */
+  const [showMenu, setShowMenu] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [turbo, setTurbo] = useState(false);
   /** Queue of full-screen banners — the first one is showing; dismissing it shows the next. A
@@ -441,15 +442,8 @@ export function VegasHitsGame() {
           {/* Animated cabinet background — isolated in CabinetBackground so frame ticks don't re-render the game */}
           <CabinetBackground />
 
-          {/* below the jackpot bar, so Home doesn't sit on it */}
-          <div className="absolute z-10 w-full flex items-center justify-between px-14 py-1" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
-            <Link
-              to={GAME_EXIT_PATH}
-              className="flex bg-white h-[88px] w-[100px] items-center justify-center rounded-xl border-4 border-black text-black font-bold hover:bg-white"
-              aria-label="Home"
-            >
-              <HomeIcon size={46} />
-            </Link>
+          {/* below the jackpot bar (Home now lives in the control bar's menu) */}
+          <div className="absolute z-10 w-full flex items-center justify-end px-14 py-1" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
             {inFreeGames && (
               <div className="flex items-center gap-4 rounded-full bg-black/80 border-2 border-red-500 px-6 py-2 text-red-300 font-black text-2xl tracking-wide">
                 <span>FREE GAMES</span>
@@ -498,7 +492,12 @@ export function VegasHitsGame() {
                   sound.resumeAudio();
                   setAutoplay((v) => !v);
                 }}
-                onInfo={() => setShowPaytable((v) => !v)}
+                // Same as the other games: the Menu key opens Home / Sound / Info (no Home button at the top).
+                helpIcon="menu"
+                onInfo={() => {
+                  sound.resumeAudio();
+                  setShowMenu((v) => !v);
+                }}
                 muted={muted}
                 onToggleMute={() => {
                   sound.resumeAudio();
@@ -507,6 +506,18 @@ export function VegasHitsGame() {
               />
             </Suspense>
           </div>
+
+          {showMenu && (
+            <GameMenu
+              theme={VEGAS_HITS_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {}}
+              onInfo={() => setShowPaytable(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key at the bar's left end, in design pixels (bar ≈184 tall here).
+              style={{ left: 14, bottom: 176 }}
+            />
+          )}
         </div>
       </div>
 
@@ -896,12 +907,4 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
   );
 }
 
-function HomeIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 11.5 12 4l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
