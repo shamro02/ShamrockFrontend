@@ -168,7 +168,7 @@ const TIER_CLASS: Record<string, string> = {
 };
 
 export function AdminLiveFeedPage() {
-  const { isVendor } = useDashboard();
+  const { isVendor, isAdmin } = useDashboard();
   const [search, setSearch] = useState("");
   const [gameFilter, setGameFilter] = useState("all");
   // Super Admin only: one Vendor's players ("none" = players without a Vendor)
@@ -209,7 +209,7 @@ export function AdminLiveFeedPage() {
             aria-label="Vendor"
           >
             <option value="all">All vendors</option>
-            <option value="none">No vendor (direct players)</option>
+            {isAdmin && <option value="none">No vendor (direct players)</option>}
             {vendors.map((v) => (
               <option key={v._id} value={v._id}>
                 {v.fullName ? `${v.fullName} (${v.username})` : v.username}

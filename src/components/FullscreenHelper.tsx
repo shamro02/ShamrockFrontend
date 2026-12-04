@@ -3,6 +3,8 @@ import { useLocation } from "react-router-dom";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../platform";
 import { useAuth } from "../context/AuthContext";
 import { firstSegment, looksLikeVendorSlug } from "../admin/vendorPath";
+import { fullscreenWouldInterruptTyping } from "../games/shared/fullscreen";
+import { hasOwnDashboard } from "../auth/roles";
 
 /**
  * Full screen on phones / tablets, the way each platform allows it:
@@ -76,7 +78,7 @@ export function FullscreenHelper() {
   // a dashboard page (the admin's or a Vendor's)
   const { user } = useAuth();
   // (a Vendor's dashboard is at /<name>-<id end>; in the lobby it's treated like anyone else)
-  const inAdmin = pathname.startsWith("/admin") || (user?.role === "vendor" && looksLikeVendorSlug(firstSegment(pathname)));
+  const inAdmin = pathname.startsWith("/admin") || (hasOwnDashboard(user?.role) && looksLikeVendorSlug(firstSegment(pathname)));
   const inGame = pathname.startsWith("/games/");
   // pages that CSS-rotate into landscape on a phone held upright (see index.css)
   const rotatedPage = pathname === "/" || pathname === "/home2" || inGame;
@@ -85,8 +87,10 @@ export function FullscreenHelper() {
   useEffect(() => {
     // iPad / Android Chrome: handled by IOSFullscreen / AndroidChromeFullscreen
     if (USES_ROTATE_SCREEN || inAdmin || isStandalone() || !fullscreenSupported() || !window.matchMedia(TOUCH_QUERY).matches) return;
-    const onTap = () => {
-      if (!isFullscreen()) requestFullscreen();
+    // never for a tap on a text field or while typing — it would close the keyboard (see
+    // fullscreenWouldInterruptTyping)
+    const onTap = (e: PointerEvent) => {
+      if (!isFullscreen() && !fullscreenWouldInterruptTyping(e.target)) requestFullscreen();
     };
     // capture + passive: runs before the tapped element's own handler and never blocks it
     document.addEventListener("pointerdown", onTap, { capture: true, passive: true });
@@ -162,7 +166,7 @@ export function FullscreenHelper() {
               Play in full screen
             </h2>
             <p className="mb-3 text-sm text-white/80">
-              iPhone doesn&apos;t allow websites to go full screen, but you can add Texas Slots to your Home Screen — opened from
+              iPhone doesn&apos;t allow websites to go full screen, but you can add Shamrock Spin to your Home Screen — opened from
               there, it runs without Safari&apos;s bars.
             </p>
             <ol className="mb-4 list-decimal space-y-1.5 pl-5 text-sm">
@@ -177,7 +181,7 @@ export function FullscreenHelper() {
                 Choose <b>Add to Home Screen</b>.
               </li>
               <li>
-                Open <b>Texas Slots</b> from your Home Screen.
+                Open <b>Shamrock Spin</b> from your Home Screen.
               </li>
             </ol>
             <p className="mb-4 text-xs text-white/60">The first time you open it from the Home Screen you may need to log in again.</p>

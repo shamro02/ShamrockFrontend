@@ -7,14 +7,28 @@ import { createContext, useContext } from "react";
  * the same permissions on every request.
  */
 export interface Dashboard {
-  /** "/admin" or the Vendor's "/<name>-<id end>" — prefix for links between dashboard pages. */
+  /** "/admin" or the account's "/<name>-<id end>" — prefix for links between dashboard pages. */
   base: string;
+  /** Whose dashboard: the Super Admin's, or a distributor's / sub-distributor's / vendor's. */
+  role: "admin" | "distributor" | "sub_distributor" | "vendor";
+  /** The Super Admin. */
+  isAdmin: boolean;
+  /** A distributor / sub-distributor (watches the accounts and players under it). */
+  isPartner: boolean;
+  /** A vendor (manages its own players). */
   isVendor: boolean;
   /** Always true for the admin; for a Vendor, true when it has one of these permissions. */
   can: (...permissions: string[]) => boolean;
 }
 
-export const DashboardContext = createContext<Dashboard>({ base: "/admin", isVendor: false, can: () => true });
+export const DashboardContext = createContext<Dashboard>({
+  base: "/admin",
+  role: "admin",
+  isAdmin: true,
+  isPartner: false,
+  isVendor: false,
+  can: () => true,
+});
 
 export function useDashboard(): Dashboard {
   return useContext(DashboardContext);

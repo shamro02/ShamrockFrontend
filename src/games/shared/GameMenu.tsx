@@ -185,6 +185,84 @@ export const MEGA10X_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Life of Luxury — its deep navy backdrop with the title banner's gold. */
+export const LIFE_OF_LUXURY_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(20,52,88,0.97) 0%, rgba(10,30,56,0.97) 50%, rgba(4,14,30,0.98) 100%)",
+  panelBorder: "rgba(242,193,78,0.85)",
+  faceBorder: "rgba(255,242,176,0.9)",
+  iconShadow: "rgba(4,14,30,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff2b0 0%, #f2c14e 30%, #c8890f 65%, #8a5a00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #e0f2fe 0%, #38bdf8 30%, #0369a1 65%, #0c2a4a 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fef3c7 0%, #f59e0b 30%, #b45309 65%, #451a03 100%)",
+  },
+};
+
+/** The Finer Thing — the cabinet's purple buttons and gold trim. */
+export const FINER_THING_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(76,29,149,0.97) 0%, rgba(46,16,101,0.97) 50%, rgba(20,6,46,0.98) 100%)",
+  panelBorder: "rgba(252,211,77,0.85)",
+  faceBorder: "rgba(255,240,190,0.9)",
+  iconShadow: "rgba(20,6,46,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #fcd34d 30%, #d97706 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #ede9fe 0%, #a78bfa 30%, #7c3aed 65%, #2e1065 100%)",
+    info: "radial-gradient(circle at 50% 28%, #e0f2fe 0%, #38bdf8 30%, #0369a1 65%, #082f49 100%)",
+  },
+};
+
+/** Crazy 777 — the reels' deep red with gold faces. */
+export const CRAZY777_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(127,29,29,0.97) 0%, rgba(80,10,10,0.97) 50%, rgba(30,2,2,0.98) 100%)",
+  panelBorder: "rgba(252,211,77,0.85)",
+  faceBorder: "rgba(255,240,190,0.9)",
+  iconShadow: "rgba(40,0,0,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #f1f5f9 0%, #cbd5e1 30%, #64748b 65%, #1e293b 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd2c4 0%, #f05a3c 30%, #b91c1c 65%, #450a0a 100%)",
+  },
+};
+
+/** Vegas Hits — the control bar's maroon with chili red and gold. */
+export const VEGAS_HITS_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(110,10,40,0.97) 0%, rgba(65,1,23,0.97) 50%, rgba(25,0,8,0.98) 100%)",
+  panelBorder: "rgba(252,165,165,0.8)",
+  faceBorder: "rgba(255,226,226,0.9)",
+  iconShadow: "rgba(40,0,10,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #ffedd5 0%, #fb923c 30%, #c2410c 65%, #431407 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fecaca 0%, #f87171 30%, #b91c1c 65%, #450a0a 100%)",
+  },
+};
+
+/** Gems Deluxe — the cabinet's sapphire blue with gold and gem-violet faces. */
+export const GEMS_DELUXE_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(30,58,138,0.97) 0%, rgba(23,37,84,0.97) 50%, rgba(8,14,40,0.98) 100%)",
+  panelBorder: "rgba(252,211,77,0.85)",
+  faceBorder: "rgba(224,231,255,0.9)",
+  iconShadow: "rgba(8,14,40,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #fcd34d 30%, #d97706 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #cffafe 0%, #22d3ee 30%, #0891b2 65%, #123c4a 100%)",
+    info: "radial-gradient(circle at 50% 28%, #f5d0fe 0%, #c084fc 30%, #7e22ce 65%, #3b0764 100%)",
+  },
+};
+
+/** Top Dollar — money green with gold, like the reference menu. */
+export const TOP_DOLLAR_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(22,101,52,0.97) 0%, rgba(20,61,36,0.97) 50%, rgba(5,25,13,0.98) 100%)",
+  panelBorder: "rgba(232,193,90,0.85)",
+  faceBorder: "rgba(255,247,194,0.9)",
+  iconShadow: "rgba(5,25,13,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff7c2 0%, #e8c15a 30%, #b7791f 65%, #78350f 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #f1f5f9 0%, #cbd5e1 30%, #64748b 65%, #1e293b 100%)",
+    info: "radial-gradient(circle at 50% 28%, #fef9c3 0%, #facc15 30%, #a16207 65%, #422006 100%)",
+  },
+};
+
 interface GameMenuProps {
   theme: GameMenuTheme;
   /** No longer used — the sound button opens the shared sound settings popup (see

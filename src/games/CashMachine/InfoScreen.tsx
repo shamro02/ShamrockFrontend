@@ -34,13 +34,13 @@ const SYMBOL_FILES: Record<CashSymbol, string> = {
 const img = (s: CashSymbol) => `${ASSET_BASE}/${SYMBOL_FILES[s]}`;
 
 /** Mirrors api.ts's BET_TIERS: each bet plays a number of reels, and pays the printed number
- * scaled by bet / fullBetForReels. */
-const BET_TIERS: { bet: number; reels: number; fullBet: number }[] = [
+ * scaled by bet / fullBetForReels (or its payShare where set). */
+const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: number }[] = [
   { bet: 0.1, reels: 1, fullBet: 1 },
   { bet: 1, reels: 1, fullBet: 1 },
   { bet: 0.5, reels: 2, fullBet: 5 },
   { bet: 5, reels: 2, fullBet: 5 },
-  { bet: 0.9, reels: 3, fullBet: 10 },
+  { bet: 0.9, reels: 3, fullBet: 10, payShare: 0.1 },
   { bet: 10, reels: 3, fullBet: 10 },
 ];
 
@@ -64,7 +64,7 @@ function Reels({ symbols, size = 64 }: { symbols: CashSymbol[]; size?: number })
 
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
   const tier = BET_TIERS.find((t) => Math.abs(t.bet - bet) < 1e-9) ?? BET_TIERS[0];
-  const scale = tier.bet / tier.fullBet;
+  const scale = tier.payShare ?? tier.bet / tier.fullBet;
 
   const steps = [
     {
@@ -119,7 +119,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                   .sort((a, b) => a.bet - b.bet)
                   .map((t) => {
                     const current = t === tier;
-                    const share = t.bet / t.fullBet;
+                    const share = t.payShare ?? t.bet / t.fullBet;
                     return (
                       <tr key={t.bet} className={`border-t border-white/10 ${current ? "bg-emerald-400/15" : ""}`}>
                         <td className="px-2 sm:px-4 py-2 font-bold">

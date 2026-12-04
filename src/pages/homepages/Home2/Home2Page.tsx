@@ -4,7 +4,7 @@ import {
   // LuGift,
   LuLock,
   LuShoppingCart,
-  LuBanknote,
+  // LuBanknote, — REDEEM button hidden for now
 } from "react-icons/lu";
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
@@ -26,7 +26,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { useLoginModal } from "../../../context/LoginModalContext";
 import { DailyBonusModal } from "../../../components/dailyBonus/DailyBonusModal";
 import { PlayerProfileModal } from "../../../components/PlayerProfileModal";
-import { WithdrawModal } from "../../../components/WithdrawModal";
+// import { WithdrawModal } from "../../../components/WithdrawModal"; — REDEEM popup hidden for now
 import { BonusClockIcon } from "../../../components/dailyBonus/BonusClockIcon";
 import { formatBonusCountdown, useDailyBonusTimer } from "../../../components/dailyBonus/useDailyBonusTimer";
 
@@ -500,12 +500,13 @@ export function Home2Page() {
     if (!user) setProfileOpen(false);
   }, [user]);
   // the withdraw / redeem popup (REDEEM in the header) — players only; staff have no withdrawals
-  const [withdrawOpen, setWithdrawOpen] = useState(false);
-  const closeWithdraw = useCallback(() => setWithdrawOpen(false), []);
-  useEffect(() => {
-    if (!user) setWithdrawOpen(false);
-  }, [user]);
-  const showRedeem = !user || user.role === "user";
+  // REDEEM button + popup hidden for everyone for now (uncomment to bring them back)
+  // const [withdrawOpen, setWithdrawOpen] = useState(false);
+  // const closeWithdraw = useCallback(() => setWithdrawOpen(false), []);
+  // useEffect(() => {
+  //   if (!user) setWithdrawOpen(false);
+  // }, [user]);
+  // const showRedeem = !user || user.role === "user";
   const [bonusOpen, setBonusOpen] = useState(false);
   const [bonusGain, setBonusGain] = useState<{ amount: number; key: number } | null>(null);
   // The daily bonus clock: while it's locked the button shows the countdown and doesn't open.
@@ -677,6 +678,7 @@ export function Home2Page() {
                 <LuGift className="h-3.5 w-3.5 lg:h-5 lg:w-5 xl:h-7 xl:w-7" />
                 DEAL
               </button> */}
+              {/* REDEEM hidden for everyone for now (uncomment to bring it back)
               {showRedeem && (
                 <button
                   type="button"
@@ -686,7 +688,7 @@ export function Home2Page() {
                   <LuBanknote className="h-3.5 w-3.5 lg:h-5 lg:w-5 xl:h-7 xl:w-7" />
                   REDEEM
                 </button>
-              )}
+              )} */}
             </div>
 
             <div className="flex items-center gap-1.5 xl:gap-4">
@@ -802,7 +804,7 @@ export function Home2Page() {
             onClear={clearAnnouncements}
           />
         )}
-        {withdrawOpen && user && <WithdrawModal onClose={closeWithdraw} onBalance={setBalance} />}
+        {/* REDEEM popup hidden for now: {withdrawOpen && user && <WithdrawModal onClose={closeWithdraw} onBalance={setBalance} />} */}
         {profileOpen && user && (
           <PlayerProfileModal
             user={user}

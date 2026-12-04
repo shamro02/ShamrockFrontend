@@ -22,7 +22,7 @@ import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 import { CountUpAmount } from "../shared/CountUpAmount";
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
 const FREE_SPIN_GAP_MS = 900;
 const AUTOPLAY_GAP_MS = 700;

@@ -22,11 +22,11 @@ import { FreeSpinOutro } from "./FreeSpinOutro";
 import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, FINER_THING_MENU_THEME } from "../shared/GameMenu";
 import GameController from "../shared/GameController";
 import * as sound from "../shared/sound/soundEngine";
 
-import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
@@ -55,7 +55,7 @@ const FREE_SPIN_BG_SRC = "/symbols/theFinerThing/freespinBg.webp";
 const GRID_LEFT = 143;
 const GRID_TOP = 176;
 
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
 /** Blink cadence for the active winning line's border+bridge (canvas) and its payline tab —
@@ -91,6 +91,10 @@ interface PaylineTab {
   /** Vertical center of the tab baked into bg.webp, in design-space px. */
   y: number;
   color: string;
+  /** Vertical center of the bigger tab painted over it (see PaylineTabLabel). The art's tabs sit
+   * only 28–33px apart, so each cluster is spread to 36px spacing (2px gaps between 34px tabs) —
+   * moved at most 5px, and each painted tab still fully covers its art tab (y ± 12). */
+  labelY: number;
 }
 
 /** The art's 15 coloured payline tabs (10 down the left, 5 down the right), each assigned the
@@ -98,23 +102,23 @@ interface PaylineTab {
  * always lines up with where its line enters/leaves the reels. Colours are sampled from the art,
  * and double as each line's win-overlay colour on the canvas. */
 const LEFT_TABS: PaylineTab[] = [
-  { lineNumber: 2, y: 163, color: "#d81e1e" },
-  { lineNumber: 5, y: 195, color: "#f2541a" },
-  { lineNumber: 6, y: 228, color: "#f08a22" },
-  { lineNumber: 10, y: 261, color: "#f2c230" },
-  { lineNumber: 1, y: 359, color: "#a8d846" },
-  { lineNumber: 8, y: 391, color: "#6cd431" },
-  { lineNumber: 9, y: 424, color: "#3ccf63" },
-  { lineNumber: 3, y: 543, color: "#1bb4d0" },
-  { lineNumber: 4, y: 576, color: "#1883d6" },
-  { lineNumber: 11, y: 608, color: "#1b4fc8" },
+  { lineNumber: 2, y: 163, labelY: 158, color: "#d81e1e" },
+  { lineNumber: 5, y: 195, labelY: 194, color: "#f2541a" },
+  { lineNumber: 6, y: 228, labelY: 230, color: "#f08a22" },
+  { lineNumber: 10, y: 261, labelY: 266, color: "#f2c230" },
+  { lineNumber: 1, y: 359, labelY: 355, color: "#a8d846" },
+  { lineNumber: 8, y: 391, labelY: 391, color: "#6cd431" },
+  { lineNumber: 9, y: 424, labelY: 427, color: "#3ccf63" },
+  { lineNumber: 3, y: 543, labelY: 540, color: "#1bb4d0" },
+  { lineNumber: 4, y: 576, labelY: 576, color: "#1883d6" },
+  { lineNumber: 11, y: 608, labelY: 612, color: "#1b4fc8" },
 ];
 const RIGHT_TABS: PaylineTab[] = [
-  { lineNumber: 7, y: 204, color: "#1f2fbf" },
-  { lineNumber: 12, y: 232, color: "#5a1fc0" },
-  { lineNumber: 14, y: 383, color: "#d8217a" },
-  { lineNumber: 15, y: 411, color: "#e8895a" },
-  { lineNumber: 13, y: 540, color: "#e07a1f" },
+  { lineNumber: 7, y: 204, labelY: 200, color: "#1f2fbf" },
+  { lineNumber: 12, y: 232, labelY: 236, color: "#5a1fc0" },
+  { lineNumber: 14, y: 383, labelY: 379, color: "#d8217a" },
+  { lineNumber: 15, y: 411, labelY: 415, color: "#e8895a" },
+  { lineNumber: 13, y: 540, labelY: 540, color: "#e07a1f" },
 ];
 /** Indexed by lineNumber - 1 — what the scene uses to colour each line's win overlay. */
 const LINE_COLORS: string[] = (() => {
@@ -208,6 +212,8 @@ export function TheFinerThingGame() {
   useGameMusic(BG_MUSIC_URL, !showLoadingScreen);
   const [autoplay, setAutoplay] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  /** The pop-up Home / Sound / Info menu, opened from the control bar's Menu key. */
+  const [showMenu, setShowMenu] = useState(false);
   const [muted, setMuted] = useState(() => sound.isMuted());
   /** The current spin's winning lines/scatter, cycled through one at a time (see the three
    * effects below) — infinitely, until stopWinCycle cancels it at the start of the next spin. */
@@ -708,11 +714,6 @@ export function TheFinerThingGame() {
             <style>{`@keyframes tftFadeIn { from { opacity: 0; } to { opacity: 1; } }`}</style>
           </div>
 
-          {/* Home — over the art's red lamp in the top-left corner (EXIT used to be a cabinet button). */}
-          <div className="absolute z-30" style={{ left: 14, top: jackpotBarHeight(CANVAS_WIDTH) + 6 }}>
-            <GameHomeButton size={56} />
-          </div>
-
           {/* Top bar — "Current Play" normally; the free-games status (and the wild counter every
               flying wild lands on) during a round. */}
           <div
@@ -855,7 +856,12 @@ export function TheFinerThingGame() {
               allowQuickStop={false}
               onMaxBet={setMaxBet}
               maxBetDisabled={betLocked || atMaxBet}
-              onInfo={() => setShowInfo((v) => !v)}
+              // Same as the other games: the Menu key opens Home / Sound / Info (no Home button at the top).
+              helpIcon="menu"
+              onInfo={() => {
+                sound.resumeAudio();
+                setShowMenu((v) => !v);
+              }}
               muted={muted}
               onToggleMute={() => {
                 sound.resumeAudio();
@@ -863,6 +869,21 @@ export function TheFinerThingGame() {
               }}
             />
           </div>
+
+          {showMenu && (
+            <GameMenu
+              theme={FINER_THING_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {}}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key at the control bar's left end (key 48 of the bar's 196 design
+              // px from its top, bar scaled to the card's width).
+              style={{ left: Math.round((CANVAS_WIDTH * 70) / 1912), bottom: Math.round((CANVAS_WIDTH * 148) / 1912) + 8 }}
+              // This card is 784px tall vs the usual 1080, so shrink to match the other games' menu size.
+              scale={CANVAS_HEIGHT / 1080}
+            />
+          )}
 
           {showInfo && <InfoScreen bet={bet} paylines={PAYLINES} lineColors={LINE_COLORS} onClose={() => setShowInfo(false)} />}
         </div>
@@ -895,6 +916,25 @@ export function TheFinerThingGame() {
 /** The number on one of the art's coloured payline tabs. While its line is the active win in the
  * cycle, the tab is repainted on top in the line colour (or black on the "off" beat) with a white
  * ring, blinking off the same clock as the canvas border+bridge. */
+function relativeLuminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch(n >> 16) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+const DARK_TEXT = "#111111";
+/** White or near-black, whichever has the higher WCAG contrast on `bg`. On the 15 tab colours this
+ * gives 4.7:1 at worst (line 4, #1883d6) and 5–11:1 for the rest; lines 2, 7, 11, 12 and 14 get
+ * white, the others dark (plain white was as low as 1.7:1 on the yellow-green tabs). */
+function readableTextColor(bg: string): string {
+  const l = relativeLuminance(bg);
+  const vsWhite = 1.05 / (l + 0.05);
+  const vsDark = (l + 0.05) / (relativeLuminance(DARK_TEXT) + 0.05);
+  return vsWhite >= vsDark ? "#ffffff" : DARK_TEXT;
+}
+
 function PaylineTabLabel({
   tab,
   side,
@@ -906,22 +946,31 @@ function PaylineTabLabel({
   blinking: boolean;
   blinkOn: boolean;
 }) {
+  // the tab under the number: its art colour, or black on the blink's "off" beat
+  const bg = blinking && !blinkOn ? "#000000" : tab.color;
+  const textColor = readableTextColor(bg);
+  // Bigger than the art's own 64×24 tab, so the tab is painted (in its art colour) on top of it,
+  // at tab.labelY (the art tabs spread apart slightly to make room for the extra height). Width
+  // stays clear of the reels (left reel edge x 143) and the card's 1354px right edge.
+  const width = 84;
+  const height = 34;
+  const centerX = side === "left" ? 65 : 1294;
   return (
     <div
-      className="absolute flex items-center justify-center rounded-[6px] text-[17px] font-black text-white"
+      className="absolute flex items-center justify-center rounded-[7px] text-[29px] font-bold leading-none"
       style={{
-        left: side === "left" ? 33 : 1262,
-        top: tab.y - 12,
-        width: 64,
-        height: 24,
+        left: centerX - width / 2,
+        top: tab.labelY - height / 2,
+        width,
+        height,
         fontFamily: DISPLAY_FONT,
-        textShadow: "0 1px 2px rgba(0,0,0,0.8)",
-        ...(blinking
-          ? {
-              backgroundColor: blinkOn ? tab.color : "#000000",
-              boxShadow: "0 0 0 2px #ffffff, 0 0 12px rgba(255,255,255,0.8)",
-            }
-          : {}),
+        color: textColor,
+        backgroundColor: bg,
+        // a thin halo in the opposite tone keeps the digits crisp against the tab
+        textShadow: textColor === DARK_TEXT ? "0 0 2px rgba(255,255,255,0.45)" : "0 1px 2px rgba(0,0,0,0.6)",
+        boxShadow: blinking
+          ? "0 0 0 2px #ffffff, 0 0 12px rgba(255,255,255,0.8)"
+          : "inset 0 1px 0 rgba(255,255,255,0.35), 0 1px 3px rgba(0,0,0,0.5)",
       }}
     >
       {tab.lineNumber}

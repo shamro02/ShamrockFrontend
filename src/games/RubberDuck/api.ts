@@ -122,7 +122,7 @@ const BONUS_SYMBOL: RubberDuckSymbol = "BONUS";
 
 const REEL_COUNT = 5;
 
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 /** 3+ BONUS cells anywhere among the 5 reels triggers free spins — 15 on a base spin, or +10
  * more (added to whatever's left, not a fresh batch) if it lands again while already inside a

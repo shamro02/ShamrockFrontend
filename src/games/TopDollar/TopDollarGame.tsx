@@ -20,11 +20,11 @@ import {
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, TOP_DOLLAR_MENU_THEME } from "../shared/GameMenu";
 import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundSettings";
 import { InfoScreen } from "./InfoScreen";
 
-import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { watchPlayerReward } from "../shared/playerReward";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
@@ -140,6 +140,8 @@ export function TopDollarGame() {
   const [winAmount, setWinAmount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  /** The pop-up Home / Sound / Info menu, opened from the deck's Menu key. */
+  const [showMenu, setShowMenu] = useState(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   // Set when Pixi/WebGL init or asset loading fails — see the init effect below. Distinct
   // from `error` above, which is for in-game spin failures after the game has already loaded.
@@ -511,10 +513,6 @@ export function TopDollarGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="top-dollar" show="slot" busy={spinning} />
 
-          <div className="absolute z-10 w-full flex items-center justify-start px-3 py-2" style={{ top: jackpotBarHeight(CANVAS_WIDTH) }}>
-            <GameHomeButton size={81} />
-          </div>
-
           <div className="relative overflow-hidden" style={{ height: CANVAS_HEIGHT }}>
             {/* The cropped canvas is pinned inside this host by TopDollarScene (see setView). */}
             <div ref={canvasHostRef} className="relative mx-auto overflow-hidden" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}>
@@ -596,8 +594,17 @@ export function TopDollarGame() {
           {!bonusViewActive && introDone && (
             <div className="absolute inset-x-0 top-[48%] bottom-[5%] flex items-center justify-between gap-3 pl-[180px] pr-[180px]">
               <div className="flex items-center gap-3">
-                <CtrlButton onClick={() => setShowInfo(true)} active={showInfo} ariaLabel="Game rules and information" className="h-20 w-20">
-                  <InfoIcon />
+                {/* Menu: Home / Sound / Info — same as the other games. */}
+                <CtrlButton
+                  onClick={() => {
+                    sound.resumeAudio();
+                    setShowMenu((v) => !v);
+                  }}
+                  active={showMenu}
+                  ariaLabel="Menu"
+                  className="h-20 w-20"
+                >
+                  <MenuIcon />
                 </CtrlButton>
                 <CtrlButton onClick={() => setShowSound(true)} active={showSound} ariaLabel="Sound settings" className="h-20 w-20">
                   <SoundIcon muted={soundMuted} />
@@ -621,6 +628,19 @@ export function TopDollarGame() {
 
               <SpinButton onClick={() => runSpin()} disabled={!ready || spinning || !introDone || payingOut} spinning={spinning} />
             </div>
+          )}
+
+          {showMenu && !bonusViewActive && (
+            <GameMenu
+              theme={TOP_DOLLAR_MENU_THEME}
+              muted={soundMuted}
+              onToggleSound={() => {}}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key on the control deck (the deck row's centre sits ~71% down
+              // the card; the key is 80px tall).
+              style={{ left: 170, bottom: "calc(28.5% + 52px)" }}
+            />
           )}
         </div>
       </div>
@@ -800,12 +820,12 @@ function LcdScreen({ label, value }: { label: string; value: string }) {
   );
 }
 
-function InfoIcon() {
+function MenuIcon() {
   return (
-    <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.4">
-      <circle cx="12" cy="12" r="9.5" />
-      <line x1="12" y1="11" x2="12" y2="16.5" strokeLinecap="round" />
-      <circle cx="12" cy="7.3" r="1.1" fill="black" stroke="none" />
+    <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.6" strokeLinecap="round">
+      <line x1="5" y1="7" x2="19" y2="7" />
+      <line x1="5" y1="12" x2="19" y2="12" />
+      <line x1="5" y1="17" x2="19" y2="17" />
     </svg>
   );
 }

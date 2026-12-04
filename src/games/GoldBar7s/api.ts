@@ -42,7 +42,7 @@ export const DEFAULT_GB7_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
  */
 export const TEST_FORCE_BONUS = false;
 
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 // --- Saved config -----------------------------------------------------------------------------
 

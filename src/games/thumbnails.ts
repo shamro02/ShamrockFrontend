@@ -29,6 +29,11 @@ import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
 
 import fishGameThumbanail from "/symbols/fishGame/thumbnail.png";
 import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
+// "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
+import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
+import luckyFortune5Thumbnail from "/symbols/comingSoon/lucky-fortune-5.webp";
+import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
+import mexicoHotThumbnail from "/symbols/comingSoon/mexico-hot.webp";
 
 export const GAME_THUMBNAILS: Record<string, string> = {
   "shamrock-spin": shamrockSpinThumbnail,
@@ -56,6 +61,11 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "super-keno-balls": superKenoBallsThumbnail,
   "fish-game": fishGameThumbanail,
   "zeus-vs-hades": zeusVsHadesThumbnail,
+
+  "lucky-shamrock": luckyShamrockThumbnail,
+  "lucky-fortune-5": luckyFortune5Thumbnail,
+  "lucky-irish": luckyIrishThumbnail,
+  "mexico-hot": mexicoHotThumbnail,
 };
 
 

@@ -79,7 +79,7 @@ const CARD_HEIGHT = CONTROLLER_TOP + CONTROLLER_HEIGHT;
 /** GPU-memory cap on the reel canvas's backing resolution. */
 const MAX_RESOLUTION = 1.4;
 
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
 

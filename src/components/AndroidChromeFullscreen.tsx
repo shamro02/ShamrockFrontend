@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { isFullscreen } from "../games/shared/fullscreen";
+import { fullscreenWouldInterruptTyping, isFullscreen } from "../games/shared/fullscreen";
 import { SwipeUpPrompt } from "./SwipeUpPrompt";
+import { useTyping } from "./useTyping";
 
 /**
  * Full-screen flow for Google Chrome on Android phones / tablets ONLY (iPhone / iPad have their own,
@@ -72,7 +73,9 @@ export function AndroidChromeFullscreen() {
   const [shownCount, setShownCount] = useState(0);
   const startY = useRef<number | null>(null);
 
-  const visible = enabled && landscape && !full;
+  // never over a field the player is typing in (the keyboard can drop full screen — see useTyping)
+  const typing = useTyping();
+  const visible = enabled && landscape && !full && !typing;
 
   /* orientation: full screen is kept through portrait (so landscape returns to it by itself);
    * landscape while not full screen → try it right away */
@@ -81,7 +84,7 @@ export function AndroidChromeFullscreen() {
     const mql = window.matchMedia(LANDSCAPE_QUERY);
     const onChange = () => {
       setLandscape(mql.matches);
-      if (mql.matches && !isFullscreen() && recentTapActive()) {
+      if (mql.matches && !isFullscreen() && recentTapActive() && !fullscreenWouldInterruptTyping()) {
         enterFullscreen(); // otherwise Chrome refuses — the swipe layer shows instead
       }
     };

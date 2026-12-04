@@ -111,6 +111,9 @@ export interface BetTier {
   bet: number;
   activeReels: number;
   fullBetForReels: number;
+  /** Overrides the bet / fullBetForReels share of the printed number this bet pays — set where the
+   * plain ratio isn't wanted (0.90 pays number × 0.1, not × 0.09). */
+  payShare?: number;
 }
 
 const BET_TIERS: BetTier[] = [
@@ -118,7 +121,7 @@ const BET_TIERS: BetTier[] = [
   { bet: 1, activeReels: 1, fullBetForReels: 1 },
   { bet: 0.5, activeReels: 2, fullBetForReels: 5 },
   { bet: 5, activeReels: 2, fullBetForReels: 5 },
-  { bet: 0.9, activeReels: 3, fullBetForReels: 10 },
+  { bet: 0.9, activeReels: 3, fullBetForReels: 10, payShare: 0.1 },
   { bet: 10, activeReels: 3, fullBetForReels: 10 },
 ];
 
@@ -557,7 +560,7 @@ function rollSpin(betAmount: number, currentBalance = 0): Omit<SpinResponse, "re
   const tier = rollTier(tiersForReels(config, betTier.activeReels));
   const { symbols, respunIndexes, rawAmount } = resolveTier(tier.key, betTier.activeReels, config.amountThresholds);
 
-  const scaled = rawAmount * (betTier.bet / betTier.fullBetForReels);
+  const scaled = rawAmount * (betTier.payShare ?? betTier.bet / betTier.fullBetForReels);
   const winAmount = Math.round(scaled * 100) / 100;
 
   const balance = Math.round((currentBalance - betAmount + winAmount) * 100) / 100;

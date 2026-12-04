@@ -24,6 +24,7 @@ import { useLiveRefresh } from "./liveEvents";
 import { useDashboard } from "./dashboardContext";
 import { VendorBalanceModal, useMyVendorBalance } from "./vendorBalance";
 import { InspectLockSwitch } from "./InspectLockSwitch";
+import { MaintenancePanel } from "./MaintenancePanel";
 import { ResetDataPanel } from "./ResetDataPanel";
 import { useAuth } from "../context/AuthContext";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -307,7 +308,7 @@ function RecentActivity({ base }: { base: string }) {
 }
 
 export function AdminOverviewPage() {
-  const { base, isVendor, can } = useDashboard();
+  const { base, isVendor, isAdmin, can } = useDashboard();
   const { user } = useAuth();
   const theme = isVendor ? THEMES.vendor : THEMES.admin;
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -345,10 +346,10 @@ export function AdminOverviewPage() {
               {greeting()}
               {name && `, ${name}`} 👋
             </h1>
-            <p className="mt-1 text-sm text-white/80">{isVendor ? "Here's how your players are doing today." : "Here's how the platform is doing today."}</p>
+            <p className="mt-1 text-sm text-white/80">{isAdmin ? "Here's how the platform is doing today." : "Here's how your players are doing today."}</p>
           </div>
           {/* Super Admin only: lock "Inspect" on the home page and games */}
-          {!isVendor && (
+          {isAdmin && (
             <div className="rounded-xl bg-white/95 px-2 py-1 text-slate-700 shadow">
               <InspectLockSwitch />
             </div>
@@ -356,6 +357,9 @@ export function AdminOverviewPage() {
         </div>
 
       </div>
+
+      {/* Super Admin only: switch the site into maintenance (players see the maintenance page) */}
+      {isAdmin && <MaintenancePanel />}
 
       {stats && (
         <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
@@ -371,7 +375,7 @@ export function AdminOverviewPage() {
               onClick={() => setBalanceOpen(true)}
             />
           )}
-          {/* Super Admin: how many vendors there are (links to the Vendor Report) */}
+          {/* Super Admin / distributors / sub-distributors: how many vendors (under them) */}
           {!isVendor && stats.totalVendors !== undefined && (
             <KpiCard
               theme={theme}
@@ -379,8 +383,8 @@ export function AdminOverviewPage() {
               value={formatCount(stats.totalVendors)}
               icon={Store}
               accent="violet"
-              hint="Open the Vendor Report"
-              to={`${base}/vendors/report`}
+              hint={isAdmin ? "Open the Vendor Report" : "Open your vendors"}
+              to={isAdmin ? `${base}/vendors/report` : `${base}/vendors/add`}
             />
           )}
           <KpiCard
@@ -435,7 +439,7 @@ export function AdminOverviewPage() {
       {can("live_feed.view") && <RecentActivity base={base} />}
 
       {/* Super Admin only: reset every balance / history to 0 (accounts kept) */}
-      {!isVendor && (
+      {isAdmin && (
         <ResetDataPanel
           onDone={() => {
             adminApi.stats().then(setStats).catch(() => {});

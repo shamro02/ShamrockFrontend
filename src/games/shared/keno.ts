@@ -48,7 +48,7 @@ export const DEFAULT_KENO_TARGET_RTP_PERCENT = 75; // was 90 until 2026-11-24 (t
 const MIN_WINNING_HITS: Partial<Record<number, number>> = { 10: 4 };
 export const minWinningHits = (picks: number): number => MIN_WINNING_HITS[picks] ?? 0;
 
-const DEFAULT_BET_LEVELS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 30];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 /** Default paytables, 90% RTP per pick count with whole-number pays (balanceAllRows). Each row's
  * fewest paying hits is set so its loss rate sits as close to 75-80% as that pick count allows —

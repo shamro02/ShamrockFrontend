@@ -46,3 +46,27 @@ export function exitFullscreenSafe(): Promise<void> {
   }
   return Promise.resolve();
 }
+
+/** A field the on-screen keyboard opens for (text box, password, number…, textarea, editable text). */
+function isTextField(el: Element | null | undefined): boolean {
+  if (!el || !(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el instanceof HTMLTextAreaElement) return !el.readOnly && !el.disabled;
+  if (el instanceof HTMLInputElement) {
+    const nonText = ["button", "submit", "reset", "checkbox", "radio", "range", "color", "file", "image", "hidden"];
+    return !nonText.includes(el.type) && !el.readOnly && !el.disabled;
+  }
+  return false;
+}
+
+/**
+ * True when asking for full screen now would fight the keyboard: the tap landed on a text field
+ * (login form, search box…), or one is focused (the player is typing). On tablets, entering full
+ * screen closes the keyboard / takes focus away — and on iPad Safari the keyboard itself drops the
+ * page out of full screen — so a "tap anywhere → full screen" helper that ignored this would make
+ * the page flick in and out of full screen and never let the player type.
+ */
+export function fullscreenWouldInterruptTyping(target?: EventTarget | null): boolean {
+  if (target instanceof Element && isTextField(target.closest("input, textarea, [contenteditable]"))) return true;
+  return isTextField(document.activeElement);
+}

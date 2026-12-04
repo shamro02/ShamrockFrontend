@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Texas</string>
-    <string name="title_activity_main">Texas</string>
+    <string name="app_name">Shamrock Spins</string>
+    <string name="title_activity_main">Shamrock Spins</string>
     <string name="package_name">com.texas.app</string>
     <string name="custom_url_scheme">com.texas.app</string>
 </resources>

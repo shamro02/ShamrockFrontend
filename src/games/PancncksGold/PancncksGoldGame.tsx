@@ -12,7 +12,13 @@ import {
   syncPancncksGoldRtpConfigFromServer,
   PAYLINES,
   PANCNCKS_GOLD_GAME_ID,
+  LINE_COUNT,
+  MULTIPLIER_VALUE,
+  type MultiplierSymbol,
 } from "./api";
+import { TieredBigWin, bigWinTier, type BigWinTier, type BigWinTheme } from "../shared/TieredBigWin";
+import { MarqueeLights } from "../shared/MarqueeLights";
+import { AnimatedPubBackground, CoinFountain, FrameShine, Leprechaun, PubKeyframes, useCountTo, type LeprechaunMood } from "./PubDecor";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 import { watchPlayerReward } from "../shared/playerReward";
@@ -52,8 +58,35 @@ const FRAME_SRC = `${ASSETS}/frame.webp`;
 const GRID_LEFT = FRAME_X + 176 * FRAME_SCALE_X;
 const GRID_TOP = FRAME_Y + 85 * FRAME_SCALE_Y + (362 * FRAME_SCALE_Y - GRID_HEIGHT) / 2;
 
+/** The frame's wooden side rails beside the reel window (frame px 136-176 on the left, 846-887 on
+ * the right), centred on the window's height — where the "30 LINES" boxes sit. */
+const RAIL_LEFT_CX = FRAME_X + 156 * FRAME_SCALE_X;
+const RAIL_RIGHT_CX = FRAME_X + 866.5 * FRAME_SCALE_X;
+const RAIL_CY = FRAME_Y + ((85 + 447) / 2) * FRAME_SCALE_Y;
+
+/** The reel window itself (frame px x 176-846, y 85-447) — the marquee lights run round it. */
+const WINDOW_BOX = {
+  left: FRAME_X + 176 * FRAME_SCALE_X - 14,
+  top: FRAME_Y + 85 * FRAME_SCALE_Y - 12,
+  width: 670 * FRAME_SCALE_X + 28,
+  height: 362 * FRAME_SCALE_Y + 24,
+};
+
+/** The big win screen in the pub's green and gold, with horseshoes and beers raining down. */
+const BIG_WIN_THEME: BigWinTheme = {
+  dropImages: [`${ASSETS}/horseShoe.webp`, `${ASSETS}/beer.webp`],
+  plate: "linear-gradient(180deg, rgba(22,101,52,0.97), rgba(5,46,22,0.97))",
+  tint: "10,60,25",
+  amountShadow: "#3a1a00",
+};
+
+/** How long the win's coins take to fly into the WIN box (it counts up over the same time). */
+const COIN_FLIGHT_MS = 1100;
+/** The leprechaun host: on the left rail, below the LINES box, standing on the window's bottom edge. */
+const LEPRECHAUN_BOX = { left: RAIL_LEFT_CX - 62, top: FRAME_Y + 447 * FRAME_SCALE_Y - 212, width: 124, height: 206 };
+
 const MAX_RESOLUTION = 1.4;
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const AUTOPLAY_GAP_MS = 700;
 const REWARD_SPIN_GAP_MS = 900;
 const DISPLAY_FONT = "Arial Black, Arial, Helvetica, sans-serif";
@@ -114,7 +147,35 @@ export function PancncksGoldGame() {
   const [showMenu, setShowMenu] = useState(false);
   const [muted] = useState(() => sound.isMuted());
   /** The winning line on show and what it paid. */
-  const [activeLine, setActiveLine] = useState<{ lineNumber: number; amount: number; multiplier: number } | null>(null);
+  const [activeLine, setActiveLine] = useState<{ lineNumber: number; amount: number; multiplier: number; parts: number[] } | null>(null);
+  /** The BIG / MEGA / EPIC WIN celebration on show (wins of 10x the bet and up). */
+  const [bigWin, setBigWin] = useState<{ id: number; tier: BigWinTier; amount: number } | null>(null);
+  /** WILDs that landed this spin — the reel area glows stronger with each one. */
+  const [wildsLanded, setWildsLanded] = useState(0);
+  /** The coins flying from the reels into the WIN box on a win. */
+  const [fountain, setFountain] = useState<{ id: number; to: { x: number; y: number }; count: number } | null>(null);
+  /** The WIN box counts up while the coins fly in. */
+  const shownWin = useCountTo(winAmount, COIN_FLIGHT_MS);
+  /** What the leprechaun is doing (back to idle after a short reaction). */
+  const [lepMood, setLepMood] = useState<LeprechaunMood>("idle");
+  const lepTimerRef = useRef(0);
+  const react = useCallback((mood: LeprechaunMood, ms: number) => {
+    window.clearTimeout(lepTimerRef.current);
+    setLepMood(mood);
+    lepTimerRef.current = window.setTimeout(() => setLepMood("idle"), ms);
+  }, []);
+  useEffect(() => () => window.clearTimeout(lepTimerRef.current), []);
+
+  /** Centre of the console's WIN readout in card design px (measured — the console lays it out). */
+  const winBoxCenter = useCallback((): { x: number; y: number } => {
+    const card = gameCardRef.current;
+    const lcd = card?.querySelectorAll(".f7-lcd")[2];
+    if (!card || !lcd) return { x: CANVAS_WIDTH / 2, y: CARD_HEIGHT - 80 };
+    const c = card.getBoundingClientRect();
+    const r = lcd.getBoundingClientRect();
+    const scale = c.width / CANVAS_WIDTH || 1;
+    return { x: (r.left + r.width / 2 - c.left) / scale, y: (r.top + r.height / 2 - c.top) / scale };
+  }, []);
   /** A Player Reward's free spins still to play (they auto-play, no bet taken). */
   const [rewardSpins, setRewardSpins] = useState<{ left: number; total: number } | null>(null);
 
@@ -226,6 +287,7 @@ export function PancncksGoldGame() {
     setBalance(cents(balanceBefore - stake));
     setWinAmount(0);
     setActiveLine(null);
+    setWildsLanded(0);
 
     try {
       const result = await spinRequest(bet, balanceBefore);
@@ -236,12 +298,26 @@ export function PancncksGoldGame() {
       sound.stopReelSpinLoop();
       if (!sceneRef.current) return;
       // Every WILD turns into its multiplier before the wins are counted.
+      const wilds = result.landed.flat().filter((sym) => sym === "WILD").length;
+      setWildsLanded(wilds);
+      if (wilds > 0) react("tip", 1100);
       await sceneRef.current.revealWilds(result.landed, result.grid, fast, () => sound.playBurst());
       if (!sceneRef.current) return;
 
       setWinAmount(result.winAmount);
       setBalance(result.balance);
       if (result.winAmount > 0) sound.playWinChime();
+      const tier = bigWinTier(result.winAmount, rewardFree ? bet : stake);
+      if (tier) {
+        setBigWin({ id: Date.now(), tier, amount: result.winAmount });
+        window.clearTimeout(lepTimerRef.current);
+        setLepMood("dance");
+      } else if (result.winAmount > 0) {
+        react("cheer", 1000);
+      }
+      if (result.winAmount > 0) {
+        setFountain({ id: Date.now(), to: winBoxCenter(), count: tier ? 26 : 14 });
+      }
 
       logSpinResult({
         betAmount: stake,
@@ -254,9 +330,15 @@ export function PancncksGoldGame() {
       const lines = result.lineWins.map((w) => ({ lineNumber: w.lineNumber, positions: w.positions }));
       if (lines.length > 0) {
         sceneRef.current.showWin(lines);
-        const byLine = new Map(result.lineWins.map((w, i) => [w.lineNumber, { amount: result.lineWinAmounts[i], multiplier: w.multiplier }]));
-        void sceneRef.current
-          .playLineShow(lines, (n) => setActiveLine(n === null ? null : { lineNumber: n, ...(byLine.get(n) ?? { amount: 0, multiplier: 1 }) }));
+        // Each line's multiplier symbols, so the banner can show how they add up (2× + 3× = ×5).
+        const partsOf = (positions: [number, number][]) =>
+          positions.map(([r, row]) => MULTIPLIER_VALUE[result.grid[r][row] as MultiplierSymbol]).filter((v): v is number => v !== undefined);
+        const byLine = new Map(
+          result.lineWins.map((w, i) => [w.lineNumber, { amount: result.lineWinAmounts[i], multiplier: w.multiplier, parts: partsOf(w.positions) }])
+        );
+        void sceneRef.current.playLineShow(lines, (n) =>
+          setActiveLine(n === null ? null : { lineNumber: n, ...(byLine.get(n) ?? { amount: 0, multiplier: 1, parts: [] }) })
+        );
       }
     } catch (err) {
       if (!spinResolved) setBalance(balanceBefore);
@@ -267,20 +349,26 @@ export function PancncksGoldGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [bet, spinning, user, setBalance, fast]);
+  }, [bet, spinning, user, setBalance, fast, react, winBoxCenter]);
+
+  useEffect(() => {
+    if (!fountain) return;
+    const id = window.setTimeout(() => setFountain(null), COIN_FLIGHT_MS + 300);
+    return () => window.clearTimeout(id);
+  }, [fountain]);
 
   // A Player Reward's free spins play themselves, one after another.
   useEffect(() => {
-    if (!rewardSpins || spinning || !ready || showInfo) return;
+    if (!rewardSpins || spinning || !ready || showInfo || bigWin) return;
     const id = window.setTimeout(() => void runSpin(), REWARD_SPIN_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, ready, showInfo, runSpin]);
+  }, [rewardSpins, spinning, ready, showInfo, bigWin, runSpin]);
 
   useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || !ready || showInfo) return;
+    if (!autoplay || rewardSpins || spinning || !ready || showInfo || bigWin) return;
     const id = window.setTimeout(() => void runSpin(), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, ready, showInfo, runSpin]);
+  }, [autoplay, rewardSpins, spinning, ready, showInfo, bigWin, runSpin]);
 
   useEffect(() => {
     if (!ready) return;
@@ -307,9 +395,16 @@ export function PancncksGoldGame() {
     <>
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden bg-[#0b2414]">
         <img src={BG_SRC} alt="" draggable={false} className="block h-full w-full select-none object-cover" />
+        {/* the living pub: fireplace glow, drifting lantern light, fireflies */}
+        <AnimatedPubBackground />
       </div>
+      <PubKeyframes />
 
-      <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
+      {/* Shakes once as a big win starts (the animation is only set while the celebration shows). */}
+      <div
+        className="relative overflow-hidden"
+        style={{ width: scaledWidth, height: scaledHeight, animation: bigWin ? "pgShake 0.55s ease-out" : undefined }}
+      >
         <div
           ref={gameCardRef}
           className="relative overflow-hidden"
@@ -340,6 +435,8 @@ export function PancncksGoldGame() {
               backgroundRepeat: "no-repeat",
             }}
           />
+          {/* light catching the polished wood now and then (the reels cover the window part) */}
+          <FrameShine src={FRAME_SRC} style={{ left: FRAME_X, top: FRAME_Y, width: FRAME_WIDTH, height: FRAME_HEIGHT }} />
 
           {/* Solid navy behind each reel — frame.webp's window has a checkerboard baked into it. */}
           {Array.from({ length: 5 }, (_, i) => (
@@ -361,6 +458,28 @@ export function PancncksGoldGame() {
             {!ready && <div className="absolute inset-0 flex items-center justify-center text-3xl text-white/60">Loading reels...</div>}
           </div>
 
+          {/* The reel area glows gold, stronger with each WILD that landed this spin. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute z-[6] rounded-[14px] transition-[box-shadow,opacity] duration-300"
+            style={{
+              left: GRID_LEFT - 6,
+              top: FRAME_Y + 85 * FRAME_SCALE_Y - 4,
+              width: GRID_WIDTH + 12,
+              height: 362 * FRAME_SCALE_Y + 8,
+              opacity: wildsLanded > 0 ? 1 : 0,
+              boxShadow: `inset 0 0 ${30 + 25 * Math.min(wildsLanded, 4)}px ${6 + 6 * Math.min(wildsLanded, 4)}px rgba(255,200,40,${0.25 + 0.15 * Math.min(wildsLanded, 4)}), 0 0 ${20 + 15 * Math.min(wildsLanded, 4)}px rgba(255,210,63,${0.3 + 0.12 * Math.min(wildsLanded, 4)})`,
+              animation: wildsLanded > 0 ? "pgWildGlow 1.1s ease-in-out infinite" : undefined,
+            }}
+          />
+
+          {/* Pub atmosphere: chasing marquee lights round the reel window. */}
+          <MarqueeLights box={WINDOW_BOX} gap={58} fast={spinning} bulbSize={16} />
+
+          {/* How many lines the game plays — a box on each wooden side rail. */}
+          <LinesBox centerX={RAIL_LEFT_CX} centerY={RAIL_CY} />
+          <LinesBox centerX={RAIL_RIGHT_CX} centerY={RAIL_CY} />
+
           {/* The line on show's win, big and gold in the middle of the reels (re-pops for each line). */}
           {activeLine && (
             <div
@@ -373,7 +492,16 @@ export function PancncksGoldGame() {
               </div>
             </div>
           )}
-          <style>{`@keyframes pgWinPop { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }`}</style>
+          <style>{`
+            @keyframes pgWinPop { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }
+            @keyframes pgWildGlow { 0%, 100% { filter: brightness(1) } 50% { filter: brightness(1.5) } }
+            @keyframes pgShake {
+              0%, 100% { transform: translate(0, 0) }
+              15% { transform: translate(-10px, 6px) } 30% { transform: translate(9px, -7px) }
+              45% { transform: translate(-7px, -4px) } 60% { transform: translate(6px, 5px) }
+              75% { transform: translate(-3px, 2px) } 90% { transform: translate(2px, -1px) }
+            }
+          `}</style>
 
           {/* The winning line on show, on the frame's bottom rail. */}
           {activeLine && (
@@ -388,7 +516,12 @@ export function PancncksGoldGame() {
               }}
             >
               LINE {activeLine.lineNumber} · {activeLine.amount.toFixed(2)}
-              {activeLine.multiplier > 1 && <span className="ml-3 text-lime-300">×{activeLine.multiplier}</span>}
+              {activeLine.multiplier > 1 && (
+                <span className="ml-3 text-lime-300">
+                  {/* 2+ multipliers: show how they add up (2× + 3× = ×5) */}
+                  {activeLine.parts.length > 1 ? `${activeLine.parts.map((p) => `${p}×`).join(" + ")} = ` : ""}×{activeLine.multiplier}
+                </span>
+              )}
             </div>
           )}
 
@@ -398,6 +531,33 @@ export function PancncksGoldGame() {
             </div>
           )}
 
+          {bigWin && (
+            <TieredBigWin
+              key={bigWin.id}
+              tier={bigWin.tier}
+              amount={bigWin.amount}
+              theme={BIG_WIN_THEME}
+              onDone={() => {
+                setBigWin(null);
+                setLepMood("idle");
+              }}
+            />
+          )}
+
+          {/* The win's coins burst out of the reels and fly into the WIN box. */}
+          {fountain && (
+            <CoinFountain
+              key={fountain.id}
+              from={{ x: GRID_LEFT + GRID_WIDTH / 2, y: GRID_TOP + GRID_HEIGHT / 2 }}
+              to={fountain.to}
+              count={fountain.count}
+              durationMs={COIN_FLIGHT_MS}
+            />
+          )}
+
+          {/* The leprechaun host — above the big win screen, so he dances over it. */}
+          <Leprechaun mood={lepMood} style={{ ...LEPRECHAUN_BOX, zIndex: 55 }} />
+
           {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
           <SlotConsole
@@ -405,7 +565,7 @@ export function PancncksGoldGame() {
             theme={CONSOLE_THEME}
             credit={user?.balance ?? 0}
             bet={bet}
-            win={winAmount}
+            win={shownWin}
             onBetDecrease={() => changeBet(-1)}
             onBetIncrease={() => changeBet(1)}
             betDecreaseDisabled={betLocked || betIndex === 0}
@@ -426,7 +586,7 @@ export function PancncksGoldGame() {
               },
             }}
             spinning={spinning}
-            spinDisabled={!ready || spinning || rewardSpins !== null}
+            spinDisabled={!ready || spinning || rewardSpins !== null || bigWin !== null}
             spinLabel={rewardSpins ? "FREE" : "SPIN"}
             onSpin={() => void runSpin()}
             menuOpen={showMenu}
@@ -455,5 +615,32 @@ export function PancncksGoldGame() {
         <LoadingScreen title="Pancnck's Gold" ready={ready && rtpReady} error={initError} onRetry={retryInit} onDone={() => setShowLoadingScreen(false)} />
       )}
     </>
+  );
+}
+
+/** "30 LINES" on one of the frame's side rails: a gold-rimmed clover-green box. */
+function LinesBox({ centerX, centerY }: { centerX: number; centerY: number }) {
+  const width = 88;
+  const height = 150;
+  return (
+    <div
+      className="pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-[18px] border-[3px] border-[#ffd23f]"
+      style={{
+        left: centerX - width / 2,
+        top: centerY - height / 2,
+        width,
+        height,
+        fontFamily: DISPLAY_FONT,
+        background: "linear-gradient(180deg, rgba(22,101,52,0.97) 0%, rgba(11,61,36,0.97) 55%, rgba(4,23,13,0.98) 100%)",
+        boxShadow: "0 0 18px rgba(255,210,63,0.55), inset 0 2px 4px rgba(255,255,255,0.25), inset 0 -6px 10px rgba(0,0,0,0.45)",
+      }}
+    >
+      <span className="text-[56px] font-black leading-none" style={{ ...GOLD_NUMBER, WebkitTextStroke: "2px #5a2d00" }}>
+        {LINE_COUNT}
+      </span>
+      <span className="mt-2 text-[20px] font-black tracking-wide text-[#fff3b0]" style={{ textShadow: "0 2px 0 #3a1a00" }}>
+        LINES
+      </span>
+    </div>
   );
 }

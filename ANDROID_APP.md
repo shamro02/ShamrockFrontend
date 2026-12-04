@@ -1,4 +1,4 @@
-# Texas — Android app
+# Shamrock Spins — Android app
 
 The Android app is built with **Capacitor** and **runs from the server**. The APK (about 6 MB) holds only
 a native shell. The lobby, login and every game (code and art) load from the website at
@@ -7,7 +7,7 @@ don't need a new APK. The same website serves browsers and the app.
 
 | Item | Value |
 | --- | --- |
-| App name | Texas |
+| App name | Shamrock Spins |
 | Package (appId) | `com.texas.app` (placeholder: **permanent once uploaded to Play**, so confirm it first) |
 | Server | `TEXAS_SERVER_URL`. The default is the live site `https://gamefront.dexacode.online` (API: `https://gameback.dexacode.online`) |
 | Download link | `https://gamefront.dexacode.online/download/Texas.apk` (no Google Play) |

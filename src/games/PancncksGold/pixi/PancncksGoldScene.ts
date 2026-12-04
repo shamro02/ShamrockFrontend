@@ -1,7 +1,7 @@
-import { Application, BlurFilter, Container, Graphics } from "pixi.js";
+import { Application, BlurFilter, Container, Graphics, Text } from "pixi.js";
 import { Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
-import type { Grid, ReelSymbol } from "../engine";
+import { MULTIPLIER_VALUE, type Grid, type MultiplierSymbol, type ReelSymbol } from "../engine";
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
@@ -30,6 +30,20 @@ const TURBO_SPEED_MULTIPLIER = 2.5;
 const FLIP_HALF_MS = 160;
 /** How long the new multiplier stays enlarged after the flip. */
 const FLIP_POP_MS = 260;
+/** The gold flash behind a flipping WILD, and the "×N" that rises off it. */
+const WILD_FLASH_MS = 700;
+const WILD_LABEL_MS = 1200;
+const WILD_LABEL_RISE_PX = 70;
+
+/** Vertical motion blur on a reel while it spins (cleared as it lands). */
+const SPIN_BLUR = 10;
+
+// --- Idle life: between spins, one premium symbol at a time does a little move ---------------
+const IDLE_EVERY_MS = 2600;
+const IDLE_MOVE_MS = 1100;
+type IdleMove = "bounce" | "tip" | "flip" | "rock";
+/** What each symbol does when it comes to life (cards and multipliers stay still). */
+const IDLE_MOVES: Partial<Record<string, IdleMove>> = { BEER: "bounce", HAT: "tip", HORSESHOE: "flip", PIPE: "rock" };
 
 // --- Win look: a glowing green box round each winning symbol, the symbol "breathing" -----------
 /** One breath: the symbol grows, shakes at its biggest, and settles back to its normal size. */
@@ -72,6 +86,12 @@ export class PancncksGoldScene {
   private boxGlow: Graphics;
   private boxes: Graphics;
   private flipFrames: number[] = [];
+  private reelWindows: Container[] = [];
+  private blurs: BlurFilter[] = [];
+  private spinning = false;
+  private lastSpinEnd = 0;
+  private idleTimer = 0;
+  private idleRaf = 0;
 
   private constructor(app: Application, textures: Awaited<ReturnType<typeof loadSymbolTextures>>) {
     this.root = new Container();
@@ -88,12 +108,91 @@ export class PancncksGoldScene {
       reel.showRandomIdle();
       this.root.addChild(reelWindow);
       this.reels.push(reel);
+      this.reelWindows.push(reelWindow);
+      const blur = new BlurFilter({ strength: 0, quality: 2 });
+      blur.strengthX = 0;
+      blur.strengthY = SPIN_BLUR;
+      this.blurs.push(blur);
     }
 
     this.boxGlow = new Graphics();
     this.boxGlow.filters = [new BlurFilter({ strength: 8 })];
     this.boxes = new Graphics();
     this.root.addChild(this.boxGlow, this.boxes);
+    this.idleTimer = window.setInterval(() => this.idleMove(), IDLE_EVERY_MS);
+  }
+
+  /** One random premium symbol on screen does its little move (beer bounces, hat tips, horseshoe
+   * flips, pipe rocks with a puff of smoke) — only while the reels rest with no win on show. */
+  private idleMove(): void {
+    // not while spinning, during the WILD reveal / win right after a spin, or with a win on show
+    if (this.spinning || performance.now() - this.lastSpinEnd < IDLE_EVERY_MS || this.winners.length > 0 || this.idleRaf) return;
+    const candidates: { r: number; row: number; move: IdleMove }[] = [];
+    this.reels.forEach((reel, r) => {
+      for (let row = 0; row < ROW_COUNT; row++) {
+        const move = IDLE_MOVES[reel.cellAt(row)?.view.label ?? ""];
+        if (move) candidates.push({ r, row, move });
+      }
+    });
+    if (candidates.length === 0) return;
+    const { r, row, move } = candidates[Math.floor(Math.random() * candidates.length)];
+    const cell = this.reels[r].cellAt(row);
+    if (!cell) return;
+    const sprite = cell.sprite;
+    const base = sprite.scale.y;
+    let puff: Graphics | null = null;
+    if (move === "rock") {
+      puff = new Graphics();
+      puff.blendMode = "add";
+      cell.content.addChild(puff);
+    }
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min((now - start) / IDLE_MOVE_MS, 1);
+      // a spin started: put the symbol back (unless the strip already destroyed it) and stop
+      if (sprite.destroyed || this.spinning) {
+        if (!sprite.destroyed) this.resetSprite(sprite, base);
+        if (puff && !puff.destroyed) puff.destroy();
+        this.idleRaf = 0;
+        return;
+      }
+      const wave = Math.sin(t * Math.PI);
+      if (move === "bounce") {
+        // squash and stretch, twice
+        const k = Math.sin(t * Math.PI * 4) * (1 - t);
+        sprite.scale.set(base * (1 + 0.12 * k), base * (1 - 0.12 * k));
+        sprite.y = -24 * Math.abs(Math.sin(t * Math.PI * 2)) * (1 - t);
+      } else if (move === "tip") {
+        sprite.rotation = -0.32 * wave;
+        sprite.y = -18 * wave;
+      } else if (move === "flip") {
+        sprite.scale.set(base * Math.cos(t * Math.PI * 2), base);
+      } else {
+        sprite.rotation = 0.14 * Math.sin(t * Math.PI * 6) * (1 - t);
+        if (puff) {
+          puff.clear();
+          for (let i = 0; i < 3; i++) {
+            const p = Math.min(Math.max(t * 1.6 - i * 0.2, 0), 1);
+            if (p <= 0 || p >= 1) continue;
+            puff.circle(40 + 20 * p, -60 - 110 * p, 16 + 26 * p).fill({ color: 0xe8eef2, alpha: 0.5 * (1 - p) });
+          }
+        }
+      }
+      if (t < 1) {
+        this.idleRaf = requestAnimationFrame(tick);
+        return;
+      }
+      this.resetSprite(sprite, base);
+      puff?.destroy();
+      this.idleRaf = 0;
+    };
+    this.idleRaf = requestAnimationFrame(tick);
+  }
+
+  private resetSprite(sprite: { scale: { set: (x: number, y?: number) => void }; rotation: number; y: number }, base: number): void {
+    sprite.scale.set(base, base);
+    sprite.rotation = 0;
+    sprite.y = 0;
   }
 
   static async create(app: Application): Promise<PancncksGoldScene> {
@@ -108,11 +207,79 @@ export class PancncksGoldScene {
    * and stop left to right. `onReelLand(i)` fires as each reel reaches its stop. */
   async spin(landed: ReelSymbol[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
     this.clearWinHighlights();
+    this.spinning = true;
     const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
     const startTime = performance.now();
-    await Promise.all(
-      this.reels.map((reel, i) => reel.spinTo(landed[i], MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS, speed, DECEL_CELLS, startTime, () => onReelLand?.(i)))
-    );
+    // Motion blur on every reel while it scrolls; each one sharpens as it lands.
+    this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
+    try {
+      await Promise.all(
+        this.reels.map((reel, i) =>
+          reel.spinTo(landed[i], MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS, speed, DECEL_CELLS, startTime, () => {
+            this.reelWindows[i].filters = [];
+            onReelLand?.(i);
+          })
+        )
+      );
+    } finally {
+      this.reelWindows.forEach((w) => (w.filters = []));
+      this.spinning = false;
+      this.lastSpinEnd = performance.now();
+    }
+  }
+
+  /** A gold flash bursting out from behind the cell at (reel, row) and a big "×N" rising off it. */
+  private wildFlash(r: number, row: number, multiplier: number): void {
+    const cell = this.reels[r]?.cellAt(row);
+    if (!cell) return;
+    const glow = new Graphics()
+      .circle(0, 0, CELL_WIDTH * 0.55)
+      .fill({ color: 0xffc93c, alpha: 0.6 })
+      .circle(0, 0, CELL_WIDTH * 0.32)
+      .fill({ color: 0xfff6c8, alpha: 0.85 });
+    glow.blendMode = "add";
+    cell.content.addChildAt(glow, 0);
+    const ring = new Graphics().circle(0, 0, CELL_WIDTH * 0.3).stroke({ color: 0xffe066, width: 10 });
+    ring.blendMode = "add";
+    cell.content.addChild(ring);
+    const label = new Text({
+      text: `×${multiplier}`,
+      style: {
+        fontFamily: "Arial Black, Arial, Helvetica, sans-serif",
+        fontSize: 96,
+        fontWeight: "900",
+        fill: "#fff3b0",
+        stroke: { color: "#5a2d00", width: 10 },
+        dropShadow: { color: "#000000", alpha: 0.6, blur: 6, distance: 4, angle: Math.PI / 2 },
+      },
+    });
+    label.anchor.set(0.5);
+    label.x = CELL_WIDTH / 2;
+    label.y = CELL_HEIGHT / 2;
+    cell.view.addChild(label);
+
+    const start = performance.now();
+    const tick = (now: number) => {
+      if (label.destroyed || glow.destroyed) return;
+      const t = now - start;
+      const f = Math.min(t / WILD_FLASH_MS, 1);
+      glow.alpha = 1 - f;
+      glow.scale.set(0.6 + 0.8 * f);
+      ring.alpha = 1 - f;
+      ring.scale.set(0.8 + 1.6 * f);
+      const l = Math.min(t / WILD_LABEL_MS, 1);
+      label.y = CELL_HEIGHT / 2 - WILD_LABEL_RISE_PX * (1 - Math.pow(1 - l, 2));
+      label.scale.set(l < 0.15 ? 0.4 + (0.6 * l) / 0.15 : 1);
+      label.alpha = l < 0.65 ? 1 : 1 - (l - 0.65) / 0.35;
+      if (t < WILD_LABEL_MS) {
+        this.flipFrames.push(requestAnimationFrame(tick));
+        return;
+      }
+      glow.destroy();
+      ring.destroy();
+      label.destroy();
+    };
+    this.flipFrames.push(requestAnimationFrame(tick));
   }
 
   /** Every landed WILD flips over and turns into its multiplier (`grid`), all together. Resolves
@@ -141,6 +308,8 @@ export class PancncksGoldScene {
                 if (!swapped) {
                   reel.setSymbol(row, grid[r][row]);
                   swapped = true;
+                  const value = MULTIPLIER_VALUE[grid[r][row] as MultiplierSymbol];
+                  if (value) this.wildFlash(r, row, value);
                 }
                 const k = (t - half) / half;
                 content.scale.set(k * 1.25, 1.15 + 0.1 * k);
@@ -295,6 +464,9 @@ export class PancncksGoldScene {
     this.stopLineShow?.();
     cancelAnimationFrame(this.pulseRaf);
     this.flipFrames.forEach((id) => cancelAnimationFrame(id));
+    window.clearInterval(this.idleTimer);
+    cancelAnimationFrame(this.idleRaf);
+    this.blurs.forEach((b) => b.destroy());
     this.reels.forEach((r) => r.destroy());
     this.root.destroy({ children: true });
   }

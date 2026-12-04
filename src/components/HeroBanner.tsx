@@ -20,7 +20,7 @@ export function HeroBanner() {
         <span className="mb-2 inline-block rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-300 ring-1 ring-amber-400/30 sm:mb-3">
           Featured game
         </span>
-        <h2 className="mb-1.5 text-xl font-extrabold text-white sm:mb-2 sm:text-3xl">Welcome to Texas Slots</h2>
+        <h2 className="mb-1.5 text-xl font-extrabold text-white sm:mb-2 sm:text-3xl">Welcome to Shamrock Spin</h2>
         <p className="mb-3 hidden text-sm text-slate-300 sm:mb-5 sm:block">
           Spin the reels for wilds, scatters, and free-spin bonanzas, or pick your numbers on Keno. Big wins are
           waiting.

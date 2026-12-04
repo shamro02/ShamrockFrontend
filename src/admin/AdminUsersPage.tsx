@@ -82,7 +82,7 @@ export function AdminUsersPage() {
   const [status, setStatus] = useState<StatusFilter>("active");
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const { base, isVendor, can } = useDashboard();
+  const { base, isVendor, isAdmin, can } = useDashboard();
   // a Vendor: passwords only with "View passwords"; the starting balance only with "Add money"
   const showPasswords = can("players.view_password");
   const defaultBalance = can("balance.add") ? "100" : "0";
@@ -208,9 +208,12 @@ export function AdminUsersPage() {
         description={
           isVendor
             ? "Generate accounts, manage balances, and moderate your players."
-            : "Every player, by vendor. Players are managed by their vendor; you can add one for any vendor."
+            : isAdmin
+              ? "Every player, by vendor. Players are managed by their vendor; you can add one for any vendor."
+              : "Every player under you, by vendor. Players are managed by their vendor."
         }
         actions={
+          (isAdmin || isVendor) &&
           can("players.create") && (
             <button
               onClick={() => setShowCreate((v) => !v)}

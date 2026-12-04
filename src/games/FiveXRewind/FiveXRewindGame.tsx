@@ -20,7 +20,7 @@ import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 // Canvas resolution / antialiasing come from the shared gameRendererOptions() (capped, no MSAA) —
 // the 1920×1080 canvas at 2x with MSAA kept phones busy and delayed every touch by 1–2s.

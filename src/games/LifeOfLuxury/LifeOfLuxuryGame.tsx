@@ -22,10 +22,10 @@ import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
-import { GameHomeButton } from "../shared/GameHomeButton";
+import { GameMenu, LIFE_OF_LUXURY_MENU_THEME } from "../shared/GameMenu";
 import GameController from "../shared/GameController";
 
-import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
+import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
@@ -38,7 +38,7 @@ export const CANVAS_WIDTH = 1920;
 export const CANVAS_HEIGHT = 1080;
 
 // const LINE_COUNT = 15;
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 700;
 /** Blink cadence for the active winning line's border+bridge (canvas) and its sidebar tick —
@@ -182,6 +182,8 @@ export function LifeOfLuxuryGame() {
   const [fast, setFast] = useState(false);
   const [muted, setMuted] = useState(() => sound.isMuted());
   const [showInfo, setShowInfo] = useState(false);
+  /** The pop-up Home / Sound / Info menu, opened from the control bar's Menu key. */
+  const [showMenu, setShowMenu] = useState(false);
   /** Paytable / paylines / scatter rules for the info popup — null until loaded. */
   const [config, setConfig] = useState<LifeOfLuxuryConfigResponse | null>(null);
   // const [paylinesVisible, setPaylinesVisible] = useState(true);
@@ -680,14 +682,10 @@ export function LifeOfLuxuryGame() {
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="life-of-luxury" show="slot" busy={spinning} />
 
-          <div className="absolute z-20" style={{ left: 40, top: jackpotBarHeight(CANVAS_WIDTH) + 6 }}>
-            <GameHomeButton size={81} />
-          </div>
-
           {/* Header */}
           <div className="relative z-10 flex w-full items-center justify-between px-10 pt-6">
             <div className="flex items-center gap-4">
-              {/* Home's place in the header (the button itself sits below the jackpot bar) */}
+              {/* Keeps the header's height/spacing now that Home lives in the control bar's menu */}
               <div aria-hidden style={{ width: 81, height: 81 }} />
               {/* <div className="flex items-center gap-2 rounded-full border-2 border-amber-300 bg-black/70 px-5 py-2 shadow-[0_0_12px_rgba(0,0,0,0.6)]">
                 <CoinIcon size={30} />
@@ -858,7 +856,12 @@ export function LifeOfLuxuryGame() {
               allowQuickStop={false}
               fast={fast}
               onToggleFast={() => setFast((v) => !v)}
-              onInfo={() => setShowInfo((v) => !v)}
+              // Same as the other games: the Menu key opens Home / Sound / Info (no Home button at the top).
+              helpIcon="menu"
+              onInfo={() => {
+                sound.resumeAudio();
+                setShowMenu((v) => !v);
+              }}
               muted={muted}
               onToggleMute={() => {
                 sound.resumeAudio();
@@ -866,6 +869,18 @@ export function LifeOfLuxuryGame() {
               }}
             />
           </div>
+
+          {showMenu && (
+            <GameMenu
+              theme={LIFE_OF_LUXURY_MENU_THEME}
+              muted={muted}
+              onToggleSound={() => {}}
+              onInfo={() => setShowInfo(true)}
+              onClose={() => setShowMenu(false)}
+              // Just above the Menu key at the control bar's left end (bar 196 tall, key 48 from its top).
+              style={{ left: 70, bottom: 158 }}
+            />
+          )}
         </div>
       </div>
 
@@ -907,6 +922,31 @@ export function LifeOfLuxuryGame() {
   );
 }
 
+/** The bubbles used to be drawn with a CSS `invert` filter, so what players actually see is each
+ * line color's inverse (e.g. #FFC71E shows as blue #0038E1). Kept exactly that on-screen color,
+ * but without the filter, so the number's color can be picked per bubble. */
+function invertHex(hex: string): string {
+  return "#" + (0xffffff ^ parseInt(hex.slice(1), 16)).toString(16).padStart(6, "0");
+}
+function relativeLuminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch(n >> 16) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+const DARK_TEXT = "#111111";
+/** White or near-black, whichever has the higher WCAG contrast on `bg`. For the 15 line colors this
+ * gives 4.6:1 at worst (red #FC0015) and 7–17:1 for the rest; only blue #0038E1 and purple #6600FF
+ * get white text. */
+function readableTextColor(bg: string): string {
+  const l = relativeLuminance(bg);
+  const vsWhite = 1.05 / (l + 0.05);
+  const vsDark = (l + 0.05) / (relativeLuminance(DARK_TEXT) + 0.05);
+  return vsWhite >= vsDark ? "#ffffff" : DARK_TEXT;
+}
+
 function PaylineDot({
   color,
   side,
@@ -926,13 +966,27 @@ function PaylineDot({
   blinkOn?: boolean;
 }) {
   const tickColor = blinking && !blinkOn ? "#000000" : color;
+  const label = value.toFixed(2);
+  const shownColor = invertHex(color);
+  const textColor = readableTextColor(shownColor);
+  // As big as the 64px bubble allows: "0.05" gets 28px, longer bets ("10.00", "100.00") shrink to still fit.
+  // (64px bubbles: 3 groups × (3 × 64 + 2 × 8 gap) = 624px, inside the 750px reel grid.)
+  const fontSize = label.length <= 4 ? 28 : label.length === 5 ? 23 : 19;
   return (
     <div className={`flex items-center gap-1.5 ${side === "right" ? "flex-row-reverse" : ""}`}>
       <span
-        className="flex h-12 w-12 items-center justify-center rounded-full text-[18px] font-black invert shadow-[0_0_6px_rgba(0,0,0,0.6)]"
-        style={{ backgroundColor: color, border: "2px solid rgba(255,255,255,0.8)" }}
+        className="flex h-16 w-16 items-center justify-center rounded-full font-bold leading-none tracking-tight shadow-[0_0_6px_rgba(255,255,255,0.6)]"
+        style={{
+          // same on-screen look as the old `invert` filter (inverted fill, dark ring, light glow)
+          backgroundColor: shownColor,
+          border: "2px solid rgba(0,0,0,0.8)",
+          color: textColor,
+          // a thin halo in the opposite tone keeps the digits crisp against the bubble
+          textShadow: textColor === DARK_TEXT ? "0 0 2px rgba(255,255,255,0.45)" : "0 0 2px rgba(0,0,0,0.6)",
+          fontSize,
+        }}
       >
-        {value.toFixed(2)}
+        {label}
       </span>
       <span className="h-[8px] w-10" style={{ backgroundColor: tickColor, transform: `rotate(${angleDeg}deg)` }} />
     </div>

@@ -19,8 +19,10 @@ import { GamePage } from "./pages/GamePage";
 import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
 import { IdleLogout } from "./auth/IdleLogout";
 import { SessionGuard } from "./auth/SessionGuard";
+import { MaintenanceGate } from "./components/MaintenanceGate";
 import { GameAccessGate } from "./components/GameAccessGate";
 import { FishGameGame } from "./games/FishGame/FishGameGame";
+import { hasOwnDashboard } from "./auth/roles";
 
 const AdminLayout = lazy(() => import("./admin/AdminLayout").then((m) => ({ default: m.AdminLayout })));
 const AdminOverviewPage = lazy(() =>
@@ -33,6 +35,11 @@ const AdminUsersPage = lazy(() => import("./admin/AdminUsersPage").then((m) => (
 const AdminAddVendorPage = lazy(() =>
   import("./admin/AdminAddVendorPage").then((m) => ({ default: m.AdminAddVendorPage }))
 );
+// the staff tree: distributors / sub-distributors pages and the tree view
+const AdminPartnersPage = lazy(() =>
+  import("./admin/AdminPartnersPage").then((m) => ({ default: m.AdminPartnersPage }))
+);
+const AdminTreePage = lazy(() => import("./admin/AdminTreePage").then((m) => ({ default: m.AdminTreePage })));
 const AdminVendorPoolsPage = lazy(() =>
   import("./admin/AdminVendorPoolsPage").then((m) => ({ default: m.AdminVendorPoolsPage }))
 );
@@ -156,7 +163,8 @@ function AdminFallback() {
 function AppShell() {
   const location = useLocation();
   const { user } = useAuth();
-  const isVendor = user?.role === "vendor";
+  // a distributor / sub-distributor / vendor (each has its own dashboard at /<name>-<id end>)
+  const isVendor = hasOwnDashboard(user?.role);
   const segment = firstSegment(location.pathname);
   // the lobby pages a Vendor may also open (its sidebar's "Back to lobby"): home page and games
   const lobbyPage = location.pathname === "/" || location.pathname === "/home2" || segment === "games";
@@ -217,6 +225,31 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminAddVendorPage />
+          </Suspense>
+        }
+      />
+      {/* the staff tree (Network menu) — who may open which is decided by AdminLayout and the server */}
+      <Route
+        path="network/tree"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminTreePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="network/distributors"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminPartnersPage kind="distributors" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="network/sub-distributors"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminPartnersPage kind="sub-distributors" />
           </Suspense>
         }
       />
@@ -708,7 +741,10 @@ export function App() {
         <LoginModalProvider>
           {/* Texas Android app: full screen + landscape lock, Back button, resume (never on the website). */}
           {IS_NATIVE && <NativeAppBridge />}
-          <AppShell />
+          {/* maintenance mode (Super Admin → Overview): players see the maintenance page instead */}
+          <MaintenanceGate>
+            <AppShell />
+          </MaintenanceGate>
           {/* players: logged out after 5 minutes without activity (30-second warning first) */}
           <IdleLogout />
           {/* one login per account: logged in on another device / browser → logged out here */}

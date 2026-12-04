@@ -64,6 +64,9 @@ export interface GameControllerProps {
    * count-up, plus the sparkle rain on a big win — so a game can hold SPIN until then. */
   onWinAnimationEnd?: () => void;
   onInfo?: () => void;
+  /** "menu" shows the Info key as a Menu key (three bars) — for games whose onInfo opens the shared
+   * pop-up GameMenu (Home / Sound / Info) instead of the rules directly. Default "help". */
+  helpIcon?: "help" | "menu";
   /** Max-bet action. A game without a turbo mode can pass this instead of onToggleFast — the TURBO
    * slot then shows a MAX BET key (same round design, "MAX BET" text). TURBO wins if both are given. */
   onMaxBet?: () => void;
@@ -137,6 +140,19 @@ function SquareKey({ ariaLabel, ariaPressed, onClick, children }: { ariaLabel: s
         {children}
       </span>
     </button>
+  );
+}
+
+/** The Info key's Menu variant (helpIcon="menu"): three gold-outlined black bars. */
+function MenuButton({ onClick }: { onClick?: () => void }) {
+  return (
+    <SquareKey ariaLabel="Menu" onClick={onClick}>
+      <svg viewBox="0 0 40 40" className="relative h-[34px] w-[34px] group-hover:brightness-110">
+        {[8, 17, 26].map((y) => (
+          <rect key={y} x="4" y={y} width="32" height="6" rx="3" fill="#0a0a0c" stroke="#b8860b" strokeWidth="1.5" />
+        ))}
+      </svg>
+    </SquareKey>
   );
 }
 
@@ -709,6 +725,7 @@ export default function GameController({
   bigWinMultiplier = 10,
   onWinAnimationEnd,
   onInfo,
+  helpIcon = "help",
   onMaxBet,
   maxBetDisabled,
   onToggleMute,
@@ -777,7 +794,7 @@ export default function GameController({
         {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
 
         <div className="absolute flex flex-col gap-[12px]" style={{ left: 78, top: BAR_TOP + 14 }}>
-          <InfoButton onClick={onInfo} />
+          {helpIcon === "menu" ? <MenuButton onClick={onInfo} /> : <InfoButton onClick={onInfo} />}
           {onToggleMute && <SoundButton muted={isSilent(soundSettings)} onToggle={() => setSoundOpen(true)} />}
         </div>
         <div className="absolute" style={{ left: 194, top: BAR_TOP + 14 }}>

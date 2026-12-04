@@ -1,5 +1,5 @@
 import axios from "axios";
-import { IDLE_TIMEOUT_EVENT, SESSION_REPLACED_EVENT, markActivity, requestIsActivity } from "../auth/activity";
+import { IDLE_TIMEOUT_EVENT, SESSION_REPLACED_EVENT, MAINTENANCE_EVENT, markActivity, requestIsActivity } from "../auth/activity";
 
 const TOKEN_KEY = "texas-slots-token";
 
@@ -70,6 +70,11 @@ apiClient.interceptors.response.use(undefined, (error) => {
     if (code === "IDLE_TIMEOUT") window.dispatchEvent(new Event(IDLE_TIMEOUT_EVENT));
     // this account logged in somewhere else: SessionGuard logs out here
     if (code === "SESSION_REPLACED") window.dispatchEvent(new Event(SESSION_REPLACED_EVENT));
+  }
+  // the site went into maintenance (Super Admin → Overview): MaintenanceGate shows its page
+  if (axios.isAxiosError(error) && error.response?.status === 503) {
+    const code = (error.response.data as { code?: string } | undefined)?.code;
+    if (code === "MAINTENANCE") window.dispatchEvent(new Event(MAINTENANCE_EVENT));
   }
   return Promise.reject(error);
 });

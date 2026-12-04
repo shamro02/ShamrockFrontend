@@ -19,6 +19,8 @@ import { InfoScreen } from "./InfoScreen";
 import { symbolUrl } from "./pixi/symbols";
 import { BrickBonusIntro } from "./BrickBonusIntro";
 import { BonusOutro } from "./BonusOutro";
+import { TieredBigWin, bigWinTier, type BigWinTier, type BigWinTheme } from "../shared/TieredBigWin";
+import { MarqueeLights } from "../shared/MarqueeLights";
 import * as sound from "../shared/sound/soundEngine";
 import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -59,8 +61,31 @@ const CONTROLLER_HEIGHT = Math.round((CONTROLLER_WIDTH * 147) / 1878);
 const CONTROLLER_TOP = FRAME_Y + FRAME_HEIGHT + 6;
 const CARD_HEIGHT = CONTROLLER_TOP + CONTROLLER_HEIGHT;
 
+/** The shared control bar's SPIN key (GameController3rd: x 1546, y 18, 305x120 on its 1878-wide
+ * bar whose view starts at y 6) — the "ready" glow ring is drawn around it from here. */
+const BAR_SCALE = CONTROLLER_WIDTH / 1878;
+const SPIN_KEY = {
+  left: CONTROLLER_LEFT + Math.round(1546 * BAR_SCALE),
+  top: CONTROLLER_TOP + Math.round((18 - 6) * BAR_SCALE),
+  width: Math.round(305 * BAR_SCALE),
+  height: Math.round(120 * BAR_SCALE),
+  radius: Math.round(23 * BAR_SCALE),
+};
+
+/** Lines the header cycles through between showings of the title (base game, no line on show). */
+const TICKER_TIPS = ["5+ GOLD BRICKS START THE BONUS", "WILD LINES PAY DOUBLE", "EVERY BRICK PAYS IN FREE SPINS"];
+const TICKER_MS = 4200;
+
+/** The big win screen in this game's red and gold, with Gold Bricks raining down. */
+const BIG_WIN_THEME: BigWinTheme = {
+  dropImages: [symbolUrl("BRICK")],
+  plate: "linear-gradient(180deg, rgba(160,20,10,0.95), rgba(70,5,2,0.95))",
+  tint: "90,20,0",
+  amountShadow: "#5a1a00",
+};
+
 const MAX_RESOLUTION = 1.4;
-const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const AUTOPLAY_GAP_MS = 700;
 const FREE_SPIN_GAP_MS = 800;
 const DISPLAY_FONT = "Arial Black, Arial, Helvetica, sans-serif";
@@ -117,6 +142,10 @@ export function GoldBar7sGame() {
   const [summary, setSummary] = useState<{ roundWin: number; triggerWin: number; spinsPlayed: number; consolation: number } | null>(null);
   /** Short banner over the reels during free spins ("+5 FREE SPINS", "BRICKS PAY 12.00"). */
   const [banner, setBanner] = useState<{ id: number; text: string } | null>(null);
+  /** The BIG / MEGA / EPIC WIN celebration on show (base game wins of 10x the bet and up). */
+  const [bigWin, setBigWin] = useState<{ id: number; tier: BigWinTier; amount: number } | null>(null);
+  /** Stops the suspense drum roll (set while one plays). */
+  const stopDrumRollRef = useRef<(() => void) | null>(null);
 
   const bet = betLevels[betIndex] ?? betLevels[0];
   const inFreeSpins = freeSpins !== null;
@@ -250,7 +279,25 @@ export function GoldBar7sGame() {
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
-        await sceneRef.current.spin(result.grid, fast, sound.reelStopSounds(5));
+        const reelStop = sound.reelStopSounds(5);
+        // A landing Gold Brick only shows a value when it actually pays: during free spins (each pays
+        // the Brick Value) or when 5+ start the bonus (their values make the Brick Value). Fewer than
+        // 5 in the base game pay nothing, so they land like any other symbol — no value, no pop.
+        const paysValue = result.freeSpin ? result.freeSpin.brickValue : null;
+        const bricksPay = result.freeSpin !== null || result.bonusStart !== null;
+        await sceneRef.current.spin(result.grid, fast, {
+          onReelLand: () => reelStop(),
+          brickLabel: (cell) => (bricksPay ? cents((paysValue ?? cell.value) * spinBet).toFixed(2) : null),
+          onBrickLand: (count) => sound.playSymbolHit(count - 1),
+          onSuspenseStart: (ms) => {
+            stopDrumRollRef.current?.();
+            stopDrumRollRef.current = sound.startDrumRoll(ms);
+          },
+          onSuspenseEnd: () => {
+            stopDrumRollRef.current?.();
+            stopDrumRollRef.current = null;
+          },
+        });
         sound.stopReelSpinLoop();
         if (result.bonusStart || (result.freeSpin && result.freeSpin.addedSpins > 0)) sound.playFreeSpinsJingle();
         else if (result.winAmount > 0) sound.playWinChime();
@@ -263,6 +310,9 @@ export function GoldBar7sGame() {
           setWinAmount(result.winAmount);
           // A spin that starts the bonus holds its own win — credited with the round's total.
           if (!result.bonusStart) setBalance(result.balance);
+          // Big base-game wins get the celebration (a bonus trigger goes to the bonus card instead).
+          const tier = result.bonusStart ? null : bigWinTier(result.winAmount, spinBet);
+          if (tier) setBigWin({ id: Date.now(), tier, amount: result.winAmount });
         }
 
         logSpinResult({
@@ -333,6 +383,8 @@ export function GoldBar7sGame() {
         setAutoplay(false);
       } finally {
         sound.stopReelSpinLoop();
+        stopDrumRollRef.current?.();
+        stopDrumRollRef.current = null;
         spinLockRef.current = false;
         setSpinning(false);
       }
@@ -345,9 +397,9 @@ export function GoldBar7sGame() {
       setBonusStartRequested(true);
       return;
     }
-    if (!sceneRef.current || spinning || freeSpins || summary) return;
+    if (!sceneRef.current || spinning || freeSpins || summary || bigWin) return;
     void runSpin(false);
-  }, [bonusStart, freeSpins, summary, runSpin, spinning]);
+  }, [bonusStart, freeSpins, summary, bigWin, runSpin, spinning]);
 
   /** Closes the bonus result and only now adds its total to the balance. */
   const collectRoundWin = useCallback(() => {
@@ -358,10 +410,10 @@ export function GoldBar7sGame() {
   }, [collect, setBalance]);
 
   useEffect(() => {
-    if (!autoplay || spinning || collecting || linesPlaying || !ready || freeSpins || summary || showInfo) return;
+    if (!autoplay || spinning || collecting || linesPlaying || !ready || freeSpins || summary || showInfo || bigWin) return;
     const id = window.setTimeout(() => void runSpin(false), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, spinning, collecting, linesPlaying, ready, freeSpins, summary, showInfo, runSpin]);
+  }, [autoplay, spinning, collecting, linesPlaying, ready, freeSpins, summary, showInfo, bigWin, runSpin]);
 
   useEffect(() => {
     if (!freeSpins || freeSpins.remaining <= 0 || spinning || linesPlaying || !ready || bonusStart !== null || showInfo) return;
@@ -389,16 +441,33 @@ export function GoldBar7sGame() {
 
   const scaledWidth = CANVAS_WIDTH * fitScale;
   const scaledHeight = CARD_HEIGHT * fitScale;
-  const spinDisabled = !ready || spinning || summary !== null || bonusStartRequested || (inFreeSpins && bonusStart === null) || collecting;
+  const spinDisabled =
+    !ready || spinning || summary !== null || bigWin !== null || bonusStartRequested || (inFreeSpins && bonusStart === null) || collecting;
   const shownBet = inFreeSpins && freeSpins ? betLevels[freeSpins.lockedBetIndex] ?? bet : bet;
 
   return (
     <>
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden bg-[#2a0302]">
         <img src={BG_SRC} alt="" draggable={false} className="block h-full w-full select-none object-cover" />
+        {/* Bonus makeover: the room turns rich gold during free spins. */}
+        <div
+          className="absolute inset-0 transition-opacity duration-700"
+          style={{
+            opacity: inFreeSpins ? 1 : 0,
+            background:
+              "radial-gradient(ellipse at 50% 40%, rgba(255,214,90,0.55) 0%, rgba(214,140,20,0.45) 45%, rgba(90,45,0,0.65) 100%)",
+            mixBlendMode: "screen",
+          }}
+        />
       </div>
+      <style>{GB7_UI_KEYFRAMES}</style>
 
-      <div className="relative overflow-hidden" style={{ width: scaledWidth, height: scaledHeight }}>
+      {/* Shakes once as a big win starts (the animation is only set while the celebration shows, so
+          each new big win plays it again). */}
+      <div
+        className="relative overflow-hidden"
+        style={{ width: scaledWidth, height: scaledHeight, animation: bigWin ? "gb7Shake 0.55s ease-out" : undefined }}
+      >
         <div
           ref={gameCardRef}
           className="relative overflow-hidden"
@@ -411,14 +480,25 @@ export function GoldBar7sGame() {
         >
           <GameJackpotBar gameId={GOLD_BAR_7S_GAME_ID} show="slot" busy={spinning} />
 
-          {/* Frame art: its silver drums are the reel background; the reels draw on top. */}
+          {/* Frame art: its silver drums are the reel background; the reels draw on top. Glows gold
+              during free spins. */}
           <img
             src={FRAME_SRC}
             alt=""
             draggable={false}
             className="pointer-events-none absolute select-none"
-            style={{ left: FRAME_X, top: FRAME_Y, width: FRAME_WIDTH, height: FRAME_HEIGHT }}
+            style={{
+              left: FRAME_X,
+              top: FRAME_Y,
+              width: FRAME_WIDTH,
+              height: FRAME_HEIGHT,
+              animation: inFreeSpins ? "gb7FrameGlow 1.6s ease-in-out infinite" : undefined,
+            }}
           />
+
+          {/* Chasing marquee lights around the header panel and the reel window. */}
+          <MarqueeLights box={{ left: PANEL.left - 14, top: PANEL.top - 12, width: PANEL.width + 28, height: PANEL.height + 24 }} gap={46} fast={inFreeSpins || spinning} />
+          <MarqueeLights box={{ left: WINDOW.left - 16, top: WINDOW.top - 16, width: WINDOW.width + 32, height: WINDOW.height + 32 }} gap={52} fast={inFreeSpins || spinning} />
 
           {/* Free spins tint over the drums. */}
           <div
@@ -440,6 +520,9 @@ export function GoldBar7sGame() {
 
           <StatusPanel inFreeSpins={inFreeSpins} freeSpins={freeSpins} bet={shownBet} roundWin={roundWinRef.current} activeLine={activeLine} collectRounds={collectRounds} />
 
+          {/* Bonus makeover: gold dust drifting down over the cabinet. */}
+          {inFreeSpins && <GoldDust />}
+
           {banner && (
             <div
               key={banner.id}
@@ -457,6 +540,8 @@ export function GoldBar7sGame() {
             </div>
           )}
           <style>{`@keyframes gb7Banner { 0% { opacity: 0; transform: translate(-50%,-50%) scale(.5); } 15% { opacity: 1; transform: translate(-50%,-50%) scale(1.08); } 25% { transform: translate(-50%,-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }`}</style>
+
+          {bigWin && <TieredBigWin key={bigWin.id} tier={bigWin.tier} amount={bigWin.amount} theme={BIG_WIN_THEME} onDone={() => setBigWin(null)} />}
 
           {error && (
             <div className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-yellow-300 bg-[#3a0604]/90 px-10 py-5 text-center text-4xl text-white">
@@ -509,6 +594,22 @@ export function GoldBar7sGame() {
               }}
             />
           </div>
+
+          {/* SPIN "ready" glow: a pulsing gold ring around the key while a spin can be started. */}
+          {!spinDisabled && !autoplay && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute z-[45]"
+              style={{
+                left: SPIN_KEY.left,
+                top: SPIN_KEY.top,
+                width: SPIN_KEY.width,
+                height: SPIN_KEY.height,
+                borderRadius: SPIN_KEY.radius,
+                animation: "gb7SpinReady 1.3s ease-in-out infinite",
+              }}
+            />
+          )}
 
           {showMenu && (
             <GameMenu
@@ -575,21 +676,105 @@ function StatusPanel({
     >
       {inFreeSpins && freeSpins ? (
         <div className="flex w-full items-center justify-around px-10">
-          <PanelStat label="FREE SPINS" value={`${freeSpins.played} / ${freeSpins.total}`} />
-          <PanelStat label="BRICK VALUE" value={(freeSpins.brickValue * bet).toFixed(2)} big />
+          <SpinsMeter played={freeSpins.played} total={freeSpins.total} />
+          <BrickValueMeter value={cents(freeSpins.brickValue * bet)} />
           <PanelStat label="BONUS WIN" value={roundWin.toFixed(2)} />
         </div>
       ) : (
         <>
-          <div className="flex h-[66px] items-center text-[60px] font-black italic leading-none tracking-wide" style={GOLD_TEXT}>
-            {activeLine !== null ? `LINE ${activeLine}` : "Lucky Gold Bricks"}
-          </div>
+          <TitleTicker activeLine={activeLine} />
           <BrickTable collectRounds={collectRounds} />
         </>
       )}
     </div>
   );
 }
+
+/** The header's title line: the winning line on show, else "Lucky Gold Bricks" with a gold shine
+ * sweeping across it, taking turns with a short tip. */
+function TitleTicker({ activeLine }: { activeLine: number | null }) {
+  // 0 = the title, 1.. = TICKER_TIPS; the title gets every other turn
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setStep((n) => (n + 1) % (TICKER_TIPS.length * 2)), TICKER_MS);
+    return () => window.clearInterval(id);
+  }, []);
+  const tip = step % 2 === 1 ? TICKER_TIPS[(step - 1) / 2] : null;
+  const text = activeLine !== null ? `LINE ${activeLine}` : (tip ?? "Lucky Gold Bricks");
+  return (
+    <div
+      key={activeLine !== null ? `line-${activeLine}` : `t-${step}`}
+      className={`flex h-[66px] items-center font-black italic leading-none tracking-wide ${tip && activeLine === null ? "text-[46px]" : "text-[60px]"}`}
+      style={{
+        ...GOLD_TEXT,
+        background: undefined,
+        backgroundImage: `linear-gradient(110deg, rgba(255,255,255,0) 40%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0) 60%), ${GOLD_TEXT.background}`,
+        backgroundSize: "300% 100%, 100% 100%",
+        backgroundRepeat: "no-repeat",
+        animation: "gb7TickerIn 0.45s ease-out, gb7Shine 3.2s ease-in-out 0.5s infinite",
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
+/** Gold dust drifting down over the cabinet during free spins. */
+function GoldDust() {
+  const specks = useRef(
+    Array.from({ length: 46 }, (_, i) => ({
+      id: i,
+      left: Math.random() * 100,
+      size: 4 + Math.random() * 8,
+      delay: -Math.random() * 7,
+      duration: 5 + Math.random() * 4,
+      drift: (Math.random() - 0.5) * 120,
+    }))
+  ).current;
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 z-[15] overflow-hidden">
+      {specks.map((d) => (
+        <span
+          key={d.id}
+          className="absolute top-0 rounded-full"
+          style={{
+            left: `${d.left}%`,
+            width: d.size,
+            height: d.size,
+            background: "radial-gradient(circle, #fffbe0 0%, #ffd23f 50%, rgba(255,210,63,0) 75%)",
+            ["--drift" as string]: `${d.drift}px`,
+            animation: `gb7Dust ${d.duration}s linear ${d.delay}s infinite`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+const GB7_UI_KEYFRAMES = `
+  @keyframes gb7Shake {
+    0%, 100% { transform: translate(0, 0) }
+    15% { transform: translate(-10px, 6px) } 30% { transform: translate(9px, -7px) }
+    45% { transform: translate(-7px, -4px) } 60% { transform: translate(6px, 5px) }
+    75% { transform: translate(-3px, 2px) } 90% { transform: translate(2px, -1px) }
+  }
+  @keyframes gb7Shine { 0% { background-position: 150% 0, 0 0 } 60%, 100% { background-position: -50% 0, 0 0 } }
+  @keyframes gb7TickerIn { from { opacity: 0; transform: translateY(14px) scale(.96) } to { opacity: 1; transform: none } }
+  @keyframes gb7SpinReady {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(255,224,102,0.55), 0 0 18px 4px rgba(255,210,63,0.35) }
+    50% { box-shadow: 0 0 0 5px rgba(255,240,170,0.95), 0 0 38px 12px rgba(255,210,63,0.75) }
+  }
+  @keyframes gb7FrameGlow {
+    0%, 100% { filter: drop-shadow(0 0 10px rgba(255,210,63,0.55)) }
+    50% { filter: drop-shadow(0 0 30px rgba(255,226,120,0.95)) }
+  }
+  @keyframes gb7Dust {
+    0% { transform: translate(0, -20px); opacity: 0 }
+    10% { opacity: 1 }
+    85% { opacity: 0.9 }
+    100% { transform: translate(var(--drift), 1050px); opacity: 0 }
+  }
+`;
 
 function PanelStat({ label, value, big = false }: { label: string; value: string; big?: boolean }) {
   return (
@@ -600,6 +785,96 @@ function PanelStat({ label, value, big = false }: { label: string; value: string
       <div className={`${big ? "text-[92px]" : "text-[64px]"} font-black leading-none tabular-nums`} style={GOLD_TEXT}>
         {value}
       </div>
+    </div>
+  );
+}
+
+/** Animates a number from what it showed to `target` (ease-out) whenever `target` changes. */
+function useCountTo(target: number, ms: number): number {
+  const [shown, setShown] = useState(target);
+  const shownRef = useRef(target);
+  useEffect(() => {
+    const from = shownRef.current;
+    if (from === target) return;
+    let raf = 0;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(Math.max((now - start) / ms, 0), 1);
+      const v = cents(from + (target - from) * (1 - Math.pow(1 - t, 3)));
+      shownRef.current = v;
+      setShown(v);
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return shown;
+}
+
+/** Free spins played / total, with a gold bar filling as the round goes on. */
+function SpinsMeter({ played, total }: { played: number; total: number }) {
+  const pct = total > 0 ? Math.min(100, (played / total) * 100) : 0;
+  return (
+    <div className="flex w-[300px] flex-col items-center">
+      <div className="text-[30px] font-bold text-[#ffe9a8]" style={{ textShadow: "0 2px 4px rgba(0,0,0,0.8)" }}>
+        FREE SPINS
+      </div>
+      <div className="text-[64px] font-black leading-none tabular-nums" style={GOLD_TEXT}>
+        {played} / {total}
+      </div>
+      <div className="mt-3 h-[18px] w-full overflow-hidden rounded-full border-2 border-[#ffd23f]/70 bg-black/60 shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)]">
+        <div
+          className="h-full rounded-full transition-[width] duration-500 ease-out"
+          style={{ width: `${pct}%`, background: "linear-gradient(180deg, #fff3b0 0%, #ffd23f 45%, #d18a00 100%)", boxShadow: "0 0 12px rgba(255,210,63,0.8)" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The Brick Value, big: it counts up when it grows, flashes, and a "+amount" chip rises off it. */
+function BrickValueMeter({ value }: { value: number }) {
+  const shown = useCountTo(value, 900);
+  const prevRef = useRef(value);
+  const [gain, setGain] = useState<{ id: number; amount: number } | null>(null);
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = value;
+    if (value > prev) setGain({ id: Date.now(), amount: cents(value - prev) });
+  }, [value]);
+  useEffect(() => {
+    if (!gain) return;
+    const id = window.setTimeout(() => setGain(null), 1500);
+    return () => window.clearTimeout(id);
+  }, [gain]);
+
+  return (
+    <div className="relative flex flex-col items-center">
+      <style>{`
+        @keyframes gb7ValueFlash { 0% { transform: scale(1); filter: brightness(1) } 25% { transform: scale(1.18); filter: brightness(1.8) } 100% { transform: scale(1); filter: brightness(1) } }
+        @keyframes gb7Gain { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.6) } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.1) } 80% { opacity: 1 } 100% { opacity: 0; transform: translate(-50%, -70px) scale(1) } }
+      `}</style>
+      <div className="flex items-center gap-3 text-[30px] font-bold text-[#ffe9a8]" style={{ textShadow: "0 2px 4px rgba(0,0,0,0.8)" }}>
+        <img src={symbolUrl("BRICK")} alt="" draggable={false} className="h-[34px] w-[50px] object-contain" />
+        BRICK VALUE
+      </div>
+      <div key={gain?.id ?? 0} className="text-[92px] font-black leading-none tabular-nums" style={{ ...GOLD_TEXT, animation: gain ? "gb7ValueFlash 0.7s ease-out" : undefined }}>
+        {shown.toFixed(2)}
+      </div>
+      {gain && (
+        <div
+          key={gain.id}
+          className="absolute left-1/2 top-[-18px] whitespace-nowrap rounded-full border-2 border-[#ffd23f] px-5 py-1 text-[36px] font-black text-[#fff3b0]"
+          style={{
+            background: "linear-gradient(180deg, rgba(40,120,20,0.95), rgba(10,60,5,0.95))",
+            boxShadow: "0 0 24px rgba(255,210,63,0.8)",
+            textShadow: "0 2px 0 #052e16",
+            animation: "gb7Gain 1.5s ease-out forwards",
+          }}
+        >
+          +{gain.amount.toFixed(2)}
+        </div>
+      )}
     </div>
   );
 }

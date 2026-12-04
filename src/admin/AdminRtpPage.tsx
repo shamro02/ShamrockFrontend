@@ -426,7 +426,7 @@ const OFFLINE_GAME_SLUGS = new Set([
   "zeus-vs-hades",
   "fish-game",
 ]);
-const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => !OFFLINE_GAME_SLUGS.has(g.slug));
+const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => g.status !== "coming-soon" && !OFFLINE_GAME_SLUGS.has(g.slug));
 
 export function AdminRtpPage() {
   const [gameId, setGameId] = useState(RTP_CONTROLLED_GAMES[0]?.slug ?? "");

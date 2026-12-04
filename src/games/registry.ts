@@ -311,6 +311,35 @@ export const gameRegistry: GameRegistryEntry[] = [
   //   thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
   //   icon: "🐠",
   // },
+  // ---- coming soon: locked preview cards, last in the lobby (art: public/symbols/comingSoon/) ----
+  {
+    slug: "lucky-shamrock",
+    name: "Lucky Shamrock",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "lucky-fortune-5",
+    name: "Lucky Fortune 5",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "lucky-irish",
+    name: "Lucky Irish",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "mexico-hot",
+    name: "Mexico Hot",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
 ];
 
 export function getGameBySlug(slug: string): GameRegistryEntry | undefined {

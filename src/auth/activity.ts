@@ -90,3 +90,6 @@ export const IDLE_TIMEOUT_EVENT = "texas-slots:idle-timeout";
 /** Event the API client fires when the server says this account logged in on another device /
  * browser, which replaced this login (backEnd middleware/requireAuth.ts — SESSION_REPLACED). */
 export const SESSION_REPLACED_EVENT = "texas-slots:session-replaced";
+
+/** The server answered "under maintenance" (503, code MAINTENANCE): MaintenanceGate re-checks at once. */
+export const MAINTENANCE_EVENT = "texas-slots:maintenance";

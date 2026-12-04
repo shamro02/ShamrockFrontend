@@ -49,6 +49,62 @@ export interface Vendor {
   playerCount?: number;
   /** The balance the admin assigned this Vendor to hand out to its players. */
   vendorBalance?: number;
+  /** Its place in the staff tree (null = unassigned — a vendor from before the tree). */
+  subDistributorId?: string | null;
+  distributorId?: string | null;
+  subDistributorUsername?: string | null;
+  distributorUsername?: string | null;
+}
+
+/** A distributor or sub-distributor (backEnd partnersController.ts). */
+export type PartnerKind = "distributors" | "sub-distributors";
+export interface Partner {
+  _id: string;
+  role: "distributor" | "sub_distributor";
+  username: string;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  permissions: string[];
+  /** A sub-distributor's distributor (null for a distributor). */
+  parentId: string | null;
+  parentUsername: string | null;
+  /** Shown only to the Super Admin, or the parent given "View passwords". */
+  password: string | null;
+  disabled: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  subDistributorCount?: number;
+  vendorCount?: number;
+  playerCount?: number;
+}
+export interface NewPartner {
+  fullName: string;
+  username: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  confirmPassword: string;
+  permissions: string[];
+  /** Super Admin creating a sub-distributor: its distributor. */
+  parentId?: string;
+}
+
+/** One account in the staff tree (GET /api/admin/hierarchy/tree). */
+export interface TreeNode {
+  id: string;
+  role: "distributor" | "sub_distributor" | "vendor";
+  username: string;
+  fullName: string | null;
+  disabled: boolean;
+  /** Players under it (for a distributor / sub-distributor: everything below). */
+  playerCount: number;
+  children: TreeNode[];
+}
+export interface StaffTree {
+  tree: TreeNode[];
+  /** Super Admin only: vendors not placed under a sub-distributor yet. */
+  unassigned?: TreeNode[];
 }
 
 /** One move of a Vendor's balance (backEnd models/VendorBalanceEntry.ts). */
@@ -104,6 +160,8 @@ export interface NewVendor {
   password: string;
   confirmPassword: string;
   permissions: string[];
+  /** Super Admin: the sub-distributor it goes under (required). A sub-distributor's new vendor goes under itself. */
+  subDistributorId?: string;
 }
 
 export interface BalanceAdjustmentEntry {
@@ -302,6 +360,10 @@ export interface DataResetResult {
 export interface SiteProtection {
   /** on: the home page and games block right-click and the developer-tools shortcuts */
   inspectLock: boolean;
+  /** on: players see the maintenance page and can't log in or play (Super Admin / Vendors still can) */
+  maintenance: boolean;
+  /** the text on the maintenance page ("" = the default text) */
+  maintenanceMessage: string;
   updatedAt: string | null;
 }
 
@@ -1802,6 +1864,9 @@ export const adminApi = {
   getSiteProtection: async (): Promise<SiteProtection> => (await apiClient.get("/api/admin/site-protection")).data,
   setInspectLock: async (inspectLock: boolean): Promise<SiteProtection> =>
     (await apiClient.put("/api/admin/site-protection", { inspectLock })).data,
+  /** Super Admin: maintenance mode on / off and its message (Overview → Maintenance). */
+  setMaintenance: async (change: { maintenance?: boolean; maintenanceMessage?: string }): Promise<SiteProtection> =>
+    (await apiClient.put("/api/admin/site-protection", change)).data,
 
   /** Super Admin → Overview → Danger zone: balances / history back to 0 (accounts kept). `vendor`:
    * "all" = everything, a Vendor's id = only that Vendor's data, "none" = players without a Vendor. */
@@ -1834,8 +1899,38 @@ export const adminApi = {
     await apiClient.put("/api/admin/profile/password", { password, confirmPassword });
   },
 
-  listVendors: async (status: VendorStatusFilter = "active"): Promise<Vendor[]> =>
-    (await apiClient.get("/api/admin/vendors", { params: { status } })).data.vendors,
+  /** Vendors in view: the Super Admin all; a distributor / sub-distributor those under it.
+   * `subDistributorId`: one sub-distributor's ("none" = unassigned, Super Admin only). */
+  listVendors: async (status: VendorStatusFilter = "active", filter: { subDistributorId?: string; distributorId?: string } = {}): Promise<Vendor[]> =>
+    (await apiClient.get("/api/admin/vendors", { params: { status, ...filter } })).data.vendors,
+
+  /** Switch a vendor's dashboard login off / on (Super Admin, or its sub-distributor). */
+  setVendorDisabled: async (id: string, disabled: boolean): Promise<Vendor> =>
+    (await apiClient.patch(`/api/admin/vendors/${id}/disable`, { disabled })).data.vendor,
+
+  // ---- the staff tree: distributors / sub-distributors ----
+  listPartners: async (kind: PartnerKind, status: VendorStatusFilter = "active", distributorId?: string): Promise<Partner[]> =>
+    (await apiClient.get(`/api/admin/${kind}`, { params: { status, ...(distributorId ? { distributorId } : {}) } })).data.accounts,
+  createPartner: async (kind: PartnerKind, payload: NewPartner): Promise<Partner> =>
+    (await apiClient.post(`/api/admin/${kind}`, payload)).data.account,
+  updatePartner: async (kind: PartnerKind, id: string, payload: { fullName: string; email: string; phone: string }): Promise<Partner> =>
+    (await apiClient.patch(`/api/admin/${kind}/${id}`, payload)).data.account,
+  updatePartnerPermissions: async (kind: PartnerKind, id: string, permissions: string[]): Promise<Partner> =>
+    (await apiClient.patch(`/api/admin/${kind}/${id}/permissions`, { permissions })).data.account,
+  resetPartnerPassword: async (kind: PartnerKind, id: string): Promise<{ credentials: { username: string; password: string }; account: Partner }> =>
+    (await apiClient.post(`/api/admin/${kind}/${id}/reset-password`)).data,
+  setPartnerDisabled: async (kind: PartnerKind, id: string, disabled: boolean): Promise<Partner> =>
+    (await apiClient.patch(`/api/admin/${kind}/${id}/disable`, { disabled })).data.account,
+  deletePartner: async (kind: PartnerKind, id: string): Promise<Partner> => (await apiClient.patch(`/api/admin/${kind}/${id}/delete`)).data.account,
+  purgePartner: async (kind: PartnerKind, id: string): Promise<void> => {
+    await apiClient.delete(`/api/admin/${kind}/${id}/purge`);
+  },
+  /** The staff tree in view (Super Admin: all of it + unassigned vendors). */
+  staffTree: async (): Promise<StaffTree> => (await apiClient.get("/api/admin/hierarchy/tree")).data,
+  /** Super Admin: a vendor under another sub-distributor, or a sub-distributor under another distributor. */
+  moveAccount: async (id: string, parentId: string): Promise<void> => {
+    await apiClient.post("/api/admin/hierarchy/move", { id, parentId });
+  },
 
   createVendor: async (payload: NewVendor): Promise<Vendor> =>
     (await apiClient.post("/api/admin/vendors", payload)).data.vendor,

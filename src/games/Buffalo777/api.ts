@@ -120,7 +120,7 @@ const DISPLAY_SYMBOLS: BuffaloSymbol[] = [
 const BAR_SYMBOLS: ReadonlySet<BuffaloSymbol> = new Set(["SINGLE_BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
 
 // Same bet levels as Shamrock Spin: 5 cents to $10.
-const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10];
+const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 type TierKey = Buffalo777TierKey;
 type TierRow = Buffalo777TierRow;
