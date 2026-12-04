@@ -16,6 +16,9 @@ export interface VendorPermissionGroup {
   id: string;
   title: string;
   permissions: VendorPermissionDef[];
+  /** Only for this kind of account: "partner" = distributors / sub-distributors, "vendor" = vendors.
+   * Unset = everyone. */
+  only?: "partner" | "vendor";
 }
 
 export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
@@ -54,10 +57,19 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
       { key: "live_feed.view", label: "Live Feed", description: "Spins as they happen" },
     ],
   },
+  // (Reward is Super Admin only — never given to anyone)
   {
-    id: "game",
-    title: "Game control (their own players)",
-    permissions: [{ key: "force_outcome.manage", label: "Reward", description: "Give a player a reward" }],
+    id: "accounts",
+    title: "Accounts below them",
+    only: "partner",
+    permissions: [
+      { key: "accounts.create", label: "Create accounts", description: "A distributor: sub-distributors · a sub-distributor: vendors" },
+      { key: "accounts.edit", label: "Edit accounts & access", description: "Change their details and dashboard access" },
+      { key: "accounts.reset_password", label: "Reset passwords", description: "Give an account a new password" },
+      { key: "accounts.view_password", label: "View passwords", description: "See their current passwords" },
+      { key: "accounts.disable", label: "Switch on / off", description: "Block or unblock an account's login" },
+      { key: "accounts.delete", label: "Delete accounts", description: "Remove accounts (only when nothing is under them)" },
+    ],
   },
   {
     id: "messages",
@@ -67,6 +79,8 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
   {
     id: "site",
     title: "Site-wide settings (affect every player)",
+    // RTP and game settings stay with the Super Admin — never for distributors / sub-distributors
+    only: "vendor",
     permissions: [
       { key: "jackpot.manage", label: "Jackpot", description: "Jackpot pools, schedule and winners", siteWide: true },
       { key: "lobby_games.manage", label: "Lobby Games", description: "Show / hide games and their tags", siteWide: true },
@@ -101,3 +115,31 @@ export const DEFAULT_VENDOR_PERMISSIONS: string[] = [
 export const VENDOR_PERMISSION_LABELS: Record<string, string> = Object.fromEntries(
   ALL_VENDOR_PERMISSIONS.map((p) => [p.key, p.label])
 );
+
+/** What a distributor / sub-distributor starts with: watching what's under it, plus what it needs
+ * to pass on to the accounts below (backend DEFAULT_PARTNER_PERMISSIONS). */
+export const DEFAULT_PARTNER_PERMISSIONS: string[] = [
+  ...DEFAULT_VENDOR_PERMISSIONS,
+  "earnings.view",
+  "balance_report.view",
+  "live_feed.view",
+  "accounts.create",
+  "accounts.edit",
+  "accounts.reset_password",
+  "accounts.view_password",
+  "accounts.disable",
+  "accounts.delete",
+];
+
+/**
+ * The permission groups to show when giving access to an account of `target`:
+ *  - vendors never get the "Accounts below them" group, distributors / sub-distributors never the
+ *    site-wide settings;
+ *  - given by a distributor / sub-distributor (`giverPermissions`), only what the giver has itself.
+ *    The Super Admin passes null (no limit).
+ */
+export function permissionGroupsFor(target: "partner" | "vendor", giverPermissions: string[] | null): VendorPermissionGroup[] {
+  return VENDOR_PERMISSION_GROUPS.filter((g) => !g.only || g.only === target)
+    .map((g) => ({ ...g, permissions: g.permissions.filter((p) => giverPermissions === null || giverPermissions.includes(p.key)) }))
+    .filter((g) => g.permissions.length > 0);
+}

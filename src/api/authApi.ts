@@ -1,7 +1,8 @@
 import { apiClient } from "./client";
 
-/** user = player · admin = Super Admin (the dashboard) · vendor = created by an admin. */
-export type UserRole = "user" | "admin" | "vendor";
+/** user = player · admin = Super Admin (the dashboard) · the staff tree under it: distributor →
+ * sub_distributor → vendor (auth/roles.ts). */
+export type UserRole = "user" | "admin" | "distributor" | "sub_distributor" | "vendor";
 
 export interface AuthUser {
   id: string;

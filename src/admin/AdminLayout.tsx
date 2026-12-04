@@ -30,6 +30,9 @@ import {
   Wallet,
   Vault,
   ChartColumn,
+  Network,
+  Building2,
+  Building,
   type LucideIcon,
 } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -118,6 +121,21 @@ const VENDOR_MENU: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "vendors/pools", label: "Vendor Pools", icon: PieChart },
 ];
 
+/**
+ * The staff tree pages ("Network" accordion) — which dashboards have each:
+ *  - Tree: everyone above a vendor;
+ *  - Distributors: the Super Admin; Sub-distributors: the Super Admin and distributors;
+ *  - Vendors: distributors (view) and sub-distributors (their own) — the Super Admin has them in
+ *    its "Vendor" accordion.
+ */
+type DashRole = "admin" | "distributor" | "sub_distributor" | "vendor";
+const NETWORK_MENU: { path: string; label: string; icon: LucideIcon; roles: DashRole[] }[] = [
+  { path: "network/tree", label: "Tree", icon: Network, roles: ["admin", "distributor", "sub_distributor"] },
+  { path: "network/distributors", label: "Distributors", icon: Building2, roles: ["admin"] },
+  { path: "network/sub-distributors", label: "Sub-distributors", icon: Building, roles: ["admin", "distributor"] },
+  { path: "vendors/add", label: "Vendors", icon: Store, roles: ["distributor", "sub_distributor"] },
+];
+
 /** Colours: the admin's sky blue; a Vendor's dashboard the same in emerald. */
 interface Theme {
   title: string;
@@ -152,6 +170,35 @@ const VENDOR_THEME: Theme = {
   footerHover: "hover:bg-emerald-100",
 };
 
+const DISTRIBUTOR_THEME: Theme = {
+  title: "Distributor",
+  crumbBar: "border-violet-200 bg-violet-100 text-violet-900",
+  sidebar: "border-violet-200 bg-violet-50",
+  active: "bg-violet-200 font-medium text-violet-900",
+  idle: "text-slate-600 hover:bg-violet-100 hover:text-slate-800",
+  accordionActive: "font-medium text-violet-900",
+  accordionLine: "border-violet-200",
+  footerHover: "hover:bg-violet-100",
+};
+
+const SUB_DISTRIBUTOR_THEME: Theme = {
+  title: "Sub-distributor",
+  crumbBar: "border-amber-200 bg-amber-100 text-amber-900",
+  sidebar: "border-amber-200 bg-amber-50",
+  active: "bg-amber-200 font-medium text-amber-900",
+  idle: "text-slate-600 hover:bg-amber-100 hover:text-slate-800",
+  accordionActive: "font-medium text-amber-900",
+  accordionLine: "border-amber-200",
+  footerHover: "hover:bg-amber-100",
+};
+
+const THEMES: Record<DashRole, Theme> = {
+  admin: ADMIN_THEME,
+  distributor: DISTRIBUTOR_THEME,
+  sub_distributor: SUB_DISTRIBUTOR_THEME,
+  vendor: VENDOR_THEME,
+};
+
 /** The page's path inside the dashboard ("/jhon-6dd9/users/123" → "users/123"). */
 function innerPath(pathname: string, base: string): string {
   return pathname.slice(base.length).replace(/^\/+|\/+$/g, "");
@@ -166,8 +213,10 @@ function itemFor(inner: string): NavItem | undefined {
 /** Dashboard → Profile: every Super Admin and Vendor has it (no permission needed). */
 const PROFILE_PATH = "profile";
 
-function currentSectionLabel(inner: string): string {
+function currentSectionLabel(inner: string, role: DashRole): string {
   if (inner === PROFILE_PATH) return "Profile";
+  const net = NETWORK_MENU.find((item) => item.roles.includes(role) && inner.startsWith(item.path));
+  if (net) return `Network / ${net.label}`;
   const sub = VENDOR_MENU.find((item) => inner.startsWith(item.path));
   if (sub) return `Vendor / ${sub.label}`;
   const match = itemFor(inner);
@@ -296,22 +345,30 @@ function NoAccess({ hasAny }: { hasAny: boolean }) {
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
-  const isVendor = user?.role === "vendor";
+  const role: DashRole =
+    user?.role === "vendor" || user?.role === "distributor" || user?.role === "sub_distributor" ? user.role : "admin";
+  const isAdmin = role === "admin";
+  const isVendor = role === "vendor";
+  const isPartner = role === "distributor" || role === "sub_distributor";
   // A Vendor's balance — the money the admin gave it to hand out to its players.
   const { info: myBalance } = useMyVendorBalance(isVendor);
   const [balanceOpen, setBalanceOpen] = useState(false);
-  // the admin: /admin · a Vendor: /<name>-<last 4 of its id> (admin/vendorPath.ts)
-  const base = isVendor && user ? vendorBase(user) : "/admin";
-  const theme = isVendor ? VENDOR_THEME : ADMIN_THEME;
+  // the admin: /admin · everyone else: /<name>-<last 4 of its id> (admin/vendorPath.ts)
+  const base = !isAdmin && user ? vendorBase(user) : "/admin";
+  const theme = THEMES[role];
   const permissions = user?.permissions ?? [];
+  const networkMenu = NETWORK_MENU.filter((m) => m.roles.includes(role));
 
   const dashboard = useMemo<Dashboard>(
     () => ({
       base,
+      role,
+      isAdmin,
+      isPartner,
       isVendor,
-      can: (...perms: string[]) => !isVendor || perms.some((p) => permissions.includes(p)),
+      can: (...perms: string[]) => isAdmin || perms.some((p) => permissions.includes(p)),
     }),
-    [base, isVendor, permissions]
+    [base, role, isAdmin, isPartner, isVendor, permissions]
   );
 
   // ---- sidebar drawer: open (icons + names) or collapsed (icons only) ----
@@ -359,14 +416,40 @@ export function AdminLayout() {
       ? `mx-auto flex h-9 w-10 items-center justify-center rounded-lg ${isActive ? theme.active : theme.idle}`
       : `flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${isActive ? theme.active : theme.idle}`;
 
-  // A Vendor may only open the pages it was given (admin-only pages — Vendors — never).
-  // (its own Profile is always allowed)
+  // Anyone below the Super Admin may only open the pages it was given (its own Profile always; the
+  // Network pages its role has; the admin's Vendor pages never — partners have their own Vendors).
+  const networkPage = networkMenu.some((m) => inner === m.path || inner.startsWith(`${m.path}/`));
   const vendorBlocked =
-    isVendor && inner !== PROFILE_PATH && (inner.startsWith("vendors") || !current || !allowed(current.perm));
-  // A Vendor without the Overview lands on its first allowed page instead.
-  if (isVendor && inner === "" && !dashboard.can("overview.view") && visible.length > 0) {
-    return <Navigate to={href(visible[0].path)} replace />;
+    !isAdmin &&
+    inner !== PROFILE_PATH &&
+    !networkPage &&
+    (inner.startsWith("vendors") || inner.startsWith("network") || !current || !allowed(current.perm));
+  // Without the Overview: the first allowed page instead.
+  if (!isAdmin && inner === "" && !dashboard.can("overview.view")) {
+    const first = visible[0]?.path ?? networkMenu[0]?.path;
+    if (first) return <Navigate to={href(first)} replace />;
   }
+
+  const networkAccordion =
+    networkMenu.length > 0 ? (
+      <SidebarAccordion
+        key="network-accordion"
+        id="dashboard-network-menu"
+        label="Network"
+        icon={Network}
+        inside={networkPage}
+        theme={theme}
+        collapsed={collapsed}
+        onExpandSidebar={() => toggleSidebar(true)}
+      >
+        {networkMenu.map((m) => (
+          <NavLink key={m.path} to={href(m.path)} className={navClass}>
+            <m.icon size={15} className="flex-shrink-0" />
+            <span className="truncate">{m.label}</span>
+          </NavLink>
+        ))}
+      </SidebarAccordion>
+    ) : null;
 
   return (
     <DashboardContext.Provider value={dashboard}>
@@ -377,7 +460,7 @@ export function AdminLayout() {
       <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-100">
         <div className={`flex flex-shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-sm font-medium sm:px-6 ${theme.crumbBar}`}>
           <span>
-            {theme.title} / {currentSectionLabel(inner)}
+            {theme.title} / {currentSectionLabel(inner, role)}
           </span>
           {isVendor && (
             <span className="flex items-center gap-2">
@@ -390,6 +473,11 @@ export function AdminLayout() {
                 Balance to give: {myBalance ? formatBalance(myBalance.vendorBalance) : "…"}
               </button>
               <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">Vendor dashboard</span>
+            </span>
+          )}
+          {isPartner && (
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold text-white ${role === "distributor" ? "bg-violet-600" : "bg-amber-600"}`}>
+              {theme.title} dashboard
             </span>
           )}
           {isVendor && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
@@ -432,7 +520,8 @@ export function AdminLayout() {
             </div>
 
             <nav className={`flex flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? "px-1" : "px-3"}`}>
-              {visible.flatMap(({ path, label, icon: Icon, end, games: thumbs }) => {
+              {visible.length === 0 && networkAccordion}
+              {visible.flatMap(({ path, label, icon: Icon, end, games: thumbs }, index) => {
                 // game pages live in the "All Games" accordion, shown where the first one was
                 if (thumbs) {
                   return path === games[0]?.path
@@ -469,8 +558,10 @@ export function AdminLayout() {
                     <Icon size={collapsed ? 18 : 16} className="flex-shrink-0" />
                     {!collapsed && <span className="truncate">{label}</span>}
                   </NavLink>,
+                  // the Network accordion (the staff tree) right after the first entry
+                  ...(index === 0 && networkAccordion ? [networkAccordion] : []),
                   // the Vendor accordion (admin only) sits right after "Players"
-                  ...(path === "users" && !isVendor
+                  ...(path === "users" && isAdmin
                     ? [
                         <SidebarAccordion
                           key="vendor-accordion"
@@ -493,7 +584,7 @@ export function AdminLayout() {
                     : []),
                 ];
               })}
-              {visible.length === 0 && !collapsed && <p className="px-3 py-2 text-xs text-slate-500">No dashboard features yet.</p>}
+              {visible.length === 0 && !networkAccordion && !collapsed && <p className="px-3 py-2 text-xs text-slate-500">No dashboard features yet.</p>}
             </nav>
 
             <div className={`flex flex-shrink-0 flex-col gap-0.5 border-t py-3 ${theme.accordionLine} ${collapsed ? "items-center px-1" : "px-3"}`}>
@@ -512,7 +603,7 @@ export function AdminLayout() {
               {!collapsed && (
                 <div className="truncate px-3 py-1 text-xs text-slate-500">
                   {user?.username}
-                  {isVendor && <span className="ml-1 text-emerald-700">(vendor)</span>}
+                  {!isAdmin && <span className="ml-1 text-slate-600">({theme.title.toLowerCase()})</span>}
                 </div>
               )}
               {/* the account's own Profile page — its picture (or first letter) as the icon */}

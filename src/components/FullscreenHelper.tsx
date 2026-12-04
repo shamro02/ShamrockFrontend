@@ -4,6 +4,7 @@ import { IS_NATIVE, USES_ROTATE_SCREEN } from "../platform";
 import { useAuth } from "../context/AuthContext";
 import { firstSegment, looksLikeVendorSlug } from "../admin/vendorPath";
 import { fullscreenWouldInterruptTyping } from "../games/shared/fullscreen";
+import { hasOwnDashboard } from "../auth/roles";
 
 /**
  * Full screen on phones / tablets, the way each platform allows it:
@@ -77,7 +78,7 @@ export function FullscreenHelper() {
   // a dashboard page (the admin's or a Vendor's)
   const { user } = useAuth();
   // (a Vendor's dashboard is at /<name>-<id end>; in the lobby it's treated like anyone else)
-  const inAdmin = pathname.startsWith("/admin") || (user?.role === "vendor" && looksLikeVendorSlug(firstSegment(pathname)));
+  const inAdmin = pathname.startsWith("/admin") || (hasOwnDashboard(user?.role) && looksLikeVendorSlug(firstSegment(pathname)));
   const inGame = pathname.startsWith("/games/");
   // pages that CSS-rotate into landscape on a phone held upright (see index.css)
   const rotatedPage = pathname === "/" || pathname === "/home2" || inGame;

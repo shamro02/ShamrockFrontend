@@ -4,6 +4,7 @@ import { useAuth } from "./AuthContext";
 import { LoginModal } from "../components/LoginModal";
 import type { AuthUser } from "../api/authApi";
 import { vendorBase } from "../admin/vendorPath";
+import { hasOwnDashboard } from "../auth/roles";
 
 /**
  * The login popup — the site has no separate login page. Anything that needs a signed-in player
@@ -35,8 +36,9 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
 
   const onLoggedIn = useCallback(
     (loggedIn: AuthUser) => {
-      // a Vendor starts in its own dashboard (it can still open the lobby from there afterwards)
-      if (loggedIn.role === "vendor") navigate(vendorBase(loggedIn), { replace: true });
+      // a distributor / sub-distributor / vendor starts in its own dashboard (it can still open the
+      // lobby from there afterwards)
+      if (hasOwnDashboard(loggedIn.role)) navigate(vendorBase(loggedIn), { replace: true });
       else if (state.next) navigate(state.next, { replace: true });
       setState({ open: false });
     },

@@ -3,6 +3,7 @@ import { Wrench } from "lucide-react";
 import { apiClient } from "../api/client";
 import { MAINTENANCE_EVENT } from "../auth/activity";
 import { useAuth } from "../context/AuthContext";
+import { isStaffRole } from "../auth/roles";
 // import { useLoginModal } from "../context/LoginModalContext";
 
 /** Shown when the Super Admin leaves the message empty (admin/MaintenancePanel.tsx shows it too). */
@@ -57,7 +58,7 @@ function useMaintenance(): MaintenanceState {
 export function MaintenanceGate({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const { on, message } = useMaintenance();
-  const staff = user?.role === "admin" || user?.role === "vendor";
+  const staff = isStaffRole(user?.role);
   if (!on || staff || loading) return <>{children}</>;
   return <MaintenancePage message={message.trim() || DEFAULT_MAINTENANCE_MESSAGE} />;
 }

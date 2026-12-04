@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { IS_NATIVE } from "../platform";
 import { LoginRedirect } from "../context/LoginModalContext";
 import { firstSegment, looksLikeVendorSlug, vendorBase, vendorSlug } from "../admin/vendorPath";
+import { hasOwnDashboard } from "../auth/roles";
 
 export function RequireAdmin({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -12,8 +13,8 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   if (loading) {
     return <div className="p-8 text-center text-white/70">Loading...</div>;
   }
-  // a Vendor has its own dashboard
-  if (user?.role === "vendor") return <Navigate to={vendorBase(user)} replace />;
+  // a distributor / sub-distributor / vendor has its own dashboard
+  if (hasOwnDashboard(user?.role)) return <Navigate to={vendorBase(user)} replace />;
   // The admin panel is web-only — not part of the Android app.
   if (IS_NATIVE) return <Navigate to="/" replace />;
   // signed out: login popup, then straight back to the admin page
@@ -42,7 +43,7 @@ export function RequireVendor({ children }: { children: ReactNode }) {
   // signed out: login popup, then straight back to this vendor page
   if (!user) return <LoginRedirect next={location.pathname + location.search} />;
   if (user.role === "admin") return <Navigate to="/admin" replace />;
-  if (user.role !== "vendor") return <Navigate to="/" replace />;
+  if (!hasOwnDashboard(user.role)) return <Navigate to="/" replace />;
   // a Vendor on someone else's / an outdated address → its own, keeping the page
   if (segment !== vendorSlug(user)) {
     const rest = location.pathname.split("/").slice(2).join("/");

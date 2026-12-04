@@ -5,6 +5,7 @@ import { adminApi, StaffProfile } from "./adminApi";
 import { useAuth } from "../context/AuthContext";
 import { useDashboard } from "./dashboardContext";
 import { ChangePasswordCard } from "./ChangePasswordCard";
+import { ROLE_LABELS } from "../auth/roles";
 
 /**
  * Dashboard → Profile — the logged-in Super Admin's or Vendor's own account: profile picture,
@@ -133,7 +134,7 @@ export function AdminProfilePage() {
     );
   }
 
-  const roleLabel = profile.role === "vendor" ? "Vendor" : "Super Admin";
+  const roleLabel = ROLE_LABELS[profile.role] ?? "Super Admin";
   const initial = (profile.fullName || profile.username).charAt(0).toUpperCase();
   const accent = isVendor ? "bg-emerald-600" : "bg-sky-600";
 
