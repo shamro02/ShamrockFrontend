@@ -787,6 +787,39 @@ export async function getFiveXRewindConfig(): Promise<FiveXRewindConfigResponse>
   };
 }
 
+/** Live payouts (× bet) for the on-screen paytable, from the admin-saved RTP config — the same
+ * values calculateWin pays. */
+export interface FiveXPaytable {
+  /** Exact 3-of-a-kind (coins may stand in), highest first. */
+  exact: { symbol: FiveXSymbol; payout: number }[];
+  any3Sevens: number;
+  any3BarWithSevenBar: number;
+  any3BarOnly: number;
+  /** The two exact-order coin jackpots: 2X|5X|2X and 2X|4X|2X. */
+  jackpot524: number;
+  jackpot424: number;
+}
+
+export function getFiveXPaytable(): FiveXPaytable {
+  const config = getFiveXRtpConfig();
+  const baseTiers: Partial<Record<FiveXSymbol, number>> = { ...DEFAULT_BASE_TIERS };
+  for (const tier of config.tiers) {
+    const symbol = EXACT_TIER_TO_SYMBOL[tier.key];
+    if (symbol && tier.payoutMultiplier !== null) baseTiers[symbol] = tier.payoutMultiplier;
+  }
+  const find = (key: LineTierKey) => config.tiers.find((t) => t.key === key)?.payoutMultiplier;
+  return {
+    exact: (Object.entries(baseTiers) as [FiveXSymbol, number][])
+      .map(([symbol, payout]) => ({ symbol, payout }))
+      .sort((x, y) => y.payout - x.payout),
+    any3Sevens: find("any3Sevens") ?? DEFAULT_COMBO_MULTIPLIERS.anySevens,
+    any3BarWithSevenBar: find("any3BarWithSevenBar") ?? DEFAULT_COMBO_MULTIPLIERS.anyBarWithSevenBar,
+    any3BarOnly: find("any3BarOnly") ?? DEFAULT_COMBO_MULTIPLIERS.anyBarOnly,
+    jackpot524: 1000,
+    jackpot424: 400,
+  };
+}
+
 /** Fire-and-forget: records a spin that already happened (locally) into the backend's
  * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
 export async function logSpinResult(params: {

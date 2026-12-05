@@ -1,7 +1,7 @@
 import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { FiveXSymbol } from "../api";
 
-const FILLER_COUNT = 20;
+export const FILLER_COUNT = 20;
 const SYMBOL_PADDING = 50;
 const GLOW_PULSE_PERIOD_MS = 520;
 const BORDER_RADIUS = 30;
@@ -12,6 +12,35 @@ const PAYLINE_COLOR_IDLE = 0x000000;
 const PAYLINE_COLOR_WIN = 0x2ea3ff;
 /** Layers in the win glow's soft edge (see the constructor). */
 const GLOW_STEPS = 5;
+/** Win: how long the payline takes to draw itself across this reel, left to right. */
+const PAYLINE_SWEEP_MS = 220;
+/** Win: a shine band crosses the symbol for SHINE_SWEEP_MS, once every SHINE_PERIOD_MS. */
+const SHINE_SWEEP_MS = 650;
+const SHINE_PERIOD_MS = 1800;
+/** Suspense glow on the last reel while it spins longer (see startAnticipation). */
+const ANTICIPATION_COLOR = 0xffd23f;
+const ANTICIPATION_PULSE_MS = 320;
+/** The little "thunk" the whole reel gives as it lands: how far down (px) and for how long. */
+const LAND_KICK_PX = 10;
+const LAND_KICK_MS = 200;
+/** A coin's pulse when its multiplier is counted (see pulseSymbol). */
+const PULSE_MS = 520;
+const PULSE_COLOR = 0xffc83a;
+
+/** Runs `step(t)` with t going 0 → 1 over `durationMs` on requestAnimationFrame, then `done`.
+ * Returns a cancel function. */
+function tween(durationMs: number, step: (t: number) => void, done?: () => void): () => void {
+  let rafId = 0;
+  const start = performance.now();
+  const frame = (now: number) => {
+    const t = Math.min(Math.max((now - start) / durationMs, 0), 1);
+    step(t);
+    if (t < 1) rafId = requestAnimationFrame(frame);
+    else done?.();
+  };
+  rafId = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(rafId);
+}
 
 /** Vertical hue-shift stops matching the reference frame art: magenta at the top, through
  * red/maroon in the middle, down to orange/yellow/green at the bottom. */
@@ -37,9 +66,9 @@ function easeOutBack(t: number): number {
 /**
  * A single, self-contained reel: its own gradient-filled frame, rainbow-pink border, a
  * single-row window of scrolling symbols, and a black payline through the middle — matches
- * the reference art (one row per reel, not 3 like the other games). On a win, only the
- * frame border shifts to red and pulses/glows — no symbol scale/tint change, no background
- * wash (explicitly requested), unlike every other game's per-symbol win glow.
+ * the reference art (one row per reel, not 3 like the other games). On a win the frame border
+ * shifts to red and pulses, the payline draws itself across, and a shine sweeps over the symbol —
+ * no background wash. Coins swell (pulseSymbol) only while their multiplier is counted in.
  */
 export class Reel {
   /** Root display object — what the Scene positions/adds to the stage. */
@@ -57,6 +86,16 @@ export class Reel {
   private paylineGlow!: Graphics;
   private glowRafId: number | null = null;
   private idleBorderTexture: Texture;
+  /** Win: a diagonal light band that sweeps across the symbol (inside the window mask). */
+  private shine: Sprite;
+  /** Suspense: gold glow around the frame while this reel spins on longer than usual. */
+  private anticipationGlow: Graphics;
+  private anticipationRafId: number | null = null;
+  /** Short one-off animations (landing kick, coin pulse), cancelled on destroy. */
+  private effects = new Set<() => void>();
+  private cancelKick: (() => void) | null = null;
+  /** The reel's resting y, set by the scene — the landing kick bounces relative to it. */
+  private restY: number | null = null;
 
   constructor(
     textures: Record<FiveXSymbol, Texture>,
@@ -98,6 +137,27 @@ export class Reel {
     symbolWindow.mask = windowMask;
     this.strip = new Container();
     symbolWindow.addChild(this.strip);
+
+    // Shine: a soft white band (transparent → white → transparent), tilted, masked by the window.
+    const shineCanvas = document.createElement("canvas");
+    shineCanvas.width = 64;
+    shineCanvas.height = 1;
+    const sctx = shineCanvas.getContext("2d")!;
+    const sgrad = sctx.createLinearGradient(0, 0, 64, 0);
+    sgrad.addColorStop(0, "rgba(255,255,255,0)");
+    sgrad.addColorStop(0.5, "rgba(255,255,255,1)");
+    sgrad.addColorStop(1, "rgba(255,255,255,0)");
+    sctx.fillStyle = sgrad;
+    sctx.fillRect(0, 0, 64, 1);
+    this.shine = new Sprite(Texture.from(shineCanvas));
+    this.shine.anchor.set(0.5);
+    this.shine.width = 120;
+    this.shine.height = cellHeight * 1.6;
+    this.shine.rotation = 0.35;
+    this.shine.y = cellHeight / 2;
+    this.shine.alpha = 0.75;
+    this.shine.visible = false;
+    symbolWindow.addChild(this.shine);
     this.view.addChild(symbolWindow);
 
     // Stroke-only (not filled) so it reads as a glow hugging the border, not a wash across the
@@ -112,6 +172,15 @@ export class Reel {
     }
     this.glowBackdrop.alpha = 0;
     this.view.addChild(this.glowBackdrop);
+
+    this.anticipationGlow = new Graphics();
+    for (let i = 0; i < GLOW_STEPS; i++) {
+      const width = 18 + 22 * (1 - i / (GLOW_STEPS - 1));
+      this.anticipationGlow.roundRect(-8, -8, cellWidth + 16, cellHeight + 16, BORDER_RADIUS + 6);
+      this.anticipationGlow.stroke({ color: ANTICIPATION_COLOR, width, alpha: 1 / GLOW_STEPS + 0.07 });
+    }
+    this.anticipationGlow.visible = false;
+    this.view.addChild(this.anticipationGlow);
 
     // Payline — thin line through the vertical center, drawn white and tinted (black at rest, blue
     // on a win — see startWinGlow), over a soft glow only shown on a win.
@@ -194,7 +263,7 @@ export class Reel {
    * `halfStop`: lands half a symbol short, so `target`'s lower half peeks in at the top of the
    * window, the next symbol's upper half at the bottom, and the payline runs through the empty
    * gap between them — how Mega 10X Pay shows a loss. Only ever passed on a losing spin. */
-  spinTo(target: FiveXSymbol, duration: number, delay: number, halfStop = false): Promise<void> {
+  spinTo(target: FiveXSymbol, duration: number, delay: number, halfStop = false, fillerCount = FILLER_COUNT): Promise<void> {
     this.stopWinGlow();
     if (this.strip.children.length === 0) {
       this.buildCellAt(this.randomSymbol(), 0);
@@ -204,7 +273,7 @@ export class Reel {
     // Top edge of what's on screen now: 0 after a normal landing, -cellHeight/2 after a
     // half-stop. New cells stack above it, so they never overlap the cells already showing.
     const top = Math.min(...this.strip.children.map((c) => c.y));
-    const filler: FiveXSymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const filler: FiveXSymbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     const total = filler.length + 1;
 
     // Filler cells fill the slots closest to the top (arrive soonest); the target cell takes
@@ -233,6 +302,7 @@ export class Reel {
             } else {
               this.keepOnly(targetCell);
             }
+            this.landKick();
             resolve();
           }
         };
@@ -268,19 +338,41 @@ export class Reel {
     this.strip.y = 0;
   }
 
-  /** Only the frame border shifts to red and pulses/glows — no symbol or background change. */
-  startWinGlow(): void {
+  /** Win: after `delayMs` (so the 3 reels light up one after another, left to right), the
+   * payline draws itself across the reel, the frame border turns red and pulses, and a shine
+   * sweeps across the symbol every SHINE_PERIOD_MS until stopWinGlow. */
+  startWinGlow(delayMs = 0): void {
     this.stopWinGlow();
     this.glowBackdrop.alpha = 0.001; // marks "active" for stopWinGlow's early-out check below
-    this.payline.tint = PAYLINE_COLOR_WIN;
-    this.paylineGlow.visible = true;
+    this.payline.scale.x = 0;
+    this.paylineGlow.scale.x = 0;
 
-    const start = performance.now();
+    const start = performance.now() + delayMs;
+    let lit = false;
     const animate = () => {
       const elapsed = performance.now() - start;
-      const pulse = 0.5 + 0.5 * Math.sin((elapsed / GLOW_PULSE_PERIOD_MS) * Math.PI * 2);
-      this.glowBackdrop.alpha = 0.55 + pulse * 0.45;
-      this.drawBorder(WIN_BORDER_COLOR, 4 + pulse * 3, 0.85 + pulse * 0.15);
+      if (elapsed >= 0) {
+        if (!lit) {
+          lit = true;
+          this.payline.tint = PAYLINE_COLOR_WIN;
+          this.paylineGlow.visible = true;
+        }
+        const sweep = Math.min(elapsed / PAYLINE_SWEEP_MS, 1);
+        this.payline.scale.x = sweep;
+        this.paylineGlow.scale.x = sweep;
+
+        const pulse = 0.5 + 0.5 * Math.sin((elapsed / GLOW_PULSE_PERIOD_MS) * Math.PI * 2);
+        this.glowBackdrop.alpha = 0.55 + pulse * 0.45;
+        this.drawBorder(WIN_BORDER_COLOR, 4 + pulse * 3, 0.85 + pulse * 0.15);
+
+        const phase = elapsed % SHINE_PERIOD_MS;
+        if (phase < SHINE_SWEEP_MS) {
+          this.shine.visible = true;
+          this.shine.x = -150 + (this.cellWidth + 300) * (phase / SHINE_SWEEP_MS);
+        } else {
+          this.shine.visible = false;
+        }
+      }
       this.glowRafId = requestAnimationFrame(animate);
     };
     this.glowRafId = requestAnimationFrame(animate);
@@ -294,11 +386,98 @@ export class Reel {
     this.glowBackdrop.alpha = 0;
     this.drawIdleBorder();
     this.payline.tint = PAYLINE_COLOR_IDLE;
+    this.payline.scale.x = 1;
+    this.paylineGlow.scale.x = 1;
     this.paylineGlow.visible = false;
+    this.shine.visible = false;
+  }
+
+  /** Suspense: a fast-pulsing gold glow around the frame, while this reel spins on. */
+  startAnticipation(): void {
+    this.stopAnticipation();
+    this.anticipationGlow.visible = true;
+    const start = performance.now();
+    const animate = () => {
+      const pulse = 0.5 + 0.5 * Math.sin(((performance.now() - start) / ANTICIPATION_PULSE_MS) * Math.PI * 2);
+      this.anticipationGlow.alpha = 0.45 + pulse * 0.55;
+      this.anticipationRafId = requestAnimationFrame(animate);
+    };
+    this.anticipationRafId = requestAnimationFrame(animate);
+  }
+
+  stopAnticipation(): void {
+    if (this.anticipationRafId !== null) {
+      cancelAnimationFrame(this.anticipationRafId);
+      this.anticipationRafId = null;
+    }
+    this.anticipationGlow.visible = false;
+  }
+
+  /** The landed symbol swells and settles while a gold ring bursts out from it — used when a
+   * coin's multiplier is counted into the win. */
+  pulseSymbol(): void {
+    const cell = this.strip.children[0] as Container | undefined;
+    const sprite = cell?.children[0] as Sprite | undefined;
+    if (!sprite) return;
+    const baseScale = sprite.scale.x;
+
+    const ring = new Graphics().circle(0, 0, 100).stroke({ color: PULSE_COLOR, width: 12 });
+    ring.x = this.cellWidth / 2;
+    ring.y = this.cellHeight / 2;
+    this.view.addChild(ring);
+
+    let cancel: () => void = () => {};
+    const finish = () => {
+      if (!sprite.destroyed) sprite.scale.set(baseScale);
+      ring.destroy();
+      this.effects.delete(cancel);
+    };
+    cancel = tween(
+      PULSE_MS,
+      (t) => {
+        if (!sprite.destroyed) sprite.scale.set(baseScale * (1 + 0.28 * Math.sin(Math.PI * t)));
+        ring.scale.set(1 + 1.6 * t);
+        ring.alpha = 1 - t;
+      },
+      finish
+    );
+    const cancelAndFinish = () => {
+      cancel();
+      finish();
+    };
+    this.effects.add(cancelAndFinish);
+    cancel = cancelAndFinish;
+  }
+
+  /** The whole reel dips LAND_KICK_PX and springs back as it lands. */
+  private landKick(): void {
+    this.cancelKick?.();
+    if (this.restY === null) this.restY = this.view.y;
+    const restY = this.restY;
+    const cancel = tween(
+      LAND_KICK_MS,
+      (t) => {
+        this.view.y = restY + LAND_KICK_PX * Math.sin(Math.PI * t) * (1 - t * 0.4);
+      },
+      () => {
+        this.view.y = restY;
+        this.effects.delete(stop);
+        this.cancelKick = null;
+      }
+    );
+    const stop = () => {
+      cancel();
+      this.view.y = restY;
+    };
+    this.cancelKick = stop;
+    this.effects.add(stop);
   }
 
   destroy(): void {
     this.stopWinGlow();
+    this.stopAnticipation();
+    this.effects.forEach((cancel) => cancel());
+    this.effects.clear();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());
     this.view.destroy({ children: true });
