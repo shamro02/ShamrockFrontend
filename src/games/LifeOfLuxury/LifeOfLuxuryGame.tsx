@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
@@ -731,32 +731,14 @@ export function LifeOfLuxuryGame() {
               </span>
             </div>
 
-            {inFreeSpins ? (
-              <div className="flex items-center gap-3 rounded-full bg-black/80 border-2 border-amber-400 px-5 py-2 text-amber-300 font-black text-lg tracking-wide">
-                <span>FREE SPINS</span>
-                <span className="text-white">
-                  {freeSpins!.remaining} left (of {freeSpins!.total})
-                </span>
-                <span className="text-lime-300">Win: {roundWinRef.current.toFixed(2)}</span>
-                <div ref={wildCounterRef} className="flex items-center gap-1.5 rounded-full border border-sky-300 bg-sky-950/80 px-2.5 py-1">
-                  <img src="/symbols/lifeOfLuxury/daimond.webp" alt="Wild" className="h-6 w-6 rounded-full object-cover" />
-                  <span ref={wildCountTextRef} className="inline-block text-sky-200">
-                    x{displayWildCount}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <button
-                aria-label="Menu"
-                className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-transparent bg-transparent text-black hover:bg-transparent"
-              >
-                {/* <MenuIcon size={28} /> */}
-              </button>
-            )}
+            {/* Keeps the header's right side balanced (the free games counters now sit beside the reels). */}
+            <div aria-hidden style={{ width: 56, height: 56 }} />
           </div>
 
           {/* Reels */}
-          <div className="relative z-10 flex flex-1 items-center justify-center px-10">
+          {/* -16px bottom margin: the reels may run into the control bar's see-through top strip (its
+              bar starts 12-34px below its own top), which is what lets the bigger grid fit. */}
+          <div className="relative z-10 flex flex-1 items-center justify-center px-10" style={{ marginBottom: -16 }}>
             <div
               className="relative flex items-stretch rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.5)]"
               style={
@@ -805,6 +787,29 @@ export function LifeOfLuxuryGame() {
                   </div>
                 ))}
               </div>
+
+              {/* Free games: the spin count (and wild counter) on the left, the round's win on the right —
+                  big, beside the reels, past the payline dots. */}
+              {inFreeSpins && freeSpins && (
+                <>
+                  <FreeGamesSideBox side="left" label="FREE GAMES">
+                    <span className="whitespace-nowrap leading-none" style={{ ...SIDE_BOX_NUMBER, fontSize: freeSpins.total >= 10 ? 40 : 46 }}>
+                      {Math.min(freeSpins.total, freeSpins.total - freeSpins.remaining + (spinning ? 1 : 0))}/{freeSpins.total}
+                    </span>
+                    <div ref={wildCounterRef} className="mt-4 flex items-center gap-2 rounded-full border-2 border-sky-300 bg-sky-950/80 px-3 py-1.5">
+                      <img src="/symbols/lifeOfLuxury/daimond.webp" alt="Wild" className="h-9 w-9 rounded-full object-cover" />
+                      <span ref={wildCountTextRef} className="inline-block text-[28px] font-black leading-none text-sky-200">
+                        x{displayWildCount}
+                      </span>
+                    </div>
+                  </FreeGamesSideBox>
+                  <FreeGamesSideBox side="right" label="TOTAL WIN">
+                    <span className="whitespace-nowrap leading-none" style={{ ...SIDE_BOX_NUMBER, fontSize: sideBoxAmountSize(roundWinRef.current.toFixed(2)) }}>
+                      {roundWinRef.current.toFixed(2)}
+                    </span>
+                  </FreeGamesSideBox>
+                </>
+              )}
 
               <div ref={canvasHostRef} style={{ width: GRID_WIDTH, height: GRID_HEIGHT }} />
               {!ready && (
@@ -970,7 +975,7 @@ function PaylineDot({
   const shownColor = invertHex(color);
   const textColor = readableTextColor(shownColor);
   // As big as the 64px bubble allows: "0.05" gets 28px, longer bets ("10.00", "100.00") shrink to still fit.
-  // (64px bubbles: 3 groups × (3 × 64 + 2 × 8 gap) = 624px, inside the 750px reel grid.)
+  // (64px bubbles: 3 groups × (3 × 64 + 2 × 8 gap) = 624px, inside the 780px reel grid.)
   const fontSize = label.length <= 4 ? 28 : label.length === 5 ? 23 : 19;
   return (
     <div className={`flex items-center gap-1.5 ${side === "right" ? "flex-row-reverse" : ""}`}>
@@ -989,6 +994,38 @@ function PaylineDot({
         {label}
       </span>
       <span className="h-[8px] w-10" style={{ backgroundColor: tickColor, transform: `rotate(${angleDeg}deg)` }} />
+    </div>
+  );
+}
+
+/** Big gold digits for the free games side boxes. */
+const SIDE_BOX_NUMBER = {
+  fontFamily: "Arial Black, Arial, Helvetica, sans-serif",
+  fontWeight: 900,
+  color: "#ffe37a",
+  textShadow: "0 3px 0 #7a4a00, 0 0 14px rgba(255,200,60,0.55)",
+} as const;
+
+/** The round's win, as large as the 144px-wide box allows for its length. */
+function sideBoxAmountSize(text: string): number {
+  return text.length <= 4 ? 46 : text.length === 5 ? 40 : text.length === 6 ? 34 : text.length === 7 ? 29 : 25;
+}
+
+/** Free games box beside the reels: sits just outside that side's payline dots (dot 64 + gap 6 +
+ * tick 40 = 110px), 160px wide — the room the card leaves at the 260px cell size. */
+function FreeGamesSideBox({ side, label, children }: { side: "left" | "right"; label: string; children: ReactNode }) {
+  const offset = "calc(100% + 118px)";
+  return (
+    <div
+      className="pointer-events-none absolute top-1/2 z-30 flex w-[160px] -translate-y-1/2 flex-col items-center rounded-2xl border-[3px] border-amber-300 px-2 py-5"
+      style={{
+        ...(side === "left" ? { right: offset } : { left: offset }),
+        background: "linear-gradient(180deg, rgba(15,47,79,0.96) 0%, rgba(4,16,31,0.96) 100%)",
+        boxShadow: "0 0 0 2px #04101f, 0 0 18px rgba(242,193,78,0.45), inset 0 0 16px rgba(0,0,0,0.6)",
+      }}
+    >
+      <span className="mb-3 text-center text-[20px] font-black italic leading-tight tracking-wide text-amber-300">{label}</span>
+      {children}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { ReactNode, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
+import { gameIdFromUrlSlug } from "../games/registry";
 import { useBlockedGames } from "../api/lobbyApi";
 import { apiClient, getToken, resolveApiBaseUrl } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -44,7 +45,7 @@ function useInGamePresence(gameId: string | undefined, active: boolean) {
  */
 export function GameAccessGate({ slug, children }: { slug?: string; children: ReactNode }) {
   const params = useParams();
-  const gameSlug = slug ?? params.slug;
+  const gameSlug = slug ?? (params.slug ? gameIdFromUrlSlug(params.slug) : undefined);
   const blocked = useBlockedGames();
   useInGamePresence(gameSlug, blocked !== null && !!gameSlug && !blocked.includes(gameSlug));
 

@@ -5,8 +5,10 @@ import { LifeOfLuxurySymbol } from "../api";
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
-export const CELL_WIDTH = 250;
-export const CELL_HEIGHT = 250;
+/** 260 (was 250, raised 2026-12-05 to use the card's spare room): the 780px-tall grid is as tall as
+ * the space between the jackpot bar/title and the control bar's top edge allows. */
+export const CELL_WIDTH = 260;
+export const CELL_HEIGHT = 260;
 export const COLUMN_GAP = 12;
 
 export const GRID_WIDTH = REEL_COUNT * CELL_WIDTH + (REEL_COUNT - 1) * COLUMN_GAP;

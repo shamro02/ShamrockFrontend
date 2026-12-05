@@ -1,6 +1,6 @@
 /**
  * Crazy 7 — RNG, paytable, free games and balance are all computed in the browser, the same way
- * as President 45 (see President45/api.ts). The admin's RTP config is synced from the server
+ * as President 47 (see President47/api.ts). The admin's RTP config is synced from the server
  * before the game finishes loading (shared/serverRtpConfig.ts), and every finished spin is
  * reported to the backend's spin-log route for the admin dashboard.
  *

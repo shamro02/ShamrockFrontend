@@ -11,7 +11,7 @@ import mega10xPayThumbnail from "/symbols/mega10x/thumbnail.webp";
 import vegasHitsThumbnail from "/symbols/vegasHit/thumbnail.webp";
 import lifeOfLuxuryThumbnail from "/symbols/lifeOfLuxury/thumbnail.webp";
 import theFinerThingThumbnail from "/symbols/theFinerThing/thumbnail.webp";
-import president45Thumbnail from "/symbols/president45/thumbnail.webp";
+import president47Thumbnail from "/symbols/president47/thumbnail.webp";
 import crazy7Thumbnail from "/symbols/crazy7/thumbnail.webp";
 import goldBar7sThumbnail from "/symbols/luckGoldBrick/thumbnail.webp";
 import pancncksGoldThumbnail from "/symbols/pancnckGold/thumbnail.webp";
@@ -48,7 +48,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "vegas-hits": vegasHitsThumbnail,
   "life-of-luxury": lifeOfLuxuryThumbnail,
   "the-finer-thing": theFinerThingThumbnail,
-  "president-45": president45Thumbnail,
+  "president-45": president47Thumbnail,
   "crazy-7": crazy7Thumbnail,
   "gold-bar-7s": goldBar7sThumbnail,
   "pancncks-gold": pancncksGoldThumbnail,
@@ -117,7 +117,7 @@ export const HOME_CARD_IMAGES: Record<string, string> = {
   // no card sprite yet → SVG card art
   "vegas-hits": "/symbols/vegasHit/vegas-hits-animated.svg",
   // (drawn on a taller 800×1400 canvas — see HOME_CARD_IMAGE_FIT)
-  "president-45": "/symbols/president45/president-45-animated.svg",
+  "president-45": "/symbols/president47/president-47-animated.svg",
   "the-finer-thing": "/symbols/theFinerThing/final-thing-animated.svg",
   // (~4 MB — much heavier than the others; loads only when its card is shown)
   "super-keno-balls": "/symbols/superKenoBall/super-keno-ball-animated.svg",
@@ -127,8 +127,8 @@ export const HOME_CARD_IMAGES: Record<string, string> = {
 };
 
 /** Home card pictures that don't share the others' 832×1280 shape: shown whole ("contain") instead
- * of cropped, with `background` filling the thin strips beside them. President 45's art is 800×1400
- * (taller) — cropping it cut off its "PRESIDENT 45" title or its "45" logo. */
+ * of cropped, with `background` filling the thin strips beside them. President 47's art is 800×1400
+ * (taller) — cropping it cut off its "PRESIDENT 47" title or its "47" logo. */
 export const HOME_CARD_IMAGE_FIT: Record<string, { background: string }> = {
   "president-45": { background: "linear-gradient(180deg, #5a1838 0%, #3a0b28 55%, #24061a 100%)" },
 };

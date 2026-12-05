@@ -11,7 +11,7 @@ import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../shared/SplashScreen";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
-import { GAME_TAGS } from "../../../games/registry";
+import { GAME_TAGS, gamePath } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { useFavoriteGames } from "../../../api/favoritesApi";
 import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_ANIMATIONS, HOME_CARD_IMAGES, HOME_CARD_IMAGE_FIT } from "../../../games/thumbnails";
@@ -108,18 +108,15 @@ function gamesForTab(games: HomeGame[], tab: GameTab, favorites: string[]): Home
   }
 }
 
-/** Card box: fills the row's height (whatever is left between header and footer — so it's never cut
- * off on a short phone screen), width following the slot frame's visible shape (its empty sides
- * trimmed — see SlotFrame; 76:149), capped at the frame's natural size on large screens. */
-const CARD_BOX = [
-  "relative aspect-[76/149] h-full max-h-[596px] min-w-0 shrink-0 snap-start",
-  // Desktop (lg+): exactly 5.5 cards across the row, but never taller than the row (then the height
-  // decides). `cq*` units = the row's inner box (GamesCarousel's scroller is the size container; its
-  // side padding p is outside them): visible width = 100cqw + 2p = p + 5.5 cards + 5 gaps, so
-  // card = (100cqw + p − 5·gap) / 5.5. lg: p 40px, gap 2px; xl: p 64px, gap 4px.
-  "lg:h-auto lg:max-h-none lg:w-[min(calc((100cqw+40px-10px)/5.5),calc(100cqh*76/149))]",
-  "xl:w-[min(calc((100cqw+64px-20px)/5.5),calc(100cqh*76/149))]",
-].join(" ");
+/** Each card's slot in the row: exactly 4 slots across on phones / tablets, 5 on laptops and
+ * desktops (lg+). `cq*` units = the row's inner box (GamesCarousel's scroller is the size container,
+ * its side padding outside them), so N slots fill it exactly. The card is centred in its slot; any
+ * width the card can't use (it's limited by the row's height) becomes even spacing around it. */
+const CARD_SLOT = "flex h-full w-[calc(100cqw/4)] shrink-0 snap-start items-center justify-center px-0.5 lg:w-[calc(100cqw/5)] xl:px-1";
+
+/** Card box: as big as its slot allows — the slot's width, or the row's height (keeping the slot
+ * frame's 76:149 shape), whichever is smaller — capped at the frame's natural size (596px tall). */
+const CARD_BOX = "relative aspect-[76/149] w-[min(100%,calc(100cqh*82/149),304px)] min-w-0";
 
 /** Each card's decorative jackpot counter starts at its own amount (stable per game). */
 function jackpotStart(slug: string): number {
@@ -176,10 +173,16 @@ function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favori
   if (game.comingSoon) {
     return (
       <div className={`${CARD_BOX} cursor-not-allowed opacity-90`} aria-label={`${game.title} — coming soon`}>
-        <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
+        <SlotFrame showJackpot={false} className="h-full w-full">
           {art}
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55 text-white">
-            <LuLock className="h-14 w-14" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/55 text-white [container-type:inline-size]">
+            <LuLock className="coming-soon-lock h-14 w-14 text-amber-300" />
+            {/* white "COMING / SOON", sized to the card's width, with a light streak sweeping across it (index.css .coming-soon-shine) */}
+            <span className="coming-soon-shine text-center font-title text-[clamp(18px,17cqw,46px)] font-black uppercase leading-[1.05] tracking-wider">
+              Coming
+              <br />
+              Soon
+            </span>
           </div>
         </SlotFrame>
       </div>
@@ -190,7 +193,7 @@ function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favori
     // the wrapper carries the hover lift, so the card and its ♥ move together
     <div className={`${CARD_BOX} group transition-transform duration-200 hover:-translate-y-1`}>
       <Link
-        to={`/games/${game.slug}`}
+        to={gamePath(game.slug)}
         aria-label={`Play ${game.title}`}
         draggable={false}
         // signed out: the login popup right here (then the game opens), instead of leaving the lobby
@@ -198,7 +201,7 @@ function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favori
         onClick={(e) => {
           if (user) return;
           e.preventDefault();
-          openLogin(`/games/${game.slug}`);
+          openLogin(gamePath(game.slug));
         }}
         className="block h-full w-full"
       >
@@ -362,11 +365,13 @@ function GamesCarousel({
         onPointerCancel={endDrag}
         onClickCapture={onClickCapture}
         onDragStart={(e) => e.preventDefault()}
-        // lg+: the size container the cards measure themselves against (5.5 across — see CARD_BOX)
-        className="homepages-scrollbar-hide flex h-full cursor-grab select-none lg:[container-type:size] snap-x snap-mandatory flex-nowrap items-center gap-0.5 overflow-x-auto scroll-px-10 px-10 py-1 active:cursor-grabbing xl:gap-1 xl:scroll-px-16 xl:px-16 xl:py-2"
+        // the size container the cards measure themselves against (4 / 5 across — see CARD_SLOT)
+        className="homepages-scrollbar-hide flex h-full cursor-grab select-none [container-type:size] snap-x snap-mandatory flex-nowrap items-center overflow-x-auto scroll-px-10 px-10 py-1 active:cursor-grabbing xl:scroll-px-16 xl:px-16 xl:py-2"
       >
         {games.map((g) => (
-          <GameCard key={g.slug} game={g} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
+          <div key={g.slug} className={CARD_SLOT}>
+            <GameCard game={g} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
+          </div>
         ))}
       </div>
       {games.length === 0 && empty && (

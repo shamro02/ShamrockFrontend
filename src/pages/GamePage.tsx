@@ -1,13 +1,15 @@
 import { Suspense, useEffect, useRef } from "react";
 import { useParams, Navigate } from "react-router-dom";
-import { getGameBySlug } from "../games/registry";
+import { gameIdFromUrlSlug, gamePath, getGameBySlug } from "../games/registry";
 import { resumeAudio } from "../games/shared/sound/soundEngine";
 import { ensureHold } from "../games/shared/houseHold";
 import { useAuth } from "../context/AuthContext";
 import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
 
 export function GamePage() {
-  const { slug } = useParams();
+  const { slug: urlSlug } = useParams();
+  // The address may be an alias of the game's id (see registry.ts's gamePath).
+  const slug = urlSlug ? gameIdFromUrlSlug(urlSlug) : undefined;
   const game = slug ? getGameBySlug(slug) : undefined;
   const pageRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
@@ -64,6 +66,10 @@ export function GamePage() {
 
   if (!game || !game.component) {
     return <Navigate to="/" replace />;
+  }
+  // An old address (e.g. /games/president-45) moves to the game's current one.
+  if (urlSlug && gamePath(game.slug) !== `/games/${urlSlug}`) {
+    return <Navigate to={gamePath(game.slug)} replace />;
   }
 
   const GameComponent = game.component;

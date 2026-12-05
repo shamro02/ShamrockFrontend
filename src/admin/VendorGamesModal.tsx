@@ -20,7 +20,7 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "sizzling-7s": { path: "sizzling-rtp", configId: "sizzling-7s" },
   "life-of-luxury": { path: "life-of-luxury-rtp", configId: "life-of-luxury" },
   "the-finer-thing": { path: "the-finer-thing-rtp", configId: "the-finer-thing" },
-  "president-45": { path: "president-45-rtp", configId: "president-45" },
+  "president-45": { path: "president-47-rtp", configId: "president-45" },
   "crazy-7": { path: "crazy-7-rtp", configId: "crazy-7" },
   "gold-bar-7s": { path: "gold-bar-7s-rtp", configId: "gold-bar-7s" },
   "pancncks-gold": { path: "pancncks-gold-rtp", configId: "pancncks-gold" },

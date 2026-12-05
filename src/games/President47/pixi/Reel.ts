@@ -1,6 +1,6 @@
 import { Container, Sprite, Texture } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
-import { President45Symbol } from "../api";
+import { President47Symbol } from "../api";
 
 const FILLER_COUNT = 78;
 const CELL_PADDING = 5;
@@ -10,12 +10,12 @@ const CELL_PADDING = 5;
  * 2-state empty-row shape. Mechanics mirror Fruity777's Reel.ts (prepend-above + ease the strip
  * down into place, top-to-bottom scroll), with all of its win-glow/star-sweep effects dropped —
  * this game's win treatment is a simple line + box-border overlay drawn once at the Scene level
- * (see President45Scene.showWinHighlights), not a per-symbol animation on the reel itself.
+ * (see President47Scene.showWinHighlights), not a per-symbol animation on the reel itself.
  */
 export class Reel {
   public readonly container: Container;
-  private textures: Record<President45Symbol, Texture>;
-  private fillerPool: President45Symbol[];
+  private textures: Record<President47Symbol, Texture>;
+  private fillerPool: President47Symbol[];
   private pendingTimeouts: number[] = [];
   private pendingFrames: Array<() => void> = [];
   /** [top, middle, bottom] cells currently on screen. */
@@ -25,22 +25,22 @@ export class Reel {
   private nextSlotAbove = 0;
 
   constructor(
-    textures: Record<President45Symbol, Texture>,
+    textures: Record<President47Symbol, Texture>,
     private cellWidth: number,
     private cellHeight: number
   ) {
     this.textures = textures;
-    this.fillerPool = Object.keys(textures) as President45Symbol[];
+    this.fillerPool = Object.keys(textures) as President47Symbol[];
     this.container = new Container();
   }
 
-  private randomSymbol(): President45Symbol {
+  private randomSymbol(): President47Symbol {
     return this.fillerPool[Math.floor(Math.random() * this.fillerPool.length)];
   }
 
   /** Symbols are framed tiles (500x427 art) — fitted inside the cell with a small margin
    * (object-contain) over the dark reel panel. */
-  private buildCell(symbol: President45Symbol): Container {
+  private buildCell(symbol: President47Symbol): Container {
     const cell = new Container();
     cell.label = symbol;
     const sprite = new Sprite(this.textures[symbol]);
@@ -53,7 +53,7 @@ export class Reel {
     return cell;
   }
 
-  private prependCells(symbols: President45Symbol[]): Container[] {
+  private prependCells(symbols: President47Symbol[]): Container[] {
     const cells: Container[] = [];
     symbols.forEach((sym) => {
       this.nextSlotAbove -= 1;
@@ -66,7 +66,7 @@ export class Reel {
   }
 
   /** Renders the reel showing exactly these 3 symbols (top/middle/bottom), no animation. */
-  showStatic(target: [President45Symbol, President45Symbol, President45Symbol]): void {
+  showStatic(target: [President47Symbol, President47Symbol, President47Symbol]): void {
     this.container.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.container.y = 0;
     this.nextSlotAbove = 0;
@@ -85,13 +85,13 @@ export class Reel {
 
   /** Spins and lands exactly on `target` (server-predetermined). Continues from whatever is
    * currently displayed, scrolling top-to-bottom with an ease-out landing. */
-  spinTo(target: [President45Symbol, President45Symbol, President45Symbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
+  spinTo(target: [President47Symbol, President47Symbol, President47Symbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
     if (this.visibleCells.length === 0) {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
 
     const startY = this.container.y;
-    const filler: President45Symbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const filler: President47Symbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
     this.prependCells(filler);
     const targetCells = this.prependCells([target[2], target[1], target[0]]).reverse(); // -> [top, middle, bottom]
 

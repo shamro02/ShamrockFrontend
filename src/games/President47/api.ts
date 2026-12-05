@@ -1,5 +1,5 @@
 /**
- * President 45 — RNG, paytable, free games and balance are all computed in the browser, the same
+ * President 47 — RNG, paytable, free games and balance are all computed in the browser, the same
  * way as Life of Luxury / Final Thing (see LifeOfLuxury/api.ts). The admin's RTP config is synced
  * from the server before the game finishes loading (shared/serverRtpConfig.ts), and every finished
  * spin is reported to the backend's spin-log route for the admin dashboard.
@@ -26,7 +26,7 @@ import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 
-export const PRESIDENT45_GAME_ID = "president-45";
+export const PRESIDENT47_GAME_ID = "president-45";
 
 /**
  * TESTING SWITCH — true: every normal (non-free) spin lands exactly 3 Trumps (on 3 different
@@ -35,12 +35,12 @@ export const PRESIDENT45_GAME_ID = "president-45";
  */
 export const TEST_FORCE_3_TRUMPS = false;
 
-export type President45Symbol =
+export type President47Symbol =
   | "LADY"
   | "USA"
   | "AEROPLANE"
   | "FAKE"
-  | "FORTY_FIVE"
+  | "FORTY_SEVEN"
   | "K"
   | "Q"
   | "J"
@@ -48,17 +48,17 @@ export type President45Symbol =
   | "JOKER"
   | "WILD";
 
-export type RegularSymbol = Exclude<President45Symbol, "TRUMP" | "JOKER" | "WILD">;
+export type RegularSymbol = Exclude<President47Symbol, "TRUMP" | "JOKER" | "WILD">;
 /** A row of the weight table: the 8 paying symbols plus WILD. */
 export type TierKey = RegularSymbol | "WILD";
 /** 0-indexed reels WILD can land on (reels 2–5). */
 const WILD_REELS: readonly number[] = [1, 2, 3, 4];
 
 /** Paying symbols, highest pay first. */
-export const REGULAR_SYMBOLS: RegularSymbol[] = ["LADY", "USA", "AEROPLANE", "FAKE", "FORTY_FIVE", "K", "Q", "J"];
+export const REGULAR_SYMBOLS: RegularSymbol[] = ["LADY", "USA", "AEROPLANE", "FAKE", "FORTY_SEVEN", "K", "Q", "J"];
 
 /** grid[reelIndex][rowIndex] — row 0 = TOP, 1 = MIDDLE, 2 = BOTTOM. */
-export type Grid = President45Symbol[][];
+export type Grid = President47Symbol[][];
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
@@ -172,7 +172,7 @@ export interface ScatterRules {
   trumpExtraFreeGames: number;
 }
 
-export interface President45RtpConfig {
+export interface President47RtpConfig {
   targetRtpPercent: number;
   /** Draw weights of the 8 paying symbols and WILD, summing to 100 (Trump/Joker have their own
    * chances). On reel 1 the WILD row is left out (the others share its weight). */
@@ -188,7 +188,7 @@ export interface President45RtpConfig {
   forcedLossPercent?: number;
 }
 
-export interface President45ConfigResponse {
+export interface President47ConfigResponse {
   lineCount: number;
   betLevels: number[];
   minBet: number;
@@ -201,7 +201,7 @@ export interface President45ConfigResponse {
 // --- Default config ---------------------------------------------------------------------------
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-president45-rtp-config";
-export const DEFAULT_P45_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
+export const DEFAULT_P47_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
 /** x of the whole bet (win = bet × x) — whole numbers, every win at least 1x. */
 const DEFAULT_SYMBOL_PAYOUTS: Record<RegularSymbol, { x3: number; x4: number; x5: number }> = {
@@ -209,7 +209,7 @@ const DEFAULT_SYMBOL_PAYOUTS: Record<RegularSymbol, { x3: number; x4: number; x5
   USA: { x3: 3, x4: 8, x5: 25 },
   AEROPLANE: { x3: 2, x4: 6, x5: 20 },
   FAKE: { x3: 2, x4: 5, x5: 15 },
-  FORTY_FIVE: { x3: 1, x4: 3, x5: 10 },
+  FORTY_SEVEN: { x3: 1, x4: 3, x5: 10 },
   K: { x3: 1, x4: 2, x5: 8 },
   Q: { x3: 1, x4: 2, x5: 6 },
   J: { x3: 1, x4: 2, x5: 5 },
@@ -222,7 +222,7 @@ const BASE_TIERS: { key: TierKey; frequencyPercent: number }[] = [
   { key: "USA", frequencyPercent: 3.2783 },
   { key: "AEROPLANE", frequencyPercent: 11.1259 },
   { key: "FAKE", frequencyPercent: 9.0317 },
-  { key: "FORTY_FIVE", frequencyPercent: 16.8666 },
+  { key: "FORTY_SEVEN", frequencyPercent: 16.8666 },
   { key: "K", frequencyPercent: 18.4078 },
   { key: "Q", frequencyPercent: 19.0094 },
   { key: "J", frequencyPercent: 20.0227 },
@@ -237,20 +237,20 @@ const DEFAULT_SCATTER_RULES: ScatterRules = {
   trumpExtraFreeGames: 1,
 };
 
-function cloneConfig(c: President45RtpConfig): President45RtpConfig {
+function cloneConfig(c: President47RtpConfig): President47RtpConfig {
   return {
     targetRtpPercent: c.targetRtpPercent,
     tiers: c.tiers.map((t) => ({ ...t })),
-    symbolPayouts: Object.fromEntries(REGULAR_SYMBOLS.map((s) => [s, { ...c.symbolPayouts[s] }])) as President45RtpConfig["symbolPayouts"],
+    symbolPayouts: Object.fromEntries(REGULAR_SYMBOLS.map((s) => [s, { ...c.symbolPayouts[s] }])) as President47RtpConfig["symbolPayouts"],
     scatterRules: { ...c.scatterRules, jokerFreeGames: { ...c.scatterRules.jokerFreeGames } },
     ...(c.freeSpinMinRange ? { freeSpinMinRange: { ...c.freeSpinMinRange } } : {}),
     ...(typeof c.forcedLossPercent === "number" ? { forcedLossPercent: c.forcedLossPercent } : {}),
   };
 }
 
-export function getPresident45DefaultConfig(): President45RtpConfig {
+export function getPresident47DefaultConfig(): President47RtpConfig {
   return cloneConfig({
-    targetRtpPercent: DEFAULT_P45_TARGET_RTP_PERCENT,
+    targetRtpPercent: DEFAULT_P47_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS,
     symbolPayouts: DEFAULT_SYMBOL_PAYOUTS,
     scatterRules: DEFAULT_SCATTER_RULES,
@@ -260,9 +260,24 @@ export function getPresident45DefaultConfig(): President45RtpConfig {
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const isWhole = (v: unknown): v is number => isNum(v) && Number.isInteger(v);
 
-function isValidConfig(value: unknown): value is President45RtpConfig {
+/** The game was President 45 until 2026-12-05 and its "47th" symbol was keyed FORTY_FIVE — configs
+ * the admin saved before then still use that key, so it's renamed here instead of dropping them. */
+function migrateLegacySymbolKey(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  const v = value as { tiers?: unknown; symbolPayouts?: Record<string, unknown> };
+  if (Array.isArray(v.tiers)) {
+    v.tiers = v.tiers.map((t) => (t && typeof t === "object" && (t as { key?: unknown }).key === "FORTY_FIVE" ? { ...t, key: "FORTY_SEVEN" } : t));
+  }
+  if (v.symbolPayouts && typeof v.symbolPayouts === "object" && "FORTY_FIVE" in v.symbolPayouts && !("FORTY_SEVEN" in v.symbolPayouts)) {
+    const { FORTY_FIVE, ...rest } = v.symbolPayouts;
+    v.symbolPayouts = { ...rest, FORTY_SEVEN: FORTY_FIVE };
+  }
+  return value;
+}
+
+function isValidConfig(value: unknown): value is President47RtpConfig {
   if (!value || typeof value !== "object") return false;
-  const v = value as Partial<President45RtpConfig>;
+  const v = value as Partial<President47RtpConfig>;
   if (!isNum(v.targetRtpPercent) || !Array.isArray(v.tiers) || !v.symbolPayouts || !v.scatterRules) return false;
   const tiersOk =
     REGULAR_SYMBOLS.every((s) => v.tiers!.some((t) => t && t.key === s && isNum(t.frequencyPercent))) &&
@@ -289,22 +304,22 @@ function isValidConfig(value: unknown): value is President45RtpConfig {
 
 /** The admin's saved config (synced from the server), or the default when there's none / it
  * doesn't fit the rules (whole-number pays, target inside the 50–92% band). */
-export function getPresident45RtpConfig(): President45RtpConfig {
+export function getPresident47RtpConfig(): President47RtpConfig {
   try {
     const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
-    if (raw === null) return getPresident45DefaultConfig();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isValidConfig(parsed) || !isTargetRtpInBand(parsed.targetRtpPercent)) return getPresident45DefaultConfig();
+    if (raw === null) return getPresident47DefaultConfig();
+    const parsed = migrateLegacySymbolKey(JSON.parse(raw) as unknown);
+    if (!isValidConfig(parsed) || !isTargetRtpInBand(parsed.targetRtpPercent)) return getPresident47DefaultConfig();
     const config = cloneConfig(parsed);
     // Saved before the WILD existed: it just never lands.
     if (!config.tiers.some((t) => t.key === "WILD")) config.tiers.push({ key: "WILD", frequencyPercent: 0 });
     return config;
   } catch {
-    return getPresident45DefaultConfig();
+    return getPresident47DefaultConfig();
   }
 }
 
-export function setPresident45RtpConfig(config: President45RtpConfig): void {
+export function setPresident47RtpConfig(config: President47RtpConfig): void {
   try {
     localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify(config));
   } catch {
@@ -313,26 +328,26 @@ export function setPresident45RtpConfig(config: President45RtpConfig): void {
 }
 
 /** Storage key the table-2 builder reads table 1 from (admin/rtpTable2.ts). */
-export const PRESIDENT45_RTP_STORAGE_KEY = RTP_CONFIG_STORAGE_KEY;
+export const PRESIDENT47_RTP_STORAGE_KEY = RTP_CONFIG_STORAGE_KEY;
 
-export function syncPresident45RtpConfigFromServer(): Promise<boolean> {
-  return syncRtpConfigFromServer(PRESIDENT45_GAME_ID, RTP_CONFIG_STORAGE_KEY);
+export function syncPresident47RtpConfigFromServer(): Promise<boolean> {
+  return syncRtpConfigFromServer(PRESIDENT47_GAME_ID, RTP_CONFIG_STORAGE_KEY);
 }
 
-export function savePresident45RtpConfigToServer(config: President45RtpConfig): Promise<void> {
-  return saveRtpConfigToServer(PRESIDENT45_GAME_ID, config);
+export function savePresident47RtpConfigToServer(config: President47RtpConfig): Promise<void> {
+  return saveRtpConfigToServer(PRESIDENT47_GAME_ID, config);
 }
 
 // --- Win calculation --------------------------------------------------------------------------
 
-const isScatter = (s: President45Symbol) => s === "TRUMP" || s === "JOKER";
+const isScatter = (s: President47Symbol) => s === "TRUMP" || s === "JOKER";
 const WILD = "WILD";
 
 function evaluatePayline(
   grid: Grid,
   line: readonly number[],
   lineNumber: number,
-  payouts: President45RtpConfig["symbolPayouts"],
+  payouts: President47RtpConfig["symbolPayouts"],
   bet: number
 ): LineWin | null {
   const first = grid[0][line[0]];
@@ -382,7 +397,7 @@ function evaluateScatters(grid: Grid, rules: ScatterRules, isFreeSpin: boolean):
 
 /** `bet` is the total bet; each winning line pays bet × its x. finalWin is NOT rounded here (the
  * simulator works in x of the bet) — spinRequest rounds the money to cents. */
-export function calculateSpinWin(grid: Grid, config: President45RtpConfig, bet: number, isFreeSpin: boolean): SpinEvaluation {
+export function calculateSpinWin(grid: Grid, config: President47RtpConfig, bet: number, isFreeSpin: boolean): SpinEvaluation {
   const lineWins: LineWin[] = [];
   PAYLINES.forEach((line, i) => {
     const w = evaluatePayline(grid, line, i + 1, config.symbolPayouts, bet);
@@ -404,7 +419,7 @@ export function calculateSpinWin(grid: Grid, config: President45RtpConfig, bet: 
 
 // --- Grid drawing -----------------------------------------------------------------------------
 
-function weightedSymbol(tiers: President45RtpConfig["tiers"], rng: () => number): TierKey {
+function weightedSymbol(tiers: President47RtpConfig["tiers"], rng: () => number): TierKey {
   const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
   let roll = rng() * total;
   for (const tier of tiers) {
@@ -415,19 +430,19 @@ function weightedSymbol(tiers: President45RtpConfig["tiers"], rng: () => number)
 }
 
 /** The weight rows a reel draws from — WILD only on WILD_REELS. */
-function reelTiers(config: President45RtpConfig, reel: number): President45RtpConfig["tiers"] {
+function reelTiers(config: President47RtpConfig, reel: number): President47RtpConfig["tiers"] {
   return WILD_REELS.includes(reel) ? config.tiers : config.tiers.filter((t) => t.key !== WILD);
 }
 
 /** Every cell rolls on its own: Trump (its chance), else Joker (its chance — none during free
  * games, where Jokers never appear), else a paying symbol / WILD by weight. */
-function drawGrid(config: President45RtpConfig, rng: () => number = Math.random, freeGame = false): Grid {
+function drawGrid(config: President47RtpConfig, rng: () => number = Math.random, freeGame = false): Grid {
   const { trumpChancePercent } = config.scatterRules;
   const jokerChancePercent = freeGame ? 0 : config.scatterRules.jokerChancePercent;
   const grid: Grid = [];
   for (let reel = 0; reel < REEL_COUNT; reel++) {
     const tiers = reelTiers(config, reel);
-    const column: President45Symbol[] = [];
+    const column: President47Symbol[] = [];
     for (let row = 0; row < ROW_COUNT; row++) {
       const roll = rng() * 100;
       column.push(
@@ -439,19 +454,19 @@ function drawGrid(config: President45RtpConfig, rng: () => number = Math.random,
   return grid;
 }
 
-const countOf = (grid: Grid, symbol: President45Symbol) => grid.reduce((n, reel) => n + reel.filter((s) => s === symbol).length, 0);
+const countOf = (grid: Grid, symbol: President47Symbol) => grid.reduce((n, reel) => n + reel.filter((s) => s === symbol).length, 0);
 
 /** forcedLossPercent: a paid spin whose only win is a line win (no free games started) is, that
  * share of the time, redrawn as a losing board — Trumps and Jokers stay where they landed, so the
  * free games chance never changes. */
-function withForcedLoss(grid: Grid, config: President45RtpConfig, rng: () => number = Math.random): Grid {
+function withForcedLoss(grid: Grid, config: President47RtpConfig, rng: () => number = Math.random): Grid {
   const pct = config.forcedLossPercent ?? 0;
   if (!(pct > 0)) return grid;
   const evaluation = calculateSpinWin(grid, config, 1, false);
   if (evaluation.lineWins.length === 0 || evaluation.scatter.freeGamesAwarded > 0) return grid;
   if (rng() * 100 >= pct) return grid;
   for (let attempt = 0; attempt < 40; attempt++) {
-    const next: Grid = grid.map((reel, r) => reel.map((s): President45Symbol => (isScatter(s) ? s : weightedSymbol(reelTiers(config, r), rng))));
+    const next: Grid = grid.map((reel, r) => reel.map((s): President47Symbol => (isScatter(s) ? s : weightedSymbol(reelTiers(config, r), rng))));
     if (calculateSpinWin(next, config, 1, false).lineWins.length === 0) return next;
   }
   return grid;
@@ -463,7 +478,7 @@ function withForcedLoss(grid: Grid, config: President45RtpConfig, rng: () => num
 export const FREE_GAMES_ROUND_MIN_WIN_X = BONUS_ROUND_MIN_LOW_X;
 
 /** Single-line pays in x of the TOTAL bet — what the round minimum can top a round up with. */
-function topUpPays(config: President45RtpConfig): number[] {
+function topUpPays(config: President47RtpConfig): number[] {
   return REGULAR_SYMBOLS.flatMap((s) => {
     const p = config.symbolPayouts[s];
     return [p.x3, p.x4, p.x5].filter((x) => x > 0);
@@ -473,7 +488,7 @@ function topUpPays(config: President45RtpConfig): number[] {
 /** A grid that pays exactly `payX` (x of the total bet) as one line win, built on the losing grid
  * it replaces. Tries every payline (several lines share their first cells, so a run on one of
  * them can also pay on another); if none fits, the other cells are re-drawn and it tries again. */
-function gridPaying(config: President45RtpConfig, payX: number, replaced: Grid, rng: () => number, symbol?: RegularSymbol): Grid {
+function gridPaying(config: President47RtpConfig, payX: number, replaced: Grid, rng: () => number, symbol?: RegularSymbol): Grid {
   const target = REGULAR_SYMBOLS.filter((s) => !symbol || s === symbol)
     .flatMap((s) => ([3, 4, 5] as const).map((count) => ({ symbol: s, count, x: config.symbolPayouts[s][`x${count}`] })))
     .find((c) => Math.abs(c.x - payX) < 1e-9);
@@ -513,7 +528,7 @@ function gridPaying(config: President45RtpConfig, payX: number, replaced: Grid, 
  * (shared/bonusRoundMinimum.ts) — only to spins without a Trump, so the round's length stays
  * exactly as drawn.
  */
-function planFreeRound(config: President45RtpConfig, awarded: number, rng: () => number = Math.random): Grid[] {
+function planFreeRound(config: President47RtpConfig, awarded: number, rng: () => number = Math.random): Grid[] {
   const grids: Grid[] = [];
   let remaining = awarded;
   while (remaining > 0 && grids.length < MAX_FREE_GAMES_PER_ROUND) {
@@ -562,8 +577,8 @@ function topWinSymbol(lineWins: LineWin[]): string | null {
 
 /** TEST_FORCE_3_TRUMPS: `grid` with exactly 3 Trumps, one on each of 3 random reels (any other
  * Trump becomes a paying symbol). */
-function withThreeTrumps(grid: Grid, config: President45RtpConfig): Grid {
-  const next: Grid = grid.map((reel, r) => reel.map((s): President45Symbol => (s === "TRUMP" ? weightedSymbol(reelTiers(config, r), Math.random) : s)));
+function withThreeTrumps(grid: Grid, config: President47RtpConfig): Grid {
+  const next: Grid = grid.map((reel, r) => reel.map((s): President47Symbol => (s === "TRUMP" ? weightedSymbol(reelTiers(config, r), Math.random) : s)));
   const reels = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 3);
   for (const r of reels) next[r][Math.floor(Math.random() * ROW_COUNT)] = "TRUMP";
   return next;
@@ -574,8 +589,8 @@ function withThreeTrumps(grid: Grid, config: President45RtpConfig): Grid {
 /** A reward round's free spin, for the pool: a normal free spin (no Trump, so the round's length
  * is exactly the award) or — half the time — one off richer reels (few symbols, so several lines
  * win at once), which is what lets big rewards fit in the round. */
-function rewardSample(config: President45RtpConfig): (rng: () => number) => RewardSample<Grid> {
-  const quiet: President45RtpConfig = { ...config, scatterRules: { ...config.scatterRules, trumpChancePercent: 0, jokerChancePercent: 0 } };
+function rewardSample(config: President47RtpConfig): (rng: () => number) => RewardSample<Grid> {
+  const quiet: President47RtpConfig = { ...config, scatterRules: { ...config.scatterRules, trumpChancePercent: 0, jokerChancePercent: 0 } };
   return (rng) => {
     let source = quiet;
     if (rng() < 0.5) {
@@ -592,7 +607,7 @@ function rewardSample(config: President45RtpConfig): (rng: () => number) => Rewa
 
 /** The spin that starts a reward round: no line win, and exactly the free games symbols needed — 3
  * Trumps (trumpFreeGames), or 3 / 4 / 5 Jokers when a big reward needs a longer round. */
-function rewardTrigger(config: President45RtpConfig, targetX: number): { grid: Grid; games: number } {
+function rewardTrigger(config: President47RtpConfig, targetX: number): { grid: Grid; games: number } {
   const r = config.scatterRules;
   // Roughly what a richer reward spin can pay; a longer round when the reward needs it.
   const needed = Math.ceil(targetX / 120);
@@ -643,11 +658,11 @@ const cents = (x: number) => Math.round(x * 100) / 100;
 export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalance: number): Promise<SpinResponse> {
   const actuallyFree = activeRound !== null && activeRound.plan.length > 0;
   if (isFreeSpin !== actuallyFree) {
-    console.warn("President45 spinRequest: isFreeSpin disagreed with the round state — using the round state.");
+    console.warn("President47 spinRequest: isFreeSpin disagreed with the round state — using the round state.");
   }
-  const config = getPresident45RtpConfig();
+  const config = getPresident47RtpConfig();
   // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
-  const reward = !actuallyFree && rewardWaiting() ? await claimPlayerReward(PRESIDENT45_GAME_ID) : null;
+  const reward = !actuallyFree && rewardWaiting() ? await claimPlayerReward(PRESIDENT47_GAME_ID) : null;
   const betCents = Math.round(bet * 100);
   const trigger = reward ? rewardTrigger(config, Math.floor(Math.round(reward.amount * 100) / betCents)) : null;
   const rewardRound = actuallyFree && activeRound?.reward ? activeRound.reward : null;
@@ -665,12 +680,12 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   // again. The round's free games then play their plan. Player Rewards aren't limited.
   let heldPlan: Grid[] | null = null;
   if (!actuallyFree && !trigger && !TEST_FORCE_3_TRUMPS) {
-    await ensureHold(PRESIDENT45_GAME_ID);
+    await ensureHold(PRESIDENT47_GAME_ID);
     const lineTotal = (g: Grid, free: boolean) => calculateSpinWin(g, config, bet, free).lineWins.reduce((s, w) => s + w.finalWin, 0);
     const first = grid;
     let usedFirst = false;
     const chosen = drawWithinHold(
-      PRESIDENT45_GAME_ID,
+      PRESIDENT47_GAME_ID,
       bet,
       () => {
         const g = usedFirst ? withForcedLoss(drawGrid(config), config) : ((usedFirst = true), first);
@@ -748,8 +763,8 @@ export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalan
   };
 }
 
-export async function getPresident45Config(): Promise<President45ConfigResponse> {
-  const config = getPresident45RtpConfig();
+export async function getPresident47Config(): Promise<President47ConfigResponse> {
+  const config = getPresident47RtpConfig();
   return {
     lineCount: LINE_COUNT,
     betLevels: BET_LEVELS,
@@ -765,18 +780,18 @@ export async function getPresident45Config(): Promise<President45ConfigResponse>
 export async function logSpinResult(params: {
   betAmount: number;
   winAmount: number;
-  reelSymbols: President45Symbol[][];
+  reelSymbols: President47Symbol[][];
   balanceAfter: number;
   /** A Player Reward round's free spin. */
   rewardId?: string | null;
 }): Promise<void> {
-  await apiClient.post(`/api/games/${PRESIDENT45_GAME_ID}/spin-log`, { ...params, tier: null });
+  await apiClient.post(`/api/games/${PRESIDENT47_GAME_ID}/spin-log`, { ...params, tier: null });
 }
 
 // --- RTP measurement + solve (admin) ----------------------------------------------------------
 
 /** Base spins per measurement — the 100-game Joker rounds make wins heavy-tailed. */
-export const P45_SIMS = 2_000_000;
+export const P47_SIMS = 2_000_000;
 const CHUNK = 25_000;
 
 function mulberry32(seed: number): () => number {
@@ -789,7 +804,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-export interface President45Stats {
+export interface President47Stats {
   rtpPercent: number;
   /** % of base spins with no win and no free games. */
   lossPercent: number;
@@ -801,11 +816,11 @@ export interface President45Stats {
 
 /** Simulates `sims` base spins at a 1-unit bet, each with the whole free games round it starts,
  * exactly as spinRequest plays them. Seeded, so (config, seed) always gives the same numbers. */
-export async function computePresident45Stats(
-  config: President45RtpConfig,
+export async function computePresident47Stats(
+  config: President47RtpConfig,
   opts: { sims?: number; seed?: number; onProgress?: (fraction: number) => void } = {}
-): Promise<President45Stats> {
-  const sims = opts.sims ?? P45_SIMS;
+): Promise<President47Stats> {
+  const sims = opts.sims ?? P47_SIMS;
   const rng = mulberry32(opts.seed ?? 0xc0ffee);
   let total = 0;
   let fgTotal = 0;
@@ -835,10 +850,10 @@ export async function computePresident45Stats(
 
 /** Solver shapes (pays never change): `lean` leans on J/Q, `rich` on the picture symbols. The
  * Trump/Joker chances stay as set — they're the free games frequency the admin chose. */
-const LEAN_WEIGHTS: Record<TierKey, number> = { LADY: 2, USA: 2.5, AEROPLANE: 3, FAKE: 3.5, FORTY_FIVE: 9, K: 15, Q: 30, J: 34, WILD: 1 };
-const RICH_WEIGHTS: Record<TierKey, number> = { LADY: 10, USA: 10, AEROPLANE: 11, FAKE: 12, FORTY_FIVE: 13, K: 13, Q: 13, J: 13, WILD: 5 };
+const LEAN_WEIGHTS: Record<TierKey, number> = { LADY: 2, USA: 2.5, AEROPLANE: 3, FAKE: 3.5, FORTY_SEVEN: 9, K: 15, Q: 30, J: 34, WILD: 1 };
+const RICH_WEIGHTS: Record<TierKey, number> = { LADY: 10, USA: 10, AEROPLANE: 11, FAKE: 12, FORTY_SEVEN: 13, K: 13, Q: 13, J: 13, WILD: 5 };
 
-function withWeights(config: President45RtpConfig, weights: Record<TierKey, number>): President45RtpConfig {
+function withWeights(config: President47RtpConfig, weights: Record<TierKey, number>): President47RtpConfig {
   return { ...cloneConfig(config), tiers: config.tiers.map((t) => ({ ...t, frequencyPercent: weights[t.key] })) };
 }
 
@@ -846,23 +861,23 @@ const SOLVE_STEP_SIMS = 400_000;
 
 /** Finds symbol weights that return `targetRtpPercent` (pays and the Trump/Joker chances stay
  * as set), then re-measures the result on a fresh seed. */
-export async function solvePresident45Weights(
-  config: President45RtpConfig,
+export async function solvePresident47Weights(
+  config: President47RtpConfig,
   targetRtpPercent: number,
   onProgress?: (fraction: number) => void
-): Promise<{ config: President45RtpConfig; stats: President45Stats; reachable: boolean }> {
+): Promise<{ config: President47RtpConfig; stats: President47Stats; reachable: boolean }> {
   const solved = await solveByBlend({
     current: config,
     lean: withWeights(config, LEAN_WEIGHTS),
     rich: withWeights(config, RICH_WEIGHTS),
     blend: (a, b, t) => ({ ...cloneConfig(a), tiers: blendFrequencies(a.tiers, b.tiers, t) }),
-    measure: async (c, progress) => (await computePresident45Stats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
+    measure: async (c, progress) => (await computePresident47Stats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
     target: targetRtpPercent,
     tolerance: 0.3,
     onProgress: (f) => onProgress?.(f * 0.75),
   });
   const result = { ...solved.config, targetRtpPercent };
-  const stats = await computePresident45Stats(result, {
+  const stats = await computePresident47Stats(result, {
     seed: Math.floor(Math.random() * 2 ** 31),
     onProgress: (f) => onProgress?.(0.75 + f * 0.25),
   });
@@ -875,23 +890,23 @@ export async function solvePresident45Weights(
  * anything else) moves the RTP. `reachable` is false when the game already pays under the target
  * with no forced losses at all (its weights need "Solve for target" instead).
  */
-export async function solvePresident45Loss(
-  config: President45RtpConfig,
+export async function solvePresident47Loss(
+  config: President47RtpConfig,
   targetRtpPercent: number,
   onProgress?: (fraction: number) => void
-): Promise<{ config: President45RtpConfig; stats: President45Stats; reachable: boolean }> {
+): Promise<{ config: President47RtpConfig; stats: President47Stats; reachable: boolean }> {
   const solved = await solveByKnob({
     current: config,
     set: (c, value) => ({ ...c, forcedLossPercent: value }),
     lo: 0,
     hi: 100,
-    measure: async (c, progress) => (await computePresident45Stats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
+    measure: async (c, progress) => (await computePresident47Stats(c, { sims: SOLVE_STEP_SIMS, onProgress: progress })).rtpPercent,
     target: targetRtpPercent,
     tolerance: 0.3,
     onProgress: (f) => onProgress?.(f * 0.75),
   });
   const result = { ...solved.config, targetRtpPercent };
-  const stats = await computePresident45Stats(result, {
+  const stats = await computePresident47Stats(result, {
     seed: Math.floor(Math.random() * 2 ** 31),
     onProgress: (f) => onProgress?.(0.75 + f * 0.25),
   });

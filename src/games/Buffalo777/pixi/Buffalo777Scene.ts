@@ -90,22 +90,22 @@ const DECEL_CELLS = 3;
  * same number of symbols passing, same stagger — just compressed in time. */
 const TURBO_SPEED_MULTIPLIER = 2.5;
 
-/** Fractional (x, y) center of the empty wooden sign under each payout row baked into
- * bg.png — left ladder highest-to-lowest, then right ladder highest-to-lowest. First-pass
- * estimate; tune by eye as needed. */
+/** Fractional (x, y) center of the empty dark slot on the wooden sign under each payout row
+ * baked into bg.webp / BonusSpinBg.webp (both 1672x941, identical ladder layout) — left ladder
+ * highest-to-lowest, then right ladder highest-to-lowest. Measured from the art's pixels. */
 const LADDER_POSITIONS: Record<PayoutRow["symbol"], { xFrac: number; yFrac: number }> = {
-  COIN: { xFrac: 0.0768, yFrac: 0.1230 },
-  MONEY_BAG: { xFrac: 0.0748, yFrac: 0.255 },
-  TRIPLE_BAR: { xFrac: 0.0748, yFrac: 0.3990 },
-  DOUBLE_BAR: { xFrac: 0.0748, yFrac: 0.5382 },
-  SINGLE_BAR: { xFrac: 0.0748, yFrac: 0.6718 },
-  ANY_BAR: { xFrac: 0.0748, yFrac: 0.8115 },
-  BULL: { xFrac: 0.9272, yFrac: 0.1176 },
-  ACE: { xFrac: 0.9272, yFrac: 0.2540 },
-  KING: { xFrac: 0.9272, yFrac: 0.3910 },
-  QUEEN: { xFrac: 0.9272, yFrac: 0.5330 },
-  JACK: { xFrac: 0.9272, yFrac: 0.6690 },
-  TEN: { xFrac: 0.9272, yFrac: 0.8100 },
+  COIN: { xFrac: 0.0700, yFrac: 0.1860 },
+  MONEY_BAG: { xFrac: 0.0700, yFrac: 0.3209 },
+  TRIPLE_BAR: { xFrac: 0.0700, yFrac: 0.4633 },
+  DOUBLE_BAR: { xFrac: 0.0700, yFrac: 0.6026 },
+  SINGLE_BAR: { xFrac: 0.0700, yFrac: 0.7370 },
+  ANY_BAR: { xFrac: 0.0700, yFrac: 0.8751 },
+  BULL: { xFrac: 0.9240, yFrac: 0.1828 },
+  ACE: { xFrac: 0.9240, yFrac: 0.3183 },
+  KING: { xFrac: 0.9240, yFrac: 0.4548 },
+  QUEEN: { xFrac: 0.9238, yFrac: 0.5988 },
+  JACK: { xFrac: 0.9238, yFrac: 0.7370 },
+  TEN: { xFrac: 0.9238, yFrac: 0.8751 },
 };
 
 const LADDER_TEXT_STYLE = new TextStyle({

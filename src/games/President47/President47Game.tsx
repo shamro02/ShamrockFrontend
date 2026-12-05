@@ -5,22 +5,22 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import {
-  President45Scene,
+  President47Scene,
   GRID_WIDTH,
   GRID_HEIGHT,
   CELL_WIDTH,
   CELL_HEIGHT,
   COLUMN_GAP,
   PaylinePattern,
-} from "./pixi/President45Scene";
+} from "./pixi/President47Scene";
 import { symbolUrl } from "./pixi/symbols";
 import {
-  getPresident45Config,
+  getPresident47Config,
   spinRequest,
   logSpinResult,
-  syncPresident45RtpConfigFromServer,
+  syncPresident47RtpConfigFromServer,
   PAYLINES,
-  PRESIDENT45_GAME_ID,
+  PRESIDENT47_GAME_ID,
   Grid,
 } from "./api";
 import { InfoScreen } from "./InfoScreen";
@@ -31,7 +31,7 @@ import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
-import { GameMenu, PRESIDENT45_MENU_THEME } from "../shared/GameMenu";
+import { GameMenu, PRESIDENT47_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
@@ -52,8 +52,8 @@ const FRAME_HEIGHT = 940;
 /** Left edge of the frame art in the card. */
 const FRAME_X = Math.round((CANVAS_WIDTH - FRAME_WIDTH) / 2);
 
-const BG_SRC = "/symbols/president45/bg.webp";
-const FRAME_SRC = "/symbols/president45/forground.webp";
+const BG_SRC = "/symbols/president47/bg.webp";
+const FRAME_SRC = "/symbols/president47/forground.webp";
 
 /** The frame's transparent reel window. */
 const WINDOW = { left: FRAME_X + 193, top: 146, width: 1286, height: 724 };
@@ -104,13 +104,13 @@ function triggerKinds(grid: Grid, awarded: number): FreeGamesTrigger {
   return { trumps: trumps >= 3 ? trumps : 0, jokers: jokers >= 3 ? jokers : 0, games: awarded };
 }
 
-export function President45Game() {
+export function President47Game() {
   const { user, setBalance } = useAuth();
   const balanceRef = useRef(0);
   balanceRef.current = user?.balance ?? 0;
   const spinLockRef = useRef(false);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
-  const sceneRef = useRef<President45Scene | null>(null);
+  const sceneRef = useRef<President47Scene | null>(null);
   const appRef = useRef<Application | null>(null);
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
@@ -175,7 +175,7 @@ export function President45Game() {
   useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
-    void syncPresident45RtpConfigFromServer().then(() => {
+    void syncPresident47RtpConfigFromServer().then(() => {
       if (!cancelled) setRtpReady(true);
     });
     return () => {
@@ -185,7 +185,7 @@ export function President45Game() {
 
   useEffect(() => {
     if (!rtpReady) return;
-    getPresident45Config()
+    getPresident47Config()
       .then((c) => setBetLevels(c.betLevels))
       .catch(() => {
         /* default bet levels stay */
@@ -214,7 +214,7 @@ export function President45Game() {
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
         try {
-          const scene = await President45Scene.create(app);
+          const scene = await President47Scene.create(app);
           if (cancelled) {
             scene.destroy();
             return;
@@ -234,7 +234,7 @@ export function President45Game() {
       })
       .catch((err) => {
         if (cancelled) return;
-        console.error("President 45: failed to initialize", err);
+        console.error("President 47: failed to initialize", err);
         setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
@@ -513,7 +513,7 @@ export function President45Game() {
             className="pointer-events-none absolute left-0 top-0 h-full w-full select-none object-cover"
           />
 
-          <GameJackpotBar gameId={PRESIDENT45_GAME_ID} show="slot" busy={spinning} />
+          <GameJackpotBar gameId={PRESIDENT47_GAME_ID} show="slot" busy={spinning} />
 
           {/* Reel panel behind the symbols — deep maroon, brighter in free games. */}
           <div
@@ -645,7 +645,7 @@ export function President45Game() {
 
           {showMenu && (
             <GameMenu
-              theme={PRESIDENT45_MENU_THEME}
+              theme={PRESIDENT47_MENU_THEME}
               muted={muted}
               onToggleSound={() => {}}
               onInfo={() => setShowInfo(true)}
@@ -672,7 +672,7 @@ export function President45Game() {
 
       {showLoadingScreen && (
         <LoadingScreen
-          title="President 45"
+          title="President 47"
           ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}

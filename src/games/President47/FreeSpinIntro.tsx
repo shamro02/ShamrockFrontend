@@ -88,7 +88,7 @@ export function FreeSpinIntro({
               src={symbolUrl(s)}
               alt=""
               className="h-[120px] w-[140px] rounded-lg object-contain"
-              style={{ animation: `p45Bob 1.1s ease-in-out ${i * 0.12}s infinite`, filter: "drop-shadow(0 6px 10px rgba(0,0,0,0.6))" }}
+              style={{ animation: `p47Bob 1.1s ease-in-out ${i * 0.12}s infinite`, filter: "drop-shadow(0 6px 10px rgba(0,0,0,0.6))" }}
             />
           ))}
         </div>
@@ -99,7 +99,7 @@ export function FreeSpinIntro({
           FREE GAMES
         </div>
         <div className="mt-8 animate-pulse text-[26px] font-bold text-white/85">Tap or press SPIN to start</div>
-        <style>{`@keyframes p45Bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }`}</style>
+        <style>{`@keyframes p47Bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }`}</style>
       </div>
     </div>
   );

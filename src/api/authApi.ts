@@ -20,6 +20,8 @@ export interface AuthUser {
   phone?: string | null;
   /** when the account was created (ISO date) */
   createdAt?: string | null;
+  /** Players: may still change their own password (allowed once; after that the vendor resets it). */
+  canChangePassword?: boolean;
 }
 
 interface AuthResponse {
@@ -33,6 +35,11 @@ interface AuthResponse {
 export async function loginRequest(identifier: string, password: string) {
   const { data } = await apiClient.post<AuthResponse>("/api/auth/login", { identifier, password });
   return data;
+}
+
+/** A player changes their own password — allowed once (backEnd controllers/passwordController.ts). */
+export async function changeMyPasswordRequest(currentPassword: string, newPassword: string, confirmPassword: string) {
+  await apiClient.post("/api/users/change-password", { currentPassword, newPassword, confirmPassword });
 }
 
 export async function meRequest() {

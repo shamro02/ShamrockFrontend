@@ -55,8 +55,8 @@ export const CASH_MACHINE_MENU_THEME: GameMenuTheme = {
   },
 };
 
-/** President 45 — the frame's deep red with its blue / gold title colours. */
-export const PRESIDENT45_MENU_THEME: GameMenuTheme = {
+/** President 47 — the frame's deep red with its blue / gold title colours. */
+export const PRESIDENT47_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(122,18,54,0.97) 0%, rgba(77,10,38,0.97) 50%, rgba(30,4,16,0.98) 100%)",
   panelBorder: "rgba(255,210,63,0.85)",
   faceBorder: "rgba(255,235,170,0.9)",

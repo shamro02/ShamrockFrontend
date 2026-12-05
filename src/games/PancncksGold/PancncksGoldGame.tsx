@@ -18,7 +18,7 @@ import {
 } from "./api";
 import { TieredBigWin, bigWinTier, type BigWinTier, type BigWinTheme } from "../shared/TieredBigWin";
 import { MarqueeLights } from "../shared/MarqueeLights";
-import { AnimatedPubBackground, CoinFountain, FrameShine, Leprechaun, PubKeyframes, useCountTo, type LeprechaunMood } from "./PubDecor";
+import { AnimatedPubBackground, CoinFountain, FrameShine, PubKeyframes, useCountTo } from "./PubDecor";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 import { watchPlayerReward } from "../shared/playerReward";
@@ -58,9 +58,8 @@ const FRAME_SRC = `${ASSETS}/frame.webp`;
 const GRID_LEFT = FRAME_X + 176 * FRAME_SCALE_X;
 const GRID_TOP = FRAME_Y + 85 * FRAME_SCALE_Y + (362 * FRAME_SCALE_Y - GRID_HEIGHT) / 2;
 
-/** The frame's wooden side rails beside the reel window (frame px 136-176 on the left, 846-887 on
- * the right), centred on the window's height — where the "30 LINES" boxes sit. */
-const RAIL_LEFT_CX = FRAME_X + 156 * FRAME_SCALE_X;
+/** The frame's right wooden rail beside the reel window (frame px 846-887), centred on the window's
+ * height — where the "30 LINES" box sits (the left rail, frame px 136-176, has the leprechaun). */
 const RAIL_RIGHT_CX = FRAME_X + 866.5 * FRAME_SCALE_X;
 const RAIL_CY = FRAME_Y + ((85 + 447) / 2) * FRAME_SCALE_Y;
 
@@ -80,10 +79,26 @@ const BIG_WIN_THEME: BigWinTheme = {
   amountShadow: "#3a1a00",
 };
 
+/** The leprechaun (character.webp, 1024x1536 — the figure itself spans x 170-880, y 11-1524; the
+ * rest is soft glow), standing on the reel window's bottom edge over the left rail. Card px (1920x1080
+ * design space); the card doesn't clip, so he may stand out past the card's left edge (over the pub
+ * background beside it) — only the screen edge cuts him off. */
+/** How wide the figure is drawn (card px) — raise for a bigger leprechaun (height follows). */
+const CHARACTER_FIGURE_WIDTH = 260;
+/** His right edge: 4px short of the first reel's symbols (window at frame px 176, symbols inset 24px),
+ * so he never covers the reels — a bigger width pushes him further left instead. */
+const CHARACTER_FIGURE_RIGHT = FRAME_X + 176 * FRAME_SCALE_X + 24 - 4;
+const CHARACTER_FIGURE_LEFT = CHARACTER_FIGURE_RIGHT - CHARACTER_FIGURE_WIDTH;
+const CHARACTER_SCALE = CHARACTER_FIGURE_WIDTH / (880 - 170);
+const CHARACTER_BOX = {
+  left: CHARACTER_FIGURE_LEFT - 170 * CHARACTER_SCALE,
+  top: FRAME_Y + 447 * FRAME_SCALE_Y + 4 - 1524 * CHARACTER_SCALE,
+  width: 1024 * CHARACTER_SCALE,
+  height: 1536 * CHARACTER_SCALE,
+};
+
 /** How long the win's coins take to fly into the WIN box (it counts up over the same time). */
 const COIN_FLIGHT_MS = 1100;
-/** The leprechaun host: on the left rail, below the LINES box, standing on the window's bottom edge. */
-const LEPRECHAUN_BOX = { left: RAIL_LEFT_CX - 62, top: FRAME_Y + 447 * FRAME_SCALE_Y - 212, width: 124, height: 206 };
 
 const MAX_RESOLUTION = 1.4;
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
@@ -156,15 +171,6 @@ export function PancncksGoldGame() {
   const [fountain, setFountain] = useState<{ id: number; to: { x: number; y: number }; count: number } | null>(null);
   /** The WIN box counts up while the coins fly in. */
   const shownWin = useCountTo(winAmount, COIN_FLIGHT_MS);
-  /** What the leprechaun is doing (back to idle after a short reaction). */
-  const [lepMood, setLepMood] = useState<LeprechaunMood>("idle");
-  const lepTimerRef = useRef(0);
-  const react = useCallback((mood: LeprechaunMood, ms: number) => {
-    window.clearTimeout(lepTimerRef.current);
-    setLepMood(mood);
-    lepTimerRef.current = window.setTimeout(() => setLepMood("idle"), ms);
-  }, []);
-  useEffect(() => () => window.clearTimeout(lepTimerRef.current), []);
 
   /** Centre of the console's WIN readout in card design px (measured — the console lays it out). */
   const winBoxCenter = useCallback((): { x: number; y: number } => {
@@ -300,7 +306,6 @@ export function PancncksGoldGame() {
       // Every WILD turns into its multiplier before the wins are counted.
       const wilds = result.landed.flat().filter((sym) => sym === "WILD").length;
       setWildsLanded(wilds);
-      if (wilds > 0) react("tip", 1100);
       await sceneRef.current.revealWilds(result.landed, result.grid, fast, () => sound.playBurst());
       if (!sceneRef.current) return;
 
@@ -310,10 +315,6 @@ export function PancncksGoldGame() {
       const tier = bigWinTier(result.winAmount, rewardFree ? bet : stake);
       if (tier) {
         setBigWin({ id: Date.now(), tier, amount: result.winAmount });
-        window.clearTimeout(lepTimerRef.current);
-        setLepMood("dance");
-      } else if (result.winAmount > 0) {
-        react("cheer", 1000);
       }
       if (result.winAmount > 0) {
         setFountain({ id: Date.now(), to: winBoxCenter(), count: tier ? 26 : 14 });
@@ -349,7 +350,7 @@ export function PancncksGoldGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [bet, spinning, user, setBalance, fast, react, winBoxCenter]);
+  }, [bet, spinning, user, setBalance, fast, winBoxCenter]);
 
   useEffect(() => {
     if (!fountain) return;
@@ -400,14 +401,17 @@ export function PancncksGoldGame() {
       </div>
       <PubKeyframes />
 
-      {/* Shakes once as a big win starts (the animation is only set while the celebration shows). */}
+      {/* Shakes once as a big win starts (the animation is only set while the celebration shows).
+          Not overflow-hidden (nor the card below): the leprechaun may stand past the card's edge, out
+          over the pub background beside it — only the screen's own edge cuts him off. Nothing else
+          reaches outside the card (the frame art's margins are transparent; the big win clips itself). */}
       <div
-        className="relative overflow-hidden"
+        className="relative"
         style={{ width: scaledWidth, height: scaledHeight, animation: bigWin ? "pgShake 0.55s ease-out" : undefined }}
       >
         <div
           ref={gameCardRef}
-          className="relative overflow-hidden"
+          className="relative"
           style={{
             width: CANVAS_WIDTH,
             height: CARD_HEIGHT,
@@ -477,8 +481,22 @@ export function PancncksGoldGame() {
           <MarqueeLights box={WINDOW_BOX} gap={58} fast={spinning} bulbSize={16} />
 
           {/* How many lines the game plays — a box on each wooden side rail. */}
-          <LinesBox centerX={RAIL_LEFT_CX} centerY={RAIL_CY} />
           <LinesBox centerX={RAIL_RIGHT_CX} centerY={RAIL_CY} />
+
+          {/* The leprechaun host — gently bobbing on the left rail (where the left LINES box used to be). */}
+          <img
+            src={`${ASSETS}/character.webp`}
+            alt=""
+            aria-hidden
+            draggable={false}
+            className="pointer-events-none absolute z-10 select-none object-contain"
+            style={{
+              ...CHARACTER_BOX,
+              transformOrigin: "50% 100%",
+              animation: "pubCharBob 2.6s ease-in-out infinite",
+              filter: "drop-shadow(0 6px 6px rgba(0,0,0,0.55))",
+            }}
+          />
 
           {/* The line on show's win, big and gold in the middle of the reels (re-pops for each line). */}
           {activeLine && (
@@ -537,10 +555,7 @@ export function PancncksGoldGame() {
               tier={bigWin.tier}
               amount={bigWin.amount}
               theme={BIG_WIN_THEME}
-              onDone={() => {
-                setBigWin(null);
-                setLepMood("idle");
-              }}
+              onDone={() => setBigWin(null)}
             />
           )}
 
@@ -554,9 +569,6 @@ export function PancncksGoldGame() {
               durationMs={COIN_FLIGHT_MS}
             />
           )}
-
-          {/* The leprechaun host — above the big win screen, so he dances over it. */}
-          <Leprechaun mood={lepMood} style={{ ...LEPRECHAUN_BOX, zIndex: 55 }} />
 
           {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 
 /**
  * Pancnck's Gold's look-only extras: the living pub behind the cabinet, the shine across the wooden
- * frame, the coin fountain into the WIN box and the leprechaun host. None of them touch the game's
+ * frame and the coin fountain into the WIN box. None of them touch the game's
  * result — they only react to it.
  */
 
@@ -14,6 +14,7 @@ const PUB_KEYFRAMES = `
     50% { transform: translate(var(--fx), var(--fy)); opacity: .9 }
     90% { opacity: 1 } 100% { transform: translate(0,0); opacity: 0 }
   }
+  @keyframes pubCharBob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
   @keyframes pubTwinkle { 0%,100% { filter: brightness(1) } 50% { filter: brightness(1.8) } }
   @keyframes pubShine { 0% { background-position: 160% 0 } 22%, 100% { background-position: -60% 0 } }
   @keyframes pubCoin {
@@ -22,12 +23,6 @@ const PUB_KEYFRAMES = `
     35% { transform: translate(var(--mx), var(--my)) scale(1.1) rotate(180deg) }
     100% { transform: translate(var(--tx), var(--ty)) scale(.55) rotate(540deg); opacity: 1 }
   }
-  @keyframes lepBob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
-  @keyframes lepBlink { 0%, 92%, 100% { transform: scaleY(1) } 95% { transform: scaleY(.1) } }
-  @keyframes lepCheer { 0% { transform: translateY(0) } 30% { transform: translateY(-46px) } 55% { transform: translateY(0) } 70% { transform: translateY(-20px) } 100% { transform: translateY(0) } }
-  @keyframes lepDance { 0%,100% { transform: rotate(-9deg) translateY(0) } 25% { transform: rotate(0deg) translateY(-26px) } 50% { transform: rotate(9deg) translateY(0) } 75% { transform: rotate(0deg) translateY(-26px) } }
-  @keyframes lepTip { 0%,100% { transform: rotate(0deg) translate(0,0) } 30%, 70% { transform: rotate(-24deg) translate(-6px,-26px) } }
-  @keyframes lepArms { 0%,100% { transform: rotate(0deg) } 50% { transform: rotate(-150deg) } }
 `;
 
 /** One <style> for every keyframe these pieces use — render it once in the game. */
@@ -175,76 +170,6 @@ export function CoinFountain({ from, to, count, durationMs }: { from: { x: numbe
           }
         />
       ))}
-    </div>
-  );
-}
-
-export type LeprechaunMood = "idle" | "cheer" | "dance" | "tip";
-
-/** The leprechaun host — a placeholder drawn in code until real character art is supplied. Bobs and
- * blinks at rest; cheers (jumps, arms up) on a win, dances on a big win, tips his hat at WILDs. */
-export function Leprechaun({ mood, style }: { mood: LeprechaunMood; style: CSSProperties }) {
-  const body =
-    mood === "cheer" ? "lepCheer 0.9s ease-out" : mood === "dance" ? "lepDance 0.7s ease-in-out infinite" : "lepBob 2.4s ease-in-out infinite";
-  const armsUp = mood === "cheer" || mood === "dance";
-  return (
-    <div aria-hidden className="pointer-events-none absolute" style={style}>
-      <div style={{ width: "100%", height: "100%", transformOrigin: "50% 100%", animation: body }}>
-        <svg viewBox="0 0 120 200" width="100%" height="100%" style={{ overflow: "visible", filter: "drop-shadow(0 6px 6px rgba(0,0,0,0.55))" }}>
-          {/* boots + legs */}
-          <rect x="40" y="160" width="14" height="26" rx="5" fill="#14532d" />
-          <rect x="66" y="160" width="14" height="26" rx="5" fill="#14532d" />
-          <ellipse cx="44" cy="190" rx="15" ry="8" fill="#2a1608" />
-          <ellipse cx="76" cy="190" rx="15" ry="8" fill="#2a1608" />
-          {/* arms (raised on a win) */}
-          {[
-            { x: 30, dir: 1 },
-            { x: 90, dir: -1 },
-          ].map((a) => (
-            <g
-              key={a.x}
-              style={{
-                transformOrigin: `${a.x}px 112px`,
-                transform: armsUp ? `rotate(${a.dir * -150}deg)` : "rotate(0deg)",
-                transition: "transform 0.25s ease-out",
-              }}
-            >
-              <rect x={a.x - 6} y="110" width="12" height="40" rx="6" fill="#15803d" />
-              <circle cx={a.x} cy="152" r="8" fill="#f6c9a0" />
-            </g>
-          ))}
-          {/* coat */}
-          <path d="M32 112 Q60 98 88 112 L92 166 Q60 174 28 166 Z" fill="#16a34a" stroke="#14532d" strokeWidth="2" />
-          <rect x="30" y="148" width="60" height="9" fill="#2a1608" />
-          <rect x="54" y="146" width="12" height="13" rx="2" fill="#facc15" stroke="#a16207" strokeWidth="2" />
-          <circle cx="60" cy="124" r="3.2" fill="#facc15" />
-          <circle cx="60" cy="136" r="3.2" fill="#facc15" />
-          {/* head + beard */}
-          <circle cx="60" cy="78" r="26" fill="#f6c9a0" />
-          <path d="M34 82 Q60 132 86 82 Q80 104 60 108 Q40 104 34 82 Z" fill="#ea580c" />
-          <circle cx="40" cy="86" r="5" fill="#fca5a5" opacity="0.7" />
-          <circle cx="80" cy="86" r="5" fill="#fca5a5" opacity="0.7" />
-          {/* eyes (blink) */}
-          <g style={{ transformOrigin: "60px 74px", animation: "lepBlink 4s infinite" }}>
-            <ellipse cx="50" cy="74" rx="4" ry="5" fill="#1f2937" />
-            <ellipse cx="70" cy="74" rx="4" ry="5" fill="#1f2937" />
-          </g>
-          <path d={mood === "idle" || mood === "tip" ? "M50 92 Q60 99 70 92" : "M48 90 Q60 104 72 90 Z"} fill={mood === "idle" || mood === "tip" ? "none" : "#7f1d1d"} stroke="#7f1d1d" strokeWidth="3" strokeLinecap="round" />
-          {/* hat (tips at a WILD) */}
-          <g style={{ transformOrigin: "60px 56px", animation: mood === "tip" ? "lepTip 1.1s ease-in-out" : undefined }}>
-            <ellipse cx="60" cy="56" rx="38" ry="8" fill="#14532d" />
-            <path d="M38 56 L44 14 Q60 8 76 14 L82 56 Z" fill="#16a34a" stroke="#14532d" strokeWidth="2" />
-            <rect x="40" y="42" width="40" height="9" fill="#2a1608" />
-            <rect x="53" y="40" width="14" height="13" rx="2" fill="none" stroke="#facc15" strokeWidth="3" />
-            {/* a little clover on the hat */}
-            <g transform="translate(70 28)">
-              <circle cx="-3" cy="-3" r="3.4" fill="#4ade80" />
-              <circle cx="3" cy="-3" r="3.4" fill="#4ade80" />
-              <circle cx="0" cy="2" r="3.4" fill="#4ade80" />
-            </g>
-          </g>
-        </svg>
-      </div>
     </div>
   );
 }

@@ -1,10 +1,10 @@
 import { useState, CSSProperties, ReactNode } from "react";
 import { GameInfoPopup, InfoTheme } from "../shared/GameInfoPopup";
-import { getPresident45RtpConfig, LINE_COUNT, PAYLINES, REGULAR_SYMBOLS, RegularSymbol } from "./api";
+import { getPresident47RtpConfig, LINE_COUNT, PAYLINES, REGULAR_SYMBOLS, RegularSymbol } from "./api";
 import { symbolUrl } from "./pixi/symbols";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 
-/** Rules / info popup (the shared stepped GameInfoPopup) in President 45's red, blue and gold. */
+/** Rules / info popup (the shared stepped GameInfoPopup) in President 47's red, blue and gold. */
 
 const TITLE_FONT = "Arial Black, Arial, Helvetica, sans-serif";
 
@@ -13,7 +13,7 @@ const SYMBOL_NAMES: Record<RegularSymbol, string> = {
   USA: "USA",
   AEROPLANE: "Air Force One",
   FAKE: "Fake News",
-  FORTY_FIVE: "45th",
+  FORTY_SEVEN: "47th",
   K: "K",
   Q: "Q",
   J: "J",
@@ -39,7 +39,7 @@ const INFO_THEME: InfoTheme = {
 
 export function InfoScreen({ bet, lineColors, onClose }: { bet: number; lineColors: string[]; onClose: () => void }) {
   // Read fresh on open so the popup always reflects the admin's live config.
-  const [config] = useState(() => getPresident45RtpConfig());
+  const [config] = useState(() => getPresident47RtpConfig());
   const rules = config.scatterRules;
 
   const symbolCard = (s: RegularSymbol) => {
@@ -193,7 +193,7 @@ export function InfoScreen({ bet, lineColors, onClose }: { bet: number; lineColo
     },
   ];
 
-  return <GameInfoPopup label="President 45 rules" theme={INFO_THEME} steps={steps} onClose={onClose} />;
+  return <GameInfoPopup label="President 47 rules" theme={INFO_THEME} steps={steps} onClose={onClose} />;
 }
 
 /** One payline drawn as a mini 5x3 grid with its path traced through the lit cells. */

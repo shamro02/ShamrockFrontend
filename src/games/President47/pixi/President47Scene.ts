@@ -1,12 +1,12 @@
 import { AnimatedSprite, Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { Reel } from "./Reel";
 import { loadFireFrameTextures, loadSymbolTextures } from "./symbols";
-import { President45Symbol } from "../api";
+import { President47Symbol } from "../api";
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
 /** Cell geometry in the design space of the frame art (forground.webp, 1673x940): the canvas sits
- * inside the frame's transparent reel window (see President45Game.tsx's GRID_LEFT/GRID_TOP). */
+ * inside the frame's transparent reel window (see President47Game.tsx's GRID_LEFT/GRID_TOP). */
 export const CELL_WIDTH = 246;
 export const CELL_HEIGHT = 238;
 export const COLUMN_GAP = 10;
@@ -27,7 +27,7 @@ const DIM_OVERLAY_ALPHA = 0.6;
 
 /**
  * Burning win frame around each winning symbol: a ring of flickering flames (12-frame loop in
- * president45/fx). In every frame the burning edge sits at the same place — 30px in from each
+ * president47/fx). In every frame the burning edge sits at the same place — 30px in from each
  * side of the 320×310 image, with the flames reaching out and in from it — and that edge is
  * mapped onto the winning cell.
  */
@@ -104,7 +104,7 @@ export interface WinHighlightGroup {
 /** One row index (0=top/1=mid/2=bottom) per reel — a payline's full path across all 5 reels. */
 export type PaylinePattern = readonly [number, number, number, number, number];
 
-export class President45Scene {
+export class President47Scene {
   private root: Container;
   private reels: Reel[] = [];
   private allLinesGraphics: Graphics;
@@ -123,7 +123,7 @@ export class President45Scene {
   private lastPaylines: readonly PaylinePattern[] = [];
   private lastLineColors: string[] = [];
 
-  private constructor(app: Application, textures: Record<President45Symbol, Texture>, fireTextures: Texture[]) {
+  private constructor(app: Application, textures: Record<President47Symbol, Texture>, fireTextures: Texture[]) {
     this.fireTextures = fireTextures;
     this.root = new Container();
     app.stage.addChild(this.root);
@@ -164,19 +164,19 @@ export class President45Scene {
     this.lineBallTexture = makeLineBallTexture();
   }
 
-  static async create(app: Application): Promise<President45Scene> {
+  static async create(app: Application): Promise<President47Scene> {
     const [textures, fireTextures] = await Promise.all([loadSymbolTextures(), loadFireFrameTextures()]);
-    return new President45Scene(app, textures, fireTextures);
+    return new President47Scene(app, textures, fireTextures);
   }
 
   /** Spins all reels and lands on the server-predetermined grid. `grid[reel][row]`. `turbo`
-   * compresses every reel's duration by the same factor (see President45Game.tsx's FAST toggle). */
-  async spin(grid: President45Symbol[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
+   * compresses every reel's duration by the same factor (see President47Game.tsx's FAST toggle). */
+  async spin(grid: President47Symbol[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
     this.clearWinHighlights();
     this.setAllPaylinesVisible(false);
     const speed = turbo ? 0.4 : 1;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(grid[i] as [President45Symbol, President45Symbol, President45Symbol], (900 + i * 300) * speed, 0, () => onReelLand?.(i))
+      reel.spinTo(grid[i] as [President47Symbol, President47Symbol, President47Symbol], (900 + i * 300) * speed, 0, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }
@@ -190,7 +190,7 @@ export class President45Scene {
 
   /**
    * Builds one WinHighlightGroup per line win (its own color, matching that line's sidebar
-   * payline dot — see President45Game.tsx's LINE_DOT_COLORS) plus one more for the scatter, if
+   * payline dot — see President47Game.tsx's LINE_DOT_COLORS) plus one more for the scatter, if
    * any — and dims every cell that isn't part of *any* of them, once, for the whole cycle (only
    * the active group's border/bridge blinks and cycles; every winning symbol just stays lit
    * throughout). Returns the groups so the caller can drive the blink/cycle timing and call
@@ -236,7 +236,7 @@ export class President45Scene {
   /** Draws exactly one highlight group — border around each of its cells, plus border-to-border
    * bridges between consecutive reels for a line (never for the scatter group, whose positions
    * aren't a connected run) — in either its real color (`blinkOn: true`) or solid black
-   * (`blinkOn: false`). Called every blink/cycle tick from President45Game.tsx; `group: null`
+   * (`blinkOn: false`). Called every blink/cycle tick from President47Game.tsx; `group: null`
    * just clears (used once the cycle stops). */
   /**
    * Shows each winning line once, one after another: the dashed line builds from left to right
@@ -395,7 +395,7 @@ export class President45Scene {
   }
 
   /** Draws (or clears) all 15 fixed payline patterns at once, each in its own color (matching
-   * the HTML sidebar dots — see President45Game.tsx's LINE_DOT_COLORS) — a quiet reference
+   * the HTML sidebar dots — see President47Game.tsx's LINE_DOT_COLORS) — a quiet reference
    * overlay of "where every line runs", independent of any win. Re-calling with `visible: true`
    * after the last-used paylines/colors changed isn't needed here (this game's line patterns
    * are fixed), but the params are threaded through each call to keep this method stateless

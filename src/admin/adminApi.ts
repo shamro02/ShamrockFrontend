@@ -1975,6 +1975,11 @@ export const adminApi = {
     phone?: string;
     email?: string;
     startingBalance?: number;
+    /** Optional: left out = generated. A username is given out once, ever (any letter case). */
+    username?: string;
+    /** Optional: left out = generated (6 digits). At least 6 characters; confirmPassword must match. */
+    password?: string;
+    confirmPassword?: string;
     /** Admin only (required): the Vendor the new player belongs to. A Vendor's player is its own. */
     vendorId?: string;
   }): Promise<{ user: AdminUser; credentials: { username: string; password: string } }> =>

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { getGameBySlug } from "../games/registry";
+import { gamePath, getGameBySlug } from "../games/registry";
 
 /** Whichever tagged-NEW game should headline the banner's "Play Now" CTA. */
 const FEATURED_SLUG = "hexa-keno";
@@ -27,7 +27,7 @@ export function HeroBanner() {
         </p>
         {featured && (
           <Link
-            to={`/games/${featured.slug}`}
+            to={gamePath(featured.slug)}
             className="inline-block rounded-full bg-gradient-to-br from-amber-400 to-orange-500 px-5 py-2 text-sm font-bold text-slate-900 shadow-lg hover:brightness-105 sm:px-6 sm:py-2.5"
           >
             ▶ Play {featured.name}
