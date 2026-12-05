@@ -4,7 +4,17 @@ import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { FiveXRewindScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/FiveXRewindScene";
-import { getFiveXRewindConfig, spinRequest, rewardFreeSpinsState, logSpinResult, syncFiveXRtpConfigFromServer } from "./api";
+import {
+  getFiveXRewindConfig,
+  getFiveXPaytable,
+  spinRequest,
+  rewardFreeSpinsState,
+  logSpinResult,
+  syncFiveXRtpConfigFromServer,
+  type FiveXPaytable,
+  type SpinResponse,
+} from "./api";
+import { MultiplierBadge, PayKey, PaytableColumns, WinCounter, countUpMs, multiplierSteps, payKeyFor } from "./WinOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -22,6 +32,13 @@ import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
+/** Win presentation pacing: after the reels light up, between coin-maths steps, and after the
+ * last step before the count-up starts. */
+const PRESENT_LIGHT_UP_MS = 520;
+const PRESENT_STEP_MS = 480;
+const PRESENT_AFTER_STEPS_MS = 380;
+
+const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 // Canvas resolution / antialiasing come from the shared gameRendererOptions() (capped, no MSAA) —
 // the 1920×1080 canvas at 2x with MSAA kept phones busy and delayed every touch by 1–2s.
 /** Pixi redraw cap while the reels are idle; lifted to the display's full rate while a spin runs. */
@@ -79,6 +96,16 @@ export function FiveXRewindGame() {
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
 
+  // Win presentation (see presentWin): the paytable row that paid, the coin-maths badge, the
+  // count-up. `presenting` holds autoplay / reward spins until it has played out; a SPIN press
+  // cuts it short (presentIdRef moves on and the running presentation stops).
+  const [paytable, setPaytable] = useState<FiveXPaytable>(() => getFiveXPaytable());
+  const [litRow, setLitRow] = useState<PayKey | null>(null);
+  const [badge, setBadge] = useState<{ steps: string[]; shown: number } | null>(null);
+  const [counter, setCounter] = useState<{ amount: number; durationMs: number; id: number } | null>(null);
+  const [presenting, setPresenting] = useState(false);
+  const presentIdRef = useRef(0);
+
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
@@ -105,6 +132,7 @@ export function FiveXRewindGame() {
       .then((c) => {
         setBetLevels(c.betLevels);
       })
+      .finally(() => setPaytable(getFiveXPaytable())) // the admin-saved payouts, now synced
       .catch(() => {
         /* fall back to default bet levels already set */
       });
@@ -203,6 +231,47 @@ export function FiveXRewindGame() {
     setInitRetryKey((k) => k + 1);
   }, []);
 
+  /** Clears any win presentation on screen (and stops one still playing). */
+  const clearPresentation = useCallback(() => {
+    presentIdRef.current++;
+    setLitRow(null);
+    setBadge(null);
+    setCounter(null);
+    setPresenting(false);
+  }, []);
+
+  /** After a win lands: the reels light up left to right and the paid paytable row lights; any
+   * coin multipliers are counted in one at a time (each coin pulses as its step joins the badge);
+   * then the win counts up, and the footer's WIN shows it once the count is done. */
+  const presentWin = useCallback(async (result: SpinResponse, bet: number) => {
+    const id = ++presentIdRef.current;
+    const alive = () => presentIdRef.current === id;
+    setPresenting(true);
+    setLitRow(payKeyFor(result.winResult));
+    await wait(PRESENT_LIGHT_UP_MS);
+
+    const steps = multiplierSteps(result.winResult, result.reels);
+    if (steps) {
+      for (let i = 0; i < steps.length; i++) {
+        if (!alive()) return;
+        setBadge({ steps: steps.map((s) => s.text), shown: i + 1 });
+        const reel = steps[i].reel;
+        if (reel !== null) sceneRef.current?.pulseReel(reel);
+        sound.playSymbolHit(i);
+        await wait(PRESENT_STEP_MS);
+      }
+      await wait(PRESENT_AFTER_STEPS_MS);
+    }
+
+    if (!alive()) return;
+    const durationMs = countUpMs(result.winAmount, bet);
+    setCounter({ amount: result.winAmount, durationMs, id });
+    await wait(durationMs + 150);
+    if (!alive()) return;
+    setWinAmount(result.winAmount);
+    setPresenting(false);
+  }, []);
+
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning || spinLockRef.current) return;
@@ -218,6 +287,7 @@ export function FiveXRewindGame() {
     setError(null);
     setSpinning(true);
     setWinAmount(0);
+    clearPresentation();
     // setCelebrationGifActive(false);
 
     // A new spin clears the previous win glow right away, so a SPIN press never waits.
@@ -241,9 +311,10 @@ export function FiveXRewindGame() {
       setRewardSpins(rewardFreeSpinsState());
       spinResolved = true;
       sound.startReelSpinLoop();
-      await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop(), turbo);
+      await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop(), turbo, (ms) =>
+        sound.startChiptuneRiser(ms)
+      );
       sound.stopReelSpinLoop();
-      setWinAmount(result.winAmount);
       setBalance(result.balance);
 
       // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
@@ -261,9 +332,9 @@ export function FiveXRewindGame() {
         winGlowActiveRef.current = true;
         winGlowStartRef.current = Date.now();
         // setCelebrationGifActive(true);
+        sound.playWinChime();
+        void presentWin(result, stake > 0 ? stake : betAmount);
       }
-
-      if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
       // The spin request itself failed — give the bet back.
       if (!spinResolved) setBalance(balanceBefore);
@@ -275,7 +346,7 @@ export function FiveXRewindGame() {
       spinLockRef.current = false;
       setSpinning(false);
     }
-  }, [betAmount, spinning, user, setBalance, turbo]);
+  }, [betAmount, spinning, user, setBalance, turbo, clearPresentation, presentWin]);
 
   // First autoplay spin fires the instant AUTO is switched on; later ones pause 700ms and
   // also let a win glow show for its full WIN_GLOW_MIN_DISPLAY_MS.
@@ -285,13 +356,13 @@ export function FiveXRewindGame() {
   }, [autoplay]);
   // A Player Reward's free spins play themselves, one after another.
   useEffect(() => {
-    if (!rewardSpins || spinning || !ready) return;
+    if (!rewardSpins || spinning || presenting || !ready) return;
     const id = window.setTimeout(() => runSpin(), 900);
     return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, ready, runSpin]);
+  }, [rewardSpins, spinning, presenting, ready, runSpin]);
 
   useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || !ready) return;
+    if (!autoplay || rewardSpins || spinning || presenting || !ready) return;
     const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
     const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
@@ -299,7 +370,7 @@ export function FiveXRewindGame() {
       runSpin();
     }, delay);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, ready, runSpin]);
+  }, [autoplay, rewardSpins, spinning, presenting, ready, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -349,6 +420,10 @@ export function FiveXRewindGame() {
           <div className="absolute inset-0 flex items-center justify-center text-amber-300/70">Loading reels...</div>
         )}
       </div>
+
+      <PaytableColumns table={paytable} lit={litRow} />
+      {badge && <MultiplierBadge steps={badge.steps} shown={badge.shown} />}
+      {counter && <WinCounter key={counter.id} amount={counter.amount} durationMs={counter.durationMs} />}
 
       {error && (
         <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-5xl text-center text-red-100">
