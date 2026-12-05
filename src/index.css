@@ -194,3 +194,40 @@ body {
    for readability (same factors as games/shared/GameInfoPopup.tsx's INFO_BODY_ZOOM). */
 .game-info-zoom { zoom: 1.2; }
 @media (min-width: 640px) { .game-info-zoom { zoom: 1.35; } }
+
+/* Lobby "coming soon" cards (pages/homepages/Home2/Home2Page.tsx): white text with a gold light
+   streak sweeping across it, and a softly glowing lock. */
+.coming-soon-shine {
+  /* white letters; a narrow gold-white streak passes over them */
+  background-image: linear-gradient(
+    110deg,
+    #ffffff 0%,
+    #ffffff 38%,
+    #fde68a 45%,
+    #fbbf24 50%,
+    #fde68a 55%,
+    #ffffff 62%,
+    #ffffff 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.85)) drop-shadow(0 0 12px rgba(0, 0, 0, 0.6));
+  animation: coming-soon-shine 2.6s linear infinite;
+}
+@keyframes coming-soon-shine {
+  0% { background-position: 150% 0; }
+  100% { background-position: -100% 0; }
+}
+.coming-soon-lock {
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.7));
+  animation: coming-soon-lock-glow 2.6s ease-in-out infinite;
+}
+@keyframes coming-soon-lock-glow {
+  0%, 100% { filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.45)); }
+  50% { filter: drop-shadow(0 0 16px rgba(253, 230, 138, 0.95)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coming-soon-shine, .coming-soon-lock { animation: none; }
+}

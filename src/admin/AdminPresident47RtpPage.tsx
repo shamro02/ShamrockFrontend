@@ -2,35 +2,35 @@ import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT, isTargetRtpInBand, pars
 import { useEffect, useRef, useState } from "react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import {
-  President45RtpConfig,
-  President45Stats,
+  President47RtpConfig,
+  President47Stats,
   RegularSymbol,
   TierKey,
   REGULAR_SYMBOLS,
   LINE_COUNT,
-  P45_SIMS,
-  DEFAULT_P45_TARGET_RTP_PERCENT,
-  computePresident45Stats,
-  getPresident45DefaultConfig,
-  getPresident45RtpConfig,
-  setPresident45RtpConfig,
-  solvePresident45Weights,
-  savePresident45RtpConfigToServer,
-  syncPresident45RtpConfigFromServer,
-} from "../games/President45/api";
-import { solvePresident45Loss } from "../games/President45/api";
+  P47_SIMS,
+  DEFAULT_P47_TARGET_RTP_PERCENT,
+  computePresident47Stats,
+  getPresident47DefaultConfig,
+  getPresident47RtpConfig,
+  setPresident47RtpConfig,
+  solvePresident47Weights,
+  savePresident47RtpConfigToServer,
+  syncPresident47RtpConfigFromServer,
+} from "../games/President47/api";
+import { solvePresident47Loss } from "../games/President47/api";
 import { FreeSpinsPanel } from "./FreeSpinsPanel";
 import { freeSpinsSharePercent, solveIncreasingAsync } from "./freeSpinsMath";
 import { eitherAtLeast, solveIncreasing } from "./freeSpinsMath";
 import type { MinRange } from "../games/shared/bonusRoundMinimum";
-import { symbolUrl } from "../games/President45/pixi/symbols";
+import { symbolUrl } from "../games/President47/pixi/symbols";
 
 const SYMBOL_LABELS: Record<RegularSymbol, string> = {
   LADY: "First Lady",
   USA: "USA",
   AEROPLANE: "Air Force One",
   FAKE: "Fake News",
-  FORTY_FIVE: "45th",
+  FORTY_SEVEN: "47th",
   K: "K",
   Q: "Q",
   J: "J",
@@ -46,17 +46,17 @@ function inputClass(invalid = false): string {
 }
 
 /**
- * President 45 RTP — the 8 paying symbols' weights, their pays (x the line bet), and the Trump /
+ * President 47 RTP — the 8 paying symbols' weights, their pays (x the line bet), and the Trump /
  * Joker free games settings. The saved config is what every player's game loads (see
- * games/President45/api.ts). RTP is measured by simulating the real game, free games included.
+ * games/President47/api.ts). RTP is measured by simulating the real game, free games included.
  */
-export function AdminPresident45RtpPage() {
-  const [config, setConfig] = useState<President45RtpConfig>(() => getPresident45RtpConfig());
+export function AdminPresident47RtpPage() {
+  const [config, setConfig] = useState<President47RtpConfig>(() => getPresident47RtpConfig());
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadingServer, setLoadingServer] = useState(true);
   const [savedOk, setSavedOk] = useState(false);
-  const [stats, setStats] = useState<President45Stats | null>(null);
+  const [stats, setStats] = useState<President47Stats | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   /** Result note of the last free spins range change. */
   const [rangeNote, setRangeNote] = useState<{ text: string; error?: boolean } | null>(null);
@@ -64,9 +64,9 @@ export function AdminPresident45RtpPage() {
 
   useEffect(() => {
     let cancelled = false;
-    void syncPresident45RtpConfigFromServer().then(() => {
+    void syncPresident47RtpConfigFromServer().then(() => {
       if (cancelled) return;
-      const next = getPresident45RtpConfig();
+      const next = getPresident47RtpConfig();
       const changed = JSON.stringify(next) !== JSON.stringify(config);
       if (changed) {
         setConfig(next);
@@ -87,10 +87,10 @@ export function AdminPresident45RtpPage() {
   const scatterValid = config.scatterRules.trumpChancePercent + config.scatterRules.jokerChancePercent < 30;
   const isValid = frequencyValid && rtpValid && run === null && targetInBand && scatterValid;
 
-  async function measure(target: President45RtpConfig) {
+  async function measure(target: President47RtpConfig) {
     const id = ++runId.current;
     setRun({ kind: "measure", fraction: 0 });
-    const result = await computePresident45Stats(target, {
+    const result = await computePresident47Stats(target, {
       onProgress: (fraction) => runId.current === id && setRun({ kind: "measure", fraction }),
     });
     if (runId.current !== id) return;
@@ -102,7 +102,7 @@ export function AdminPresident45RtpPage() {
     const id = ++runId.current;
     setSavedOk(false);
     setRun({ kind: "solve", fraction: 0 });
-    const result = await solvePresident45Weights(config, config.targetRtpPercent, (fraction) => {
+    const result = await solvePresident47Weights(config, config.targetRtpPercent, (fraction) => {
       if (runId.current === id) setRun({ kind: "solve", fraction });
     });
     if (runId.current !== id) return;
@@ -136,7 +136,7 @@ export function AdminPresident45RtpPage() {
     setConfig((prev) => ({ ...prev, symbolPayouts: { ...prev.symbolPayouts, [symbol]: { ...prev.symbolPayouts[symbol], ...patch } } }));
   }
 
-  function updateScatterRules(patch: Partial<President45RtpConfig["scatterRules"]>) {
+  function updateScatterRules(patch: Partial<President47RtpConfig["scatterRules"]>) {
     invalidate();
     setConfig((prev) => ({ ...prev, scatterRules: { ...prev.scatterRules, ...patch } }));
   }
@@ -152,7 +152,7 @@ export function AdminPresident45RtpPage() {
   /** Applies a change (built by `prepare`), then re-solves the losing share (forced losses) so the
    * RTP stays on target — symbol weights and pays stay as set. */
   async function applyKeepingTarget(
-    prepare: (onProgress: (fraction: number) => void) => Promise<President45RtpConfig> | President45RtpConfig,
+    prepare: (onProgress: (fraction: number) => void) => Promise<President47RtpConfig> | President47RtpConfig,
     doneText: string
   ) {
     setSavedOk(false);
@@ -164,7 +164,7 @@ export function AdminPresident45RtpPage() {
     });
     if (runId.current !== id) return;
     setConfig(next);
-    const result = await solvePresident45Loss(next, next.targetRtpPercent, (f) => {
+    const result = await solvePresident47Loss(next, next.targetRtpPercent, (f) => {
       if (runId.current === id) setRun({ kind: "solve", fraction: 0.4 + f * 0.6 });
     });
     if (runId.current !== id) return;
@@ -211,7 +211,7 @@ export function AdminPresident45RtpPage() {
     });
     void applyKeepingTarget(async (onProgress) => {
       const k = await solveIncreasingAsync(
-        async (x) => (await computePresident45Stats(withScale(x), { sims: 200000, seed: 7 })).freeGamesRtpPercent,
+        async (x) => (await computePresident47Stats(withScale(x), { sims: 200000, seed: 7 })).freeGamesRtpPercent,
         wanted,
         0.01,
         29.9 / (t + j),
@@ -227,21 +227,21 @@ export function AdminPresident45RtpPage() {
     setSaving(true);
     setSaveError(null);
     try {
-      await savePresident45RtpConfigToServer(config);
+      await savePresident47RtpConfigToServer(config);
     } catch (err) {
       setSaveError(err instanceof Error ? `Couldn't save to the server: ${err.message}` : "Couldn't save to the server.");
       return;
     } finally {
       setSaving(false);
     }
-    setPresident45RtpConfig(config);
+    setPresident47RtpConfig(config);
     setSavedOk(true);
     window.setTimeout(() => setSavedOk(false), 2000);
   }
 
   function resetToDefault() {
     invalidate();
-    const next = getPresident45DefaultConfig();
+    const next = getPresident47DefaultConfig();
     setConfig(next);
     void measure(next);
   }
@@ -263,9 +263,9 @@ export function AdminPresident45RtpPage() {
   return (
     <div>
       <AdminPageHeader
-        title="President 45 RTP"
+        title="President 47 RTP"
         gameSlugs={["president-45"]}
-        description="Saved to the server — every player's President 45 loads this config each time the game opens. Spins still resolve in the player's browser."
+        description="Saved to the server — every player's President 47 loads this config each time the game opens. Spins still resolve in the player's browser."
       />
 
       <div className="max-w-3xl space-y-5">
@@ -347,7 +347,7 @@ export function AdminPresident45RtpPage() {
           )}
 
           <p className="mt-3 text-xs text-slate-500">
-            RTP is measured by simulating {P45_SIMS.toLocaleString()} spins of the real game, every free games round included, so it can move by about 1%
+            RTP is measured by simulating {P47_SIMS.toLocaleString()} spins of the real game, every free games round included, so it can move by about 1%
             between runs. "Solve for target" changes only the symbol weights below; pays and the Trump / Joker settings stay as you set them.
           </p>
           {!frequencyValid && <p className="mt-3 text-sm text-rose-600">Weights must sum to 100% — currently {frequencySum.toFixed(2)}%.</p>}
@@ -469,7 +469,7 @@ export function AdminPresident45RtpPage() {
             disabled={run !== null}
             className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
           >
-            Reset to default ({DEFAULT_P45_TARGET_RTP_PERCENT}%)
+            Reset to default ({DEFAULT_P47_TARGET_RTP_PERCENT}%)
           </button>
           {!isValid && run === null && <span className="text-xs text-slate-500">Save unlocks when the measured RTP is on target.</span>}
           {savedOk && <div className="text-sm font-medium text-emerald-600">Saved to the server — players get it the next time the game loads.</div>}

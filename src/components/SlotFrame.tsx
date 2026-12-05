@@ -71,9 +71,12 @@ const BADGE_PATH = cutCornerPath(BADGE.l, BADGE.t, BADGE.r, BADGE.b, BADGE.cut);
 
 export function SlotFrame({
   start = 46130.2,
+  showJackpot = true,
   children,
   className = "",
 }: {
+  /** false: no jackpot sign (e.g. "coming soon" cards) — the card keeps its size, so cards line up */
+  showJackpot?: boolean;
   /** the counter's starting amount */
   start?: number;
   /** what shows in the frame — e.g. the game's picture */
@@ -90,8 +93,8 @@ export function SlotFrame({
   // counter creeps up on the shared tick
   const t = useTick();
   useEffect(() => {
-    if (t > 0) setJackpot((v) => v + Math.random() * 12);
-  }, [t]);
+    if (t > 0 && showJackpot) setJackpot((v) => v + Math.random() * 12);
+  }, [t, showJackpot]);
 
   // scale the 360×640 stage to the box the frame sits in
   useEffect(() => {
@@ -145,6 +148,7 @@ export function SlotFrame({
 
           {/* jackpot badge — a red plaque with cut corners, sitting just above the card (its border's
               bottom edge at y 156, the card border's top edge at 158) */}
+          {showJackpot && (
           <g>
             {/* soft drop shadow under the badge */}
             <use href={`#${id("b")}`} fill="#000" opacity=".4" stroke="#000" strokeWidth={8} strokeLinejoin="round" transform="translate(0,4)" />
@@ -165,6 +169,7 @@ export function SlotFrame({
               <use href={`#${id("b")}`} stroke={SHINE.color} strokeWidth={SHINE.width} transform="translate(-1,-1)" />
             </g>
           </g>
+          )}
 
           {/* gold tube frame */}
           <g fill="none" strokeLinejoin="round">
@@ -178,6 +183,8 @@ export function SlotFrame({
         </svg>
 
         {/* "JACKPOT" and the counter, inside the badge: light gold title, big gold numbers */}
+        {showJackpot && (
+        <>
         <div
           className="absolute top-[63px] w-full text-center font-['Lilita_One',Impact,sans-serif] text-[25px] font-normal leading-none tracking-[0.5px] text-[#ffe7a3]
           [-webkit-text-stroke:0.6px_#5a1a00] [text-shadow:0_1.5px_0_#5a0a06,0_2px_3px_#0009]"
@@ -191,6 +198,8 @@ export function SlotFrame({
         >
           {jackpot.toFixed(1)}
         </div>
+        </>
+        )}
       </div>
     </div>
   );

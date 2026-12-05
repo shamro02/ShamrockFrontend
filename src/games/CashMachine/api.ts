@@ -12,7 +12,8 @@
  * field.
  *
  * Unlike every other converted game, the credited amount here is NOT `payoutMultiplier × bet` —
- * it's whatever number the reels' concatenated digits actually land on (see resolveTier), scaled
+ * it's whatever number the reels actually land on (see boardValue: reels 1-2 spell the number and,
+ * with all 3 reels in play, reel 3 multiplies it), scaled
  * by the bet-tier ratio. `payoutMultiplier` on each tier row is only an *estimate*, used solely
  * for the RTP preview in the admin panel — the real per-spin amount always comes from the
  * synthesized reel symbols, rejection-sampled to land within that tier's admin-configured value
@@ -100,6 +101,13 @@ function randomNonZeroSymbolForReel(): CashSymbol {
 function randomNonNullSymbolForReel(): CashSymbol {
   let symbol = randomSymbolForReel();
   while (symbol === NULL_SYMBOL) symbol = randomSymbolForReel();
+  return symbol;
+}
+
+/** The multiplier reel's respin — a real multiplier, never blank and never x0. */
+function randomNonNullNonZeroSymbolForReel(): CashSymbol {
+  let symbol = randomSymbolForReel();
+  while (symbol === NULL_SYMBOL || symbol === ZERO_SYMBOL) symbol = randomSymbolForReel();
   return symbol;
 }
 
@@ -287,7 +295,7 @@ function boardValueDist(perReel: [CashSymbol, number][][]): ValueDist {
   }
   const byValue = new Map<number, number>();
   for (const b of boards) {
-    const v = concatenatedValue(b.symbols);
+    const v = boardValue(b.symbols);
     byValue.set(v, (byValue.get(v) ?? 0) + b.p);
   }
   return [...byValue].map(([value, p]) => ({ value, p }));
@@ -332,17 +340,23 @@ function bandValuesFor(thresholds: CashRtpConfig["amountThresholds"], reels: num
   for (const key of ["loss", "simpleWin", "bigWin", "megaWin", "jackpot"] as TierKey[]) {
     values[key] = key === "loss" ? 0 : expectedBandValue(plain, rangeForTier(key, thresholds));
   }
-  // zeroRespin: 1 reel → a plain non-zero digit; otherwise one random reel shows 0, the rest a non-blank symbol.
+  // zeroRespin: 1 reel → a plain non-zero digit; otherwise one random digit reel shows 0, the rest a
+  // non-blank symbol (never 0 on the multiplier reel).
   const zeroRange = rangeForTier("zeroRespin", thresholds);
   if (reels === 1) values.zeroRespin = expectedBandValue(plain, zeroRange);
   else {
     const nonNull = symbolProbs([NULL_SYMBOL]);
+    const nonNullNonZero = symbolProbs([NULL_SYMBOL, ZERO_SYMBOL]);
     const zeroOnly: [CashSymbol, number][] = [[ZERO_SYMBOL, 1]];
+    const zeroAt = zeroReelIndexes(reels);
     let sum = 0;
-    for (let at = 0; at < reels; at++) {
-      sum += expectedBandValue(boardValueDist(Array.from({ length: reels }, (_, i) => (i === at ? zeroOnly : nonNull))), zeroRange);
+    for (const at of zeroAt) {
+      const perReel = Array.from({ length: reels }, (_, i) =>
+        i === at ? zeroOnly : hasMultiplierReel(reels) && i === MULTIPLIER_REEL_INDEX ? nonNullNonZero : nonNull
+      );
+      sum += expectedBandValue(boardValueDist(perReel), zeroRange);
     }
-    values.zeroRespin = sum / reels;
+    values.zeroRespin = sum / zeroAt.length;
   }
   return values;
 }
@@ -411,6 +425,40 @@ function concatenatedValue(symbols: readonly CashSymbol[]): number {
   return concatenated === "" ? 0 : parseInt(concatenated, 10);
 }
 
+/** With all 3 reels in play, reel 3 is a multiplier (agreed 2026-12-05): reels 1-2 spell the
+ * number, reel 3 multiplies it (blank = x1). 5 | 2 | 3 pays 52 x 3. With 1-2 reels in play there
+ * is no multiplier reel — the reels just spell the number. */
+const MULTIPLIER_REEL_INDEX = 2;
+
+function hasMultiplierReel(activeReels: number): boolean {
+  return activeReels > MULTIPLIER_REEL_INDEX;
+}
+
+/** The number a board pays (before bet scaling) — what's on screen is what gets paid. */
+function boardValue(symbols: readonly CashSymbol[]): number {
+  if (!hasMultiplierReel(symbols.length)) return concatenatedValue(symbols);
+  const base = concatenatedValue(symbols.slice(0, MULTIPLIER_REEL_INDEX));
+  if (base === 0) return 0;
+  const multiplier = symbols[MULTIPLIER_REEL_INDEX];
+  return base * (multiplier === NULL_SYMBOL ? 1 : parseInt(multiplier, 10));
+}
+
+/** Reels 1-2 both blank means there's no number to multiply, so the multiplier reel is shown
+ * blank too. */
+function normalizeBoard(symbols: CashSymbol[]): CashSymbol[] {
+  if (!hasMultiplierReel(symbols.length)) return symbols;
+  if (symbols.slice(0, MULTIPLIER_REEL_INDEX).every((s) => s === NULL_SYMBOL)) {
+    return symbols.map((s, i) => (i === MULTIPLIER_REEL_INDEX ? NULL_SYMBOL : s));
+  }
+  return symbols;
+}
+
+/** Reels a "zeroRespin" 0 may land on — never the multiplier reel (x0 would wipe the win). */
+function zeroReelIndexes(activeReels: number): number[] {
+  const count = hasMultiplierReel(activeReels) ? MULTIPLIER_REEL_INDEX : activeReels;
+  return Array.from({ length: count }, (_, i) => i);
+}
+
 interface AmountRange {
   min: number;
   max: number; // inclusive; Infinity for open-ended (jackpot)
@@ -449,8 +497,8 @@ function synthesizeSymbols(activeReels: number, range: AmountRange): CashSymbol[
   let bestDistance = Infinity;
 
   for (let attempt = 0; attempt < MAX_SYNTHESIS_ATTEMPTS; attempt++) {
-    const candidate = Array.from({ length: activeReels }, () => randomNonZeroSymbolForReel());
-    const value = concatenatedValue(candidate);
+    const candidate = normalizeBoard(Array.from({ length: activeReels }, () => randomNonZeroSymbolForReel()));
+    const value = boardValue(candidate);
     if (value >= range.min && value <= range.max) return candidate;
 
     const distance = value < range.min ? range.min - value : value - (range.max === Infinity ? value : range.max);
@@ -468,7 +516,8 @@ function synthesizeSymbols(activeReels: number, range: AmountRange): CashSymbol[
  * credited payout is literally the concatenated value the respin reveals, rejection-sampled to
  * land within the admin's configured [min, max] range for this tier. */
 function synthesizeZeroRespin(activeReels: number, range: AmountRange): { symbols: CashSymbol[]; respunIndexes: number[] } {
-  const zeroIndex = Math.floor(Math.random() * activeReels);
+  const zeroChoices = zeroReelIndexes(activeReels);
+  const zeroIndex = zeroChoices[Math.floor(Math.random() * zeroChoices.length)];
 
   if (activeReels === 1) {
     // No second reel to hide behind — just reveal a real digit directly, no respin needed.
@@ -476,7 +525,7 @@ function synthesizeZeroRespin(activeReels: number, range: AmountRange): { symbol
     let bestDistance = Infinity;
     for (let attempt = 0; attempt < MAX_SYNTHESIS_ATTEMPTS; attempt++) {
       const candidate = randomNonZeroSymbolForReel();
-      const value = concatenatedValue([candidate]);
+      const value = boardValue([candidate]);
       if (value >= range.min && value <= range.max) return { symbols: [candidate], respunIndexes: [] };
       const distance = value < range.min ? range.min - value : value - (range.max === Infinity ? value : range.max);
       if (distance < bestDistance) {
@@ -493,9 +542,13 @@ function synthesizeZeroRespin(activeReels: number, range: AmountRange): { symbol
 
   for (let attempt = 0; attempt < MAX_SYNTHESIS_ATTEMPTS; attempt++) {
     const candidate: CashSymbol[] = Array.from({ length: activeReels }, (_, i) =>
-      i === zeroIndex ? ZERO_SYMBOL : randomNonNullSymbolForReel()
+      i === zeroIndex
+        ? ZERO_SYMBOL
+        : hasMultiplierReel(activeReels) && i === MULTIPLIER_REEL_INDEX
+          ? randomNonNullNonZeroSymbolForReel()
+          : randomNonNullSymbolForReel()
     );
-    const value = concatenatedValue(candidate);
+    const value = boardValue(candidate);
     if (value >= range.min && value <= range.max) return { symbols: candidate, respunIndexes };
 
     const distance = value < range.min ? range.min - value : value - (range.max === Infinity ? value : range.max);
@@ -535,11 +588,11 @@ function resolveTier(
 
   if (tierKey === "zeroRespin") {
     const { symbols, respunIndexes } = synthesizeZeroRespin(activeReels, range);
-    return { symbols, respunIndexes, rawAmount: concatenatedValue(symbols) };
+    return { symbols, respunIndexes, rawAmount: boardValue(symbols) };
   }
 
   const symbols = synthesizeSymbols(activeReels, range);
-  return { symbols, respunIndexes: [], rawAmount: concatenatedValue(symbols) };
+  return { symbols, respunIndexes: [], rawAmount: boardValue(symbols) };
 }
 
 /** Runs one local, outcome-first spin: the tier is decided first (by frequency), then reel

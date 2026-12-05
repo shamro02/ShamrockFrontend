@@ -27,7 +27,7 @@ import { getLifeOfLuxuryRtpConfig, getLifeOfLuxuryDefaultConfig, solveLifeOfLuxu
 import { getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights } from "../../games/TheFinerThing/api";
 import { getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights } from "../../games/SizzlingSevens/api";
 import { getVegasHitsRtpConfig, getVegasHitsDefaultConfig, solveVegasHitsWeights } from "../../games/VegasHits/api";
-import { getPresident45RtpConfig, getPresident45DefaultConfig, solvePresident45Weights } from "../../games/President45/api";
+import { getPresident47RtpConfig, getPresident47DefaultConfig, solvePresident47Weights } from "../../games/President47/api";
 import { getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss } from "../../games/Crazy7/api";
 import { getGoldBar7sRtpConfig, getGoldBar7sDefaultConfig, solveGoldBar7sLoss } from "../../games/GoldBar7s/api";
 import { getPancncksGoldRtpConfig, getPancncksGoldDefaultConfig, solvePancncksGoldLoss } from "../../games/PancncksGold/api";
@@ -94,7 +94,7 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("the-finer-thing", "Final Thing", "/admin/the-finer-thing-rtp", "texas-slots-thefinerthing-rtp-config", getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights),
   solve("sizzling-7s", "Sizzling 7s", "/admin/sizzling-rtp", "texas-slots-sizzling7s-rtp-config", getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights),
   solve("vegas-hits", "Vegas Hits", "/admin/vegas-hits-rtp", "texas-slots-vegashits-rtp-config", getVegasHitsRtpConfig, getVegasHitsDefaultConfig, solveVegasHitsWeights),
-  solve("president-45", "President 45", "/admin/president-45-rtp", "texas-slots-president45-rtp-config", getPresident45RtpConfig, getPresident45DefaultConfig, solvePresident45Weights),
+  solve("president-45", "President 47", "/admin/president-47-rtp", "texas-slots-president45-rtp-config", getPresident47RtpConfig, getPresident47DefaultConfig, solvePresident47Weights),
   // Crazy 7's reels alone pay well over 100% on 30 lines, so its target is met with the losing share.
   solve("crazy-7", "Crazy 7", "/admin/crazy-7-rtp", "texas-slots-crazy7-rtp-config", getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss),
   // Gold Bar 7s, like Crazy 7: its target is met with the losing share.

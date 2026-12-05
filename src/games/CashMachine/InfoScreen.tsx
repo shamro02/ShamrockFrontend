@@ -44,10 +44,11 @@ const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: numbe
   { bet: 10, reels: 3, fullBet: 10 },
 ];
 
-const EXAMPLES: { reels: CashSymbol[]; number: number }[] = [
-  { reels: ["null", "2", "5"], number: 25 },
-  { reels: ["1", "null", "10"], number: 110 },
-  { reels: ["5", "5", "5"], number: 555 },
+/** Mirrors api.ts's boardValue: reels 1-2 spell the number, reel 3 multiplies it (blank = x1). */
+const EXAMPLES: { reels: CashSymbol[]; number: number; how: string }[] = [
+  { reels: ["2", "5", "null"], number: 25, how: "25" },
+  { reels: ["5", "2", "2"], number: 104, how: "52 × 2" },
+  { reels: ["1", "10", "5"], number: 550, how: "110 × 5" },
 ];
 
 function Reels({ symbols, size = 64 }: { symbols: CashSymbol[]; size?: number }) {
@@ -73,8 +74,10 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       body: (
         <>
           <InfoLead>
-            There are no symbols to match — every reel prints a <InfoAccent>digit</InfoAccent> or a blank. Read the reels{" "}
-            <InfoAccent>left to right</InfoAccent>, skip the blanks, and the number you get is your prize.
+            There are no symbols to match — every reel prints a <InfoAccent>digit</InfoAccent> or a blank. Read the first two reels{" "}
+            <InfoAccent>left to right</InfoAccent>, skip the blanks, and that number is your prize. With all 3 reels in play, the{" "}
+            <InfoAccent>third reel is a multiplier</InfoAccent>: it multiplies that number (a blank third reel means × 1). If the first two
+            reels are blank, the third stays blank too.
           </InfoLead>
           <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
             {(["0", "1", "2", "5", "10", "null"] as CashSymbol[]).map((s) => (
@@ -89,6 +92,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               <div key={i} className="flex flex-wrap items-center justify-center gap-4">
                 <Reels symbols={ex.reels} size={46} />
                 <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">→</span>
+                <span className="w-[90px] text-center text-[15px] font-bold text-white/70">{ex.how}</span>
+                <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">=</span>
                 <InfoGradient className="w-[90px] text-[21px] sm:text-[30px]">{ex.number}</InfoGradient>
               </div>
             ))}
@@ -154,13 +159,15 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             <Reels symbols={["null", "0", "null"]} />
             <span className="text-[21px] sm:text-[30px] font-black text-emerald-300">→</span>
             <Reels symbols={["2", "0", "5"]} />
+            <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">=</span>
+            <InfoGradient className="text-[21px] sm:text-[30px]">20 × 5</InfoGradient>
           </div>
           <InfoList
             items={[
               <>
-                Land a <InfoAccent>0</InfoAccent> on any reel in play and the machine jolts to life.
+                Land a <InfoAccent>0</InfoAccent> on a number reel and the machine jolts to life (the multiplier reel never shows 0).
               </>,
-              <>Every other blank reel in play gets a free bonus respin, cranking in reverse, hunting for real digits.</>,
+              <>Every other blank reel in play gets a free bonus respin, cranking in reverse, hunting for real digits (and a real multiplier on reel 3).</>,
               <>The 0 itself stays put and counts as a digit, so it can turn a small number into a much bigger one.</>,
               <>Your win locks in once the respin has finished.</>,
             ]}

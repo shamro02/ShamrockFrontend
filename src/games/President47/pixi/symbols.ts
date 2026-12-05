@@ -1,8 +1,8 @@
 import { Texture } from "pixi.js";
-import { President45Symbol } from "../api";
+import { President47Symbol } from "../api";
 import { makeFittedTexture } from "../../shared/pixi/scaledTexture";
 
-export const ASSET_BASE = "/symbols/president45";
+export const ASSET_BASE = "/symbols/president47";
 
 /** GPU-memory knob: longest side (px) each symbol texture is shrunk to on load. A reel cell is
  * 246×238 design px, so the files' 500px art would mostly be pixels nobody sees. */
@@ -21,12 +21,12 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 /** Art for each symbol (also used by the info screen and the admin page). */
-export const SYMBOL_FILES: Record<President45Symbol, string> = {
+export const SYMBOL_FILES: Record<President47Symbol, string> = {
   LADY: "Lady.webp",
   USA: "usa.webp",
   AEROPLANE: "aroplane.webp",
   FAKE: "fake.webp",
-  FORTY_FIVE: "45.webp",
+  FORTY_SEVEN: "47.webp",
   K: "K.webp",
   Q: "Q.webp",
   J: "J.webp",
@@ -35,15 +35,15 @@ export const SYMBOL_FILES: Record<President45Symbol, string> = {
   WILD: "wild.webp",
 };
 
-export const symbolUrl = (symbol: President45Symbol) => `${ASSET_BASE}/${SYMBOL_FILES[symbol]}`;
+export const symbolUrl = (symbol: President47Symbol) => `${ASSET_BASE}/${SYMBOL_FILES[symbol]}`;
 
-export async function loadSymbolTextures(): Promise<Record<President45Symbol, Texture>> {
+export async function loadSymbolTextures(): Promise<Record<President47Symbol, Texture>> {
   const entries = await Promise.all(
-    (Object.keys(SYMBOL_FILES) as President45Symbol[]).map(
+    (Object.keys(SYMBOL_FILES) as President47Symbol[]).map(
       async (symbol) => [symbol, makeFittedTexture(await loadImage(symbolUrl(symbol)), SYMBOL_TEXTURE_SIZE)] as const
     )
   );
-  return Object.fromEntries(entries) as Record<President45Symbol, Texture>;
+  return Object.fromEntries(entries) as Record<President47Symbol, Texture>;
 }
 
 /** Burning win frame flipbook — a ring of flames, 12 frames that loop (320×310 each). */

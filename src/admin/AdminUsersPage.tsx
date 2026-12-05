@@ -9,6 +9,10 @@ import { formatBalance } from "./format";
 import { useDashboard } from "./dashboardContext";
 import { patchPlayers, useLiveEvent, useOfflinePoll } from "./liveEvents";
 import { gameName } from "./VendorGamesModal";
+
+/** Same rules as the server (backEnd utils/usernames.ts, usersController PLAYER_PASSWORD_MIN). */
+const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
+const PLAYER_PASSWORD_MIN = 6;
 import { notifyVendorBalanceChanged } from "./vendorBalance";
 
 function CopyButton({ text }: { text: string }) {
@@ -90,7 +94,7 @@ export function AdminUsersPage() {
   // Super Admin views them (the server refuses it too).
   const manage = (permission: string) => isVendor && can(permission);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "" });
+  const [form, setForm] = useState({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "", username: "", password: "", confirmPassword: "" });
   const [creating, setCreating] = useState(false);
   // Super Admin: the Vendors (for the filter, and to choose who a new player belongs to)
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -129,6 +133,20 @@ export function AdminUsersPage() {
       await Swal.fire({ title: "Choose a vendor", text: "Every player belongs to a vendor — select one first.", icon: "info", ...swalStyle });
       return;
     }
+    // username / password are optional (empty = generated); the server checks them again
+    const username = form.username.trim();
+    const problem =
+      username && !USERNAME_RE.test(username)
+        ? "Username must be 3–32 characters: letters, numbers, dot, dash or underscore."
+        : form.password && form.password.length < PLAYER_PASSWORD_MIN
+          ? `Password must be at least ${PLAYER_PASSWORD_MIN} characters.`
+          : form.password && form.password !== form.confirmPassword
+            ? "The passwords don't match."
+            : null;
+    if (problem) {
+      await Swal.fire({ title: "Check the details", text: problem, icon: "info", ...swalStyle });
+      return;
+    }
     setCreating(true);
     try {
       const { credentials } = await adminApi.createUser({
@@ -136,19 +154,17 @@ export function AdminUsersPage() {
         phone: form.phone || undefined,
         email: form.email || undefined,
         startingBalance: Number(form.startingBalance) || 0,
+        ...(username ? { username } : {}),
+        ...(form.password ? { password: form.password, confirmPassword: form.confirmPassword } : {}),
         ...(isVendor ? {} : { vendorId: form.vendorId }),
       });
       setShowCreate(false);
       notifyVendorBalanceChanged();
-      setForm({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "" });
+      setForm({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "", username: "", password: "", confirmPassword: "" });
       load();
       await fireCredentialsDialog("Player created", credentials.username, credentials.password);
     } catch (err: unknown) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      const message =
-        status === 409
-          ? "That email or phone number is already used by another player."
-          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? "Could not create player.";
+      const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? "Could not create player.";
       await Swal.fire({ title: "Couldn't create player", text: message, icon: "error", ...swalStyle });
     } finally {
       setCreating(false);
@@ -253,6 +269,42 @@ export function AdminUsersPage() {
               {vendors.length === 0 && <span className="mt-1 block text-xs text-amber-600">No vendors yet — add one under Vendor → Add Vendor first.</span>}
             </label>
           )}
+          {/* login details: optional — whatever is left empty is generated (shown after creating) */}
+          <div className="grid grid-cols-1 gap-3 sm:col-span-4 sm:grid-cols-3">
+            <input
+              placeholder="Username (empty = generated)"
+              value={form.username}
+              onChange={(e) => setForm({ ...form, username: e.target.value })}
+              maxLength={32}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-label="Username (optional — generated if empty)"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400"
+            />
+            <input
+              type="password"
+              placeholder="Password (empty = generated)"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value, ...(e.target.value ? {} : { confirmPassword: "" }) })}
+              autoComplete="new-password"
+              aria-label="Password (optional — generated if empty)"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400"
+            />
+            <input
+              type="password"
+              placeholder="Confirm password"
+              value={form.confirmPassword}
+              onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+              disabled={!form.password}
+              autoComplete="new-password"
+              aria-label="Confirm password"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50"
+            />
+            <p className="text-xs text-slate-500 sm:col-span-3">
+              Leave username or password empty to generate it. A username can never be changed or used again. Password: at least {PLAYER_PASSWORD_MIN} characters.
+            </p>
+          </div>
           <input
             placeholder="Full name (optional)"
             value={form.fullName}
