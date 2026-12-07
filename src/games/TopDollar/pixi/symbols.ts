@@ -87,3 +87,11 @@ export async function preloadBackgrounds(): Promise<void> {
 export async function loadNoteBundleTexture(scale = 1): Promise<Texture> {
   return makeScaledTexture(await loadImage(`${ASSET_BASE}/notes.webp`), scale);
 }
+
+/** The top screen's x2 diamond (2x.webp, 1387x1134, real alpha) — two copies sit either side of
+ * the jackpot bundle (see TopDollarScene's buildX2). `scale` shrinks it to its drawn size. */
+export const X2_ART_WIDTH = 1387;
+export const X2_ART_ASPECT = 1387 / 1134;
+export async function loadX2Texture(scale = 1): Promise<Texture> {
+  return makeScaledTexture(await loadImage(`${ASSET_BASE}/2x.webp`), scale);
+}

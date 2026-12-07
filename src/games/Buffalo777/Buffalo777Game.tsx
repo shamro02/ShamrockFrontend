@@ -318,6 +318,7 @@ export function Buffalo777Game() {
 
     // The round waits for the player (autoplay included): tap the board or press SPIN to start.
     setAwaitingBonusStart(true);
+    sound.playCardFanfare("start");
     await showBoard({
       title: "FREE SPINS",
       amount: BONUS_FREE_SPINS,
@@ -394,7 +395,7 @@ export function Buffalo777Game() {
       await showBoard({ title: "TOTAL WIN", amount: total, from: paid.amount, highlight: true });
     } else {
       // Plain bonus total — no Big/Mega/Jackpot win tiers in this game.
-      sound.playWinChime();
+      sound.playCardFanfare("total");
       await showBoard({ title: "BONUS WIN", amount: bonusTotal, from: bonusTotal, highlight: false });
     }
     // Board tapped away — only now does the round's total (and any jackpot) reach the balance.

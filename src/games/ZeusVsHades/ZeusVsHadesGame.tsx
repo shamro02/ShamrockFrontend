@@ -30,6 +30,7 @@ import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
 const START_BG_URL = "/symbols/zeusVsHades/bgStart.webp";
@@ -1052,6 +1053,7 @@ function HadesFreeSpinsPanel({ banner, onDismiss }: { banner: Banner; onDismiss:
 }
 
 function FreeSpinsPanel(props: { banner: Banner; profile: Profile; onDismiss: () => void }) {
+  useCardFanfare(props.banner.kind === "fsIntro" ? "start" : "total");
   if (props.profile === "hades") return <HadesFreeSpinsPanel banner={props.banner} onDismiss={props.onDismiss} />;
   return <OlympusFreeSpinsPanel {...props} />;
 }

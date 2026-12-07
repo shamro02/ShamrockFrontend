@@ -1,6 +1,7 @@
 import { apiClient } from "../api/client";
 import { UserRole } from "../api/authApi";
 import { RTP_TABLE_SAVED_EVENT, getAdminRtpVendor } from "../games/shared/serverRtpConfig";
+import { X2_CHANCE as TOP_DOLLAR_X2_CHANCE } from "../games/TopDollar/api";
 
 /** The Vendor picked on an RTP / fish page ("Settings for"), as query params. */
 const vendorScope = () => {
@@ -1531,7 +1532,8 @@ function computeTopDollarRtpPercent(config: PaytableConfig): number {
     drawCountTotal > 0
       ? TOP_DOLLAR_OFFER_DRAW_COUNT_WEIGHTS.reduce((sum, w) => sum + (w.weight / drawCountTotal) * w.count, 0)
       : 0;
-  const eOffer = eDrawCount * poolMean;
+  // the top screen's x2 doubles a round's offers TOP_DOLLAR_X2_CHANCE of the time (games/TopDollar/api.ts)
+  const eOffer = eDrawCount * poolMean * (1 + TOP_DOLLAR_X2_CHANCE);
 
   return (lineEV + bonusProb * eOffer) * 100;
 }

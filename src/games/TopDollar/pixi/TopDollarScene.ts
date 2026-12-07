@@ -1,6 +1,6 @@
 import { Application, BlurFilter, Container, FillGradient, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { ReelResult } from "../api";
-import { loadSymbolTextures, loadNoteBundleTexture, preloadBackgrounds } from "./symbols";
+import { X2_ART_ASPECT, X2_ART_WIDTH, loadSymbolTextures, loadNoteBundleTexture, loadX2Texture, preloadBackgrounds } from "./symbols";
 import { Reel, SYMBOL_ICON_SCALE, SYMBOL_PADDING, WIN_PULSE_PEAK } from "./Reel";
 
 const REEL_COUNT = 3;
@@ -116,6 +116,19 @@ const BUNDLE_SPOTS: BundleSpot[] = [
   { xFrac: 0.703, yFrac: 0.713, colorLight: 0xfdba74, colorDark: 0xc2410c, value: 10 },
 ];
 
+/** The two x2 diamonds, top-left and top-right of the bonus board, level with the jackpot bundle
+ * (over the left/right bundle columns). Unlit they're dimmed; when a bonus round is doubled one of
+ * them lights (see playX2Reveal). Tune by eye. */
+const X2_WIDTH = 190;
+const X2_HEIGHT = X2_WIDTH / X2_ART_ASPECT;
+const X2_SPOTS = { left: { xFrac: 0.294, yFrac: 0.268 }, right: { xFrac: 0.703, yFrac: 0.268 } } as const;
+const X2_DIM_ALPHA = 0.4;
+const X2_DIM_TINT = 0x6b6b80;
+/** The reveal: the light flicks left/right this many times, X2_FLICK_MS each, then settles. */
+const X2_FLICKS = 8;
+const X2_FLICK_MS = 150;
+const X2_PULSE_MS = 900;
+
 const BUNDLE_TEXT_STYLE = new TextStyle({
   fontFamily: "Arial Black, Arial, sans-serif",
   fontWeight: "900",
@@ -203,6 +216,9 @@ export class TopDollarScene {
    * stopAllWobbles. These persist across the offer reveal itself; only a fresh
    * playBundleSelection call or a return to the base game resets them. */
   private activeWobbleCancels: Map<number, () => void> = new Map();
+  /** The top screen's two x2 diamonds (sprite + its glow), see buildX2. */
+  private x2: Record<"left" | "right", { sprite: Sprite; glow: Graphics }> | null = null;
+  private x2PulseRaf = 0;
   private betValueText!: Text;
   private winValueText!: Text;
   private winGlow!: Graphics;
@@ -218,7 +234,8 @@ export class TopDollarScene {
   private constructor(
     private app: Application,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
-    noteTexture: Texture
+    noteTexture: Texture,
+    x2Texture: Texture
   ) {
     this.root = new Container();
     app.stage.addChild(this.root);
@@ -261,6 +278,7 @@ export class TopDollarScene {
     topScreen.y = 0;
 
     this.buildBonusBundles(topScreen, noteTexture);
+    this.buildX2(topScreen, x2Texture);
 
     this.camera.addChild(topScreen, bottomScreen);
     // Start showing the top screen — TopDollarGame plays a brief intro (hold, then scroll down
@@ -268,6 +286,76 @@ export class TopDollarScene {
     // branded bonus board once before dropping into gameplay (confirmed with user — same intro
     // GemsDeluxe already has).
     this.camera.y = 0;
+  }
+
+  private buildX2(parent: Container, texture: Texture): void {
+    const make = (spot: { xFrac: number; yFrac: number }) => {
+      const x = spot.xFrac * CANVAS_WIDTH;
+      const y = spot.yFrac * CANVAS_HEIGHT;
+      // soft gold diamond behind it, only shown while lit
+      const glow = new Graphics()
+        .poly([0, -X2_HEIGHT * 0.62, X2_WIDTH * 0.62, 0, 0, X2_HEIGHT * 0.62, -X2_WIDTH * 0.62, 0])
+        .fill({ color: 0xffd23f, alpha: 0.85 });
+      glow.position.set(x, y);
+      glow.filters = [new BlurFilter({ strength: 18 })];
+      glow.alpha = 0;
+      const sprite = new Sprite(texture);
+      sprite.anchor.set(0.5);
+      sprite.width = X2_WIDTH;
+      sprite.height = X2_HEIGHT;
+      sprite.position.set(x, y);
+      parent.addChild(glow, sprite);
+      return { sprite, glow };
+    };
+    this.x2 = { left: make(X2_SPOTS.left), right: make(X2_SPOTS.right) };
+    this.resetX2();
+  }
+
+  private setX2Lit(side: "left" | "right", lit: boolean): void {
+    const d = this.x2?.[side];
+    if (!d) return;
+    d.sprite.alpha = lit ? 1 : X2_DIM_ALPHA;
+    d.sprite.tint = lit ? 0xffffff : X2_DIM_TINT;
+    d.glow.alpha = lit ? 0.9 : 0;
+    d.sprite.width = X2_WIDTH;
+    d.sprite.height = X2_HEIGHT;
+  }
+
+  /** Both x2 diamonds back to unlit. */
+  resetX2(): void {
+    cancelAnimationFrame(this.x2PulseRaf);
+    this.x2PulseRaf = 0;
+    this.setX2Lit("left", false);
+    this.setX2Lit("right", false);
+  }
+
+  /** The bonus round's x2 reveal: the light flicks between the two diamonds, then settles on
+   * `side` — which stays lit and pulsing for the whole round (offers pay double) — or, for null,
+   * goes out on both. `onFlick` fires on each flick (for a tick sound). */
+  async playX2Reveal(side: "left" | "right" | null, onFlick?: (i: number) => void): Promise<void> {
+    this.resetX2();
+    // flick so the last flick before settling is on the other side from `side`
+    let current: "left" | "right" = side ? ((X2_FLICKS % 2 === 0) === (side === "left") ? "left" : "right") : "left";
+    for (let i = 0; i < X2_FLICKS; i++) {
+      this.setX2Lit(current === "left" ? "right" : "left", false);
+      this.setX2Lit(current, true);
+      onFlick?.(i);
+      await this.wait(X2_FLICK_MS + i * 12); // slows down a little as it goes
+      current = current === "left" ? "right" : "left";
+    }
+    this.resetX2();
+    if (!side) return;
+    this.setX2Lit(side, true);
+    const d = this.x2![side];
+    const start = performance.now();
+    const pulse = (now: number) => {
+      const k = 0.5 + 0.5 * Math.sin(((now - start) / X2_PULSE_MS) * Math.PI * 2);
+      d.sprite.width = X2_WIDTH * (1 + 0.08 * k);
+      d.sprite.height = X2_HEIGHT * (1 + 0.08 * k);
+      d.glow.alpha = 0.55 + 0.45 * k;
+      this.x2PulseRaf = requestAnimationFrame(pulse);
+    };
+    this.x2PulseRaf = requestAnimationFrame(pulse);
   }
 
   /** Draws the neon payline: a glowing horizontal line from `left` to `right` at `y`, with an
@@ -706,15 +794,16 @@ export class TopDollarScene {
     // win-highlight pulse peak.
     const symbolFit = Math.min(CELL_WIDTH - SYMBOL_PADDING * 2, CELL_HEIGHT - SYMBOL_PADDING * 2);
     const symbolDrawnPx = symbolFit * SYMBOL_ICON_SCALE * WIN_PULSE_PEAK;
-    const [, textures, noteTexture] = await Promise.all([
+    const [, textures, noteTexture, x2Texture] = await Promise.all([
       preloadBackgrounds(),
       loadSymbolTextures(artScale(symbolDrawnPx, SYMBOL_ART_SIZE, resolution)),
       loadNoteBundleTexture(artScale(NOTE_WIDTH * BUNDLE_MAX_SCALE, NOTE_ART_WIDTH, resolution)),
+      loadX2Texture(artScale(X2_WIDTH * 1.1, X2_ART_WIDTH, resolution)),
       // Make sure Digital-7 is actually loaded before the BET/WIN Text objects are created —
       // otherwise the first paint can briefly fall back to the default font.
       document.fonts.load(`${READOUT_FONT_SIZE}px Digital-7`),
     ]);
-    return new TopDollarScene(app, textures, noteTexture);
+    return new TopDollarScene(app, textures, noteTexture, x2Texture);
   }
 
   /** Spins all 3 reels and lands on the given result. Resolves once every reel has stopped.
@@ -789,10 +878,12 @@ export class TopDollarScene {
   /** Scrolls back down from the bonus board into the base game. */
   scrollToBase(): Promise<void> {
     this.stopAllWobbles();
+    this.resetX2();
     return this.animateCameraTo(-CANVAS_HEIGHT, SCROLL_DURATION_MS);
   }
 
   destroy(): void {
+    cancelAnimationFrame(this.x2PulseRaf);
     if (this.winGlowRafId !== null) cancelAnimationFrame(this.winGlowRafId);
     this.scrollFrameCancel?.();
     this.stopAllWobbles();

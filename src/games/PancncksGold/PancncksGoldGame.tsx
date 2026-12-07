@@ -61,6 +61,8 @@ const GRID_TOP = FRAME_Y + 85 * FRAME_SCALE_Y + (362 * FRAME_SCALE_Y - GRID_HEIG
 /** The frame's right wooden rail beside the reel window (frame px 846-887), centred on the window's
  * height — where the "30 LINES" box sits (the left rail, frame px 136-176, has the leprechaun). */
 const RAIL_RIGHT_CX = FRAME_X + 866.5 * FRAME_SCALE_X;
+/** The left rail (frame px 136-176) — gets its own "30 LINES" box when the leprechaun is hidden. */
+const RAIL_LEFT_CX = FRAME_X + 156 * FRAME_SCALE_X;
 const RAIL_CY = FRAME_Y + ((85 + 447) / 2) * FRAME_SCALE_Y;
 
 /** The reel window itself (frame px x 176-846, y 85-447) — the marquee lights run round it. */
@@ -83,6 +85,9 @@ const BIG_WIN_THEME: BigWinTheme = {
  * rest is soft glow), standing on the reel window's bottom edge over the left rail. Card px (1920x1080
  * design space); the card doesn't clip, so he may stand out past the card's left edge (over the pub
  * background beside it) — only the screen edge cuts him off. */
+/** Show the leprechaun character on the left rail? false = hidden (his code and art stay, ready to
+ * turn back on), and the left rail shows a second "30 LINES" box in his place. */
+const SHOW_CHARACTER = false;
 /** How wide the figure is drawn (card px) — raise for a bigger leprechaun (height follows). */
 const CHARACTER_FIGURE_WIDTH = 260;
 /** His right edge: 4px short of the first reel's symbols (window at frame px 176, symbols inset 24px),
@@ -482,8 +487,11 @@ export function PancncksGoldGame() {
 
           {/* How many lines the game plays — a box on each wooden side rail. */}
           <LinesBox centerX={RAIL_RIGHT_CX} centerY={RAIL_CY} />
+          {/* the left rail's box comes back while the leprechaun (who stands there) is hidden */}
+          {!SHOW_CHARACTER && <LinesBox centerX={RAIL_LEFT_CX} centerY={RAIL_CY} />}
 
           {/* The leprechaun host — gently bobbing on the left rail (where the left LINES box used to be). */}
+          {SHOW_CHARACTER && (
           <img
             src={`${ASSETS}/character.webp`}
             alt=""
@@ -497,16 +505,21 @@ export function PancncksGoldGame() {
               filter: "drop-shadow(0 6px 6px rgba(0,0,0,0.55))",
             }}
           />
+          )}
 
-          {/* The line on show's win, big and gold in the middle of the reels (re-pops for each line). */}
-          {activeLine && (
+          {/* The spin's TOTAL win, big and gold in the middle of the reels while the lines are shown —
+              the same amount as the WIN box and the big win screen (each line's own share is on the
+              rail pill below). Hidden under a big win; tap it to end the line show. */}
+          {activeLine && !bigWin && (
             <div
-              key={activeLine.lineNumber}
-              className="pointer-events-none absolute z-10 flex items-center justify-center"
+              className="absolute z-10 flex cursor-pointer items-center justify-center"
               style={{ left: GRID_LEFT, top: GRID_TOP, width: GRID_WIDTH, height: GRID_HEIGHT }}
+              onClick={() => sceneRef.current?.skipLineShow()}
+              role="button"
+              aria-label="Skip the win display"
             >
               <div className="text-[150px] font-black leading-none tabular-nums" style={{ ...GOLD_NUMBER, animation: "pgWinPop 420ms ease-out" }}>
-                {activeLine.amount.toFixed(2)}
+                {winAmount.toFixed(2)}
               </div>
             </div>
           )}

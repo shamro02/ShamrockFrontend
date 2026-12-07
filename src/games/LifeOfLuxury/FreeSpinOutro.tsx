@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFitScale } from "../shared/useFitScale";
 import { CountUpAmount } from "../shared/CountUpAmount";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 
 interface FreeSpinOutroProps {
@@ -23,6 +24,7 @@ interface FreeSpinOutroProps {
  * underneath spells out the multiplier that turned totalWin into finalWin; at 0 wilds the win is
  * just the win, so that line is skipped entirely. */
 export function FreeSpinOutro({ totalWin, wildCount, multiplier, finalWin, triggerWin = 0, onDismiss }: FreeSpinOutroProps) {
+  useCardFanfare("total");
   const [dismissing, setDismissing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const fitScale = useFitScale([contentRef]);

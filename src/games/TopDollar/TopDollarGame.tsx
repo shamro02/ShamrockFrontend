@@ -112,6 +112,8 @@ interface BonusUiState {
   offerCount: number;
   isLastOffer: boolean;
   reelSymbols: TopDollarSymbol[][];
+  /** The round's x2 lit: every offer (currentOffer already includes it) pays double. */
+  doubled: boolean;
 }
 
 export function TopDollarGame() {
@@ -378,6 +380,13 @@ export function TopDollarGame() {
         await sceneRef.current.scrollToBonus();
         await new Promise((resolve) => setTimeout(resolve, 1750));
         sound.stopBonusAlarmLoop();
+        // The x2: the light flicks between the two top-screen diamonds, then one lights for a
+        // doubled round (or neither) — before the first offer is picked.
+        await sceneRef.current.playX2Reveal(bonusResult.doubled ? bonusResult.x2Side : null, (i) => sound.playCoinTick(i));
+        if (bonusResult.doubled) {
+          sound.playFreeSpinsJingle();
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
         await sceneRef.current.playBundleSelection(bonusResult.currentOfferX);
         setBonus({
           bonusId: bonusResult.bonusId,
@@ -386,6 +395,7 @@ export function TopDollarGame() {
           offerCount: bonusResult.offerCount,
           isLastOffer: bonusResult.isLastOffer,
           reelSymbols: result.reels.map((r) => r.symbols),
+          doubled: bonusResult.doubled,
         });
         // Fire-and-forget — the buttons are usable immediately, not gated on the line finishing.
         sound.speak(buildOfferSpeech(bonusResult.offerNumber, bonusResult.isLastOffer, bonusResult.currentOffer));
@@ -542,7 +552,7 @@ export function TopDollarGame() {
                       <div className="text-lg font-bold uppercase tracking-wide text-amber-300">
                         {OFFER_LABELS[bonus.offerNumber - 1] ?? `Offer ${bonus.offerNumber}`}
                       </div>
-                      <div className="text-5xl font-black text-white">${bonus.currentOffer.toFixed(2)}</div>
+                      <OfferAmount bonus={bonus} />
                     </div>
                     <button
                       onClick={handleTakeIt}
@@ -560,7 +570,7 @@ export function TopDollarGame() {
                       <div className="text-lg font-bold uppercase tracking-wide text-amber-300">
                         {OFFER_LABELS[bonus.offerNumber - 1] ?? `Offer ${bonus.offerNumber}`}
                       </div>
-                      <div className="text-5xl font-black text-white">${bonus.currentOffer.toFixed(2)}</div>
+                      <OfferAmount bonus={bonus} />
                       <div className="mt-1 text-lg font-bold uppercase tracking-wide text-lime-300">Locked in!</div>
                     </div>
                     {!bonusBusy && (
@@ -827,5 +837,18 @@ function MenuIcon() {
       <line x1="5" y1="12" x2="19" y2="12" />
       <line x1="5" y1="17" x2="19" y2="17" />
     </svg>
+  );
+}
+
+/** The offer on the bonus panel — on a doubled (x2) round, the board's amount × 2 above the total. */
+function OfferAmount({ bonus }: { bonus: BonusUiState }) {
+  if (!bonus.doubled) return <div className="text-5xl font-black text-white">${bonus.currentOffer.toFixed(2)}</div>;
+  return (
+    <>
+      <div className="text-2xl font-black text-fuchsia-300">
+        ${(bonus.currentOffer / 2).toFixed(2)} × 2
+      </div>
+      <div className="text-5xl font-black text-white">${bonus.currentOffer.toFixed(2)}</div>
+    </>
   );
 }

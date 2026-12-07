@@ -39,6 +39,11 @@ const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const STAR_INTRO_MS = (STAR_SWEEP_SECONDS - WIN_GLOW_START_OVERLAP_SECONDS) * 1000;
 const WIN_GLOW_MIN_DISPLAY_MS = 3500 + STAR_INTRO_MS;
 const FREE_SPIN_GAP_MS = 900;
+/** SPIN's own lock after a win, counted from the moment SPIN is pressed — at the same time as the
+ * reels spin, not after them — so SPIN comes back as soon as the reels land (if this much time has
+ * passed). Separate from WIN_GLOW_MIN_DISPLAY_MS: the win keeps showing after SPIN is back, until
+ * its display time is up or the player spins again (autoplay still waits the whole display). */
+const SPIN_LOCK_AFTER_WIN_MS = 1000;
 /** A normal (non-free) spin paying at least this x of the bet shows the Big Win screen. */
 const BIG_WIN_MIN_X = 10;
 /** How long the payline win effect shows before the Big Win screen covers it. */
@@ -267,6 +272,7 @@ export function Fruity777Game() {
       if (!sceneRef.current || spinLockRef.current) return;
       spinLockRef.current = true;
       setSpinning(true);
+      const spinStartedAt = Date.now();
       setWinAmount(isFreeSpin ? roundWinRef.current : 0);
 
       // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
@@ -278,8 +284,10 @@ export function Fruity777Game() {
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - stakeBet) * 100) / 100);
 
       if (winEffectActiveRef.current) {
+        // Free spins let the last win show in full; a SPIN press clears it straight away (and
+        // autoplay has already waited it out — see its effect).
         const minDisplay = fastSpin ? FAST_WIN_GLOW_MIN_DISPLAY_MS : WIN_GLOW_MIN_DISPLAY_MS;
-        const remaining = minDisplay - (Date.now() - winEffectStartRef.current);
+        const remaining = isFreeSpin ? minDisplay - (Date.now() - winEffectStartRef.current) : 0;
         if (remaining > 0) await new Promise((r) => window.setTimeout(r, remaining));
         sceneRef.current?.setWinEffect(false);
         winEffectActiveRef.current = false;
@@ -330,16 +338,20 @@ export function Fruity777Game() {
           sceneRef.current.setWinEffect(true, winningSymbol);
           winEffectActiveRef.current = true;
           winEffectStartRef.current = Date.now();
-          // Hold SPIN until the win animation has played for its full display time.
-          setWinAnimating(true);
+          // Hold SPIN only for what's left of SPIN_LOCK_AFTER_WIN_MS (counted from the press —
+          // usually already over by now); the win animation itself plays on regardless.
           if (winAnimTimerRef.current !== null) window.clearTimeout(winAnimTimerRef.current);
-          winAnimTimerRef.current = window.setTimeout(
-            () => {
+          winAnimTimerRef.current = null;
+          const lockLeft = SPIN_LOCK_AFTER_WIN_MS - (Date.now() - spinStartedAt);
+          if (lockLeft > 0) {
+            setWinAnimating(true);
+            winAnimTimerRef.current = window.setTimeout(() => {
               winAnimTimerRef.current = null;
               setWinAnimating(false);
-            },
-            fastSpin ? FAST_WIN_GLOW_MIN_DISPLAY_MS : WIN_GLOW_MIN_DISPLAY_MS
-          );
+            }, lockLeft);
+          } else {
+            setWinAnimating(false);
+          }
         }
 
         if (result.winAmount > 0) sound.playWinChime();
@@ -429,6 +441,10 @@ export function Fruity777Game() {
   // has its own auto-continue below), or while the rules screen is open.
   useEffect(() => {
     if (!autoplay || spinning || winAnimating || !ready || freeGames || showInfo || freeIntro !== null || freeGamesTotal !== null) return;
+    const winShowingLeft = () =>
+      winEffectActiveRef.current
+        ? (fastSpin ? FAST_WIN_GLOW_MIN_DISPLAY_MS : WIN_GLOW_MIN_DISPLAY_MS) - (Date.now() - winEffectStartRef.current)
+        : 0;
     const id = window.setTimeout(() => {
       if (!user || user.balance < betAmount) {
         setError("Insufficient balance");
@@ -437,7 +453,8 @@ export function Fruity777Game() {
       }
       setError(null);
       runSpin(false);
-    }, fastSpin ? FAST_AUTOPLAY_GAP_MS : AUTOPLAY_GAP_MS);
+      // after a win, the whole win display plays before the next autoplay spin clears it
+    }, Math.max(fastSpin ? FAST_AUTOPLAY_GAP_MS : AUTOPLAY_GAP_MS, winShowingLeft()));
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, winAnimating, ready, freeGames, showInfo, freeIntro, freeGamesTotal, user, betAmount, runSpin, fastSpin]);
 

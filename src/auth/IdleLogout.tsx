@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useLoginModal } from "../context/LoginModalContext";
 import { apiClient } from "../api/client";
@@ -16,14 +16,16 @@ import {
 } from "./activity";
 
 /**
- * Logs a PLAYER out after 5 minutes without activity — on the home page and in every game. The
- * Super Admin and Vendors are not affected.
+ * Logs ANY account out after 5 minutes without activity — players (home page and every game), the
+ * Super Admin and all staff (distributor, sub-distributor, vendor dashboards).
  *
  *   - Activity: a tap, click, key, mouse move, scroll or swipe, and any action the page sends to
  *     the server (a spin — autoplay included —, a bet…) — see auth/activity.ts.
  *   - At 4:30 an "Are you still there?" warning counts down 30 seconds; "Stay logged in" (or any
  *     activity) keeps the player in. At 5:00 they're logged out and land on the lobby with the
- *     login popup and a short note. Logging in again from a game's page returns to that game.
+ *     login popup and a short note. Logging in again returns to the page they were on.
+ *   - Logged out like that, any tap or click anywhere asks them to log in again (the login popup
+ *     comes back if they closed it) — nothing on the page works until they do.
  *   - The last activity time is shared by all tabs and kept across reloads: activity in any tab
  *     keeps every tab in, a logout in one logs out all, and coming back after more than 5 minutes
  *     away (screen locked, app switched, tab closed) logs out straight away.
@@ -39,9 +41,18 @@ const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touc
 
 export function IdleLogout() {
   const { user, logout } = useAuth();
-  const { openLogin } = useLoginModal();
+  const { openLogin, isOpen: loginOpen } = useLoginModal();
   const navigate = useNavigate();
-  const isPlayer = user?.role === "user";
+  const location = useLocation();
+  const loggedIn = !!user;
+  /** Where they were when logged out — logging in again goes back there. */
+  const returnTo = useRef<string | undefined>(undefined);
+  const pathRef = useRef(location.pathname + location.search);
+  pathRef.current = location.pathname + location.search;
+  /** Logged out for being idle (until someone logs in again): every click asks for the login. */
+  const [idleLoggedOut, setIdleLoggedOut] = useState(false);
+  const loginOpenRef = useRef(loginOpen);
+  loginOpenRef.current = loginOpen;
   /** seconds left while the warning shows; null = no warning */
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const loggingOut = useRef(false);
@@ -58,15 +69,36 @@ export function IdleLogout() {
           /* ignore */
         }
       }
+      // a game or dashboard page: logging in again returns there (the lobby itself needs no return)
+      returnTo.current = pathRef.current === "/" ? undefined : pathRef.current;
       logout();
+      setIdleLoggedOut(true);
       navigate("/", { replace: true });
-      openLogin(undefined, NOTICE);
+      openLogin(returnTo.current, NOTICE);
     },
     [logout, navigate, openLogin]
   );
 
+  // Logged out for being idle: any tap/click anywhere (but inside the login popup) asks them to log
+  // in again, and does nothing else. Ends once someone is logged in.
   useEffect(() => {
-    if (!isPlayer) return;
+    if (loggedIn) {
+      setIdleLoggedOut(false);
+      return;
+    }
+    if (!idleLoggedOut) return;
+    const onClick = (e: MouseEvent) => {
+      if (loginOpenRef.current) return; // the popup itself (typing, logging in, closing it)
+      e.preventDefault();
+      e.stopPropagation();
+      openLogin(returnTo.current, NOTICE);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [loggedIn, idleLoggedOut, openLogin]);
+
+  useEffect(() => {
+    if (!loggedIn) return;
     loggingOut.current = false;
 
     // Back after more than 5 minutes away (screen locked, tab closed…)? Then the login is over.
@@ -127,9 +159,9 @@ export function IdleLogout() {
       window.removeEventListener(IDLE_TIMEOUT_EVENT, onServerTimeout);
       setSecondsLeft(null);
     };
-  }, [isPlayer, doLogout]);
+  }, [loggedIn, doLogout]);
 
-  if (!isPlayer || secondsLeft === null) return null;
+  if (!loggedIn || secondsLeft === null) return null;
 
   return createPortal(
     // force-landscape-wrapper: turns with the site's CSS-rotated landscape pages on upright phones

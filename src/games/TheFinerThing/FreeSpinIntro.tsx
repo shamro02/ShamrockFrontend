@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 /** freespin-1.webp / freespin-2.webp are two frames of the same banner (only the coins shift) —
  * flipped back and forth at this cadence for the whole time the banner is up. */
@@ -22,6 +23,7 @@ interface FreeSpinIntroProps {
  * zooms back out on the way out (the backdrop just fades). Stays up until the player taps it or
  * presses PLAY — the round never starts on its own. */
 export function FreeSpinIntro({ onDismiss, startRequested = false, frameStyle }: FreeSpinIntroProps) {
+  useCardFanfare("start");
   const [dismissing, setDismissing] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
   const [frame, setFrame] = useState(0);

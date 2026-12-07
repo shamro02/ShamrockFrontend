@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
 import { symbolUrl } from "./pixi/symbols";
 import type { BonusStart } from "./api";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const GOLD_TEXT: CSSProperties = {
   background: "linear-gradient(180deg, #fffbe0 0%, #ffd23f 45%, #e08a00 80%, #a85a00 100%)",
@@ -31,6 +32,7 @@ export function BrickBonusIntro({
   onDismiss: () => void;
   frameStyle?: CSSProperties;
 }) {
+  useCardFanfare("start");
   const bricks = [...start.triggerValues.map((v) => ({ value: v, draw: false })), ...start.collectDraws.map((v) => ({ value: v, draw: true }))];
   const [shown, setShown] = useState(0);
   const [dismissing, setDismissing] = useState(false);

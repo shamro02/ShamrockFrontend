@@ -1,15 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import type { FiveXPaytable, FiveXSymbol, WinResult } from "./api";
-import * as sound from "../shared/sound/soundEngine";
 
 /**
  * 5x Rewind's DOM overlays, all laid out in the game card's 1920-wide design px (the card is
  * CSS-scaled as a whole):
  *  - PaytableColumns: the live paytable in the two side gutters beside the reels, lighting the row
  *    that just paid.
- *  - MultiplierBadge: builds the coin maths ("20× × 2× × 3× = 120×") one step at a time, above
- *    the symbols.
- *  - WinCounter: the win counting up from 0, below the symbols.
  */
 
 const ASSET_BASE = "/symbols/5xRewind";
@@ -36,7 +32,6 @@ const GOLD_TEXT: CSSProperties = {
   filter: "drop-shadow(0 3px 0 #4a0d1f) drop-shadow(0 0 10px rgba(255,190,60,0.45))",
 };
 
-const fmt = (n: number) => n.toFixed(2);
 
 // --- Paytable ---------------------------------------------------------------------------------
 
@@ -130,7 +125,7 @@ export function PaytableColumns({ table, lit }: { table: FiveXPaytable; lit: Pay
     { key: "ANY3_SEVENS", icons: ["RED_7", "BLUE_7", "PURPLE_7"], label: "ANY", value: `${table.any3Sevens}×` },
     { key: "ANY3_BAR_WITH_7BAR", icons: ["WHITE_BAR", "SEVEN_BAR", "RED_BAR"], label: "ANY", value: `${table.any3BarWithSevenBar}×` },
     { key: "ANY3_BAR_ONLY", icons: ["WHITE_BAR", "RED_BAR", "PURPLE_BAR"], label: "ANY", value: `${table.any3BarOnly}×` },
-    { key: "COINS", icons: ["COIN_2X", "COIN_3X"], label: "COINS", value: "MULTIPLY" },
+    { key: "COINS", icons: ["COIN_2X", "COIN_3X"], value: "MULTIPLY" },
   ];
   return (
     <>
@@ -155,104 +150,4 @@ export function multiplierSteps(win: WinResult, reels: readonly FiveXSymbol[]): 
   });
   if (steps.length > 1) steps.push({ text: `= ${win.finalMultiplier}×`, reel: null });
   return steps;
-}
-
-/** Shows the first `shown` of `steps`, each popping in as it arrives. */
-export function MultiplierBadge({ steps, shown }: { steps: string[]; shown: number }) {
-  const done = shown >= steps.length && steps.length > 1;
-  return (
-    <div className="pointer-events-none absolute left-1/2 z-[6] -translate-x-1/2" style={{ top: 192 }}>
-      <style>{`@keyframes fxBadgePop { 0% { transform: scale(0.2); opacity: 0; } 70% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }`}</style>
-      <div
-        className="flex items-center gap-4 whitespace-nowrap rounded-full px-10 py-3"
-        style={{
-          background: "linear-gradient(180deg, rgba(60,6,36,0.92), rgba(24,2,16,0.92))",
-          boxShadow: done
-            ? "0 0 0 4px #ffd84a, 0 0 36px rgba(255,200,60,0.9)"
-            : "0 0 0 3px #e6396f, 0 6px 20px rgba(0,0,0,0.6)",
-          transition: "box-shadow 0.25s",
-        }}
-      >
-        {steps.slice(0, shown).map((text, i) => (
-          <span
-            key={i}
-            className="inline-block text-[64px] font-black leading-none"
-            style={{ ...GOLD_TEXT, animation: "fxBadgePop 0.38s ease-out both" }}
-          >
-            {text}
-          </span>
-        ))}
-        {shown === steps.length && <span className="text-[30px] font-black leading-none text-pink-100/90">BET</span>}
-      </div>
-    </div>
-  );
-}
-
-// --- Win counter -----------------------------------------------------------------------------
-
-/** How long the count-up runs, by how big the win is next to the bet. */
-export function countUpMs(amount: number, bet: number): number {
-  const ratio = bet > 0 ? amount / bet : 1;
-  if (ratio < 2) return 900;
-  if (ratio < 10) return 1500;
-  if (ratio < 50) return 2400;
-  return 3200;
-}
-
-const TICK_EVERY_MS = 85;
-
-/** `amount` counting up from 0 over `durationMs` (ease-out), with coin ticks, then a ding. */
-export function WinCounter({ amount, durationMs }: { amount: number; durationMs: number }) {
-  const [value, setValue] = useState(0);
-  const doneRef = useRef(false);
-  const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    doneRef.current = false;
-    setDone(false);
-    const start = performance.now();
-    let lastTick = 0;
-    let ticks = 0;
-    let rafId = 0;
-    const frame = (now: number) => {
-      const t = Math.min((now - start) / durationMs, 1);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setValue(amount * eased);
-      if (now - lastTick >= TICK_EVERY_MS && t < 1) {
-        lastTick = now;
-        sound.playCoinTick(ticks++);
-      }
-      if (t < 1) rafId = requestAnimationFrame(frame);
-      else if (!doneRef.current) {
-        doneRef.current = true;
-        setValue(amount);
-        setDone(true);
-        sound.playCoinDing();
-      }
-    };
-    rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [amount, durationMs]);
-
-  return (
-    <div className="pointer-events-none absolute left-1/2 z-[6] -translate-x-1/2" style={{ top: 776 }}>
-      <style>{`@keyframes fxCounterIn { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@keyframes fxCounterDone { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }`}</style>
-      <div style={{ animation: "fxCounterIn 0.25s ease-out both" }}>
-        <div
-          className="flex min-w-[560px] flex-col items-center rounded-[28px] px-12 pb-3 pt-1"
-          style={{
-            background: "linear-gradient(180deg, rgba(60,6,36,0.94), rgba(24,2,16,0.94))",
-            boxShadow: done ? "0 0 0 4px #ffd84a, 0 0 40px rgba(255,200,60,0.85)" : "0 0 0 3px #e6396f, 0 8px 24px rgba(0,0,0,0.6)",
-            animation: done ? "fxCounterDone 0.45s ease-out" : undefined,
-          }}
-        >
-          <span className="text-[24px] font-black tracking-[0.35em] text-pink-100/90">WIN</span>
-          <span className="text-[96px] font-black leading-none tabular-nums" style={GOLD_TEXT}>
-            {fmt(value)}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
 }

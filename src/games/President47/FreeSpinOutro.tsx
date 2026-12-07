@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useFitScale } from "../shared/useFitScale";
 import { CountUpAmount } from "../shared/CountUpAmount";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const GOLD_TEXT: CSSProperties = {
   background: "linear-gradient(180deg, #fffbe0 0%, #ffd23f 45%, #e08a00 80%, #a85a00 100%)",
@@ -23,6 +24,7 @@ export function FreeSpinOutro({
   gamesPlayed: number;
   onDismiss: () => void;
 }) {
+  useCardFanfare("total");
   const [dismissing, setDismissing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const fitScale = useFitScale([contentRef]);

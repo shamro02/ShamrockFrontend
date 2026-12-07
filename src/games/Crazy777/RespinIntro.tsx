@@ -1,5 +1,6 @@
 import { useEffect, useState, CSSProperties, ReactNode } from "react";
 import { ANIMATION_STYLES } from "./SimpleWinPopup";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const ENTER_MS = 600;
 const EXIT_MS = 250;
@@ -92,6 +93,7 @@ interface RespinIntroProps {
 
 /** "{count} RESPINS / SPIN TO START" — the respins begin once it's tapped or SPIN is pressed. */
 export function RespinIntro({ count, onDismiss, startRequested = false }: RespinIntroProps) {
+  useCardFanfare("start");
   return (
     <CrazyBanner onDismiss={onDismiss} startRequested={startRequested} ariaLabel="Start respins">
       <span className="font-black tracking-tighter" style={BIG}>
@@ -107,6 +109,7 @@ export function RespinIntro({ count, onDismiss, startRequested = false }: Respin
 /** End of a respin round: "CONGRATULATIONS / BIG WIN / {total} / TAP ANYWHERE TO CONTINUE" —
  * the round's total is added to the balance when it's tapped away (see onDismiss's caller). */
 export function RespinOutro({ total, onDismiss }: { total: number; onDismiss: () => void }) {
+  useCardFanfare("total");
   return (
     <CrazyBanner onDismiss={onDismiss} ariaLabel="Respins complete - tap to continue">
       <span className="font-black tracking-tight" style={SMALL}>

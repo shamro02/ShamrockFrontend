@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import "./FreeSpinCelebration.css";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 interface FreeSpinCelebrationProps {
   count: number;
@@ -55,6 +56,7 @@ export function FreeSpinCelebration({
   unit = DEFAULT_UNIT,
   palette = SHAMROCK_PALETTE,
 }: FreeSpinCelebrationProps) {
+  useCardFanfare("start");
   const words = ` ${count === 1 ? unit.one : unit.many}`;
   const [dismissing, setDismissing] = useState(false);
 

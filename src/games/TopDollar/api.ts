@@ -85,7 +85,11 @@ export interface SpinResponseLine extends SpinResponseBase {
 export interface SpinResponseBonus extends SpinResponseBase {
   bonusTriggered: true;
   bonusId: string;
-  /** The offer in dollars (currentOfferX × the spin's bet) — what Take It credits. */
+  /** This round's x2: when true every offer pays double (currentOffer already includes it). */
+  doubled: boolean;
+  /** Which top-screen x2 diamond lights for a doubled round (cosmetic). */
+  x2Side: "left" | "right";
+  /** The offer in dollars (currentOfferX × the spin's bet, × 2 when doubled) — what Take It credits. */
   currentOffer: number;
   /** The offer as an x of the bet — what the bonus board shows. */
   currentOfferX: number;
@@ -97,6 +101,7 @@ export interface SpinResponseBonus extends SpinResponseBase {
 export type SpinResponse = SpinResponseLine | SpinResponseBonus;
 
 export interface BonusAdvanceResponse {
+  /** In dollars, × 2 when the round is doubled. */
   currentOffer: number;
   currentOfferX: number;
   offerNumber: number;
@@ -147,6 +152,13 @@ const OFFER_DRAW_COUNT_WEIGHTS: { count: 1 | 2 | 3; weight: number }[] = [
   { count: 3, weight: 20 },
 ];
 
+/** The x2: when a bonus round starts, this is the chance that one of the top screen's two x2
+ * diamonds lights and every offer of that round pays double. Counted in the RTP
+ * (computeTopDollarRtpPercent), so the admin's target RTP still holds — the frequencies re-fit
+ * around it. Player Reward bonuses never double (they pay their exact reward). */
+export const X2_CHANCE = 1; // every bonus round: one x2 always lights
+const X2_MULTIPLIER = 2;
+
 /** Exactly 4 sequential offers per bonus round (First/Second/Third/Last). */
 const OFFER_COUNT = 4;
 
@@ -181,6 +193,8 @@ export interface BonusPoolTierRow {
 }
 
 export interface TopDollarRtpConfig {
+  /** Which BASE_TIERS mix the tiers were made from (see TIER_VERSION); missing = 1. */
+  tierVersion?: number;
   targetRtpPercent: number;
   tiers: TopDollarTierRow[];
   bonusPool: BonusPoolTierRow[];
@@ -189,21 +203,29 @@ export interface TopDollarRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-topdollar-rtp-config";
 export const DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
-/** Balanced to 90% RTP with about 25% of spins winning. The bonus averages about 34x an offer, so
- * at 1% of spins it's about 34 points of RTP; 1 Diamond (2x) is the small win that keeps losses
- * down, at about 44 points; everything else shares about 12. */
+/** Balanced to ~90% RTP with about 12% of spins winning. The bonus averages about 68x of the bet
+ * (34x an offer, doubled by the x2 that always lights), so at 0.63% of spins it's about 43 points
+ * of RTP; the line wins share the other ~47.5. Diamonds were 22% of spins (9 in 10 wins) — now 1 Diamond is 6% and
+ * the bars and sevens come far more often, so every symbol gets its turn (~63% of wins Diamonds,
+ * ~37% bars/sevens). Bump TIER_VERSION whenever these change, so saved configs pick them up. */
 const BASE_TIERS: TopDollarTierRow[] = [
-  { key: "loss", frequencyPercent: 75.23, payoutMultiplier: null },
-  { key: "seven", frequencyPercent: 0.02, payoutMultiplier: 50 },
-  { key: "tripleBar", frequencyPercent: 0.03, payoutMultiplier: 30 },
-  { key: "doubleBar", frequencyPercent: 0.05, payoutMultiplier: 20 },
-  { key: "singleBar", frequencyPercent: 0.1, payoutMultiplier: 10 },
-  { key: "anyBar", frequencyPercent: 0.6, payoutMultiplier: 5 },
-  { key: "diamondThree", frequencyPercent: 0.05, payoutMultiplier: 10 },
-  { key: "diamondTwo", frequencyPercent: 0.92, payoutMultiplier: 5 },
-  { key: "diamondOne", frequencyPercent: 22, payoutMultiplier: 2 },
-  { key: "dollarBonus", frequencyPercent: 1, payoutMultiplier: null },
+  { key: "loss", frequencyPercent: 88.18, payoutMultiplier: null },
+  { key: "seven", frequencyPercent: 0.04, payoutMultiplier: 50 },
+  { key: "tripleBar", frequencyPercent: 0.07, payoutMultiplier: 30 },
+  { key: "doubleBar", frequencyPercent: 0.18, payoutMultiplier: 20 },
+  { key: "singleBar", frequencyPercent: 0.6, payoutMultiplier: 10 },
+  { key: "anyBar", frequencyPercent: 3.2, payoutMultiplier: 5 },
+  { key: "diamondThree", frequencyPercent: 0.1, payoutMultiplier: 10 },
+  { key: "diamondTwo", frequencyPercent: 1, payoutMultiplier: 5 },
+  { key: "diamondOne", frequencyPercent: 6, payoutMultiplier: 2 },
+  // 0.63% (was 1%): with the x2 lit every round the bonus pays ~68x on average, so it comes a bit
+  // less often to keep the line wins (and RTP) where they were
+  { key: "dollarBonus", frequencyPercent: 0.63, payoutMultiplier: null },
 ];
+/** Version of BASE_TIERS' symbol mix. A saved config (localStorage / the server) from an older
+ * version gets the current mix on load — keeping its own target RTP and bonus pool — so the
+ * rebalance reaches every player and the admin page without anyone having to re-save. */
+const TIER_VERSION = 3;
 
 const BASE_BONUS_POOL: BonusPoolTierRow[] = [
   { key: "dollarPoolFive", frequencyPercent: 40, payoutMultiplier: 5 },
@@ -216,6 +238,7 @@ const BASE_BONUS_POOL: BonusPoolTierRow[] = [
 
 export function getTopDollarDefaultConfig(): TopDollarRtpConfig {
   return applyHouseRules({
+    tierVersion: TIER_VERSION,
     targetRtpPercent: DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT,
     tiers: BASE_TIERS.map((t) => ({ ...t })),
     bonusPool: BASE_BONUS_POOL.map((t) => ({ ...t })),
@@ -248,7 +271,12 @@ const loadConfig = makeConfigLoader<TopDollarRtpConfig>(
     if (raw === null) return getTopDollarDefaultConfig();
     try {
       const parsed = JSON.parse(raw) as unknown;
-      return isValidConfig(parsed) ? parsed : getTopDollarDefaultConfig();
+      if (!isValidConfig(parsed)) return getTopDollarDefaultConfig();
+      // an older symbol mix: switch to the current one (applyHouseRules then re-fits it to the target)
+      if (parsed.tierVersion !== TIER_VERSION) {
+        return { ...parsed, tierVersion: TIER_VERSION, tiers: BASE_TIERS.map((t) => ({ ...t })) };
+      }
+      return parsed;
     } catch {
       return getTopDollarDefaultConfig();
     }
@@ -322,7 +350,8 @@ export function computeTopDollarRtpPercent(config: TopDollarRtpConfig): number {
   const poolMean = poolTotal > 0 ? config.bonusPool.reduce((sum, t) => sum + (t.frequencyPercent / poolTotal) * t.payoutMultiplier, 0) : 0;
   const drawCountTotal = OFFER_DRAW_COUNT_WEIGHTS.reduce((sum, w) => sum + w.weight, 0);
   const eDrawCount = drawCountTotal > 0 ? OFFER_DRAW_COUNT_WEIGHTS.reduce((sum, w) => sum + (w.weight / drawCountTotal) * w.count, 0) : 0;
-  const eOffer = eDrawCount * poolMean;
+  // the x2 doubles a whole round's offers X2_CHANCE of the time
+  const eOffer = eDrawCount * poolMean * (1 + X2_CHANCE * (X2_MULTIPLIER - 1));
 
   return (lineEV + bonusProb * eOffer) * 100;
 }
@@ -450,6 +479,8 @@ interface ActiveBonusRound {
   offers: [number, number, number, number];
   /** The bet of the spin that triggered this round — offers pay out against it. */
   betAmount: number;
+  /** X2_MULTIPLIER when the round's x2 lit, else 1 — every offer pays × this. */
+  multiplier: number;
   currentIndex: number;
   resolved: boolean;
   /** A Player Reward's bonus: its offers rise to exactly the reward (`amount`, dollars) on the last
@@ -478,8 +509,8 @@ function rewardOffers(pool: BonusPoolTierRow[], amount: number, betAmount: numbe
 const ACTIVE_BONUS_ROUNDS = new Map<string, ActiveBonusRound>();
 let nextBonusId = 1;
 
-function offerInDollars(offerX: number, betAmount: number): number {
-  return Math.round(offerX * betAmount * 100) / 100;
+function offerInDollars(offerX: number, betAmount: number, multiplier = 1): number {
+  return Math.round(offerX * betAmount * multiplier * 100) / 100;
 }
 
 /** Testing switch — set to true to make every spin land the DOLLAR symbol and start the bonus; set
@@ -504,6 +535,8 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   // Dollar Bonus that's its biggest offer (the player may take any of them). One that would is
   // drawn again (a loss in the end). Player Rewards aren't limited.
   let heldOffers: ReturnType<typeof generateOffers> | null = null;
+  // The x2 is rolled up front, so the house hold below sees the doubled offers.
+  let bonusMultiplier = !reward && Math.random() < X2_CHANCE ? X2_MULTIPLIER : 1;
   if (!reward && !FORCE_DOLLAR_BONUS) {
     await ensureHold("top-dollar");
     const first = tier;
@@ -516,7 +549,7 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
         const t = usedFirst ? rollTier(config.tiers) : ((usedFirst = true), first);
         if (t.key === "dollarBonus") {
           const offers = generateOffers(config.bonusPool);
-          return { t, offers, win: Math.max(...offers.map((o) => offerInDollars(o, betAmount))) };
+          return { t, offers, win: Math.max(...offers.map((o) => offerInDollars(o, betAmount, bonusMultiplier))) };
         }
         return { t, offers: null, win: t.key === "loss" ? 0 : Math.round((t.payoutMultiplier ?? 0) * betAmount * 100) / 100 };
       },
@@ -538,9 +571,11 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
   if (tier.key === "dollarBonus") {
     const offers = reward ? rewardOffers(config.bonusPool, reward.amount, betAmount) : heldOffers ?? generateOffers(config.bonusPool);
     const bonusId = String(nextBonusId++);
+    if (reward) bonusMultiplier = 1;
     ACTIVE_BONUS_ROUNDS.set(bonusId, {
       offers,
       betAmount,
+      multiplier: bonusMultiplier,
       currentIndex: 0,
       resolved: false,
       ...(reward ? { reward: { rewardId: reward.rewardId, amount: reward.amount } } : {}),
@@ -553,7 +588,9 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
       balance,
       bonusTriggered: true,
       bonusId,
-      currentOffer: offerInDollars(offers[0], betAmount),
+      doubled: bonusMultiplier > 1,
+      x2Side: Math.random() < 0.5 ? "left" : "right",
+      currentOffer: offerInDollars(offers[0], betAmount, bonusMultiplier),
       currentOfferX: offers[0],
       offerNumber: 1,
       offerCount: OFFER_COUNT,
@@ -582,7 +619,7 @@ export async function bonusAdvanceRequest(bonusId: string): Promise<BonusAdvance
 
   const isRewardLast = bonus.reward && bonus.currentIndex === bonus.offers.length - 1;
   return {
-    currentOffer: isRewardLast ? bonus.reward!.amount : offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount),
+    currentOffer: isRewardLast ? bonus.reward!.amount : offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount, bonus.multiplier),
     currentOfferX: bonus.offers[bonus.currentIndex],
     offerNumber: bonus.currentIndex + 1,
     offerCount: bonus.offers.length,
@@ -602,7 +639,7 @@ export async function bonusResolveRequest(bonusId: string, currentBalance = 0): 
 
   // A reward bonus's last offer pays exactly the reward (cents included).
   const isRewardLast = bonus.reward && bonus.currentIndex === bonus.offers.length - 1;
-  const winAmount = isRewardLast ? bonus.reward!.amount : offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount);
+  const winAmount = isRewardLast ? bonus.reward!.amount : offerInDollars(bonus.offers[bonus.currentIndex], bonus.betAmount, bonus.multiplier);
   const balance = Math.round((currentBalance + winAmount) * 100) / 100;
 
   bonus.resolved = true;

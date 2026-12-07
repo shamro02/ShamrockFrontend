@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
 import { symbolUrl } from "./pixi/symbols";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const ZOOM_IN_S = 0.45;
 const ZOOM_OUT_S = 0.35;
@@ -33,6 +34,7 @@ export function FreeSpinIntro({
   startRequested?: boolean;
   frameStyle?: CSSProperties;
 }) {
+  useCardFanfare("start");
   const [dismissing, setDismissing] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
