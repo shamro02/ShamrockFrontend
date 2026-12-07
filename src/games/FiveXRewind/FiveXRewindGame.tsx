@@ -14,7 +14,7 @@ import {
   type FiveXPaytable,
   type SpinResponse,
 } from "./api";
-import { MultiplierBadge, PayKey, PaytableColumns, WinCounter, countUpMs, multiplierSteps, payKeyFor } from "./WinOverlays";
+import { PayKey, PaytableColumns, multiplierSteps, payKeyFor } from "./WinOverlays";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -96,13 +96,11 @@ export function FiveXRewindGame() {
   const winGlowActiveRef = useRef(false);
   const winGlowStartRef = useRef(0);
 
-  // Win presentation (see presentWin): the paytable row that paid, the coin-maths badge, the
+  // Win presentation (see presentWin): the paytable row that paid, the coin pulses, the
   // count-up. `presenting` holds autoplay / reward spins until it has played out; a SPIN press
   // cuts it short (presentIdRef moves on and the running presentation stops).
   const [paytable, setPaytable] = useState<FiveXPaytable>(() => getFiveXPaytable());
   const [litRow, setLitRow] = useState<PayKey | null>(null);
-  const [badge, setBadge] = useState<{ steps: string[]; shown: number } | null>(null);
-  const [counter, setCounter] = useState<{ amount: number; durationMs: number; id: number } | null>(null);
   const [presenting, setPresenting] = useState(false);
   const presentIdRef = useRef(0);
 
@@ -235,15 +233,14 @@ export function FiveXRewindGame() {
   const clearPresentation = useCallback(() => {
     presentIdRef.current++;
     setLitRow(null);
-    setBadge(null);
-    setCounter(null);
     setPresenting(false);
   }, []);
 
   /** After a win lands: the reels light up left to right and the paid paytable row lights; any
-   * coin multipliers are counted in one at a time (each coin pulses as its step joins the badge);
-   * then the win counts up, and the footer's WIN shows it once the count is done. */
-  const presentWin = useCallback(async (result: SpinResponse, bet: number) => {
+   * coin multipliers are counted in one at a time (each coin pulses in turn — no badge on the reels);
+   * then the footer's WIN shows the amount. (No win amount on the reels — a one-line game, so the
+   * footer's WIN is the only place it's shown.) */
+  const presentWin = useCallback(async (result: SpinResponse) => {
     const id = ++presentIdRef.current;
     const alive = () => presentIdRef.current === id;
     setPresenting(true);
@@ -254,7 +251,6 @@ export function FiveXRewindGame() {
     if (steps) {
       for (let i = 0; i < steps.length; i++) {
         if (!alive()) return;
-        setBadge({ steps: steps.map((s) => s.text), shown: i + 1 });
         const reel = steps[i].reel;
         if (reel !== null) sceneRef.current?.pulseReel(reel);
         sound.playSymbolHit(i);
@@ -263,10 +259,6 @@ export function FiveXRewindGame() {
       await wait(PRESENT_AFTER_STEPS_MS);
     }
 
-    if (!alive()) return;
-    const durationMs = countUpMs(result.winAmount, bet);
-    setCounter({ amount: result.winAmount, durationMs, id });
-    await wait(durationMs + 150);
     if (!alive()) return;
     setWinAmount(result.winAmount);
     setPresenting(false);
@@ -333,7 +325,7 @@ export function FiveXRewindGame() {
         winGlowStartRef.current = Date.now();
         // setCelebrationGifActive(true);
         sound.playWinChime();
-        void presentWin(result, stake > 0 ? stake : betAmount);
+        void presentWin(result);
       }
     } catch (err) {
       // The spin request itself failed — give the bet back.
@@ -422,8 +414,6 @@ export function FiveXRewindGame() {
       </div>
 
       <PaytableColumns table={paytable} lit={litRow} />
-      {badge && <MultiplierBadge steps={badge.steps} shown={badge.shown} />}
-      {counter && <WinCounter key={counter.id} amount={counter.amount} durationMs={counter.durationMs} />}
 
       {error && (
         <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-5xl text-center text-red-100">

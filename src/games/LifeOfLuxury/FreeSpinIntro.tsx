@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const ZOOM_IN_S = 0.45;
 const ZOOM_OUT_S = 0.35;
@@ -15,6 +16,7 @@ interface FreeSpinIntroProps {
  * way out (the backdrop just fades). Stays up until the player taps it or presses SPIN — the
  * round never starts on its own. The footer is raised above it so SPIN stays pressable. */
 export function FreeSpinIntro({ onDismiss, startRequested = false }: FreeSpinIntroProps) {
+  useCardFanfare("start");
   const [dismissing, setDismissing] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 

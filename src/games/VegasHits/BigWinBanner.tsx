@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./BigWinBanner.css";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const BIG_WIN_SRC = "/symbols/vegasHit/bigWinCelebration.webp";
 const FREE_SPINS_SRC = "/symbols/vegasHit/FreeSpins.webp";
@@ -88,11 +89,14 @@ function CelebrationBanner({ imageSrc, alt, value, format, caption, onDismiss, h
 
 /** bigWinCelebration.png with the win amount counting up. */
 export function BigWinBanner({ winAmount, onDismiss, heading }: { winAmount: number; onDismiss: () => void; heading?: string }) {
+  // the round-total banner (heading set); a normal big win already plays its tier fanfare in the game
+  useCardFanfare(heading ? "total" : null);
   return <CelebrationBanner imageSrc={BIG_WIN_SRC} alt="Big Win" value={winAmount} format={formatAmount} onDismiss={onDismiss} heading={heading} />;
 }
 
 /** FreeSpins.png ("CONGRATULATIONS") with the number of free spins awarded. */
 export function FreeSpinsBanner({ freeSpins, onDismiss }: { freeSpins: number; onDismiss: () => void }) {
+  useCardFanfare("start");
   return (
     <CelebrationBanner
       imageSrc={FREE_SPINS_SRC}

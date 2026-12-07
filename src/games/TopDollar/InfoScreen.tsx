@@ -160,6 +160,10 @@ export function InfoScreen({ bet, offerCount, onClose }: { bet: number; offerCou
               </>,
               <>The last offer is locked in automatically.</>,
               <>
+                As the round starts, the light flicks between the two <InfoAccent>x2</InfoAccent> diamonds at the top until one
+                lights up — <InfoAccent>every offer in the round pays double</InfoAccent>.
+              </>,
+              <>
                 Each offer is made of 1 to 3 prizes added together, picked from:{" "}
                 {poolValues.map((v, i) => (
                   <span key={v}>

@@ -450,6 +450,11 @@ export class PancncksGoldScene {
     });
   }
 
+  /** Ends a running line show early (the winners keep pulsing together). */
+  skipLineShow(): void {
+    this.stopLineShow?.();
+  }
+
   clearWinHighlights(): void {
     this.stopLineShow?.();
     cancelAnimationFrame(this.pulseRaf);

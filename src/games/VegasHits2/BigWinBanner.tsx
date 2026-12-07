@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./BigWinBanner.css";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const BIG_WIN_SRC = "/symbols/vegasHit/bigWinCelebration.webp";
 const FREE_SPINS_SRC = "/symbols/vegasHit/FreeSpins.webp";
@@ -108,6 +109,7 @@ function CelebrationBanner({ imageSrc, alt, value, format, caption, onDismiss, h
 
 /** bigWinCelebration.png with the win amount counting up. */
 export function BigWinBanner({ winAmount, onDismiss, contained, heading }: { winAmount: number; onDismiss: () => void; contained?: boolean; heading?: string }) {
+  useCardFanfare("total");
   return (
     <CelebrationBanner imageSrc={BIG_WIN_SRC} alt="Big Win" value={winAmount} format={formatAmount} onDismiss={onDismiss} heading={heading} contained={contained} />
   );
@@ -125,6 +127,7 @@ export function FreeSpinsBanner({
   contained?: boolean;
   startRequested?: boolean;
 }) {
+  useCardFanfare("start");
   return (
     <CelebrationBanner
       contained={contained}

@@ -23,7 +23,13 @@ import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 import { CountUpAmount } from "../shared/CountUpAmount";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
+/** How long a win stays highlighted on the symbols (autoplay waits it out too). */
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
+/** SPIN's own lock, counted from the moment SPIN is pressed — at the same time as the reels spin,
+ * not after them — so SPIN comes back as soon as the reels land (if this much time has passed).
+ * Separate from WIN_GLOW_MIN_DISPLAY_MS: a win keeps showing on the symbols after SPIN is back,
+ * until its display time is up or the player spins again. */
+const SPIN_LOCK_AFTER_WIN_MS = 1000;
 const FREE_SPIN_GAP_MS = 900;
 const AUTOPLAY_GAP_MS = 700;
 const RETRIGGER_TOAST_MS = 2600;
@@ -229,10 +235,15 @@ export function RubberDuckGame() {
     setInitRetryKey((k) => k + 1);
   }, []);
 
+  /** Clears the last win's highlight once its display time is up (see runSpin). */
+  const winClearTimerRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(winClearTimerRef.current), []);
+
   const runSpin = useCallback(
     async (isFreeSpin: boolean) => {
       if (!sceneRef.current || spinLockRef.current || collectingRef.current) return;
       setSpinning(true);
+      const spinStartedAt = Date.now();
       // The bet leaves the balance the moment SPIN is pressed (free spins cost nothing); a win is
       // added back once the reels land (result.balance = balanceBefore - bet + win).
       spinLockRef.current = true;
@@ -242,9 +253,10 @@ export function RubberDuckGame() {
       let spinResolved = false;
       if (!isFreeSpin) setBalance(Math.round((balanceBefore - stakeBet) * 100) / 100);
 
+      // A new spin clears the last win's highlight straight away (autoplay has already waited
+      // WIN_GLOW_MIN_DISPLAY_MS for it — see its effect below).
+      window.clearTimeout(winClearTimerRef.current);
       if (winEffectActiveRef.current) {
-        const remaining = WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winEffectStartRef.current);
-        if (remaining > 0) await new Promise((r) => window.setTimeout(r, remaining));
         sceneRef.current?.setWinPositions([]);
         winEffectActiveRef.current = false;
       }
@@ -329,6 +341,7 @@ export function RubberDuckGame() {
           if (result.freeSpinRoundResult) {
             // Let the player see the last spin's pattern first — the summary comes after a pause.
             await waitWinReveal();
+            sound.playCardFanfare("total"); // the "Free Spins Complete" card's fanfare
             setFreeSpinsSummary({ totalWin: roundWinRef.current, totalSpins: result.freeSpinRoundResult.totalSpins });
             setFreeSpins(null);
             // Autoplay stops once a bonus round ends — the player resumes with SPIN or AUTO.
@@ -350,13 +363,18 @@ export function RubberDuckGame() {
           });
         }
 
-        // SPIN stays off until the win display is over, then the display ends with it — so the
-        // button never comes back with an animation still playing behind it. (Free spins run on
-        // their own and the free-spins banner takes SPIN itself, so neither waits here.)
+        // After a win the highlight shows for WIN_GLOW_MIN_DISPLAY_MS (a SPIN press clears it
+        // early), while SPIN only waits out what's left of its own SPIN_LOCK_AFTER_WIN_MS. (Free spins run on their
+        // own and the free-spins banner takes SPIN itself, so neither waits here.)
         if (!isFreeSpin && !result.freeSpinsAwarded && result.evaluation.positionWins.length > 0) {
-          await new Promise((r) => window.setTimeout(r, WIN_GLOW_MIN_DISPLAY_MS));
-          sceneRef.current?.setWinPositions([]);
-          winEffectActiveRef.current = false;
+          // the highlight's own timer, from the landing
+          winClearTimerRef.current = window.setTimeout(() => {
+            sceneRef.current?.setWinPositions([]);
+            winEffectActiveRef.current = false;
+          }, WIN_GLOW_MIN_DISPLAY_MS);
+          // SPIN's lock, from the press — usually already over by the time the reels land
+          const lockLeft = SPIN_LOCK_AFTER_WIN_MS - (Date.now() - spinStartedAt);
+          if (lockLeft > 0) await new Promise((r) => window.setTimeout(r, lockLeft));
         }
       } catch (err) {
         // The spin request itself failed — give the bet back.

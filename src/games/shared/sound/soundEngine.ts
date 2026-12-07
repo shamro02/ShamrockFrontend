@@ -154,10 +154,71 @@ document.addEventListener("visibilitychange", () => {
  * creation happens outside a user gesture and browsers leave it suspended until something
  * like this resumes it from an actual click. */
 export function resumeAudio(): void {
-  getContext();
-  // A streamed track started outside a click (see startStreamingMusic) can be blocked by the
-  // autoplay policy — retry it from this real gesture.
-  if (streamingMusic?.paused) streamingMusic.play().catch(() => {});
+  // also retries a streamed track the autoplay policy blocked (see startStreamingMusic)
+  unlockAudio();
+}
+
+/**
+ * Unlocks sound for the rest of the visit from a real tap/click/key press: starts the shared
+ * AudioContext, plays a silent sound through it (iOS Safari only unlocks Web Audio that way), and
+ * plays the music element once (see musicElement). Done from the player's first touch anywhere in
+ * the app — the lobby tap that opens a game included — so a game's music starts the moment it has
+ * loaded, with no extra tap. Safe to call any number of times.
+ */
+export function unlockAudio(): void {
+  const ctx = getContext();
+  ctx.resume().catch(() => {});
+  try {
+    const silent = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = silent;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    /* nothing to unlock with — effects still try on their own */
+  }
+  if (streamingMusic) {
+    // a track already waiting for a tap
+    if (streamingMusic.paused) streamingMusic.play().catch(() => {});
+  } else if (!musicPrimed) {
+    const el = getMusicElement();
+    el.loop = false;
+    el.src = SILENT_WAV;
+    el.play()
+      .then(() => {
+        musicPrimed = true;
+        if (!streamingMusic) el.pause();
+      })
+      .catch(() => {});
+  }
+}
+
+/** True once sound is unlocked (the AudioContext is running). */
+export function audioUnlocked(): boolean {
+  return audioCtx?.state === "running" && (musicPrimed || streamingMusic !== null);
+}
+
+/**
+ * Listens for the player's first taps/clicks/key presses anywhere on the page and unlocks sound
+ * from them (unlockAudio), until it's unlocked. Call once at app start-up — the lobby's taps count,
+ * so music can start as soon as a game opens. (No browser plays sound before the player's first
+ * interaction with the site — opening a game link directly or reloading the game page still needs
+ * one tap.)
+ */
+export function installAudioUnlock(): void {
+  const events = ["pointerdown", "touchend", "click", "keydown"] as const;
+  const onGesture = () => {
+    try {
+      unlockAudio();
+    } catch {
+      /* no audio this visit — nothing else depends on it */
+    }
+    // the play() promises settle a moment later — check then whether it worked
+    window.setTimeout(() => {
+      if (audioUnlocked()) events.forEach((e) => document.removeEventListener(e, onGesture, true));
+    }, 300);
+  };
+  events.forEach((e) => document.addEventListener(e, onGesture, { capture: true, passive: true }));
 }
 
 /** "All Sound/Music" muted — the old single mute, kept for callers that still use it. */
@@ -214,7 +275,11 @@ const DEFAULT_REEL_SPIN_SLICE: [number, number] = [18.0, 23.25];
  * point has no click or jump. */
 const REEL_SPIN_LOOP_CROSSFADE = 0.08;
 /** The spin loop's own level, and how long it fades out when the reels stop (seconds). */
-const REEL_SPIN_GAIN = 0.5;
+const REEL_SPIN_GAIN = 0.9;
+/** Music level (fraction of MUSIC_VOLUME) while the reels spin, so the reel sound sits on top. */
+const REEL_MUSIC_DUCK = 0.45;
+/** Undoes the reel-spin music duck (set while the spin loop runs). */
+let reelDuckRestore: (() => void) | null = null;
 const REEL_SPIN_FADE_OUT = 0.12;
 
 const reelSpinBufferCache = new Map<string, AudioBuffer>();
@@ -296,6 +361,7 @@ export function startReelSpinLoop(url?: string, trimEndSeconds?: number): void {
   stopReelSpinLoop();
   const token = ++spinLoopToken;
   if (effectsSilent()) return;
+  reelDuckRestore = duckMusic(REEL_MUSIC_DUCK);
   const ctx = getContext();
   const cut = url === undefined ? DEFAULT_REEL_SPIN_SLICE : trimEndSeconds;
 
@@ -336,6 +402,9 @@ export function reelStopSounds(reelCount: number): () => void {
 /** Stops the spin sound with a short fade (no abrupt cut). */
 export function stopReelSpinLoop(): void {
   spinLoopToken++;
+  // the music comes back up as the reels stop
+  reelDuckRestore?.();
+  reelDuckRestore = null;
   const source = spinLoopSource;
   const gain = spinLoopGain;
   spinLoopSource = null;
@@ -457,8 +526,25 @@ const musicBufferCache = new Map<string, AudioBuffer>();
 const musicBufferPromiseCache = new Map<string, Promise<AudioBuffer>>();
 let musicSource: AudioBufferSourceNode | null = null;
 /** The <audio> element behind startStreamingMusic, routed through musicGain like a buffer track. */
+/** The streamed track playing now (null when none) — always musicElement while set. */
 let streamingMusic: HTMLAudioElement | null = null;
-let streamingMusicNode: MediaElementAudioSourceNode | null = null;
+/** One <audio> element reused for every streamed track. iOS only lets an element play without a tap
+ * once it has played from a tap — unlockAudio() does that the first time the player touches the
+ * app (e.g. the lobby tap that opens a game), so a game's music can start later on its own. */
+let musicElement: HTMLAudioElement | null = null;
+let musicElementNode: MediaElementAudioSourceNode | null = null;
+/** Set once musicElement has played from a tap (see unlockAudio). */
+let musicPrimed = false;
+/** A silent, empty WAV — what unlockAudio plays to prime musicElement. */
+const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+
+function getMusicElement(): HTMLAudioElement {
+  if (!musicElement) {
+    musicElement = new Audio();
+    musicElement.preload = "auto";
+  }
+  return musicElement;
+}
 let musicToken = 0;
 /** The game's own track (what free games switch away from and back to). */
 let gameMusic: { url: string; streaming: boolean; trimEndSeconds?: number } | null = null;
@@ -562,11 +648,13 @@ function playStreamingMusic(url: string): void {
     musicGain.connect(musicUserGain!);
   }
 
-  const audio = new Audio(url);
+  const audio = getMusicElement();
+  // an element can only ever be given one source node — made once, then just reconnected
+  if (!musicElementNode) musicElementNode = ctx.createMediaElementSource(audio);
+  musicElementNode.disconnect();
+  musicElementNode.connect(musicGain);
   audio.loop = true;
-  audio.preload = "auto";
-  streamingMusicNode = ctx.createMediaElementSource(audio);
-  streamingMusicNode.connect(musicGain);
+  audio.src = url;
   streamingMusic = audio;
   // Rejected when no click has happened yet — resumeAudio() retries from the next one.
   audio.play().catch(() => {});
@@ -602,9 +690,8 @@ function stopMusicPlayback(): void {
     // Drops the element's buffered audio so it can be freed.
     streamingMusic.removeAttribute("src");
     streamingMusic.load();
-    streamingMusicNode?.disconnect();
+    musicElementNode?.disconnect();
     streamingMusic = null;
-    streamingMusicNode = null;
   }
   if (!musicSource) return;
   try {
@@ -623,8 +710,8 @@ export function playReelStop(): void {
   if (effectsSilent()) return;
   const ctx = getContext();
   const t = ctx.currentTime;
-  tone(140, t, 0.1, "square", 0.22);
-  tone(85, t, 0.16, "sine", 0.18);
+  tone(140, t, 0.1, "square", 0.36);
+  tone(85, t, 0.16, "sine", 0.3);
 }
 
 /** Bright coin/bell "ding" for a paying symbol landing. `step` is how many paying symbols have
@@ -816,9 +903,9 @@ export function playFreeSpinsWin(): void {
   const ctx = getContext();
   const t = ctx.currentTime + 0.05;
   const out = ctx.createGain();
-  out.gain.value = 0.5;
+  out.gain.value = 0.75;
   out.connect(soundGain!);
-  const restoreMusic = duckMusic(0.3);
+  const restoreMusic = duckMusic(0.25);
 
   // Pickup: G4 G4 C5 E5, then the held C major chord (C5 E5 G5 C6).
   [392, 392, 523.25, 659.25].forEach((f, i) => brassNote(ctx, out, f, t + i * 0.13, 0.16, 0.22));
@@ -983,27 +1070,33 @@ const CHIPTUNE_RISER_VOLUME = 1;
 const RISER_MUSIC_DUCK = 0.4;
 
 /** Fades the background music down to `level` x MUSIC_VOLUME; returns a function that fades it
- * back. Nested ducks are counted, so the music only comes back when the last one ends. */
-let musicDuckCount = 0;
-function duckMusic(level: number): () => void {
-  if (!musicGain) return () => {};
-  const ctx = getContext();
+ * back. Several can be active at once (a spin's reel loop, then a win card's fanfare): the music
+ * sits at the lowest active level, and only comes all the way back when the last one ends. */
+const activeDucks = new Set<{ level: number }>();
+function applyDuckLevel(): void {
+  if (!musicGain) return;
+  const now = getContext().currentTime;
+  let level = 1;
+  activeDucks.forEach((d) => (level = Math.min(level, d.level)));
   const gain = musicGain.gain;
-  musicDuckCount++;
-  gain.cancelScheduledValues(ctx.currentTime);
-  gain.setValueAtTime(gain.value, ctx.currentTime);
-  gain.linearRampToValueAtTime(MUSIC_VOLUME * level, ctx.currentTime + 0.25);
-  let restored = false;
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(gain.value, now);
+  gain.linearRampToValueAtTime(MUSIC_VOLUME * level, now + (level < 1 ? 0.25 : 0.4));
+}
+function duckMusic(level: number): () => void {
+  const duck = { level };
+  activeDucks.add(duck);
+  applyDuckLevel();
   return () => {
-    if (restored) return;
-    restored = true;
-    musicDuckCount = Math.max(0, musicDuckCount - 1);
-    if (musicDuckCount > 0 || !musicGain) return;
-    const now = getContext().currentTime;
-    musicGain.gain.cancelScheduledValues(now);
-    musicGain.gain.setValueAtTime(musicGain.gain.value, now);
-    musicGain.gain.linearRampToValueAtTime(MUSIC_VOLUME, now + 0.4);
+    if (!activeDucks.delete(duck)) return;
+    applyDuckLevel();
   };
+}
+
+/** Ducks the music to `level` for `ms`, then lets it back up. */
+function duckMusicFor(level: number, ms: number): void {
+  const restore = duckMusic(level);
+  window.setTimeout(restore, ms);
 }
 
 /** A short burst of filtered white noise with an exponential decay — the raw material for a
@@ -1199,7 +1292,8 @@ export function playCoinDing(): void {
 }
 
 export function playWinChime(): void {
-  playSequence([523, 659, 784], 0.09, 0.25, "triangle", 0.25);
+  if (!effectsSilent()) duckMusicFor(0.5, 700);
+  playSequence([523, 659, 784], 0.09, 0.25, "triangle", 0.38);
 }
 
 /** Distinct jingle when free spins are awarded or retriggered. */
@@ -1214,7 +1308,21 @@ export function playCelebration(tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"): void 
     "MEGA WIN": [523, 659, 784, 1047, 1319, 1047, 1319],
     JACKPOT: [392, 523, 659, 784, 1047, 1319, 1568, 2093],
   };
-  playSequence(sequences[tier], 0.11, 0.35, "triangle", 0.3);
+  if (!effectsSilent()) duckMusicFor(0.25, sequences[tier].length * 110 + 1400);
+  playSequence(sequences[tier], 0.11, 0.35, "triangle", 0.5);
+}
+
+/** The fanfare for a win / bonus card as it appears (see useCardFanfare): "start" for a card that
+ * opens a bonus (FREE SPINS awarded), "total" for one that shows a round's or a big win's total.
+ * Both duck the music under them. */
+export function playCardFanfare(kind: "start" | "total"): void {
+  if (effectsSilent()) return;
+  if (kind === "start") {
+    playFreeSpinsWin();
+  } else {
+    playCelebration("JACKPOT");
+    window.setTimeout(() => playCoinDing(), 1000);
+  }
 }
 
 // --- Speech (Top Dollar's spoken offer announcements) -----------------------

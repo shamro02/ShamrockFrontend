@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./BigWinBanner.css";
+import { useCardFanfare } from "../shared/sound/useCardFanfare";
 
 const BIG_WIN_SRC = "/symbols/sizzling7s/BigWinBanner.webp";
 const CONGRATS_SRC = "/symbols/sizzling7s/congratulations.webp";
@@ -133,6 +134,7 @@ export function FreeSpinsBanner({
   contained?: boolean;
   startRequested?: boolean;
 }) {
+  useCardFanfare("start");
   return (
     <CelebrationBanner
       contained={contained}
