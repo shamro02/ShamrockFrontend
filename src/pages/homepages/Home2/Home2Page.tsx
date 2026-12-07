@@ -9,6 +9,7 @@ import {
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../shared/SplashScreen";
+import { tryDesktopFullscreen } from "../../../components/DesktopFullscreen";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
 import { GAME_TAGS, gamePath } from "../../../games/registry";
@@ -112,11 +113,18 @@ function gamesForTab(games: HomeGame[], tab: GameTab, favorites: string[]): Home
  * desktops (lg+). `cq*` units = the row's inner box (GamesCarousel's scroller is the size container,
  * its side padding outside them), so N slots fill it exactly. The card is centred in its slot; any
  * width the card can't use (it's limited by the row's height) becomes even spacing around it. */
-const CARD_SLOT = "flex h-full w-[calc(100cqw/4)] shrink-0 snap-start items-center justify-center px-0.5 lg:w-[calc(100cqw/5)] xl:px-1";
+// Laptops / desktops (lg+): 4.65 slots fill the row from its first card to the screen edge (its
+// right padding included — 40px at lg, 64px at xl), so the first view shows 4 cards and about two
+// thirds of the 5th, hinting the row scrolls. Phones / tablets keep exactly 4 slots.
+const CARD_SLOT =
+  "flex h-full w-[calc(100cqw/4)] shrink-0 snap-start items-center justify-center px-0.5 lg:w-[calc((100cqw+40px)/4.65)] xl:w-[calc((100cqw+64px)/4.65)] xl:px-1";
 
 /** Card box: as big as its slot allows — the slot's width, or the row's height (keeping the slot
- * frame's 76:149 shape), whichever is smaller — capped at the frame's natural size (596px tall). */
-const CARD_BOX = "relative aspect-[76/149] w-[min(100%,calc(100cqh*82/149),304px)] min-w-0";
+ * frame's 76:149 shape), whichever is smaller — capped at 380px wide. */
+// (the height limit uses the same 76:149 shape, so a card is never taller than the row — 82 here
+// made cards ~8% too tall on screens where the height limits them, cutting their top and bottom)
+// (capped at 380px wide — the frame is drawn in vectors, so it stays sharp above its 304px design size)
+const CARD_BOX = "relative aspect-[76/149] w-[min(100%,calc(100cqh*76/149),380px)] min-w-0";
 
 /** Each card's decorative jackpot counter starts at its own amount (stable per game). */
 function jackpotStart(slug: string): number {
@@ -190,8 +198,11 @@ function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favori
   }
 
   return (
-    // the wrapper carries the hover lift, so the card and its ♥ move together
-    <div className={`${CARD_BOX} group transition-transform duration-200 hover:-translate-y-1`}>
+    // the wrapper carries the hover lift, so the card and its ♥ move together; with a mouse, also a
+    // soft light-yellow glow that follows the frame and the jackpot sign (slightly more below)
+    <div
+      className={`${CARD_BOX} group transition-[transform,filter] duration-200 hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:[filter:drop-shadow(0_5px_10px_rgba(255,228,130,0.45))_drop-shadow(0_0_3px_rgba(255,236,160,0.55))]`}
+    >
       <Link
         to={gamePath(game.slug)}
         aria-label={`Play ${game.title}`}
@@ -590,13 +601,14 @@ export function Home2Page() {
     if (USES_ROTATE_SCREEN || IS_NATIVE) {
       return (
         <div className="rotate-splash">
-          <SplashScreen onFinish={finishSplash} barDelay={300} fillDuration={1000} />
+          <SplashScreen onFinish={finishSplash} onHalfway={tryDesktopFullscreen} barDelay={300} fillDuration={1000} />
         </div>
       );
     }
     return (
       <div className="force-landscape-page">
-        <SplashScreen onFinish={finishSplash} />
+        {/* desktop browsers: fullscreen when the bar is half full (components/DesktopFullscreen) */}
+        <SplashScreen onFinish={finishSplash} onHalfway={tryDesktopFullscreen} />
       </div>
     );
   }
@@ -740,7 +752,9 @@ export function Home2Page() {
           </main>
 
           {/* ---------------- Footer ---------------- */}
-          <footer className="z-20 mx-2 mb-1.5 shrink-0 overflow-hidden rounded-xl border border-sky-400/30 bg-gradient-to-b from-[#0d1838]/95 to-[#070d24]/95 shadow-[0_0_20px_rgba(56,189,248,0.2)] lg:mx-5 lg:mb-3 xl:mx-8 xl:mb-4 xl:rounded-2xl">
+          {/* sits on the screen's bottom edge: no bottom margin, square bottom corners, no bottom
+              border; on iPhones with a home bar the buttons stay above it (safe-area padding) */}
+          <footer className="z-20 mx-2 shrink-0 overflow-hidden rounded-t-xl border border-b-0 border-sky-400/30 bg-gradient-to-b from-[#0d1838]/95 to-[#070d24]/95 pb-[env(safe-area-inset-bottom)] shadow-[0_0_20px_rgba(56,189,248,0.2)] lg:mx-5 xl:mx-8 xl:rounded-t-2xl">
             <nav className="flex items-stretch divide-x divide-sky-400/15">
               {FOOTER_ITEMS.map((item) => {
                 const selected = !!item.tab && item.tab === tab;
@@ -751,7 +765,7 @@ export function Home2Page() {
                   aria-pressed={item.tab ? selected : undefined}
                   onClick={item.dailyBonus ? openDailyBonus : item.tab ? () => selectTab(item.tab!) : requireAuth()}
                   // the selected tab: a light #FBC227 (gold) background with a gold top line
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 transition-[transform,background-color] hover:scale-105 active:scale-95 lg:gap-1 lg:py-2 xl:gap-2 xl:py-3 ${
+                  className={`flex flex-1 flex-col items-center justify-center gap-0 py-0.5 transition-[transform,background-color] hover:scale-105 active:scale-95 lg:gap-0.5 lg:py-1 xl:gap-1 xl:py-1.5 ${
                     item.gold ? "!border-l-amber-400/60" : ""
                   } ${selected ? "bg-[#FBC227]/20 shadow-[inset_0_2px_0_#FBC227]" : ""}`}
                 >
@@ -760,13 +774,13 @@ export function Home2Page() {
                       <BonusClockIcon
                         src={item.icon}
                         progress={bonusTimer.progress}
-                        className="h-7 w-7 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
+                        className="h-6 w-6 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                       />
                       {/* red badge while today's daily bonus isn't collected (then the timer shows instead) */}
                       {bonusNotCollected && (
                         <span
                           aria-label="Daily bonus ready"
-                          className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#070d24] lg:h-3 lg:w-3 xl:-right-1.5 xl:-top-1 xl:h-4 xl:w-4"
+                          className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#070d24] lg:h-2.5 lg:w-2.5 xl:-right-1 xl:-top-0.5 xl:h-3 xl:w-3"
                         />
                       )}
                     </span>
@@ -774,11 +788,11 @@ export function Home2Page() {
                     <img
                       src={item.icon}
                       alt=""
-                      className="h-7 w-7 object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-10 lg:w-10 xl:h-14 xl:w-14"
+                      className="h-6 w-6 object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                     />
                   )}
                   <span
-                    className={`whitespace-nowrap text-[9px] font-semibold lg:text-sm xl:text-lg ${
+                    className={`whitespace-nowrap text-[8px] font-semibold leading-tight lg:text-[13px] xl:text-base ${
                       item.dailyBonus && bonusTimer.locked
                         ? "font-stats tabular-nums text-slate-300"
                         : selected

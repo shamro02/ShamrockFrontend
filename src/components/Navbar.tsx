@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Coins, Clover, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLoginModal } from "../context/LoginModalContext";
@@ -7,10 +7,19 @@ import { IS_NATIVE } from "../platform";
 export function Navbar() {
   const { user, logout } = useAuth();
   const { openLogin } = useLoginModal();
+  const { pathname } = useLocation();
+  // The Super Admin in the admin dashboard: the logo opens the games home page in a new tab, so the
+  // dashboard stays open (everyone else / everywhere else: the same tab, as before).
+  const logoInNewTab = user?.role === "admin" && (pathname === "/admin" || pathname.startsWith("/admin/"));
 
   return (
     <nav className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-800 bg-[#163049] px-3 py-2 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-3">
-      <Link to="/" className="flex shrink-0 items-center gap-1.5 text-base font-bold tracking-wide text-white sm:gap-2 sm:text-lg">
+      <Link
+        to="/"
+        target={logoInNewTab ? "_blank" : undefined}
+        rel={logoInNewTab ? "noopener noreferrer" : undefined}
+        className="flex shrink-0 items-center gap-1.5 text-base font-bold tracking-wide text-white sm:gap-2 sm:text-lg"
+      >
         <Clover size={18} className="shrink-0 text-amber-400 sm:size-5" />
         Shamrock Spin
       </Link>

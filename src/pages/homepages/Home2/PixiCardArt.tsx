@@ -64,6 +64,8 @@ const prefersReducedMotion = () =>
 export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [running, setRunning] = useState(false);
+  /** the mouse is over this card: the animation is paused and its first frame shows as a still */
+  const [hovered, setHovered] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -71,6 +73,7 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
 
     let unmounted = false;
     let onScreen = false;
+    let hovering = false;
     let teardownTimer: number | undefined;
     /** one start → teardown cycle; `alive` is false once torn down (stale async work bails out) */
     let session: { alive: boolean; app: Application | null; slot: boolean; ro: ResizeObserver | null; fit: (() => void) | null } | null = null;
@@ -78,7 +81,7 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
     const syncPlayback = () => {
       const app = session?.app;
       if (!app) return;
-      if (onScreen && document.visibilityState === "visible") app.ticker.start();
+      if (onScreen && !hovering && document.visibilityState === "visible") app.ticker.start();
       else app.ticker.stop();
     };
 
@@ -209,11 +212,32 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
     io.observe(host);
     document.addEventListener("visibilitychange", syncPlayback);
 
+    // Mouse over the card (the whole card, jackpot sign included): pause on the first frame — the
+    // still picture shows on top and the animation clock stops; it carries on when the mouse leaves.
+    // Mouse only: on touch screens a tap would leave the card paused.
+    const card = (host.closest(".group") as HTMLElement | null) ?? host;
+    const onEnter = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      hovering = true;
+      if (!unmounted) setHovered(true);
+      syncPlayback();
+    };
+    const onLeave = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      hovering = false;
+      if (!unmounted) setHovered(false);
+      syncPlayback();
+    };
+    card.addEventListener("pointerenter", onEnter);
+    card.addEventListener("pointerleave", onLeave);
+
     return () => {
       unmounted = true;
       window.clearTimeout(teardownTimer);
       io.disconnect();
       document.removeEventListener("visibilitychange", syncPlayback);
+      card.removeEventListener("pointerenter", onEnter);
+      card.removeEventListener("pointerleave", onLeave);
       teardown();
     };
   }, [frames, fps]);
@@ -226,7 +250,8 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
         draggable={false}
         loading="lazy"
         decoding="async"
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${running ? "opacity-0" : "opacity-100"}`}
+        // shown before the animation runs, and on top of it (z-[1]) while the mouse is over the card
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${running && !hovered ? "opacity-0" : "opacity-100"} ${hovered ? "z-[1]" : ""}`}
       />
     </div>
   );
