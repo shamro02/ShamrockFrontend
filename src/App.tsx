@@ -18,6 +18,7 @@ import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
 import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
 import { IdleLogout } from "./auth/IdleLogout";
+import { DesktopFullscreen } from "./components/DesktopFullscreen";
 import { SessionGuard } from "./auth/SessionGuard";
 import { MaintenanceGate } from "./components/MaintenanceGate";
 import { GameAccessGate } from "./components/GameAccessGate";
@@ -747,6 +748,8 @@ export function App() {
           </MaintenanceGate>
           {/* players: logged out after 5 minutes without activity (30-second warning first) */}
           <IdleLogout />
+          {/* desktop browsers, player pages: fullscreen (at the loading bar's 50%, then on any click / key) */}
+          <DesktopFullscreen />
           {/* one login per account: logged in on another device / browser → logged out here */}
           <SessionGuard />
         </LoginModalProvider>

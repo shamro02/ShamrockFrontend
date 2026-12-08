@@ -190,7 +190,12 @@ function BoxContents({ box, others }: { box: Revealed; others: boolean }) {
       {box.kind === "retry" && (
         <>
           <span className="db-retry-icon">↻</span>
-          <span className="db-label is-retry">TRY AGAIN</span>
+          {/* two lines, sized to the box (DailyBonus.css .db-label.is-long) */}
+          <span className="db-label is-retry is-long">
+            Better Luck
+            <br />
+            Tomorrow!
+          </span>
         </>
       )}
     </span>
@@ -381,6 +386,11 @@ export function DailyBonusModal({
   const roundOver = phase === "done" || phase === "collecting" || (phase === "busy" && result !== null);
   const collecting = phase === "collecting";
   const locked = phase === "cooldown";
+  /** The box the player chose, while it opens and once the round is over: only it keeps animating
+   * (with a light yellow glow); every other box stands still and looks disabled. None while the
+   * player is choosing — also after a "try again" box, when every closed box can be picked again. */
+  const selectedIndex = shaking ?? (roundOver ? revealed.findIndex((b) => b?.picked && b.kind !== "retry") : -1);
+  const hasSelection = selectedIndex !== null && selectedIndex >= 0;
 
   // ✕ or a click outside the panel closes the popup at any time (except while COLLECT is being
   // saved). Nothing is lost: the server keeps today's round, and a won-but-not-collected prize comes
@@ -435,7 +445,9 @@ export function DailyBonusModal({
                 disabled={phase !== "pick" || Boolean(box)}
                 onClick={() => pick(i)}
                 aria-label={box ? `Box ${i + 1}: ${box.kind}` : `Open box ${i + 1}`}
-                className={`db-box ${box ? "is-opened" : ""} ${others ? "is-others" : ""} ${shaking === i ? "is-shaking" : ""} ${locked ? "is-locked" : ""}`}
+                className={`db-box ${box ? "is-opened" : ""} ${others ? "is-others" : ""} ${shaking === i ? "is-shaking" : ""} ${locked ? "is-locked" : ""} ${
+                  hasSelection ? (i === selectedIndex ? "is-selected" : "is-dimmed") : ""
+                }`}
                 style={
                   {
                     "--c1": theme.c1,
@@ -445,6 +457,7 @@ export function DailyBonusModal({
                   } as CSSProperties
                 }
               >
+                {hasSelection && i === selectedIndex && <span className="db-select-glow" aria-hidden />}
                 <span className="db-gift">
                   {/* the "?" badge is drawn inside the box (GiftBox) */}
                   <GiftBox c1={theme.c1} c2={theme.c2} opened={Boolean(box)} locked={locked} />

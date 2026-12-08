@@ -400,6 +400,18 @@
   border: calc(var(--u) * 0.2) solid #67e8f9;
   box-shadow: 0 0 calc(var(--u) * 1.6) rgba(34, 211, 238, 0.8);
 }
+/* A longer label ("Better Luck / Tomorrow!"): two centred lines, a little smaller, never wider than
+   the box — all in --u units, so it scales with the popup and the boxes on every screen size. */
+.db-label.is-long {
+  white-space: normal;
+  text-align: center;
+  font-size: calc(var(--u) * 2.1);
+  line-height: 1.12;
+  letter-spacing: calc(var(--u) * 0.08);
+  max-width: 92%;
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 1);
+  overflow-wrap: anywhere;
+}
 .db-retry-icon {
   font-size: calc(var(--u) * 5.5);
   line-height: 1;
@@ -568,4 +580,41 @@
 
 @media (prefers-reduced-motion: reduce) {
   .db-box, .db-gift, .db-medal-q, .db-title, .db-title-row, .db-shine-bar, .db-spark, .db-button, .db-howto { animation: none !important; }
+}
+
+/* ---------------- Selected box vs the rest ----------------
+   Once the player chooses a box (while it opens, and after the round), only that box animates and
+   gets a soft light-yellow glow behind it; every other box stands still and looks disabled. */
+.db-select-glow {
+  position: absolute;
+  inset: -14% -12% -10%;
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 52%, rgba(255, 244, 170, 0.75), rgba(255, 226, 110, 0.4) 42%, rgba(255, 214, 80, 0.12) 62%, transparent 74%);
+  filter: blur(calc(var(--u) * 0.6));
+  pointer-events: none;
+  animation: db-select-glow 1.6s ease-in-out infinite;
+}
+@keyframes db-select-glow {
+  0%, 100% { opacity: 0.8; transform: scale(0.97); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+.db-box.is-selected .db-gift {
+  z-index: 1;
+  filter: drop-shadow(0 0 calc(var(--u) * 1.4) rgba(255, 236, 140, 0.85)) drop-shadow(0 calc(var(--u) * 0.8) calc(var(--u) * 0.8) rgba(0, 0, 0, 0.45));
+}
+.db-box.is-selected::before {
+  border-color: #ffe27a;
+  background: radial-gradient(ellipse, rgba(255, 230, 120, 0.55), rgba(255, 210, 80, 0.15) 55%, transparent 72%);
+  box-shadow: 0 0 calc(var(--u) * 1.8) rgba(255, 220, 100, 0.95), inset 0 0 calc(var(--u) * 1.2) rgba(255, 240, 170, 0.8);
+}
+/* every other box: no movement at all, greyed and dimmed */
+.db-box.is-dimmed,
+.db-box.is-dimmed *,
+.db-box.is-dimmed *::before,
+.db-box.is-dimmed *::after { animation: none !important; }
+.db-box.is-dimmed { filter: grayscale(0.85) brightness(0.55); opacity: 0.8; transition: filter 0.3s, opacity 0.3s; }
+.db-box.is-dimmed::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .db-select-glow { animation: none !important; }
 }

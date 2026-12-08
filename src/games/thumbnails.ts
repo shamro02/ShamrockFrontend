@@ -92,6 +92,11 @@ const CARD_SPRITES: Record<string, { folder: string; prefix: string; frames?: nu
   "cash-machine": { folder: "moneyMachine", prefix: "cash-machine" },
   "rubber-duck": { folder: "rubberDuck", prefix: "little-rubber-ducky" },
   "sizzling-7s": { folder: "sizzling7s", prefix: "sizzling-7s" },
+  // Lucky Goldbricks (files start with a capital L — the live server is case-sensitive)
+  "gold-bar-7s": { folder: "luckGoldBrick", prefix: "Lucky-Goldbricks" },
+  "vegas-hits": { folder: "vegasHit", prefix: "vegas-hits" },
+  "zeus-vs-hades": { folder: "zeusVsHades", prefix: "zeus-vs-hades" },
+  "the-finer-thing": { folder: "theFinerThing", prefix: "thefinalthing" },
 };
 /** frames per card unless a game says otherwise (`frames` above) */
 const SPRITE_FRAMES = 16;
@@ -115,13 +120,10 @@ export const HOME_CARD_ANIMATIONS: Record<string, { frames: string[]; fps: numbe
  */
 export const HOME_CARD_IMAGES: Record<string, string> = {
   // no card sprite yet → SVG card art
-  "vegas-hits": "/symbols/vegasHit/vegas-hits-animated.svg",
   // (drawn on a taller 800×1400 canvas — see HOME_CARD_IMAGE_FIT)
   "president-45": "/symbols/president47/president-47-animated.svg",
-  "the-finer-thing": "/symbols/theFinerThing/final-thing-animated.svg",
   // (~4 MB — much heavier than the others; loads only when its card is shown)
   "super-keno-balls": "/symbols/superKenoBall/super-keno-ball-animated.svg",
-  "zeus-vs-hades": "/symbols/zeusVsHades/zeus-vs-hades-animated.svg",
   // sprite cards → their first frame
   ...Object.fromEntries(Object.entries(HOME_CARD_ANIMATIONS).map(([slug, a]) => [slug, a.frames[0]])),
 };

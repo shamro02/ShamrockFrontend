@@ -6,10 +6,13 @@ const FILL_DURATION = 2000;
 
 export function SplashScreen({
   onFinish,
+  onHalfway,
   barDelay = BAR_DELAY,
   fillDuration = FILL_DURATION,
 }: {
   onFinish: () => void;
+  /** called once when the progress bar is half full (e.g. the desktop fullscreen request) */
+  onHalfway?: () => void;
   /** ms before the progress bar appears (default 1000) */
   barDelay?: number;
   /** ms the bar takes to fill; the splash ends when it's full (default 2000) */
@@ -24,11 +27,13 @@ export function SplashScreen({
       requestAnimationFrame(() => setFilled(true));
     }, barDelay);
     const finishTimer = window.setTimeout(onFinish, barDelay + fillDuration);
+    const halfTimer = onHalfway ? window.setTimeout(onHalfway, barDelay + fillDuration / 2) : undefined;
     return () => {
       window.clearTimeout(barTimer);
       window.clearTimeout(finishTimer);
+      window.clearTimeout(halfTimer);
     };
-  }, [onFinish, barDelay, fillDuration]);
+  }, [onFinish, onHalfway, barDelay, fillDuration]);
 
   return (
     <div className="fixed inset-0 z-[10000] bg-black">

@@ -5,6 +5,7 @@ import { LoginModal } from "../components/LoginModal";
 import type { AuthUser } from "../api/authApi";
 import { vendorBase } from "../admin/vendorPath";
 import { hasOwnDashboard } from "../auth/roles";
+import { IS_NATIVE } from "../platform";
 
 /**
  * The login popup — the site has no separate login page. Anything that needs a signed-in player
@@ -39,6 +40,8 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
       // a distributor / sub-distributor / vendor starts in its own dashboard (it can still open the
       // lobby from there afterwards)
       if (hasOwnDashboard(loggedIn.role)) navigate(vendorBase(loggedIn), { replace: true });
+      // the Super Admin starts in the admin dashboard (website only — the Android app hides it)
+      else if (loggedIn.role === "admin" && !IS_NATIVE) navigate("/admin", { replace: true });
       else if (state.next) navigate(state.next, { replace: true });
       setState({ open: false });
     },
