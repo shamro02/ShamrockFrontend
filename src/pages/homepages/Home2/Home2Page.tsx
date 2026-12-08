@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   // LuGift,
   LuLock,
-  LuShoppingCart,
+  // LuShoppingCart, — BUY button hidden for now
   // LuBanknote, — REDEEM button hidden for now
 } from "react-icons/lu";
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
