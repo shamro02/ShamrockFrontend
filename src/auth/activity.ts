@@ -8,6 +8,8 @@
 
 /** logged out after this long without activity */
 export const IDLE_LIMIT_MS = 5 * 60_000;
+/** Vendors: logged out after 60 minutes without activity instead (auth/IdleLogout.tsx). */
+export const VENDOR_IDLE_LIMIT_MS = 60 * 60_000;
 /** the "Are you still there?" warning shows this long before that */
 export const WARNING_MS = 30_000;
 
