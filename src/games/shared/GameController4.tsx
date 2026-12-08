@@ -151,7 +151,8 @@ export default function GameController4({
 
   /* ---------- WIN count-up (+ BALANCE counting up from its old value, over the same time) ---------- */
   const countMs = Math.min(2700, 750 + win * 90);
-  const shownWin = useCountUp(win, countMs);
+  // WIN shows the amount at once (no count-up); only the balance counts.
+  const shownWin = useCountUp(win, 0);
   const counting = shownWin < win;
   const shownBalance = useBalanceCountUp(credit ?? 0, countMs);
   const hasBalance = credit !== undefined;

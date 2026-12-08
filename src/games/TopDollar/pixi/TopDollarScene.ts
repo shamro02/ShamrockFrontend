@@ -117,13 +117,15 @@ const BUNDLE_SPOTS: BundleSpot[] = [
 ];
 
 /** The two x2 diamonds, top-left and top-right of the bonus board, level with the jackpot bundle
- * (over the left/right bundle columns). Unlit they're dimmed; when a bonus round is doubled one of
- * them lights (see playX2Reveal). Tune by eye. */
+ * (over the left/right bundle columns). Always fully visible, like the notes and bundles, from the
+ * moment the game opens; when a bonus round is doubled one of them lights up with a gold glow and
+ * pulses (see playX2Reveal). Tune by eye. */
 const X2_WIDTH = 190;
 const X2_HEIGHT = X2_WIDTH / X2_ART_ASPECT;
 const X2_SPOTS = { left: { xFrac: 0.294, yFrac: 0.268 }, right: { xFrac: 0.703, yFrac: 0.268 } } as const;
-const X2_DIM_ALPHA = 0.4;
-const X2_DIM_TINT = 0x6b6b80;
+/** Unlit look: 1 / white = shown at full strength (lower these to dim the unlit diamonds again). */
+const X2_DIM_ALPHA = 1;
+const X2_DIM_TINT = 0xffffff;
 /** The reveal: the light flicks left/right this many times, X2_FLICK_MS each, then settles. */
 const X2_FLICKS = 8;
 const X2_FLICK_MS = 150;

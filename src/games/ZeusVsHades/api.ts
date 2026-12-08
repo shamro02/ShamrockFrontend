@@ -66,6 +66,8 @@ export function buyCost(bet: number, profile: Profile, option: BuyOption): numbe
 // --- Admin-adjustable RTP control (fully client-side — no backend for this game) ------------
 
 export interface ZeusRtpConfig {
+  /** Which default paytable the config's pays were made from (see PAYS_VERSION); missing = 1. */
+  paysVersion?: number;
   targetRtpPercent: number;
   tuning: ZeusTuning;
   /** RTP per mode as measured for `tuning`, or null if the dials changed since. */
@@ -76,9 +78,15 @@ const RTP_CONFIG_STORAGE_KEY = "texas-slots-zeusvshades-rtp-config";
 export const DEFAULT_ZEUS_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 /** The dials and prices engine.ts ships with, captured before any saved config is applied. */
 const DEFAULT_TUNING = readTuning();
+/** Version of engine.ts's DEFAULT_PAYTABLE. A saved config (localStorage / the server) from an older
+ * version gets the current pays on load (its other settings kept), so the change reaches every
+ * player and the admin page without anyone having to re-save. 2 = the original pays restored;
+ * 3 = every symbol its own pays, smallest 0.15x the bet. */
+const PAYS_VERSION = 3;
 
 export function getZeusDefaultConfig(): ZeusRtpConfig {
   return {
+    paysVersion: PAYS_VERSION,
     targetRtpPercent: DEFAULT_ZEUS_TARGET_RTP_PERCENT,
     tuning: JSON.parse(JSON.stringify(DEFAULT_TUNING)) as ZeusTuning,
     measured: null,
@@ -113,7 +121,13 @@ export function getZeusRtpConfig(): ZeusRtpConfig {
     const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
     if (raw === null) return getZeusDefaultConfig();
     const parsed = JSON.parse(raw) as unknown;
-    return isValidConfig(parsed) && isTargetRtpInBand(parsed.targetRtpPercent) ? parsed : getZeusDefaultConfig();
+    if (!isValidConfig(parsed) || !isTargetRtpInBand(parsed.targetRtpPercent)) return getZeusDefaultConfig();
+    if (parsed.paysVersion !== PAYS_VERSION) {
+      // saved with older pays: switch to the current ones (the RTP measured for them no longer holds)
+      const tuning = { ...parsed.tuning, paysX: JSON.parse(JSON.stringify(DEFAULT_TUNING.paysX)) as ZeusTuning["paysX"] };
+      return { ...parsed, paysVersion: PAYS_VERSION, tuning, measured: null };
+    }
+    return parsed;
   } catch {
     return getZeusDefaultConfig();
   }
@@ -123,7 +137,7 @@ export function getZeusRtpConfig(): ZeusRtpConfig {
  * isn't available. */
 export function setZeusRtpConfig(config: ZeusRtpConfig): void {
   try {
-    localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem(RTP_CONFIG_STORAGE_KEY, JSON.stringify({ ...config, paysVersion: PAYS_VERSION }));
   } catch {
     // localStorage unavailable — nothing to persist to.
   }
@@ -139,7 +153,7 @@ export async function syncZeusRtpConfigFromServer(): Promise<boolean> {
 
 /** Admin page: saves the config to the server — every player's game loads it from there. */
 export function saveZeusRtpConfigToServer(config: ZeusRtpConfig): Promise<void> {
-  return saveRtpConfigToServer("zeus-vs-hades", config);
+  return saveRtpConfigToServer("zeus-vs-hades", { ...config, paysVersion: PAYS_VERSION });
 }
 
 // The game's labels (free spins count, max win, special-bet prices) read the engine's live

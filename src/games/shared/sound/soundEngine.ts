@@ -1325,6 +1325,115 @@ export function playCardFanfare(kind: "start" | "total"): void {
   }
 }
 
+// --- Symbol win sounds (a game's own sound for a paying combination) -------
+// Each game picks its own: one of the built-in synth styles below (no file needed), or a recorded
+// file of its own ({ url }). Bigger wins (winX = the win as an x of the bet) ring longer. To give
+// another game a win sound later: pick a style (or add an mp3 to /Sound), set it as that game's
+// WIN_SOUND constant and call playSymbolWin(WIN_SOUND, win / bet) when its line pays.
+
+export type WinSound =
+  /** a cash register "cha-ching": drawer clunk, bell, then coins — money themed games */
+  | "cash"
+  /** classic slot machine bells ringing — more rings for bigger wins */
+  | "bells"
+  /** a bright rising arpeggio */
+  | "chime"
+  /** a recorded file; `slice` = [start, end] seconds to play only part of it */
+  | { url: string; gain?: number; slice?: [number, number] };
+
+const winSoundBufferCache = new Map<string, Promise<AudioBuffer>>();
+function loadWinSoundBuffer(ctx: AudioContext, url: string, slice?: [number, number]): Promise<AudioBuffer> {
+  const key = slice ? `${url}#${slice[0]}-${slice[1]}` : url;
+  let promise = winSoundBufferCache.get(key);
+  if (!promise) {
+    promise = fetch(url)
+      .then((res) => res.arrayBuffer())
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => (slice ? sliceBuffer(ctx, buffer, slice[0], slice[1]) : buffer));
+    promise.catch(() => winSoundBufferCache.delete(key));
+    winSoundBufferCache.set(key, promise);
+  }
+  return promise;
+}
+
+/** Fetches + decodes a file win sound ahead of time, so the first win isn't late. No-op for synth styles. */
+export function preloadWinSound(style: WinSound): void {
+  if (typeof style === "string") return;
+  loadWinSoundBuffer(getContext(), style.url, style.slice).catch(() => {});
+}
+
+/** How many "rings" a win gets from its size: 1 for a small win up to 4 for a big one. */
+function winRings(winX: number): number {
+  if (winX >= 20) return 4;
+  if (winX >= 10) return 3;
+  if (winX >= 5) return 2;
+  return 1;
+}
+
+function cashRegister(t: number, rings: number): void {
+  // drawer "clunk": a low thump and a short mechanical rattle
+  noiseBurst(t, 0.09, 0.5, 900);
+  tone(110, t, 0.12, "triangle", 0.35);
+  // the bell: two bright partials with a long ring
+  tone(2637, t + 0.08, 0.9, "sine", 0.3);
+  tone(3951, t + 0.08, 0.6, "sine", 0.12);
+  tone(1319, t + 0.08, 0.5, "triangle", 0.1);
+  // coins spilling in — more of them for bigger wins
+  const coins = 3 + rings * 3;
+  for (let i = 0; i < coins; i++) {
+    const at = t + 0.32 + i * 0.07 + Math.random() * 0.025;
+    const pitch = 0.9 + Math.random() * 0.35;
+    tone(2200 * pitch, at, 0.09, "triangle", 0.11);
+    tone(3300 * pitch, at, 0.05, "sine", 0.06);
+  }
+}
+
+function slotBells(t: number, rings: number): void {
+  const strikes = rings * 4;
+  for (let i = 0; i < strikes; i++) {
+    const at = t + i * 0.11;
+    const f = i % 2 === 0 ? 1318.5 : 1568;
+    tone(f, at, 0.35, "sine", 0.24);
+    tone(f * 2.76, at, 0.12, "sine", 0.07); // the bell's metallic overtone
+  }
+}
+
+/** A game's sound for a paying symbol combination (see WinSound above). Ducks the music under it,
+ * so it always sits above the background track. */
+export function playSymbolWin(style: WinSound, winX = 1): void {
+  if (effectsSilent()) return;
+  const ctx = getContext();
+  const t = ctx.currentTime + 0.01;
+  const rings = winRings(winX);
+  if (typeof style !== "string") {
+    loadWinSoundBuffer(ctx, style.url, style.slice)
+      .then((buffer) => {
+        if (effectsSilent()) return;
+        duckMusicFor(0.4, buffer.duration * 1000 + 200);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const gain = ctx.createGain();
+        gain.gain.value = style.gain ?? 0.9;
+        source.connect(gain);
+        gain.connect(soundGain!);
+        source.start();
+      })
+      .catch(() => playWinChime()); // the file failed to load: a plain chime rather than silence
+    return;
+  }
+  if (style === "cash") {
+    duckMusicFor(0.4, 900 + rings * 250);
+    cashRegister(t, rings);
+  } else if (style === "bells") {
+    duckMusicFor(0.4, rings * 440 + 400);
+    slotBells(t, rings);
+  } else {
+    duckMusicFor(0.45, 600 + rings * 200);
+    const notes = [523, 659, 784, 1047, 1319, 1568, 2093].slice(0, 3 + rings);
+    notes.forEach((f, i) => tone(f, t + i * 0.08, 0.32, "triangle", 0.34));
+  }
+}
+
 // --- Speech (Top Dollar's spoken offer announcements) -----------------------
 // Uses the browser's own SpeechSynthesis API rather than an audio file or a paid TTS service —
 // free, no asset to ship, and the amount it needs to say is a live number, not fixed text.

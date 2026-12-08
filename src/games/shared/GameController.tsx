@@ -764,7 +764,8 @@ export default function GameController({
   }, [bigWin]);
 
   const countDuration = fast ? 700 : 1700;
-  const shownWin = useCountUp(win, countDuration, winKey);
+  // WIN shows the amount at once (no count-up); only the balance counts.
+  const shownWin = useCountUp(win, 0, winKey);
 
   // Report when a new win's animation (count-up, plus the 4s sparkle rain on a big win) is done.
   const onWinAnimationEndRef = useRef(onWinAnimationEnd);

@@ -25,6 +25,12 @@ import { InfoScreen } from "./InfoScreen";
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
+
+/** The game's logo, cut from its lobby thumbnail; shown top centre. Tune size/position by eye. */
+const LOGO_URL = "/symbols/5xRewind/logo.webp?v=2";
+const LOGO_TOP = 10;
+/** The one-line badge is ~3.8x as wide as tall: 140 high = ~530 wide, inside the wide notch. */
+const LOGO_HEIGHT = 140;
 import { watchPlayerReward } from "../shared/playerReward";
 import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
@@ -397,7 +403,7 @@ export function FiveXRewindGame() {
       }}
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-      <GameJackpotBar gameId="5x-rewind" show="slot" busy={spinning} />
+      <GameJackpotBar gameId="5x-rewind" show="slot" busy={spinning} wideNotch />
       {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
       {/* <CelebrationGifOverlay
@@ -414,6 +420,19 @@ export function FiveXRewindGame() {
       </div>
 
       <PaytableColumns table={paytable} lit={litRow} />
+
+      {/* The game's logo (from its thumbnail), top centre in the jackpot bar's notch, just above the
+          reels (they start at 15% of the height = 162px). */}
+      <img
+        src={LOGO_URL}
+        alt="5x Rewind"
+        draggable={false}
+        className="pointer-events-none absolute left-1/2 z-[10] -translate-x-1/2 select-none"
+        style={{ top: LOGO_TOP, height: LOGO_HEIGHT, animation: "fxLogoGlow 2.6s ease-in-out infinite" }}
+      />
+      <style>{`@keyframes fxLogoGlow {
+        0%, 100% { filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6)) drop-shadow(0 0 10px rgba(255,200,60,0.45)); }
+        50% { filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6)) drop-shadow(0 0 22px rgba(255,200,60,0.85)); } }`}</style>
 
       {error && (
         <div className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 mx-3 mt-2 rounded bg-red-900/60 px-10 py-5 text-5xl text-center text-red-100">

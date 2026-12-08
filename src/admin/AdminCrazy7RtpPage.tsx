@@ -265,9 +265,9 @@ export function AdminCrazy7RtpPage() {
   return (
     <div>
       <AdminPageHeader
-        title="Crazy 7 RTP"
+        title="Lucky Fruit RTP"
         gameSlugs={["crazy-7"]}
-        description="Saved to the server — every player's Crazy 7 loads this config each time the game opens. Spins still resolve in the player's browser."
+        description="Saved to the server — every player's Lucky Fruit loads this config each time the game opens. Spins still resolve in the player's browser."
       />
 
       <div className="max-w-3xl space-y-5">
