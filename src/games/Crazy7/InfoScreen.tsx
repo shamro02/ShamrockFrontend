@@ -192,7 +192,7 @@ export function InfoScreen({ bet, lineColors, onClose }: { bet: number; lineColo
     },
   ];
 
-  return <GameInfoPopup label="Crazy 7 rules" theme={INFO_THEME} steps={steps} onClose={onClose} />;
+  return <GameInfoPopup label="Lucky Fruit rules" theme={INFO_THEME} steps={steps} onClose={onClose} />;
 }
 
 /** One payline drawn as a mini 5x3 grid with its path traced through the lit cells. */

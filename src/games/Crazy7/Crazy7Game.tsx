@@ -235,7 +235,7 @@ export function Crazy7Game() {
       })
       .catch((err) => {
         if (cancelled) return;
-        console.error("Crazy 7: failed to initialize", err);
+        console.error("Lucky Fruit: failed to initialize", err);
         setInitError("Failed to load the game. Please check your connection and try again.");
       });
 
@@ -518,7 +518,7 @@ export function Crazy7Game() {
             transformOrigin: "top left",
           }}
         >
-          <GameJackpotBar gameId={CRAZY7_GAME_ID} show="slot" busy={spinning} />
+          <GameJackpotBar gameId={CRAZY7_GAME_ID} show="slot" busy={spinning} wideNotch />
 
           <ReelBackdrop inFreeSpins={inFreeSpins} reelsSpinning={reelsSpinning} />
 
@@ -536,6 +536,9 @@ export function Crazy7Game() {
             className="pointer-events-none absolute select-none"
             style={{ left: FRAME_X, top: FRAME_Y, width: FRAME_WIDTH, height: FRAME_HEIGHT }}
           />
+
+          {/* The game's name, top centre over the frame (in the jackpot bar's notch). */}
+          <LuckyFruitTitle />
 
           {/* The winning line on show. */}
           {activeLine !== null && <ActiveLineTag lineNumber={activeLine} />}
@@ -665,7 +668,7 @@ export function Crazy7Game() {
 
       {showLoadingScreen && (
         <LoadingScreen
-          title="Crazy 7"
+          title="Lucky Fruit"
           ready={ready && rtpReady}
           error={initError}
           onRetry={retryInit}
@@ -677,6 +680,66 @@ export function Crazy7Game() {
 }
 
 /** The winning line on show, as a number over the top of the reel window. */
+/** Where the title sits: centred on the card, over the frame's top band. Tune by eye. */
+const TITLE_TOP = 4;
+const TITLE_HEIGHT = 110;
+/** The title's letter size (px). */
+const TITLE_FONT_SIZE = 74;
+
+/**
+ * "LUCKY FRUIT" in the frame's neon style: LUCKY in hot pink, FRUIT in gold, each on a thick dark
+ * outline with a magenta/cyan glow and a light shine sweeping across now and then. Sized to fill the
+ * jackpot bar's (wide) notch.
+ */
+function LuckyFruitTitle() {
+  const word = (text: string, fill: string) => (
+    <span className="relative inline-block">
+      {/* the outline: the same word behind, stroked thick and dark */}
+      <span
+        aria-hidden
+        className="absolute inset-0"
+        style={{ WebkitTextStroke: "12px #2a0640", color: "#2a0640", filter: "drop-shadow(0 5px 0 #12001f)" }}
+      >
+        {text}
+      </span>
+      {/* the face: gradient fill with a moving shine streak */}
+      <span
+        className="relative"
+        style={{
+          backgroundImage: `linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.95) 50%, transparent 60%), ${fill}`,
+          backgroundSize: "300% 100%, 100% 100%",
+          backgroundRepeat: "no-repeat",
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+          color: "transparent",
+          animation: "lfShine 3.6s ease-in-out infinite",
+        }}
+      >
+        {text}
+      </span>
+    </span>
+  );
+  return (
+    <div
+      className="pointer-events-none absolute z-10 flex items-center justify-center"
+      style={{ left: 0, width: CANVAS_WIDTH, top: TITLE_TOP, height: TITLE_HEIGHT }}
+    >
+      <style>{`
+        @keyframes lfShine { 0%, 55% { background-position: 150% 0, 0 0; } 100% { background-position: -50% 0, 0 0; } }
+        @keyframes lfGlow { 0%, 100% { filter: drop-shadow(0 0 10px rgba(255,60,210,0.85)) drop-shadow(0 0 22px rgba(60,200,255,0.55)); }
+                            50% { filter: drop-shadow(0 0 16px rgba(255,60,210,1)) drop-shadow(0 0 34px rgba(60,200,255,0.8)); } }
+      `}</style>
+      <div
+        className="flex items-baseline gap-4 whitespace-nowrap leading-none"
+        style={{ fontFamily: DISPLAY_FONT, fontSize: TITLE_FONT_SIZE, fontWeight: 900, letterSpacing: 2, transform: "skewX(-6deg)", animation: "lfGlow 2.4s ease-in-out infinite" }}
+      >
+        {word("LUCKY", "linear-gradient(180deg, #ffe1f6 0%, #ff7ad9 40%, #e01fb0 75%, #8a0a73 100%)")}
+        {word("FRUIT", "linear-gradient(180deg, #fffbd0 0%, #ffe04a 40%, #ffa20a 75%, #b85a00 100%)")}
+      </div>
+    </div>
+  );
+}
+
 function ActiveLineTag({ lineNumber }: { lineNumber: number }) {
   return (
     <div

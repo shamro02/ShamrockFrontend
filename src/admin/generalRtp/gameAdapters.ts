@@ -96,7 +96,7 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("vegas-hits", "Vegas Hits", "/admin/vegas-hits-rtp", "texas-slots-vegashits-rtp-config", getVegasHitsRtpConfig, getVegasHitsDefaultConfig, solveVegasHitsWeights),
   solve("president-45", "President 47", "/admin/president-47-rtp", "texas-slots-president45-rtp-config", getPresident47RtpConfig, getPresident47DefaultConfig, solvePresident47Weights),
   // Crazy 7's reels alone pay well over 100% on 30 lines, so its target is met with the losing share.
-  solve("crazy-7", "Crazy 7", "/admin/crazy-7-rtp", "texas-slots-crazy7-rtp-config", getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss),
+  solve("crazy-7", "Lucky Fruit", "/admin/crazy-7-rtp", "texas-slots-crazy7-rtp-config", getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss),
   // Gold Bar 7s, like Crazy 7: its target is met with the losing share.
   solve("gold-bar-7s", "Gold Bar 7s", "/admin/gold-bar-7s-rtp", "texas-slots-goldbar7s-rtp-config", getGoldBar7sRtpConfig, getGoldBar7sDefaultConfig, solveGoldBar7sLoss),
   // Pancnck's Gold, like Gold Bar 7s: its target is met with the losing share.

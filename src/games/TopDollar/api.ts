@@ -203,29 +203,29 @@ export interface TopDollarRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-topdollar-rtp-config";
 export const DEFAULT_TOP_DOLLAR_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
-/** Balanced to ~90% RTP with about 12% of spins winning. The bonus averages about 68x of the bet
- * (34x an offer, doubled by the x2 that always lights), so at 0.63% of spins it's about 43 points
- * of RTP; the line wins share the other ~47.5. Diamonds were 22% of spins (9 in 10 wins) — now 1 Diamond is 6% and
- * the bars and sevens come far more often, so every symbol gets its turn (~63% of wins Diamonds,
- * ~37% bars/sevens). Bump TIER_VERSION whenever these change, so saved configs pick them up. */
+/** Balanced to ~90% RTP with about 9% of spins winning. The bonus averages about 68x of the bet
+ * (34x an offer, doubled by the x2 that always lights), so at 0.8% of spins (about 1 in 125) it's
+ * about 54 points of RTP; the line wins share the other ~36. Every symbol still gets its turn
+ * (~58% of wins Diamonds, ~42% bars/sevens). Bump TIER_VERSION whenever these change, so saved
+ * configs pick them up. */
 const BASE_TIERS: TopDollarTierRow[] = [
-  { key: "loss", frequencyPercent: 88.18, payoutMultiplier: null },
-  { key: "seven", frequencyPercent: 0.04, payoutMultiplier: 50 },
-  { key: "tripleBar", frequencyPercent: 0.07, payoutMultiplier: 30 },
-  { key: "doubleBar", frequencyPercent: 0.18, payoutMultiplier: 20 },
-  { key: "singleBar", frequencyPercent: 0.6, payoutMultiplier: 10 },
-  { key: "anyBar", frequencyPercent: 3.2, payoutMultiplier: 5 },
-  { key: "diamondThree", frequencyPercent: 0.1, payoutMultiplier: 10 },
-  { key: "diamondTwo", frequencyPercent: 1, payoutMultiplier: 5 },
-  { key: "diamondOne", frequencyPercent: 6, payoutMultiplier: 2 },
-  // 0.63% (was 1%): with the x2 lit every round the bonus pays ~68x on average, so it comes a bit
-  // less often to keep the line wins (and RTP) where they were
-  { key: "dollarBonus", frequencyPercent: 0.63, payoutMultiplier: null },
+  { key: "loss", frequencyPercent: 90.69, payoutMultiplier: null },
+  { key: "seven", frequencyPercent: 0.03, payoutMultiplier: 50 },
+  { key: "tripleBar", frequencyPercent: 0.05, payoutMultiplier: 30 },
+  { key: "doubleBar", frequencyPercent: 0.14, payoutMultiplier: 20 },
+  { key: "singleBar", frequencyPercent: 0.46, payoutMultiplier: 10 },
+  { key: "anyBar", frequencyPercent: 2.43, payoutMultiplier: 5 },
+  { key: "diamondThree", frequencyPercent: 0.08, payoutMultiplier: 10 },
+  { key: "diamondTwo", frequencyPercent: 0.76, payoutMultiplier: 5 },
+  { key: "diamondOne", frequencyPercent: 4.56, payoutMultiplier: 2 },
+  // 0.8% (was 0.63%, about 1 in 160): the Top Dollar bonus comes more often; the line wins were
+  // trimmed (~24% each, same mix) to keep the RTP where it was
+  { key: "dollarBonus", frequencyPercent: 0.8, payoutMultiplier: null },
 ];
 /** Version of BASE_TIERS' symbol mix. A saved config (localStorage / the server) from an older
  * version gets the current mix on load — keeping its own target RTP and bonus pool — so the
  * rebalance reaches every player and the admin page without anyone having to re-save. */
-const TIER_VERSION = 3;
+const TIER_VERSION = 4;
 
 const BASE_BONUS_POOL: BonusPoolTierRow[] = [
   { key: "dollarPoolFive", frequencyPercent: 40, payoutMultiplier: 5 },
@@ -517,6 +517,32 @@ function offerInDollars(offerX: number, betAmount: number, multiplier = 1): numb
  * back to false for normal random play. Must be false when deployed. */
 const FORCE_DOLLAR_BONUS = false;
 
+/** Game Hold release (shared/houseHold.ts): the share of the wins it hands out that are the DOLLAR
+ * bonus instead of a small line win (mostly Diamonds) — its offers sized to fit the release's
+ * per-spin cap. 0 = line wins only. */
+const RELEASE_BONUS_SHARE = 0.1;
+/** A release bonus's top offer is at least this × the bet (else a small line win instead). */
+const RELEASE_BONUS_MIN_X = 2;
+
+/** A DOLLAR bonus for a release: 4 rising offers, the top one between 60% and 100% of `cap`
+ * (dollars). Doubled by the x2 when it still fits, else plain. Null when even that's too small. */
+function releaseBonusOffers(
+  pool: BonusPoolTierRow[],
+  cap: number,
+  betAmount: number,
+  multiplier: number
+): { offers: [number, number, number, number]; mult: number; win: number } | null {
+  for (const mult of multiplier > 1 ? [multiplier, 1] : [1]) {
+    const capX = cap / (betAmount * mult);
+    if (capX < RELEASE_BONUS_MIN_X) continue;
+    const topX = Math.floor(capX * (0.6 + Math.random() * 0.4) * 100) / 100;
+    const offers = rewardOffers(pool, topX * betAmount, betAmount);
+    const win = Math.max(...offers.map((o) => offerInDollars(o, betAmount, mult)));
+    if (win <= cap + 1e-9) return { offers, mult, win };
+  }
+  return null;
+}
+
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If
  * the "dollarBonus" tier rolls, a new in-memory bonus round is registered (mirroring the old
@@ -542,7 +568,9 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
     const first = tier;
     let usedFirst = false;
     const lossTier = config.tiers.find((t) => t.key === "loss");
-    const chosen = drawWithinHold(
+    const bonusTier = config.tiers.find((t) => t.key === "dollarBonus");
+    type Draw = { t: TopDollarTierRow; offers: [number, number, number, number] | null; win: number; mult?: number };
+    const chosen = drawWithinHold<Draw>(
       "top-dollar",
       betAmount,
       () => {
@@ -554,10 +582,23 @@ export async function spinRequest(betAmount: number, currentBalance = 0): Promis
         return { t, offers: null, win: t.key === "loss" ? 0 : Math.round((t.payoutMultiplier ?? 0) * betAmount * 100) / 100 };
       },
       (c) => c.win,
-      lossTier ? () => ({ t: lossTier, offers: null, win: 0 }) : undefined
+      lossTier ? () => ({ t: lossTier, offers: null, win: 0 }) : undefined,
+      undefined,
+      bonusTier && RELEASE_BONUS_SHARE > 0
+        ? {
+            releaseBonus: {
+              share: RELEASE_BONUS_SHARE,
+              make: (cap) => {
+                const b = releaseBonusOffers(config.bonusPool, cap, betAmount, bonusMultiplier);
+                return b ? { t: bonusTier, offers: b.offers, win: b.win, mult: b.mult } : null;
+              },
+            },
+          }
+        : undefined
     );
     tier = chosen.t;
     heldOffers = chosen.offers;
+    if (chosen.mult !== undefined) bonusMultiplier = chosen.mult;
   }
   const isLoss = tier.key === "loss";
   const lineSymbols = isLoss ? buildLossLine() : buildLineForTier(tier.key);

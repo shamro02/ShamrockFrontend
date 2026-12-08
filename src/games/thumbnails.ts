@@ -34,6 +34,8 @@ import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
 import luckyFortune5Thumbnail from "/symbols/comingSoon/lucky-fortune-5.webp";
 import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
 import mexicoHotThumbnail from "/symbols/comingSoon/mexico-hot.webp";
+import hot7Thumbnail from "/symbols/comingSoon/hot-7.webp";
+import goldDragonThumbnail from "/symbols/comingSoon/gold-dragon.webp";
 
 export const GAME_THUMBNAILS: Record<string, string> = {
   "shamrock-spin": shamrockSpinThumbnail,
@@ -66,6 +68,8 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "lucky-fortune-5": luckyFortune5Thumbnail,
   "lucky-irish": luckyIrishThumbnail,
   "mexico-hot": mexicoHotThumbnail,
+  "hot-7": hot7Thumbnail,
+  "gold-dragon": goldDragonThumbnail,
 };
 
 

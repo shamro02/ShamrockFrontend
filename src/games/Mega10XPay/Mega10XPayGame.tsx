@@ -29,6 +29,13 @@ const IDLE_MAX_FPS = 30;
 /** The bottom controller spans the reel frame's width in bg.webp (opaque x = 131..902 of its
  * 1024px), not the full canvas — so it lines up with the frame above it. */
 const BG_ART_WIDTH = 1024;
+/** The game's name logo ("MEGA 10x PAY" on one line: pink MEGA / PAY, big gold 10x), top centre
+ * over the band above the reels. Tune size / position by eye. */
+const LOGO_URL = "/symbols/mega10x/logo.webp?v=2";
+/** The logo image's width / height (809 x 250). */
+const LOGO_ASPECT = 809 / 250;
+const LOGO_TOP = -4;
+const LOGO_HEIGHT = 82;
 const CONTROLLER_LEFT = Math.round((131 / BG_ART_WIDTH) * CANVAS_WIDTH);
 const CONTROLLER_WIDTH = Math.round(((902 - 131 + 1) / BG_ART_WIDTH) * CANVAS_WIDTH);
 
@@ -199,7 +206,8 @@ export function Mega10XPayGame() {
   // while it's counting.
   const balance = user?.balance ?? 0;
   const countMs = Math.min(2700, 750 + winAmount * 90);
-  const shownWin = useCountUp(winAmount, countMs);
+  // WIN shows the amount at once (no count-up); only the balance counts.
+  const shownWin = useCountUp(winAmount, 0);
   const shownBalance = useBalanceCountUp(balance, countMs);
   const balanceCounting = shownBalance < balance;
 
@@ -340,7 +348,32 @@ export function Mega10XPayGame() {
           }}
         >
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="mega-10x-pay" show="slot" busy={spinning} />
+          <GameJackpotBar gameId="mega-10x-pay" show="slot" busy={spinning} wideNotch />
+          {/* The game's name, one line, top centre in the jackpot bar's notch (above the reels): the logo
+              with a light shine sweeping across its letters now and then. */}
+          <div
+            className="pointer-events-none absolute left-1/2 z-[10] -translate-x-1/2"
+            style={{ top: LOGO_TOP, height: LOGO_HEIGHT, aspectRatio: String(LOGO_ASPECT), animation: "m10LogoPulse 2.4s ease-in-out infinite" }}
+          >
+            <img src={LOGO_URL} alt="Mega 10x Pay" draggable={false} className="h-full w-full select-none" />
+            <div
+              className="absolute inset-0"
+              style={{
+                WebkitMaskImage: `url(${LOGO_URL})`,
+                maskImage: `url(${LOGO_URL})`,
+                WebkitMaskSize: "100% 100%",
+                maskSize: "100% 100%",
+                background: "linear-gradient(105deg, transparent 42%, rgba(255,255,255,0.85) 50%, transparent 58%)",
+                backgroundSize: "300% 100%",
+                mixBlendMode: "screen",
+                animation: "m10LogoShine 3.2s ease-in-out infinite",
+              }}
+            />
+          </div>
+          <style>{`
+            @keyframes m10LogoShine { 0%, 50% { background-position: 150% 0; } 100% { background-position: -50% 0; } }
+            @keyframes m10LogoPulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.04); } }
+          `}</style>
           {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
           <div className="relative">

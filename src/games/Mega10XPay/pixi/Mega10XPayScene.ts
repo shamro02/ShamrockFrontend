@@ -55,8 +55,10 @@ const READOUT_BOX_BOTTOM_FRAC = 524 / CANVAS_HEIGHT;
  * of (both right-anchored at the same x, so they always line up character-for-character —
  * see updateReadouts). Same classic LCD-odometer look as every other game's ladder readouts,
  * just applied to a live bet/win pair instead of a static paytable. */
-const BET_GHOST_PATTERN = "0000000.00";
-const WIN_GHOST_PATTERN = "000000000000.00";
+// 8 characters each (up to 99999.99), like Top Dollar / Gems Deluxe: the longer patterns filled the
+// box with dim zeros and pushed WIN against its right edge.
+const BET_GHOST_PATTERN = "00000.00";
+const WIN_GHOST_PATTERN = "00000.00";
 
 const GHOST_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: 30, fill: 0x3f3f46 });
 const BET_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: 30, fill: 0xf4f4f5 });
@@ -203,7 +205,7 @@ export class Mega10XPayScene {
     betLabel.y = centerY;
     this.root.addChild(betLabel);
 
-    const betRightEdge = boxLeft + boxWidth * 0.47;
+    const betRightEdge = boxLeft + boxWidth * 0.42;
     this.betGhostText = new Text({ text: BET_GHOST_PATTERN, style: GHOST_STYLE });
     this.betGhostText.anchor.set(1, 0.5);
     this.betGhostText.x = betRightEdge;
@@ -222,7 +224,7 @@ export class Mega10XPayScene {
     winLabel.y = centerY;
     this.root.addChild(winLabel);
 
-    const winRightEdge = boxLeft + boxWidth * 0.97;
+    const winRightEdge = boxLeft + boxWidth * 0.91;
     this.winGhostText = new Text({ text: WIN_GHOST_PATTERN, style: GHOST_STYLE });
     this.winGhostText.anchor.set(1, 0.5);
     this.winGhostText.x = winRightEdge;

@@ -33,6 +33,9 @@ import { warmGameTextures } from "../shared/pixi/warmTextures";
 const DOLLAR_HIGHLIGHT_ROWS: [number[], number[], number[]] = [[], [], [1]];
 
 const BG_MUSIC_URL = "/Sound/casino-vip-music-game-casino-music-5-469384.mp3";
+/** This game's own sound for a paying symbol combination (see playSymbolWin) — a cash register
+ * "cha-ching" for the money theme. Swap for "bells" / "chime", or { url: "/Sound/<file>.mp3" }. */
+const WIN_SOUND: sound.WinSound = "bells";
 // The track plays at full volume from the very first second (nothing to trim at the front), but
 // fades out into ~1.2s of true silence right at its own tail (271.2s total) — trimming to 270s
 // cuts that dead air so the loop doesn't have an audible gap before jumping back to the start.
@@ -403,6 +406,7 @@ export function TopDollarGame() {
         setWinAmount(result.winAmount);
         if (result.winAmount > 0) {
           sceneRef.current.playWinHighlights(computeWinHighlightRows(result.reels));
+          sound.playSymbolWin(WIN_SOUND, result.winAmount / betAmount);
           // A paying combination on the payline: the line turns blue until the next spin.
           sceneRef.current.setPaylineWon(true);
         }

@@ -679,6 +679,7 @@ export function Home2Page() {
             </div>
 
             <div className="flex items-center gap-2 xl:gap-3">
+              {/* BUY hidden for now (uncomment to bring it back)
               <button
                 type="button"
                 onClick={requireAuth()}
@@ -687,6 +688,7 @@ export function Home2Page() {
                 <LuShoppingCart className="h-3.5 w-3.5 lg:h-5 lg:w-5 xl:h-7 xl:w-7" />
                 BUY
               </button>
+              */}
               {/* <button
                 type="button"
                 onClick={requireAuth()}

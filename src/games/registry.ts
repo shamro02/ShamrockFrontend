@@ -71,8 +71,10 @@ export const CATEGORIES: { id: "all" | GameCategory; label: string; icon: Lucide
 
 // Add each new game's meta + lazy component here as it's built.
 export const gameRegistry: GameRegistryEntry[] = [
-  // Lobby order: Shamrock Spin, Top Dollar, Zeus vs Hades first; then 3-reel and 5-reel games mixed
-  // (Gems Deluxe in the middle); then the Keno games; the locked coming-soon cards always last.
+  // Lobby order: Shamrock Spin, Top Dollar, Zeus vs Hades, Lucky Fruit, Lucky Gold Bricks first; then
+  // the rest spread out by thumbnail colour so no two same-coloured cards (the greens especially:
+  // Cash Machine, Gems Deluxe, Crystal Clover, Life of Luxury, Crazy 777, Pancnck's Gold) sit next to
+  // each other; then the Keno games; the locked coming-soon cards always last.
   {
     slug: shamrockSpinMeta.slug,
     name: shamrockSpinMeta.name,
@@ -111,6 +113,23 @@ export const gameRegistry: GameRegistryEntry[] = [
     component: lazy(() => import("./Crazy7/Crazy7Game").then((m) => ({ default: m.Crazy7Game }))),
   },
   {
+    slug: goldBar7sMeta.slug,
+    name: goldBar7sMeta.name,
+    description: goldBar7sMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./GoldBar7s/GoldBar7sGame").then((m) => ({ default: m.GoldBar7sGame }))),
+  },
+  {
+    slug: vegasHitsMeta.slug,
+    name: vegasHitsMeta.name,
+    description: vegasHitsMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
+    ),
+  },
+  {
     slug: cashMachineMeta.slug,
     name: cashMachineMeta.name,
     description: cashMachineMeta.description,
@@ -120,12 +139,12 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
-    slug: buffalo777Meta.slug,
-    name: buffalo777Meta.name,
-    description: buffalo777Meta.description,
+    slug: rubberDuckMeta.slug,
+    name: rubberDuckMeta.name,
+    description: rubberDuckMeta.description,
     category: "slots",
     component: lazy(() =>
-      import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
+      import("./RubberDuck/RubberDuckGame").then((m) => ({ default: m.RubberDuckGame }))
     ),
   },
   {
@@ -148,23 +167,6 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
-    slug: goldBar7sMeta.slug,
-    name: goldBar7sMeta.name,
-    description: goldBar7sMeta.description,
-    category: "slots",
-    tag: "NEW",
-    component: lazy(() => import("./GoldBar7s/GoldBar7sGame").then((m) => ({ default: m.GoldBar7sGame }))),
-  },
-  {
-    slug: sizzlingSevensMeta.slug,
-    name: sizzlingSevensMeta.name,
-    description: sizzlingSevensMeta.description,
-    category: "slots",
-    component: lazy(() =>
-      import("./SizzlingSevens/SizzlingSevensGame").then((m) => ({ default: m.SizzlingSevensGame }))
-    ),
-  },
-  {
     slug: gemsDeluxeMeta.slug,
     name: gemsDeluxeMeta.name,
     description: gemsDeluxeMeta.description,
@@ -175,12 +177,12 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
-    slug: lifeOfLuxuryMeta.slug,
-    name: lifeOfLuxuryMeta.name,
-    description: lifeOfLuxuryMeta.description,
+    slug: fiveXRewindMeta.slug,
+    name: fiveXRewindMeta.name,
+    description: fiveXRewindMeta.description,
     category: "slots",
     component: lazy(() =>
-      import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
+      import("./FiveXRewind/FiveXRewindGame").then((m) => ({ default: m.FiveXRewindGame }))
     ),
   },
   {
@@ -193,21 +195,30 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
-    slug: mega10xPayMeta.slug,
-    name: mega10xPayMeta.name,
-    description: mega10xPayMeta.description,
+    slug: buffalo777Meta.slug,
+    name: buffalo777Meta.name,
+    description: buffalo777Meta.description,
     category: "slots",
     component: lazy(() =>
-      import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
+      import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
     ),
   },
   {
-    slug: rubberDuckMeta.slug,
-    name: rubberDuckMeta.name,
-    description: rubberDuckMeta.description,
+    slug: sizzlingSevensMeta.slug,
+    name: sizzlingSevensMeta.name,
+    description: sizzlingSevensMeta.description,
     category: "slots",
     component: lazy(() =>
-      import("./RubberDuck/RubberDuckGame").then((m) => ({ default: m.RubberDuckGame }))
+      import("./SizzlingSevens/SizzlingSevensGame").then((m) => ({ default: m.SizzlingSevensGame }))
+    ),
+  },
+  {
+    slug: lifeOfLuxuryMeta.slug,
+    name: lifeOfLuxuryMeta.name,
+    description: lifeOfLuxuryMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
     ),
   },
   {
@@ -220,23 +231,6 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
-    slug: pancncksGoldMeta.slug,
-    name: pancncksGoldMeta.name,
-    description: pancncksGoldMeta.description,
-    category: "slots",
-    tag: "NEW",
-    component: lazy(() => import("./PancncksGold/PancncksGoldGame").then((m) => ({ default: m.PancncksGoldGame }))),
-  },
-  {
-    slug: vegasHitsMeta.slug,
-    name: vegasHitsMeta.name,
-    description: vegasHitsMeta.description,
-    category: "slots",
-    component: lazy(() =>
-      import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
-    ),
-  },
-  {
     slug: theFinerThingMeta.slug,
     name: theFinerThingMeta.name,
     description: theFinerThingMeta.description,
@@ -246,12 +240,20 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   {
-    slug: fiveXRewindMeta.slug,
-    name: fiveXRewindMeta.name,
-    description: fiveXRewindMeta.description,
+    slug: pancncksGoldMeta.slug,
+    name: pancncksGoldMeta.name,
+    description: pancncksGoldMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./PancncksGold/PancncksGoldGame").then((m) => ({ default: m.PancncksGoldGame }))),
+  },
+  {
+    slug: mega10xPayMeta.slug,
+    name: mega10xPayMeta.name,
+    description: mega10xPayMeta.description,
     category: "slots",
     component: lazy(() =>
-      import("./FiveXRewind/FiveXRewindGame").then((m) => ({ default: m.FiveXRewindGame }))
+      import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
     ),
   },
   // {
@@ -339,6 +341,20 @@ export const gameRegistry: GameRegistryEntry[] = [
   {
     slug: "mexico-hot",
     name: "Mexico Hot",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "hot-7",
+    name: "Hot 7",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "gold-dragon",
+    name: "Gold Dragon",
     description: "Coming soon.",
     category: "slots",
     status: "coming-soon",

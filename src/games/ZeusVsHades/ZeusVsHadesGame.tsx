@@ -33,7 +33,30 @@ import { warmGameTextures } from "../shared/pixi/warmTextures";
 import { useCardFanfare } from "../shared/sound/useCardFanfare";
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 /** Animated "choose volatility" start screen (provided art). */
-const START_BG_URL = "/symbols/zeusVsHades/bgStart.webp";
+/** The Choose Volatility screen's animation: 40 frames (public/symbols/zeusVsHades/firstFrame,
+ * 1280x720 webp), played 20 per second on a canvas. Every frame is a complete picture and the
+ * canvas keeps the last one drawn, so nothing can ever flash through behind it. */
+const START_FRAME_COUNT = 40;
+const START_FRAME_MS = 50;
+const startFrameUrl = (i: number) => `/symbols/zeusVsHades/firstFrame/frame_${String(i).padStart(2, "0")}.webp`;
+let startFramesPromise: Promise<HTMLImageElement[]> | null = null;
+/** Downloads + decodes every frame once (shared by the loading screen and the start screen). */
+function loadStartFrames(): Promise<HTMLImageElement[]> {
+  if (!startFramesPromise) {
+    startFramesPromise = Promise.all(
+      Array.from({ length: START_FRAME_COUNT }, (_, i) => {
+        const img = new Image();
+        img.src = startFrameUrl(i);
+        return img
+          .decode()
+          .catch(() => {}) // a frame that fails is just skipped when drawing
+          .then(() => img);
+      })
+    );
+  }
+  return startFramesPromise;
+}
+const START_BG_WAIT_MS = 10_000;
 const FONT = "'Lilita One', 'Arial Black', sans-serif";
 const AUTOPLAY_DELAY_MS = 400;
 const BANNER_AUTO_DISMISS_MS = 2600;
@@ -143,8 +166,22 @@ export function ZeusVsHadesGame() {
   autoplayRef.current = autoplay;
   const bannerResolveRef = useRef<(() => void) | null>(null);
 
+  // Download (and decode) the start animation's frames during the loading screen, so the Choose
+  // Volatility screen never shows half-loaded.
+  const [startBgReady, setStartBgReady] = useState(false);
   useEffect(() => {
-    new Image().src = START_BG_URL;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      setStartBgReady(true);
+    };
+    void loadStartFrames().finally(finish);
+    const t = window.setTimeout(finish, START_BG_WAIT_MS);
+    return () => {
+      done = true;
+      window.clearTimeout(t);
+    };
   }, []);
 
   // Idle message alternates like the original's bottom ticker.
@@ -507,7 +544,7 @@ export function ZeusVsHadesGame() {
       {showLoadingScreen && (
         <LoadingScreen
           title="Zeus vs Hades"
-          ready={ready && rtpReady}
+          ready={ready && rtpReady && startBgReady}
           onDone={() => {
             setShowLoadingScreen(false);
             sound.startBackgroundMusic(BG_MUSIC_URL);
@@ -765,26 +802,8 @@ function CenterMessage({ message, idleText, hidden }: { message: Message; idleTe
       >
         {message.kind === "idle" && <span className="mt-[10px] text-[30px]">{idleText}</span>}
         {message.kind === "luck" && <span className="mt-[10px] text-[30px]">GOOD LUCK!</span>}
-        {message.kind === "win" && (
-          <>
-            <span className="mt-[6px] text-[32px]">
-              <span style={gold}>WIN </span>
-              {money(message.amount)}
-            </span>
-            {message.winner && <span className="mt-[2px] text-[15px]">WINNER</span>}
-          </>
-        )}
-        {message.kind === "fsLeft" && (
-          <>
-            {message.total > 0 && (
-              <span className="text-[32px]">
-                <span style={gold}>WIN </span>
-                {money(message.total)}
-              </span>
-            )}
-            <span className={message.total > 0 ? "mt-[2px] text-[15px]" : "mt-[16px] text-[18px]"}>FREE SPINS LEFT {message.left}</span>
-          </>
-        )}
+        {/* A win's amount shows only in the controller's WIN box (not repeated here). */}
+        {message.kind === "fsLeft" && <span className="mt-[16px] text-[18px]">FREE SPINS LEFT {message.left}</span>}
       </div>
     </>
   );
@@ -1170,11 +1189,41 @@ function OlympusFreeSpinsPanel({ banner, profile, onDismiss }: { banner: Banner;
 // Start screen
 // ------------------------------------------------------------------------------------------
 
+/** Plays the start animation's frames on a canvas (see START_FRAME_COUNT). */
+function StartAnimation() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    let alive = true;
+    void loadStartFrames().then((frames) => {
+      const ctx = canvasRef.current?.getContext("2d");
+      if (!alive || !ctx) return;
+      const start = performance.now();
+      let last = -1;
+      const tick = (now: number) => {
+        const i = Math.floor((now - start) / START_FRAME_MS) % frames.length;
+        const img = frames[i];
+        if (i !== last && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+          last = i;
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+  return <canvas ref={canvasRef} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} className="pointer-events-none absolute inset-0 h-full w-full" />;
+}
+
 function ProfileChooser({ onChoose }: { onChoose: (p: Profile) => void }) {
   return (
     <div className="absolute inset-0 z-40 flex">
       <img src={UI.chooserBg} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
-      <img src={START_BG_URL} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+      <StartAnimation />
       {(["olympus", "hades"] as const).map((p) => (
         <button
           key={p}

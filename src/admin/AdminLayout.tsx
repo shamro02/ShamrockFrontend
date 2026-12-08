@@ -95,7 +95,7 @@ const NAV: NavItem[] = [
   { path: "life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"], perm: "game_rtp.manage" },
   { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], perm: "game_rtp.manage" },
   { path: "president-47-rtp", label: "President 47 RTP", icon: Gauge, games: ["president-45"], perm: "game_rtp.manage" },
-  { path: "crazy-7-rtp", label: "Crazy 7 RTP", icon: Gauge, games: ["crazy-7"], perm: "game_rtp.manage" },
+  { path: "crazy-7-rtp", label: "Lucky Fruit RTP", icon: Gauge, games: ["crazy-7"], perm: "game_rtp.manage" },
   { path: "gold-bar-7s-rtp", label: "Gold Bar 7s RTP", icon: Gauge, games: ["gold-bar-7s"], perm: "game_rtp.manage" },
   { path: "pancncks-gold-rtp", label: "Pancnck's Gold RTP", icon: Gauge, games: ["pancncks-gold"], perm: "game_rtp.manage" },
   { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], perm: "game_rtp.manage" },
