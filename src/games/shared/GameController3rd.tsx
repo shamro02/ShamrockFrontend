@@ -372,9 +372,10 @@ function Key({
 function CountUpText({
   value,
   snapFirstLoad = false,
+  instant = false,
   ...fit
-}: { value: number; snapFirstLoad?: boolean } & Omit<React.ComponentProps<typeof FitText>, "children">) {
-  const shown = useCountUp(value, COUNT_UP_MS, snapFirstLoad);
+}: { value: number; snapFirstLoad?: boolean; instant?: boolean } & Omit<React.ComponentProps<typeof FitText>, "children">) {
+  const shown = useCountUp(value, instant ? 0 : COUNT_UP_MS, snapFirstLoad);
   return <FitText {...fit}>{shown.toFixed(2)}</FitText>;
 }
 
@@ -532,7 +533,7 @@ export default function GameController3rd({
           )}
 
           {/* WIN */}
-          <CountUpText value={win} box={[880, 26, 121, 38]} anchor="c" weight={700} fill={url("goldText")} sample="0.00" filter={url("textShadow")} />
+          <CountUpText value={win} instant box={[880, 26, 121, 38]} anchor="c" weight={700} fill={url("goldText")} sample="0.00" filter={url("textShadow")} />
           <FitText box={[884, 76, 109, 40]} anchor="c" weight={700} fill={url("winText")} filter={url("textShadow")}>
             WIN
           </FitText>

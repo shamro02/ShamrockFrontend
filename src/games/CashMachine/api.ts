@@ -425,9 +425,11 @@ function concatenatedValue(symbols: readonly CashSymbol[]): number {
   return concatenated === "" ? 0 : parseInt(concatenated, 10);
 }
 
-/** With all 3 reels in play, reel 3 is a multiplier (agreed 2026-12-05): reels 1-2 spell the
- * number, reel 3 multiplies it (blank = x1). 5 | 2 | 3 pays 52 x 3. With 1-2 reels in play there
- * is no multiplier reel — the reels just spell the number. */
+/** With all 3 reels in play (agreed 2026-12-08): reel 1 is the number, reel 2 is that number's
+ * tenths (its digit x 0.10) and reel 3 the multiplier (blank = x1; a blank reel 1 / 2 counts 0):
+ * win = (reel 1 + reel 2 x 0.10) x reel 3, so 5 | 5 | 1 = 5.5 x 1 and 1 | blank | 2 = 1.0 x 2. The
+ * 0.90 bet pays exactly that; the 10 bet ten times it (boardValue works in tenths: 55, 20). With
+ * 1-2 reels in play there is no multiplier reel — the reels just spell the number. */
 const MULTIPLIER_REEL_INDEX = 2;
 
 function hasMultiplierReel(activeReels: number): boolean {
@@ -437,7 +439,9 @@ function hasMultiplierReel(activeReels: number): boolean {
 /** The number a board pays (before bet scaling) — what's on screen is what gets paid. */
 function boardValue(symbols: readonly CashSymbol[]): number {
   if (!hasMultiplierReel(symbols.length)) return concatenatedValue(symbols);
-  const base = concatenatedValue(symbols.slice(0, MULTIPLIER_REEL_INDEX));
+  // (reel 1 + reel 2 x 0.10), in tenths: 10 x reel 1 + reel 2
+  const digit = (s: CashSymbol) => (s === NULL_SYMBOL ? 0 : parseInt(s, 10));
+  const base = 10 * digit(symbols[0]) + digit(symbols[1]);
   if (base === 0) return 0;
   const multiplier = symbols[MULTIPLIER_REEL_INDEX];
   return base * (multiplier === NULL_SYMBOL ? 1 : parseInt(multiplier, 10));

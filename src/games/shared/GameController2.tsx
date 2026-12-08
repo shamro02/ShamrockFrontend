@@ -942,7 +942,9 @@ export default function GameController2({
 
   /* ---------- WIN count-up (+ BALANCE counting up from its old value, over the same time) ---------- */
   const countMs = turbo ? 600 : Math.min(2700, 750 + win * 90);
-  const [shownWin, counting] = useCountUp(win, countMs);
+  // WIN shows the amount at once (no count-up, the pop still plays); only the balance counts.
+  const [, counting] = useCountUp(win, countMs);
+  const shownWin = win;
   const shownBalance = useBalanceCountUp(credit, countMs);
 
   /* ---------- SPIN gestures: tap / hold-for-autospin / tap-to-stop ---------- */

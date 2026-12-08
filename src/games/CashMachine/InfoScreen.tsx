@@ -34,21 +34,23 @@ const SYMBOL_FILES: Record<CashSymbol, string> = {
 const img = (s: CashSymbol) => `${ASSET_BASE}/${SYMBOL_FILES[s]}`;
 
 /** Mirrors api.ts's BET_TIERS: each bet plays a number of reels, and pays the printed number
- * scaled by bet / fullBetForReels (or its payShare where set). */
-const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: number }[] = [
+ * scaled by bet / fullBetForReels (or its payShare where set). With 3 reels the "number" shown to
+ * the player is (reel 1 + reel 2 x 0.10) x reel 3 — a tenth of api.ts's boardValue — so its share
+ * is 10x (`numberScale`). */
+const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: number; numberScale?: number }[] = [
   { bet: 0.1, reels: 1, fullBet: 1 },
   { bet: 1, reels: 1, fullBet: 1 },
   { bet: 0.5, reels: 2, fullBet: 5 },
   { bet: 5, reels: 2, fullBet: 5 },
-  { bet: 0.9, reels: 3, fullBet: 10, payShare: 0.1 },
-  { bet: 10, reels: 3, fullBet: 10 },
+  { bet: 0.9, reels: 3, fullBet: 10, payShare: 0.1, numberScale: 10 },
+  { bet: 10, reels: 3, fullBet: 10, numberScale: 10 },
 ];
 
-/** Mirrors api.ts's boardValue: reels 1-2 spell the number, reel 3 multiplies it (blank = x1). */
+/** Mirrors api.ts's boardValue with 3 reels: (reel 1 + reel 2 x 0.10) x reel 3 (blank = 0 / x1). */
 const EXAMPLES: { reels: CashSymbol[]; number: number; how: string }[] = [
-  { reels: ["2", "5", "null"], number: 25, how: "25" },
-  { reels: ["5", "2", "2"], number: 104, how: "52 × 2" },
-  { reels: ["1", "10", "5"], number: 550, how: "110 × 5" },
+  { reels: ["5", "5", "1"], number: 5.5, how: "5.5 × 1" },
+  { reels: ["1", "null", "2"], number: 2, how: "1.0 × 2" },
+  { reels: ["2", "5", "5"], number: 12.5, how: "2.5 × 5" },
 ];
 
 function Reels({ symbols, size = 64 }: { symbols: CashSymbol[]; size?: number }) {
@@ -65,7 +67,7 @@ function Reels({ symbols, size = 64 }: { symbols: CashSymbol[]; size?: number })
 
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
   const tier = BET_TIERS.find((t) => Math.abs(t.bet - bet) < 1e-9) ?? BET_TIERS[0];
-  const scale = tier.payShare ?? tier.bet / tier.fullBet;
+  const scale = (tier.payShare ?? tier.bet / tier.fullBet) * (tier.numberScale ?? 1);
 
   const steps = [
     {
@@ -74,10 +76,11 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       body: (
         <>
           <InfoLead>
-            There are no symbols to match — every reel prints a <InfoAccent>digit</InfoAccent> or a blank. Read the first two reels{" "}
-            <InfoAccent>left to right</InfoAccent>, skip the blanks, and that number is your prize. With all 3 reels in play, the{" "}
-            <InfoAccent>third reel is a multiplier</InfoAccent>: it multiplies that number (a blank third reel means × 1). If the first two
-            reels are blank, the third stays blank too.
+            There are no symbols to match — every reel prints a <InfoAccent>digit</InfoAccent> or a blank. With all 3 reels in play,{" "}
+            <InfoAccent>reel 1 is the number</InfoAccent>, <InfoAccent>reel 2 adds tenths</InfoAccent> (its digit × 0.10) and the{" "}
+            <InfoAccent>third reel is a multiplier</InfoAccent>: (reel 1 + reel 2 × 0.10) × reel 3. A blank on reel 1 or 2 counts as 0, a
+            blank third reel means × 1. If the first two reels are blank, the third stays blank too. With fewer reels in play, read them
+            left to right, skip the blanks, and that number is your prize.
           </InfoLead>
           <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
             {(["0", "1", "2", "5", "10", "null"] as CashSymbol[]).map((s) => (
@@ -124,7 +127,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                   .sort((a, b) => a.bet - b.bet)
                   .map((t) => {
                     const current = t === tier;
-                    const share = t.payShare ?? t.bet / t.fullBet;
+                    const share = (t.payShare ?? t.bet / t.fullBet) * (t.numberScale ?? 1);
                     return (
                       <tr key={t.bet} className={`border-t border-white/10 ${current ? "bg-emerald-400/15" : ""}`}>
                         <td className="px-2 sm:px-4 py-2 font-bold">
@@ -144,8 +147,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             </table>
           </InfoCard>
           <p className="mt-4 text-center">
-            At your bet of <InfoMoney>{fmtMoney(bet)}</InfoMoney>, a printed <InfoAccent>25</InfoAccent> pays{" "}
-            <InfoMoney>{fmtMoney(25 * scale)}</InfoMoney>.
+            At your bet of <InfoMoney>{fmtMoney(bet)}</InfoMoney>, a{" "}
+            <InfoAccent>{tier.reels === 3 ? "5.5" : "25"}</InfoAccent> pays <InfoMoney>{fmtMoney((tier.reels === 3 ? 5.5 : 25) * scale)}</InfoMoney>.
           </p>
         </>
       ),

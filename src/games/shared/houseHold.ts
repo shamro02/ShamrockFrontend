@@ -377,7 +377,8 @@ function steer<R>(
   winOf: (r: R) => number,
   allowance: number,
   betAmount: number,
-  isBonus?: (r: R) => boolean
+  isBonus?: (r: R) => boolean,
+  releaseBonus?: ReleaseBonus<R>
 ): R {
   const base = Math.max(state.rtpPercent, 1);
   const target = Math.max(goal.target + correctionFor(gameId, goal.key), 0);
@@ -425,14 +426,18 @@ function steer<R>(
     //  - a loss → a small win (1-4× the bet), on at least RELEASE_MIN_SWAP of losing spins. A losing
     //    draw (share 1 − hitRate) swapped with chance k for a win of X × bet adds
     //    (1 − hitRate)·k·X·100 to the RTP, so k = (target − base) / ((1 − hitRate)·X·100).
-    if (naturalWin > allowance + 1e-9) return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+    // a game's bonus gets its share of the swapped-in wins (see ReleaseBonus), else a small win
+    const releaseWin = () =>
+      (releaseBonus && Math.random() < releaseBonus.share ? releaseBonus.make(allowance) : null) ??
+      smallWin(gameId, draw, winOf, allowance, betAmount);
+    if (naturalWin > allowance + 1e-9) return releaseWin() ?? natural;
     if (naturalWin > 0) return natural;
     const s = hitStats.get(gameId);
     const hitRate = Math.min(Math.max(s && s.draws > 50 ? s.wins / s.draws : 0.3, 0.05), 0.9);
     const avgX = releaseWinX.get(gameId) ?? (RELEASE_WIN_MIN_X + RELEASE_WIN_MAX_X) / 2;
     const k = Math.min(Math.max((target - base) / ((1 - hitRate) * avgX * 100), RELEASE_MIN_SWAP), 1);
     if (Math.random() >= k) return natural;
-    return smallWin(gameId, draw, winOf, allowance, betAmount) ?? natural;
+    return releaseWin() ?? natural;
   }
   if (target < base) {
     if (naturalWin <= 0 || Math.random() >= 1 - target / base) return natural;
@@ -477,6 +482,15 @@ function steer<R>(
  * A reward boost: `opts.isBonus` (which draws start the game's free-spins round) lets the boost give
  * part of its wins as free-spins rounds (the reward's free spins %). The round itself plays naturally.
  */
+/** Releasing: a share of the wins swapped in can be the game's bonus instead of a small line win
+ * (so a release isn't all one symbol). `make(cap)` builds a bonus outcome paying at most `cap`
+ * (null: none fits, a small win then). */
+export interface ReleaseBonus<R> {
+  /** 0-1: the share of the release's swapped-in wins that try the bonus first. */
+  share: number;
+  make: (cap: number) => R | null;
+}
+
 export function drawWithinHold<R>(
   gameId: string,
   betAmount: number,
@@ -484,7 +498,7 @@ export function drawWithinHold<R>(
   winOf: (r: R) => number,
   fallback?: () => R,
   committedWin?: (r: R) => number,
-  opts?: { isBonus?: (r: R) => boolean }
+  opts?: { isBonus?: (r: R) => boolean; releaseBonus?: ReleaseBonus<R> }
 ): R {
   const state = holds.get(gameId);
   const allowance = holdAllowance(gameId, betAmount);
@@ -493,7 +507,7 @@ export function drawWithinHold<R>(
   noteDraw(gameId, bestWin);
   const goal = state ? steerTarget(state) : null;
   if (state && goal) {
-    best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance, betAmount, opts?.isBonus);
+    best = steer(gameId, state, goal, best, bestWin, draw, winOf, allowance, betAmount, opts?.isBonus, opts?.releaseBonus);
     bestWin = winOf(best);
   }
   for (let i = 0; i < MAX_DRAWS && bestWin > allowance + 1e-9; i++) {

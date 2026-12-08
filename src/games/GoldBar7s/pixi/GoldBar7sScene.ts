@@ -44,6 +44,8 @@ const SUSPENSE_EXTRA_CELLS = 16;
 const SUSPENSE_GLOW_PERIOD_MS = 520;
 /** Vertical motion blur on a reel while it spins (cleared as it lands). */
 const SPIN_BLUR = 9;
+/** Off: the reels spin sharp, with no blur (set true to bring the motion blur back). */
+const SPIN_BLUR_ON = false;
 
 // --- Win look: winning symbols pulse, the rest dim -------------------------------------------
 const PULSE_PERIOD_MS = 560;
@@ -173,7 +175,7 @@ export class GoldBar7sScene {
     const lastSuspense = suspense.lastIndexOf(true);
 
     // Motion blur on every reel while it scrolls; each one sharpens as it lands.
-    this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
+    if (SPIN_BLUR_ON) this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
 
     let bricks = 0;
     const onLand = (i: number) => {

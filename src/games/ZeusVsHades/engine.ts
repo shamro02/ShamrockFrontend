@@ -65,20 +65,22 @@ export type Paytable = Record<number, [number, number, number]>;
 
 /** PAYTABLES[profile][symbol] = [pays for 3, 4, 5 of a kind] in coins. Both profiles start
  * with the original game's shared paytable; the admin page can set each one separately. */
-// every symbol pays its own amount (× the bet = coins / 10), from the wild down to the ten — the
-// lowest win is 1× the bet (solved to 75% RTP 2026-11-30: losses more often, Super prices raised)
+// Every symbol pays its own amount, rising from the ten (12) to the top symbol (2), on the scale of
+// the original pays (2026-12-08: the 2026-11-30 pays, 100/250/500 down to 10/20/50, paid too much).
+// The smallest win is 1.5 coins = 0.15x the bet (0.30 at the default 2.00 bet). Bump PAYS_VERSION
+// in api.ts whenever these change, so saved configs pick them up.
 const DEFAULT_PAYTABLE: Paytable = {
-  2: [100, 250, 500],
-  3: [80, 200, 400],
-  4: [60, 150, 300],
-  5: [50, 125, 250],
-  6: [40, 100, 200],
-  7: [30, 75, 150],
-  8: [25, 50, 125],
-  9: [20, 40, 100],
-  10: [15, 30, 75],
-  11: [12, 25, 60],
-  12: [10, 20, 50],
+  2: [20, 100, 200],
+  3: [15, 75, 150],
+  4: [10, 50, 100],
+  5: [8, 40, 80],
+  6: [6, 25, 50],
+  7: [5, 20, 40],
+  8: [4, 12, 25],
+  9: [3, 10, 20],
+  10: [2.5, 8, 16],
+  11: [2, 7, 14],
+  12: [1.5, 6, 12],
 };
 export const PAYTABLES: Record<Profile, Paytable> = {
   olympus: JSON.parse(JSON.stringify(DEFAULT_PAYTABLE)) as Paytable,
