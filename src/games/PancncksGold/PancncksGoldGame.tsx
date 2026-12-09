@@ -564,7 +564,9 @@ export function PancncksGoldGame() {
 
           {bigWin && (
             <TieredBigWin
-              key={bigWin.id}
+              // prefixed: the coin fountain below is made in the same millisecond (same Date.now() id) —
+              // a duplicate key left the card frozen at 0.00, never counting up or closing
+              key={`bigwin-${bigWin.id}`}
               tier={bigWin.tier}
               amount={bigWin.amount}
               theme={BIG_WIN_THEME}
@@ -575,7 +577,7 @@ export function PancncksGoldGame() {
           {/* The win's coins burst out of the reels and fly into the WIN box. */}
           {fountain && (
             <CoinFountain
-              key={fountain.id}
+              key={`fountain-${fountain.id}`}
               from={{ x: GRID_LEFT + GRID_WIDTH / 2, y: GRID_TOP + GRID_HEIGHT / 2 }}
               to={fountain.to}
               count={fountain.count}

@@ -525,7 +525,7 @@ export function GoldBar7sGame() {
 
           {banner && (
             <div
-              key={banner.id}
+              key={`banner-${banner.id}`}
               className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border-4 border-[#ffd23f] px-10 py-3 text-[44px] font-black text-[#fff3b0]"
               style={{
                 top: WINDOW.top + WINDOW.height / 2,
@@ -541,7 +541,7 @@ export function GoldBar7sGame() {
           )}
           <style>{`@keyframes gb7Banner { 0% { opacity: 0; transform: translate(-50%,-50%) scale(.5); } 15% { opacity: 1; transform: translate(-50%,-50%) scale(1.08); } 25% { transform: translate(-50%,-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }`}</style>
 
-          {bigWin && <TieredBigWin key={bigWin.id} tier={bigWin.tier} amount={bigWin.amount} theme={BIG_WIN_THEME} onDone={() => setBigWin(null)} />}
+          {bigWin && <TieredBigWin key={`bigwin-${bigWin.id}`} tier={bigWin.tier} amount={bigWin.amount} theme={BIG_WIN_THEME} onDone={() => setBigWin(null)} />}
 
           {error && (
             <div className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-yellow-300 bg-[#3a0604]/90 px-10 py-5 text-center text-4xl text-white">
