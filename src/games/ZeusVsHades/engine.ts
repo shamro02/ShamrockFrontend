@@ -83,7 +83,7 @@ export const DEBUG_FORCE_ANIMATED_SYMBOLS = false;
  * checked quickly. Changes the game's odds completely: must be false for real play. The RTP
  * simulator measures whatever this is set to.
  */
-export const TEST_FORCE_FREE_SPINS = true;
+export const TEST_FORCE_FREE_SPINS = false;
 
 /** Symbols with a win animation, per profile (keep in sync with SYMBOL_ANIMS in art.ts). */
 const DEBUG_ANIMATED_SYMBOLS: Record<"olympus" | "hades", number[]> = {
