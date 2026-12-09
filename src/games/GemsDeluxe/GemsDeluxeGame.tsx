@@ -35,7 +35,7 @@ const BG_MUSIC_URL = "/Sound/casino-vip-music-game-casino-music-5-469384.mp3";
 // cuts that dead air so the loop doesn't have an audible gap before jumping back to the start.
 const BG_MUSIC_TRIM_END_SECONDS = 270;
 
-const DEFAULT_BET_LEVELS = [0.25, 0.5, 0.75, 1, 2, 3, 4, 5];
+const DEFAULT_BET_LEVELS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 10]; // = api.ts BET_LEVELS
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
@@ -410,6 +410,7 @@ export function GemsDeluxeGame() {
         // keeps ringing through the scroll and the pause that follows it, right up until the
         // gem grid actually appears (confirmed with user: this exact sequencing).
         sceneRef.current.playWinHighlights(DOLLAR_HIGHLIGHT_ROWS);
+        sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
         sound.startBonusAlarmLoop();
         await new Promise((resolve) => setTimeout(resolve, 2000));
         sceneRef.current.clearWinHighlights();

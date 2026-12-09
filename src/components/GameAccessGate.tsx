@@ -1,4 +1,5 @@
 import { ReactNode, useEffect } from "react";
+import { GameLoadingFallback } from "../games/shared/LoadingScreen";
 import { Link, useParams } from "react-router-dom";
 import { gameIdFromUrlSlug } from "../games/registry";
 import { useBlockedGames } from "../api/lobbyApi";
@@ -49,7 +50,7 @@ export function GameAccessGate({ slug, children }: { slug?: string; children: Re
   const blocked = useBlockedGames();
   useInGamePresence(gameSlug, blocked !== null && !!gameSlug && !blocked.includes(gameSlug));
 
-  if (blocked === null) return <div className="min-h-screen bg-black" />;
+  if (blocked === null) return <GameLoadingFallback />;
   if (!gameSlug || !blocked.includes(gameSlug)) return <>{children}</>;
 
   return (

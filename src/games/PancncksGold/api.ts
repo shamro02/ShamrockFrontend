@@ -111,6 +111,13 @@ function resultOf(board: Board, bet: number, lineWins: LineWin[], extraCents = 0
   return { landed: board.landed, grid: board.grid, lineWins, lineWinAmounts, winAmount };
 }
 
+/**
+ * TESTING ONLY — set to true to make every paid spin a real board paying at least 10x the bet, so
+ * the BIG / MEGA / EPIC WIN card can be checked quickly. Changes the odds completely: must be false
+ * for real play.
+ */
+export const TEST_FORCE_BIG_WIN = false;
+
 type RewardOutcome = { board: Board; lineWins: LineWin[] };
 
 /** A Player Reward being paid as free spins (this game has no free spins feature of its own): the
@@ -145,6 +152,14 @@ export async function spinRequest(bet: number, currentBalance: number): Promise<
     bet,
     () => {
       const { board, ev } = playSpin(config, Math.random);
+      if (TEST_FORCE_BIG_WIN) {
+        // first real board that pays 10x the bet or more (see TEST_FORCE_BIG_WIN)
+        for (let i = 0; i < 200_000; i++) {
+          const s = playSpin({ ...config, forcedLossPercent: 0 }, Math.random);
+          const r = resultOf(s.board, bet, s.ev.lineWins);
+          if (r.winAmount >= bet * 10) return r;
+        }
+      }
       return resultOf(board, bet, ev.lineWins);
     },
     (r) => r.winAmount

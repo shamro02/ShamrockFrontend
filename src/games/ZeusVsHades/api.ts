@@ -22,16 +22,20 @@ import {
   playRound,
   SPECIAL_BET_COINS,
   triggerSpin,
+  type BuyBand,
   type FreeSpinsRound,
   type BuyOption,
   type SpecialBet,
   type Profile,
   type RoundResult,
 } from "./engine";
-import { applyTuning, readTuning, type ZeusMeasured, type ZeusTuning } from "./rtpSolver";
+import { applyBuyBands, applyMinRange, applyTuning, readTuning, type ZeusMeasured, type ZeusTuning } from "./rtpSolver";
+import type { MinRange } from "../shared/bonusRoundMinimum";
 
-export const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
-export const DEFAULT_BET_INDEX = 6;
+// Zeus vs Hades only (agreed 2026-12-09): 0.50 up to 10.
+export const BET_LEVELS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10];
+/** Opens at 2.00 (as before). */
+export const DEFAULT_BET_INDEX = 4;
 
 export interface PlayedRound {
   result: RoundResult;
@@ -72,6 +76,12 @@ export interface ZeusRtpConfig {
   tuning: ZeusTuning;
   /** RTP per mode as measured for `tuning`, or null if the dials changed since. */
   measured: ZeusMeasured | null;
+  /** Free spins won in normal play pay at least a random min-max x of the bet (lower amounts
+   * more often), like every other game. Missing = the default 4x-10x. */
+  freeSpinMinRange?: MinRange;
+  /** Bought standard free spins: payback bands (x of the price) and their weights. Missing = the
+   * default, which always returns at least 75% of the price. */
+  buyBands?: BuyBand[];
 }
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-zeusvshades-rtp-config";
@@ -83,6 +93,13 @@ const DEFAULT_TUNING = readTuning();
  * player and the admin page without anyone having to re-save. 2 = the original pays restored;
  * 3 = every symbol its own pays, smallest 0.15x the bet. */
 const PAYS_VERSION = 3;
+
+/** Puts a config's tuning and free spins minimum range into the engine. */
+function applyConfig(config: ZeusRtpConfig): void {
+  applyTuning(config.tuning);
+  applyMinRange(config.freeSpinMinRange);
+  applyBuyBands(config.buyBands);
+}
 
 export function getZeusDefaultConfig(): ZeusRtpConfig {
   return {
@@ -147,7 +164,7 @@ export function setZeusRtpConfig(config: ZeusRtpConfig): void {
  * shared/serverRtpConfig.ts) — called while the game loads — and puts its tuning into the engine. */
 export async function syncZeusRtpConfigFromServer(): Promise<boolean> {
   const stored = await syncRtpConfigFromServer("zeus-vs-hades", RTP_CONFIG_STORAGE_KEY);
-  if (stored) applyTuning(getZeusRtpConfig().tuning);
+  if (stored) applyConfig(getZeusRtpConfig());
   return stored;
 }
 
@@ -158,10 +175,10 @@ export function saveZeusRtpConfigToServer(config: ZeusRtpConfig): Promise<void> 
 
 // The game's labels (free spins count, max win, special-bet prices) read the engine's live
 // values, so apply the saved config as soon as the game loads, not only on the first spin.
-applyTuning(getZeusRtpConfig().tuning);
+applyConfig(getZeusRtpConfig());
 
 export function playSpin(bet: number, profile: Profile, special: SpecialBet): PlayedRound {
-  applyTuning(getZeusRtpConfig().tuning);
+  applyConfig(getZeusRtpConfig());
   const result = playRound(profile, special);
   const coinValue = coinValueFor(bet);
   return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(result.coins * coinValue) };
@@ -232,14 +249,14 @@ export async function playSpinOrReward(bet: number, profile: Profile, special: S
     await ensureHold("zeus-vs-hades");
     return drawWithinHold("zeus-vs-hades", spinCost(bet, special), () => playSpin(bet, profile, special), (r) => r.win);
   }
-  applyTuning(getZeusRtpConfig().tuning);
+  applyConfig(getZeusRtpConfig());
   const result = rewardRound(bet, profile, reward.amount);
   const coinValue = coinValueFor(bet);
   return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(reward.amount), rewardId: reward.rewardId };
 }
 
 export async function playBuy(bet: number, profile: Profile, option: BuyOption): Promise<PlayedRound> {
-  applyTuning(getZeusRtpConfig().tuning);
+  applyConfig(getZeusRtpConfig());
   const coinValue = coinValueFor(bet);
   const cost = buyCost(bet, profile, option);
   // The Vendor's house hold (shared/houseHold.ts): a bought round may never pay more than the hold.

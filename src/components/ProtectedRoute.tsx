@@ -1,6 +1,7 @@
 import { useLocation } from "react-router-dom";
 import { ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
+import { GameLoadingFallback } from "../games/shared/LoadingScreen";
 import { LoginRedirect } from "../context/LoginModalContext";
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -21,6 +22,8 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     );
   }
   if (loading) {
+    // a game: the loading image while the login is checked, never a black "Loading..." page
+    if (location.pathname.startsWith("/games/")) return <GameLoadingFallback />;
     return <div className="p-8 text-center text-white/70">Loading...</div>;
   }
   if (!user) {

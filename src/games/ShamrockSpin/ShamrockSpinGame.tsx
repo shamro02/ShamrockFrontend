@@ -275,7 +275,7 @@ export function ShamrockSpinGame() {
         }
 
         if (result.freeSpinsAwarded > 0) {
-          sound.playFreeSpinsJingle();
+          sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
           if (!freeSpin) lockedBetRef.current = betAmount;
           const room = Math.max(maxTotalFreeSpins - freeSpinsTotalAwardedRef.current, 0);
           const addable = Math.min(result.freeSpinsAwarded, room);

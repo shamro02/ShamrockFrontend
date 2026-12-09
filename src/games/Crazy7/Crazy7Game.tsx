@@ -368,7 +368,7 @@ export function Crazy7Game() {
           setReelsSpinning((prev) => prev.map((s, i) => (i === index ? false : s)));
         });
         sound.stopReelSpinLoop();
-        if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playFreeSpinsJingle();
+        if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
         let balanceAfter = result.balance;

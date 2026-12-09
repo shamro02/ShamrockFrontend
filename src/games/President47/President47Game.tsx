@@ -362,7 +362,7 @@ export function President47Game() {
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, fast, sound.reelStopSounds(5));
         sound.stopReelSpinLoop();
-        if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playFreeSpinsJingle();
+        if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
         let balanceAfter = result.balance;

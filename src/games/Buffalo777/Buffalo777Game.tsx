@@ -3,7 +3,7 @@ import { Application } from "pixi.js";
 import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
-import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Buffalo777Scene";
+import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY, LADDER_POSITIONS } from "./pixi/Buffalo777Scene";
 import { planBuffaloRewardSpins, planBuffaloFreeSpins,
   getBuffalo777Config,
   spinRequest,
@@ -318,6 +318,7 @@ export function Buffalo777Game() {
 
     // The round waits for the player (autoplay included): tap the board or press SPIN to start.
     setAwaitingBonusStart(true);
+    sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
     sound.playCardFanfare("start");
     await showBoard({
       title: "FREE SPINS",
@@ -514,11 +515,6 @@ export function Buffalo777Game() {
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, showInfo, recordsOpen, runSpin]);
 
-  // Keep the ladder's win-value readouts in sync with the current bet.
-  useEffect(() => {
-    if (!ready || !config || !sceneRef.current) return;
-    sceneRef.current.updatePayoutValues(config.paytable, betAmount);
-  }, [ready, config, betAmount]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -542,6 +538,7 @@ export function Buffalo777Game() {
     >
       <div className="relative overflow-hidden rounded-lg">
         <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+        {ready && config && <LadderValues paytable={config.paytable} betAmount={betAmount} />}
         {!ready && (
           <div className="absolute inset-0 flex items-center justify-center bg-amber-950 text-amber-300/70">
             Loading reels...
@@ -924,3 +921,37 @@ function ImgButton({
     </button>
   );
 }
+
+/** Win values on the wooden signs of bg.webp's side ladders (payout × current bet). Plain HTML over
+ * the canvas — never Pixi Text — so they can't go blank when a phone drops/restores the game's
+ * graphics or the canvas changes resolution; they are always shown while the game is up. */
+function LadderValues({ paytable, betAmount }: { paytable: PayoutRow[]; betAmount: number }) {
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} aria-hidden>
+      {paytable.map((row) => {
+        const pos = LADDER_POSITIONS[row.symbol];
+        if (!pos) return null;
+        return (
+          <span key={row.symbol} style={{ ...LADDER_VALUE_STYLE, left: pos.xFrac * CANVAS_WIDTH, top: pos.yFrac * CANVAS_HEIGHT }}>
+            {/* 3x Gold Coin starts the free spins bonus instead of paying a prize */}
+            {row.symbol === "COIN" ? "BONUS" : (row.payout * betAmount).toFixed(2)}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Same look as the old canvas text: Arial Black 22px, gold fill, 4px dark-brown outline. */
+const LADDER_VALUE_STYLE: CSSProperties = {
+  position: "absolute",
+  transform: "translate(-50%, -50%)",
+  whiteSpace: "nowrap",
+  fontFamily: '"Arial Black", Arial, sans-serif',
+  fontWeight: 900,
+  fontSize: 22,
+  lineHeight: 1,
+  color: "#ffe37a",
+  WebkitTextStroke: "4px #3a1e08",
+  paintOrder: "stroke fill",
+};

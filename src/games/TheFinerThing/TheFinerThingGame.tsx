@@ -497,7 +497,7 @@ export function TheFinerThingGame() {
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, false, sound.reelStopSounds(5));
         sound.stopReelSpinLoop();
-        if (result.freeSpinsAwarded) sound.playFreeSpinsJingle();
+        if (result.freeSpinsAwarded) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
         setSessionPrizes((p) => p + result.winAmount);
 

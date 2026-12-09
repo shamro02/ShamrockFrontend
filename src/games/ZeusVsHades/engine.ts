@@ -11,12 +11,16 @@
  * - EXPANDING WILD: in the base game it expands to cover its reel (becoming a wild reel with a
  *   random multiplier) only if that produces a win. Multipliers of wild reels on the same
  *   winning line add together.
- * - 3 SCATTERs (reels 1, 3, 5, base game only) award 10 FREE SPINS. In free spins every
+ * - 3 SCATTERs (reels 1, 3, 5, base game only) award 10 FREE SPINS, which pay at least a random
+ *   minimum (RULES.freeSpinMinWeights, default 4x-10x of the bet, like every other game's free
+ *   spins — see guaranteeFreeSpinsMinimum). In free spins every
  *   expanding wild that hits expands unconditionally, and stays sticky (with its multiplier)
  *   for the rest of the round. No retrigger.
  * - OLYMPUS profile: free spins hit more often, pay less on average. HADES: rarer, bigger.
  * - Buy feature: standard free spins (75x bet Olympus / 150x Hades) or super free spins (300x
- *   bet), where one expanding wild with a random multiplier is guaranteed on the first spin.
+ *   bet), where one expanding wild with a random multiplier is guaranteed on the first spin. A
+ *   standard buy pays back at least 75% of its price: its payback band is drawn from
+ *   RULES.buyBands and a real round inside it is played.
  * - Special bets: SUPER SPIN 1 (100 coins) guarantees one expanding wild with a random
  *   multiplier per spin; SUPER SPIN 2 (3000 coins) guarantees one with a 250x multiplier. The
  *   wild still only expands if that makes a win. No scatters while a special bet is active.
@@ -31,7 +35,40 @@ export const RULES = {
   freeSpinsAwarded: 10,
   /** Max win per round in x total bet. */
   maxWinX: 3000,
+  /** Free spins won in normal play pay at least a minimum drawn from this table (x of the bet,
+   * weights in %). Same default as every other game (shared/bonusRoundMinimum.ts's
+   * BONUS_ROUND_MIN_WEIGHTS); api.ts sets it from the admin's range. Empty = no minimum.
+   * Bought free spins don't use it. */
+  freeSpinMinWeights: [
+    { minX: 4, weight: 30 },
+    { minX: 5, weight: 22 },
+    { minX: 6, weight: 16 },
+    { minX: 7, weight: 12 },
+    { minX: 8, weight: 9 },
+    { minX: 9, weight: 6 },
+    { minX: 10, weight: 5 },
+  ] as { minX: number; weight: number }[],
+  /**
+   * Bought standard free spins: what the round pays back, as a share of the buy price — a band is
+   * drawn by weight (%) and a real round paying inside it is played (playBuyRound). The lowest band
+   * starts at 75%, so a buy always returns at least 75% of its price. api.ts sets this from the
+   * admin page. Empty = the old behaviour (a plain round, no floor).
+   */
+  buyBands: [
+    { lowX: 0.75, highX: 0.9, weight: 84 },
+    { lowX: 1, highX: 1.5, weight: 12 },
+    { lowX: 1.5, highX: 2.5, weight: 3 },
+    { lowX: 2.5, highX: 5, weight: 0.8 },
+    { lowX: 5, highX: 10, weight: 0.2 },
+  ] as BuyBand[],
 };
+
+/** A slice of a bought round's payback, in x of the buy price (e.g. 1-1.5 = 100%-150%). */
+export interface BuyBand {
+  lowX: number;
+  highX: number;
+  weight: number;
+}
 
 /**
  * TESTING ONLY — set to true to make the symbols that have win animations land (and win) on
@@ -39,6 +76,14 @@ export const RULES = {
  * must be false for real play. The RTP simulator measures whatever this is set to.
  */
 export const DEBUG_FORCE_ANIMATED_SYMBOLS = false;
+
+/**
+ * TESTING ONLY — set to true to make every normal spin (no special bet) land 3 SCATTERs on reels
+ * 1, 3 and 5 and start the free spins, so the free spins round (and its 4x-10x minimum) can be
+ * checked quickly. Changes the game's odds completely: must be false for real play. The RTP
+ * simulator measures whatever this is set to.
+ */
+export const TEST_FORCE_FREE_SPINS = true;
 
 /** Symbols with a win animation, per profile (keep in sync with SYMBOL_ANIMS in art.ts). */
 const DEBUG_ANIMATED_SYMBOLS: Record<"olympus" | "hades", number[]> = {
@@ -489,6 +534,8 @@ export interface FreeSpinsRound {
   coins: number;
   /** True if the round ended early because the max win was reached. */
   capped: boolean;
+  /** Free spins won in normal play: the minimum this round had to pay (x of the bet). */
+  minimumX?: number;
 }
 
 export interface RoundResult {
@@ -509,18 +556,23 @@ function chooseSet(pHit: number, hit: ReelSetName, cold: ReelSetName, rng: Rng):
   return rng() < pHit ? hit : cold;
 }
 
+/**
+ * @param hotChance chance each spin uses the hot reel set; defaults to the admin-tuned dial
+ *   (TUNING.freeSpins). Bought rounds searching for a band pass their own (see playBuyRound).
+ */
 export function playFreeSpins(
   profile: Profile,
   kind: BuyOption,
   alreadyWonCoins: number,
-  rng: Rng
+  rng: Rng,
+  hotChance: number = TUNING.freeSpins[profile][kind]
 ): FreeSpinsRound {
   const spins: SpinResult[] = [];
   let sticky: WildReel[] = [];
   let coins = 0;
   let capped = false;
   for (let i = 0; i < RULES.freeSpinsAwarded; i++) {
-    const setName = chooseSet(TUNING.freeSpins[profile][kind], "freeSpins", "freeSpinsCold", rng);
+    const setName = chooseSet(hotChance, "freeSpins", "freeSpinsCold", rng);
     const spin = playSpin({
       profile,
       setName,
@@ -541,9 +593,114 @@ export function playFreeSpins(
   return { spins, coins, capped };
 }
 
-export function playRound(profile: Profile, special: SpecialBet = "none", rng: Rng = Math.random): RoundResult {
+/** Real free spins rounds tried for one that meets the minimum (one is found within ~50 on
+ * average: about 1 natural round in 5 pays 4x or more). */
+const MINIMUM_TRIES = 80;
+/** A replacement this close above the minimum (x of the bet) is taken at once. */
+const MINIMUM_SLACK_X = 1.5;
+/** A round picked to meet a minimum or a bought band must win on at least this many of its spins,
+ * so the win is spread at random through the round — not all on one spin with the rest empty.
+ * About 80% of real rounds near the minimum already do. */
+export const MIN_WINNING_SPINS = 3;
+
+/** How many of a round's spins win something. */
+export function winningSpins(round: FreeSpinsRound): number {
+  return round.spins.reduce((n, s) => n + (s.coins > 0 ? 1 : 0), 0);
+}
+/** True if a round's wins are spread over enough spins (or it's too short to have that many). */
+const spreadOk = (round: FreeSpinsRound) => winningSpins(round) >= Math.min(MIN_WINNING_SPINS, round.spins.length);
+
+/** Weighted-random minimum (x of the bet) from RULES.freeSpinMinWeights; 0 if there's none. */
+export function rollFreeSpinsMinimumX(rng: Rng): number {
+  const table = RULES.freeSpinMinWeights;
+  const total = table.reduce((s, w) => s + w.weight, 0);
+  if (table.length === 0 || total <= 0) return 0;
+  let roll = rng() * total;
+  for (const w of table) {
+    roll -= w.weight;
+    if (roll < 0) return w.minX;
+  }
+  return table[table.length - 1].minX;
+}
+
+/**
+ * Free spins won in normal play pay at least a random minimum (default 4x-10x of the bet), like
+ * every other game. A round that already pays it is kept as it is. One that falls short is
+ * swapped for another *real* round of the same free spins — the one paying closest above the
+ * minimum among up to MINIMUM_TRIES, with wins on at least MIN_WINNING_SPINS of its spins — so
+ * every board the player sees is a genuine one, the wins come at random through the round, and it
+ * pays about the minimum, not a lucky jackpot. Only if none of the tries reaches it (never
+ * seen in testing) is the best one's shortfall added to its biggest line win.
+ */
+export function guaranteeFreeSpinsMinimum(
+  profile: Profile,
+  natural: FreeSpinsRound,
+  alreadyWonCoins: number,
+  rng: Rng
+): FreeSpinsRound {
+  const minimumX = rollFreeSpinsMinimumX(rng);
+  const minCoins = Math.min(minimumX * COINS_PER_BET, maxWinCoins() - alreadyWonCoins);
+  if (minimumX <= 0 || natural.capped) return { ...natural, minimumX };
+  const metMinimum = natural.coins >= minCoins;
+  if (metMinimum && spreadOk(natural)) return { ...natural, minimumX };
+  // Met the minimum but all on one or two spins: look for a real round paying at least as much
+  // with its wins spread out (kept as it is if none turns up — the player never gets less).
+  const target = metMinimum ? natural.coins : minCoins;
+
+  let best: FreeSpinsRound | null = null;
+  /** Best one that meets the minimum but with its wins on too few spins — only if nothing better. */
+  let bunched: FreeSpinsRound | null = null;
+  let under: FreeSpinsRound | null = null;
+  for (let i = 0; i < MINIMUM_TRIES; i++) {
+    const fs = playFreeSpins(profile, "standard", alreadyWonCoins, rng);
+    if (fs.coins >= target) {
+      if (!spreadOk(fs)) {
+        if (!bunched || fs.coins < bunched.coins) bunched = fs;
+        continue;
+      }
+      if (!best || fs.coins < best.coins) best = fs;
+      if (fs.coins <= target + MINIMUM_SLACK_X * COINS_PER_BET) break;
+    } else if (fs.spins.some((s) => s.lineWins.length > 0) && (!under || fs.coins > under.coins)) {
+      under = fs;
+    }
+  }
+  if (best) return { ...best, minimumX };
+  if (metMinimum) return { ...natural, minimumX };
+  if (bunched) return { ...bunched, minimumX };
+
+  // Fallback: the closest real round, its shortfall riding on its biggest line win.
+  const round = under ?? natural;
+  const missing = minCoins - round.coins;
+  let host = round.spins[round.spins.length - 1];
+  let top: LineWin | null = null;
+  for (const spin of round.spins) {
+    for (const w of spin.lineWins) {
+      if (!top || w.coins > top.coins) {
+        top = w;
+        host = spin;
+      }
+    }
+  }
+  if (top) top.coins += missing;
+  if (host) host.coins += missing;
+  return { ...round, coins: minCoins, minimumX };
+}
+
+/**
+ * @param applyMinimum false only for the RTP solver's line-win / trigger-rate measurements, which
+ *   value free spins separately (rtpSolver.ts) and would otherwise spend most of their time here.
+ */
+export function playRound(
+  profile: Profile,
+  special: SpecialBet = "none",
+  rng: Rng = Math.random,
+  applyMinimum = true
+): RoundResult {
   let base: SpinResult;
-  if (special === "none") {
+  if (TEST_FORCE_FREE_SPINS && special === "none") {
+    // the free spins trigger board: 3 SCATTERs, no line win (see TEST_FORCE_FREE_SPINS)
+    base = triggerSpin(profile, rng);
+  } else if (special === "none") {
     const hitSet: ReelSetName = profile === "olympus" ? "olympusBase" : "hadesBase";
     const coldSet: ReelSetName = profile === "olympus" ? "olympusCold" : "hadesCold";
     base = playSpin({
@@ -587,6 +744,7 @@ export function playRound(profile: Profile, special: SpecialBet = "none", rng: R
   let freeSpins: FreeSpinsRound | undefined;
   if (!capped && special === "none" && base.scatterCells.length >= 3) {
     freeSpins = playFreeSpins(profile, "standard", coins, rng);
+    if (applyMinimum) freeSpins = guaranteeFreeSpinsMinimum(profile, freeSpins, coins, rng);
     coins += freeSpins.coins;
     capped = freeSpins.capped;
   }
@@ -608,8 +766,72 @@ export function triggerSpin(profile: Profile, rng: Rng): SpinResult {
   return { reelSet: setName, stops, landed: board, expansions: [], wildReels: [], lineWins: [], scatterCells: findScatters(board), coins: 0 };
 }
 
+/** Hot-reel chance used while searching for a round in a bought band: every band from 75% to 10x
+ * the price is then hit about once in 15-30 real rounds. */
+export const BUY_SEARCH_HOT = 0.5;
+/** Real rounds tried for one inside the drawn band (~1 in 70 hit the narrowest one). */
+const BUY_TRIES = 1500;
+
+/** Weighted-random band from RULES.buyBands, or null if there are none. */
+export function rollBuyBand(rng: Rng): BuyBand | null {
+  const bands = RULES.buyBands.filter((b) => b.weight > 0 && b.highX >= b.lowX);
+  const total = bands.reduce((s, b) => s + b.weight, 0);
+  if (total <= 0) return null;
+  let roll = rng() * total;
+  for (const b of bands) {
+    roll -= b.weight;
+    if (roll < 0) return b;
+  }
+  return bands[bands.length - 1];
+}
+
+/**
+ * A bought standard round that pays inside `band` (x of the price): real rounds are played until
+ * one lands in it, so every board is genuine. If none does within BUY_TRIES (practically never),
+ * the closest one under it gets the shortfall on its biggest line win, so the floor still holds.
+ */
+function buyRoundInBand(profile: Profile, band: BuyBand, priceCoins: number, rng: Rng): FreeSpinsRound {
+  const lo = Math.min(band.lowX * priceCoins, maxWinCoins());
+  const hi = Math.min(band.highX * priceCoins, maxWinCoins());
+  let under: FreeSpinsRound | null = null;
+  let over: FreeSpinsRound | null = null;
+  let bunched: FreeSpinsRound | null = null;
+  for (let i = 0; i < BUY_TRIES; i++) {
+    const fs = playFreeSpins(profile, "standard", 0, rng, BUY_SEARCH_HOT);
+    if (fs.coins >= lo - 1e-9 && fs.coins <= hi + 1e-9) {
+      // in the band: taken if its wins are spread over the round (MIN_WINNING_SPINS)
+      if (spreadOk(fs)) return fs;
+      bunched ??= fs;
+      continue;
+    }
+    if (fs.coins > hi) {
+      if (!over || fs.coins < over.coins) over = fs;
+    } else if (fs.spins.some((s) => s.lineWins.length > 0) && (!under || fs.coins > under.coins)) {
+      under = fs;
+    }
+  }
+  if (bunched) return bunched;
+  if (!under) return over ?? playFreeSpins(profile, "standard", 0, rng, BUY_SEARCH_HOT);
+  const missing = lo - under.coins;
+  let host = under.spins[under.spins.length - 1];
+  let top: LineWin | null = null;
+  for (const spin of under.spins) {
+    for (const w of spin.lineWins) {
+      if (!top || w.coins > top.coins) {
+        top = w;
+        host = spin;
+      }
+    }
+  }
+  if (top) top.coins += missing;
+  host.coins += missing;
+  return { ...under, coins: lo };
+}
+
 export function playBuyRound(profile: Profile, option: BuyOption, rng: Rng = Math.random): RoundResult {
   const costCoins = BUY_COST_X[profile][option] * COINS_PER_BET;
-  const freeSpins = playFreeSpins(profile, option, 0, rng);
+  // Standard buy: what it pays back is drawn from RULES.buyBands (at least 75% of the price).
+  const band = option === "standard" ? rollBuyBand(rng) : null;
+  const freeSpins = band ? buyRoundInBand(profile, band, costCoins, rng) : playFreeSpins(profile, option, 0, rng);
   return { profile, costCoins, base: triggerSpin(profile, rng), freeSpins, coins: freeSpins.coins, capped: freeSpins.capped };
 }

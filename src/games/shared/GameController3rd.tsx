@@ -191,6 +191,22 @@ const PRESS = {
   touch: { scale: 0.97, minMs: 80 },
 } as const;
 type PressKind = keyof typeof PRESS;
+
+/** Swallow the single `click` a phone sends after a touch, wherever it lands. Expires on its own
+ *  after 1s so a press that produces no click (long press, finger slid off) can't eat a later tap. */
+function swallowNextClick() {
+  const stop = (ev: Event) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    done();
+  };
+  const timer = window.setTimeout(() => done(), 1000);
+  const done = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("click", stop, true);
+  };
+  window.addEventListener("click", stop, true);
+}
 const PRESS_OUT = "transform 100ms ease-out";
 
 /* ------------------------------------------------------------------ */
@@ -316,7 +332,13 @@ function Key({
         press(touch ? "touch" : "mouse");
         // phone / tablet: act the instant the finger lands (mouse keeps acting on release)
         actedOnDown.current = touch && !!onUp;
-        if (actedOnDown.current) onUp?.();
+        if (actedOnDown.current) {
+          onUp?.();
+          // The phone still fires a `click` when the finger lifts. If the tap just opened a pop-up
+          // (the Menu), that click lands on the pop-up's full-screen backdrop and shuts it at once:
+          // a quick tap did nothing, only a long press (no click) kept it open. Eat that one click.
+          swallowNextClick();
+        }
         if (onHold)
           timer.current = window.setTimeout(() => {
             held.current = true;

@@ -8,11 +8,11 @@ interface SimpleWinPopupProps {
   onHalfway?: () => void;
 }
 
-const COUNT_UP_MS = 700;
-const ENTER_MS = 600; // longer for the multi-stage burst
-/** Enter + hold ≈ 1.6s on screen before it drops into the WIN box. */
-const HOLD_MS = 1000;
-const DROP_MS = 450;
+/** Enter + hold + drop = 1s in all: the number has landed in the WIN box 1s after it appears. */
+const COUNT_UP_MS = 400;
+const ENTER_MS = 300; // the multi-stage burst
+const HOLD_MS = 450;
+const DROP_MS = 250;
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
