@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, X } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Eye, EyeOff, RefreshCw, X } from "lucide-react";
+import axios from "axios";
 import { useAuth } from "../context/AuthContext";
-import type { AuthUser } from "../api/authApi";
+import { getCaptchaRequest, type AuthUser } from "../api/authApi";
 
 /**
  * The login popup (opened through LoginModalContext — the site has no login page).
@@ -26,15 +27,36 @@ interface Props {
   onLoggedIn: (user: AuthUser) => void;
   /** a short note above the form, e.g. why the player has to log in again */
   notice?: string;
+  /** show the code row from the start (a Vendor logging in again after inactivity). It also
+   * appears by itself whenever the server asks for a code. */
+  requireCaptcha?: boolean;
+  /** no way to close it (no ✕, no Esc, no tap outside) — the re-login after inactivity */
+  locked?: boolean;
 }
 
-export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
+export function LoginModal({ onClose, onLoggedIn, notice, requireCaptcha = false, locked = false }: Props) {
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // the code to type: its id + picture (from the server), and what's typed
+  const [needCaptcha, setNeedCaptcha] = useState(requireCaptcha);
+  const [captcha, setCaptcha] = useState<{ id: string; svg: string } | null>(null);
+  const [captchaCode, setCaptchaCode] = useState("");
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const newCaptcha = useCallback(() => {
+    setCaptchaLoading(true);
+    setCaptchaCode("");
+    getCaptchaRequest()
+      .then(setCaptcha)
+      .catch(() => setCaptcha(null))
+      .finally(() => setCaptchaLoading(false));
+  }, []);
+  useEffect(() => {
+    if (needCaptcha) newCaptcha();
+  }, [needCaptcha, newCaptcha]);
 
   const frameRef = useRef<HTMLDivElement>(null);
   const pressStartedOutside = useRef(false);
@@ -42,11 +64,11 @@ export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
   // Esc closes
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !locked) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, locked]);
 
   // focus the first box with a mouse/keyboard only — on phones that would pop the keyboard over the popup
   const autoFocus = typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches;
@@ -57,10 +79,18 @@ export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
     setError(null);
     setLoading(true);
     try {
-      onLoggedIn(await login(identifier.trim(), password));
+      const answer = needCaptcha && captcha ? { id: captcha.id, code: captchaCode.trim() } : undefined;
+      onLoggedIn(await login(identifier.trim(), password, answer));
     } catch (err: any) {
       setError(err?.response?.data?.error ?? "Something went wrong");
       setLoading(false);
+      // the server wants a code (or the one typed was wrong): show the row with a new code — each
+      // code works once, so any failed try needs a fresh one
+      const code = axios.isAxiosError(err) ? (err.response?.data as { code?: string } | undefined)?.code : undefined;
+      if (code === "CAPTCHA_REQUIRED" || code === "CAPTCHA_WRONG") {
+        if (!needCaptcha) setNeedCaptcha(true);
+        else newCaptcha();
+      } else if (needCaptcha) newCaptcha();
     }
   };
 
@@ -75,7 +105,7 @@ export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
         pressStartedOutside.current = outside(e.target);
       }}
       onClick={(e) => {
-        if (pressStartedOutside.current && outside(e.target)) onClose();
+        if (!locked && pressStartedOutside.current && outside(e.target)) onClose();
       }}
     >
       <div className="flex min-h-full items-center justify-center p-3">
@@ -96,6 +126,7 @@ export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
               >
                 LOGIN
               </h2>
+              {!locked && (
               <button
                 type="button"
                 onClick={onClose}
@@ -104,6 +135,7 @@ export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
               >
                 <X strokeWidth={4.5} className="h-full w-full" />
               </button>
+              )}
             </div>
 
             {notice && (
@@ -167,6 +199,60 @@ export function LoginModal({ onClose, onLoggedIn, notice }: Props) {
                       )}
                     </button>
                   </div>
+
+                  {needCaptcha && (
+                    <>
+                      <label
+                        htmlFor="login-captcha"
+                        className={`${SERIF} text-right text-[4.3cqw] leading-none text-sky-200 [text-shadow:0_0.25cqw_0_rgba(0,0,0,0.6)]`}
+                      >
+                        Code
+                      </label>
+                      {/* one row: the code box, the code picture, then ↻ for a new code */}
+                      <div className="flex items-center gap-[1.2cqw]">
+                        <input
+                          id="login-captcha"
+                          type="text"
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          maxLength={8}
+                          required
+                          value={captchaCode}
+                          onChange={(e) => setCaptchaCode(e.target.value.toUpperCase())}
+                          placeholder="Type code"
+                          aria-describedby="login-captcha-picture"
+                          className={`${INPUT} min-w-0 flex-1 uppercase tracking-[0.15em]`}
+                        />
+                        <span
+                          id="login-captcha-picture"
+                          className="flex h-[max(34px,6.4cqw)] w-[max(96px,19cqw)] shrink-0 items-center justify-center overflow-hidden rounded-[1.1cqw] border border-sky-400/60 bg-[#f3efe2]"
+                        >
+                          {captcha ? (
+                            <img
+                              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(captcha.svg)}`}
+                              alt="Code to type"
+                              draggable={false}
+                              className="h-full w-full select-none object-fill"
+                            />
+                          ) : (
+                            <span className="text-[max(11px,1.8cqw)] font-semibold text-slate-600">{captchaLoading ? "…" : "No code"}</span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={newCaptcha}
+                          disabled={captchaLoading}
+                          aria-label="New code"
+                          title="New code"
+                          className="flex h-[max(34px,6.4cqw)] w-[max(30px,5.6cqw)] shrink-0 items-center justify-center rounded-[1.1cqw] border border-sky-400/60 bg-[#0d1a40] text-sky-200 transition hover:text-white disabled:opacity-60"
+                        >
+                          <RefreshCw className={`h-[max(15px,2.7cqw)] w-[max(15px,2.7cqw)] ${captchaLoading ? "animate-spin" : ""}`} />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {error && (

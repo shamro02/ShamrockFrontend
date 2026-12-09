@@ -4,8 +4,10 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useLoginModal } from "../context/LoginModalContext";
 import { apiClient } from "../api/client";
+import { idleLockRequest } from "../api/authApi";
 import {
   IDLE_LIMIT_MS,
+  VENDOR_IDLE_LIMIT_MS,
   IDLE_TIMEOUT_EVENT,
   LOGOUT_KEY,
   WARNING_MS,
@@ -35,13 +37,42 @@ import {
  */
 
 const NOTICE = "You were logged out after 5 minutes of inactivity. Please log in again.";
+const VENDOR_NOTICE = "You were logged out after 5 minutes of inactivity. Log in again and type the code to continue.";
+/** written by the tab that locks a Vendor — the Vendor's other tabs lock too */
+const VENDOR_LOCK_KEY = "texas-slots-vendor-idle-lock";
+/** the login, shared by every tab — a new one written means the Vendor logged in again somewhere */
+const TOKEN_KEY = "texas-slots-token";
 /** how often the "still active" signal goes to the server while the player is active */
 const SIGNAL_EVERY_MS = 60_000;
 const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"] as const;
 
 export function IdleLogout() {
   const { user, logout } = useAuth();
-  const { openLogin, isOpen: loginOpen } = useLoginModal();
+  const { openLogin, isOpen: loginOpen, openRelogin, closeRelogin } = useLoginModal();
+  /**
+   * Vendors are handled differently (no warning, no leaving the page): after 5 minutes without
+   * activity the server logs them out (POST /api/auth/idle-lock — every later request is refused),
+   * but their page stays exactly as it was. When they come back and do anything (move the mouse,
+   * click, type, scroll), a black overlay covers the page with the login popup; they log in again
+   * with their username / email, password AND the code shown (made by the server, like a captcha).
+   * Logged in again, the overlay goes and they carry on where they were.
+   */
+  const isVendor = user?.role === "vendor";
+  const [vendorLocked, setVendorLocked] = useState(false);
+  const vendorLockedRef = useRef(false);
+  const lockVendor = useCallback((tellOtherTabs: boolean) => {
+    if (vendorLockedRef.current) return;
+    vendorLockedRef.current = true;
+    setVendorLocked(true);
+    void idleLockRequest().catch(() => {}); // the server may already have done it itself
+    if (tellOtherTabs) {
+      try {
+        localStorage.setItem(VENDOR_LOCK_KEY, String(Date.now()));
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
   const navigate = useNavigate();
   const location = useLocation();
   const loggedIn = !!user;
@@ -103,15 +134,24 @@ export function IdleLogout() {
 
     // Back after more than 5 minutes away (screen locked, tab closed…)? Then the login is over.
     const stored = storedLastActivity();
-    if (stored && Date.now() - stored >= IDLE_LIMIT_MS) {
-      doLogout(true);
-      return;
-    }
-    markActivity();
+    // Vendors get 60 minutes, everyone else 5
+    const limit = isVendor ? VENDOR_IDLE_LIMIT_MS : IDLE_LIMIT_MS;
+    if (stored && Date.now() - stored >= limit) {
+      if (isVendor) lockVendor(true);
+      else {
+        doLogout(true);
+        return;
+      }
+    } else markActivity();
 
     const check = () => {
-      if (loggingOut.current) return;
+      if (loggingOut.current || vendorLockedRef.current) return;
       const idle = Date.now() - lastActivity();
+      if (isVendor) {
+        // Vendors: no warning — quietly logged out (on the server); the page stays as it is
+        if (idle >= VENDOR_IDLE_LIMIT_MS) lockVendor(true);
+        return;
+      }
       if (idle >= IDLE_LIMIT_MS) doLogout(true);
       else if (idle >= IDLE_LIMIT_MS - WARNING_MS) setSecondsLeft(Math.ceil((IDLE_LIMIT_MS - idle) / 1000));
       else setSecondsLeft(null);
@@ -133,7 +173,7 @@ export function IdleLogout() {
     let signalledFor = 0;
     const signal = () => {
       const last = lastActivity();
-      if (last <= signalledFor || Date.now() - last >= IDLE_LIMIT_MS) return;
+      if (vendorLockedRef.current || last <= signalledFor || Date.now() - last >= limit) return;
       signalledFor = last;
       apiClient.post("/api/users/activity", null, { timeout: 10_000 }).catch(() => {});
     };
@@ -142,11 +182,12 @@ export function IdleLogout() {
 
     // other tabs: one logged out → log out here too
     const onStorage = (e: StorageEvent) => {
-      if (e.key === LOGOUT_KEY && e.newValue) doLogout(false);
+      if (e.key === LOGOUT_KEY && e.newValue && !isVendor) doLogout(false);
+      if (e.key === VENDOR_LOCK_KEY && e.newValue && isVendor) lockVendor(false);
     };
     window.addEventListener("storage", onStorage);
     // the server says this login was idle too long
-    const onServerTimeout = () => doLogout(true);
+    const onServerTimeout = () => (isVendor ? lockVendor(true) : doLogout(true));
     window.addEventListener(IDLE_TIMEOUT_EVENT, onServerTimeout);
 
     return () => {
@@ -159,7 +200,45 @@ export function IdleLogout() {
       window.removeEventListener(IDLE_TIMEOUT_EVENT, onServerTimeout);
       setSecondsLeft(null);
     };
-  }, [loggedIn, doLogout]);
+  }, [loggedIn, doLogout, isVendor, lockVendor]);
+
+  // A locked Vendor comes back: the first activity (mouse move, click, key, scroll…) shows the black
+  // overlay and the login popup with the code. Logging in again (here or in another tab) unlocks.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!vendorLocked || !userId) return;
+    const unlock = () => {
+      vendorLockedRef.current = false;
+      setVendorLocked(false);
+      markActivity();
+    };
+    let shown = false;
+    const onBack = () => {
+      if (shown) return;
+      shown = true;
+      openRelogin(userId, VENDOR_NOTICE, unlock);
+    };
+    for (const ev of ACTIVITY_EVENTS) window.addEventListener(ev, onBack, { capture: true, passive: true });
+    // logged in again in another tab (a new login written): carry on here too
+    const onToken = (e: StorageEvent) => {
+      if (e.key === TOKEN_KEY && e.newValue && e.newValue !== e.oldValue) {
+        closeRelogin();
+        unlock();
+      }
+    };
+    window.addEventListener("storage", onToken);
+    return () => {
+      for (const ev of ACTIVITY_EVENTS) window.removeEventListener(ev, onBack, { capture: true });
+      window.removeEventListener("storage", onToken);
+    };
+  }, [vendorLocked, userId, openRelogin, closeRelogin]);
+
+  // not a Vendor any more (logged out, or another account logged in): no lock left over
+  useEffect(() => {
+    if (isVendor) return;
+    vendorLockedRef.current = false;
+    setVendorLocked(false);
+  }, [isVendor]);
 
   if (!loggedIn || secondsLeft === null) return null;
 

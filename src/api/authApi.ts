@@ -31,10 +31,31 @@ interface AuthResponse {
 
 // There is no sign-up: accounts are only created from the dashboard (players by their Vendor).
 
+/** The code typed with a login (a Vendor logging in again after inactivity — getCaptchaRequest). */
+export interface CaptchaAnswer {
+  id: string;
+  code: string;
+}
+
 /** identifier: the account's username or email. */
-export async function loginRequest(identifier: string, password: string) {
-  const { data } = await apiClient.post<AuthResponse>("/api/auth/login", { identifier, password });
+export async function loginRequest(identifier: string, password: string, captcha?: CaptchaAnswer) {
+  const { data } = await apiClient.post<AuthResponse>("/api/auth/login", {
+    identifier,
+    password,
+    ...(captcha ? { captchaId: captcha.id, captchaCode: captcha.code } : {}),
+  });
   return data;
+}
+
+/** A new code to type (its id) and its picture (an SVG document) — backEnd services/captcha.ts. */
+export async function getCaptchaRequest() {
+  const { data } = await apiClient.get<{ id: string; svg: string }>("/api/auth/captcha", { timeout: 10_000 });
+  return data;
+}
+
+/** A Vendor's browser saw 5 minutes without activity: the server logs the account out now. */
+export async function idleLockRequest() {
+  await apiClient.post("/api/auth/idle-lock", null, { timeout: 10_000 });
 }
 
 /** A player changes their own password — allowed once (backEnd controllers/passwordController.ts). */
