@@ -632,7 +632,20 @@ export function Home2Page() {
 
         <div className="relative flex h-full min-h-0 flex-col">
           {/* ---------------- Header ---------------- */}
-          <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-cyan-400/40 bg-[#070d24]/80 px-3 py-1.5 shadow-[0_2px_18px_rgba(34,211,238,0.3)] lg:px-6 lg:py-2 xl:gap-4 xl:px-8 xl:py-3">
+          <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-cyan-400/40 bg-[#070d24]/80 px-3 py-1.5 shadow-[0_2px_18px_rgba(34,211,238,0.3)] lg:px-6 lg:py-2 xl:gap-4 xl:px-8 xl:py-3">
+            {/* the logo, in the exact centre of the header and as tall as it — a link to the home page */}
+            <Link
+              to="/"
+              aria-label="Shamrock Spin — home"
+              className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center py-0.5"
+            >
+              <img
+                src="/logo/logo.webp"
+                alt="Shamrock Spin"
+                draggable={false}
+                className="h-full w-auto select-none object-contain"
+              />
+            </Link>
             <div className="flex items-center gap-2 xl:gap-5">
               <button
                 type="button"

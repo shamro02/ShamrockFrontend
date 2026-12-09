@@ -50,6 +50,12 @@ const FRAME_X = CANVAS_WIDTH / 2 - ((136 + 887) / 2) * FRAME_SCALE_X;
 const FRAME_Y = 8 - 54 * FRAME_SCALE_Y;
 
 const ASSETS = "/symbols/pancnckGold";
+/** The game's name, cut from its lobby card art (title.webp, 759×116, transparent) — shown top centre
+ * on the frame's top wood bar, in the jackpot bar's gap. */
+const TITLE_SRC = "/symbols/pancnckGold/title.webp";
+const TITLE_ASPECT = 759 / 116;
+const TITLE_TOP = 0;
+const TITLE_HEIGHT = 80;
 const BG_SRC = `${ASSETS}/bg.webp`;
 const FRAME_SRC = `${ASSETS}/frame.webp`;
 
@@ -424,7 +430,15 @@ export function PancncksGoldGame() {
             transformOrigin: "top left",
           }}
         >
-          <GameJackpotBar gameId={PANCNCKS_GOLD_GAME_ID} show="slot" busy={spinning} />
+          <GameJackpotBar gameId={PANCNCKS_GOLD_GAME_ID} show="slot" busy={spinning} wideNotch />
+          {/* The game's name (the same lettering as its lobby card), top centre above the reels */}
+          <img
+            src={TITLE_SRC}
+            alt="Pancnck's Gold"
+            draggable={false}
+            className="pointer-events-none absolute left-1/2 z-[10] -translate-x-1/2 select-none"
+            style={{ top: TITLE_TOP, height: TITLE_HEIGHT, width: TITLE_HEIGHT * TITLE_ASPECT, filter: "drop-shadow(0 4px 5px rgba(0,0,0,0.6))" }}
+          />
 
 
           {/* The wooden frame: its dark window is the reels' background; the reels draw on top. */}
