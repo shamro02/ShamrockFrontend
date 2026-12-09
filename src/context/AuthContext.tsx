@@ -2,6 +2,7 @@ import { markActivity, resetActivity } from "../auth/activity";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import axios from "axios";
 import { AuthUser, loginRequest, meRequest } from "../api/authApi";
+import type { CaptchaAnswer } from "../api/authApi";
 import { clearToken, getToken, setToken } from "../api/client";
 import { SERVER_BALANCE_EVENT, type ServerBalanceDetail } from "../api/spinLogQueue";
 
@@ -14,7 +15,8 @@ interface AuthContextValue {
   authError: string | null;
   retryAuthCheck: () => void;
   /** Logs in and resolves with the account (so the caller can send a Vendor to its dashboard). */
-  login: (identifier: string, password: string) => Promise<AuthUser>;
+  /** captcha: the code typed, when the login asks for one (a Vendor after inactivity) */
+  login: (identifier: string, password: string, captcha?: CaptchaAnswer) => Promise<AuthUser>;
   // (no register: nobody signs up — accounts are created from the dashboard)
   logout: () => void;
   setBalance: (balance: number) => void;
@@ -59,8 +61,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const retryAuthCheck = useCallback(() => setRetryCount((c) => c + 1), []);
 
-  const login = useCallback(async (identifier: string, password: string) => {
-    const { token, user: loggedInUser } = await loginRequest(identifier, password);
+  const login = useCallback(async (identifier: string, password: string, captcha?: CaptchaAnswer) => {
+    const { token, user: loggedInUser } = await loginRequest(identifier, password, captcha);
     setToken(token);
     // a fresh login starts a fresh 5-minute idle clock (auth/IdleLogout.tsx)
     markActivity();

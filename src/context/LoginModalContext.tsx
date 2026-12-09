@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { LoginModal } from "../components/LoginModal";
@@ -18,6 +18,17 @@ interface LoginModalValue {
    * note shown above the form (e.g. "logged out after 5 minutes of inactivity") */
   openLogin: (next?: string, notice?: string) => void;
   closeLogin: () => void;
+  /**
+   * A Vendor logged out for inactivity (auth/IdleLogout.tsx): a black overlay over the page they're
+   * on and the login popup — with the code to type, no close button. Logging in again as the same
+   * account just closes it (same page, nothing reloaded) and calls onDone; another account goes to
+   * its own page as usual.
+   */
+  openRelogin: (userId: string, notice: string, onDone: () => void) => void;
+  /** the re-login popup is showing */
+  reloginOpen: boolean;
+  /** closes the re-login (e.g. the Vendor logged in again in another tab) */
+  closeRelogin: () => void;
 }
 
 const LoginModalContext = createContext<LoginModalValue | null>(null);
@@ -35,6 +46,30 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
   );
   const closeLogin = useCallback(() => setState({ open: false }), []);
 
+  const [relogin, setRelogin] = useState<{ userId: string; notice: string } | null>(null);
+  const reloginDone = useRef<(() => void) | null>(null);
+  const openRelogin = useCallback((userId: string, notice: string, onDone: () => void) => {
+    reloginDone.current = onDone;
+    setRelogin({ userId, notice });
+  }, []);
+  const closeRelogin = useCallback(() => {
+    reloginDone.current = null;
+    setRelogin(null);
+  }, []);
+  const onRelogged = useCallback(
+    (loggedIn: AuthUser) => {
+      const same = loggedIn.id === relogin?.userId;
+      setRelogin(null);
+      reloginDone.current?.();
+      reloginDone.current = null;
+      if (same) return; // the same Vendor: carry on exactly where they were
+      if (hasOwnDashboard(loggedIn.role)) navigate(vendorBase(loggedIn), { replace: true });
+      else if (loggedIn.role === "admin" && !IS_NATIVE) navigate("/admin", { replace: true });
+      else navigate("/", { replace: true });
+    },
+    [relogin, navigate]
+  );
+
   const onLoggedIn = useCallback(
     (loggedIn: AuthUser) => {
       // a distributor / sub-distributor / vendor starts in its own dashboard (it can still open the
@@ -51,12 +86,23 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
   // already signed in = nothing to show (e.g. a session restored in the background)
   const isOpen = state.open && !user;
 
-  const value = useMemo(() => ({ isOpen, openLogin, closeLogin }), [isOpen, openLogin, closeLogin]);
+  const reloginOpen = relogin !== null;
+  const value = useMemo(
+    () => ({ isOpen, openLogin, closeLogin, openRelogin, reloginOpen, closeRelogin }),
+    [isOpen, openLogin, closeLogin, openRelogin, reloginOpen, closeRelogin]
+  );
 
   return (
     <LoginModalContext.Provider value={value}>
       {children}
-      {isOpen && <LoginModal onClose={closeLogin} onLoggedIn={onLoggedIn} notice={state.notice} />}
+      {isOpen && !relogin && <LoginModal onClose={closeLogin} onLoggedIn={onLoggedIn} notice={state.notice} />}
+      {relogin && (
+        <>
+          {/* black overlay over the page the Vendor was on (still there underneath, untouched) */}
+          <div className="fixed inset-0 z-[10040] bg-black/90" aria-hidden />
+          <LoginModal onClose={() => {}} onLoggedIn={onRelogged} notice={relogin.notice} requireCaptcha locked />
+        </>
+      )}
     </LoginModalContext.Provider>
   );
 }
