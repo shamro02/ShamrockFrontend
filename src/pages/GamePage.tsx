@@ -1,7 +1,8 @@
 import { Suspense, useEffect, useRef } from "react";
+import { GameLoadingFallback } from "../games/shared/LoadingScreen";
 import { useParams, Navigate } from "react-router-dom";
 import { gameIdFromUrlSlug, gamePath, getGameBySlug } from "../games/registry";
-import { resumeAudio } from "../games/shared/sound/soundEngine";
+import { preloadWinHorn, resumeAudio } from "../games/shared/sound/soundEngine";
 import { ensureHold } from "../games/shared/houseHold";
 import { useAuth } from "../context/AuthContext";
 import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
@@ -51,6 +52,12 @@ export function GamePage() {
       }
     };
     unlock();
+    // the free spins / bonus horn (winHorn.mp3), ready before the symbols can land
+    try {
+      preloadWinHorn();
+    } catch {
+      /* no audio this session */
+    }
     document.addEventListener("pointerdown", unlock, { once: true });
     document.addEventListener("keydown", unlock, { once: true });
     return () => {
@@ -79,7 +86,7 @@ export function GamePage() {
       ref={pageRef}
       className="force-landscape-wrapper flex min-h-screen w-full items-center justify-center overflow-hidden bg-black"
     >
-      <Suspense fallback={<div className="text-center text-white/70">Loading game...</div>}>
+      <Suspense fallback={<GameLoadingFallback title={game.name} />}>
         <GameComponent />
       </Suspense>
       {/* the phone dropping the game's WebGL context: "Restoring graphics…", then a reload offer */}

@@ -33,9 +33,8 @@ const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 // animation ever gets stuck (backgrounded tab throttling rAF, etc.) this guarantees the spin
 // flow still continues instead of hanging forever and freezing the SPIN button.
 const SPECIAL_REVEAL_TIMEOUT_MS = 3500;
-/** Pause between the WIN box finishing its count-up and the win being added to the balance. */
-/** Just past GameController's WIN count-up (1700ms), so the balance moves once WIN has landed. */
-const BALANCE_CREDIT_DELAY_MS = 1900;
+/** How long SPIN stays held after a win's popup lands in the WIN box (popup 1s + this = 2s). */
+const WIN_BOX_HOLD_MS = 1000;
 
 function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);
@@ -74,10 +73,9 @@ export function Crazy777Game() {
   const winAmountRef = useRef(0);
   winAmountRef.current = winAmount;
   /** A plain win's new balance, waiting for its 3-step animation to finish: popup on screen →
-   * into the WIN box → (BALANCE_CREDIT_DELAY_MS later) into the balance. */
+   * into the WIN box → into the balance (SPIN is free again from then on). */
   const pendingCreditRef = useRef<number | null>(null);
   const [creditPending, setCreditPending] = useState(false);
-  const creditTimerRef = useRef<number | null>(null);
   const winAnimating = simpleWinPopup !== null || controllerWinPending || creditPending;
   const simpleWinIdRef = useRef(0);
   const winBoxRef = useRef<HTMLDivElement | null>(null);
@@ -345,7 +343,7 @@ export function Crazy777Game() {
         if (result.respinsAwarded > 0 || endsRound) await waitWinReveal();
 
         if (result.respinsAwarded > 0) {
-          sound.playFreeSpinsJingle();
+          sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
           if (!isRespin) {
             lockedBetRef.current = betAmount;
           }
@@ -385,40 +383,33 @@ export function Crazy777Game() {
     [betAmount, spinning, winAnimating, respinRoundTotal, user, setBalance, turbo]
   );
 
-  /** Step 3 of a win: once the WIN box has shown it, wait BALANCE_CREDIT_DELAY_MS, then add it to
-   * the balance — only then is the win's animation complete (SPIN/autoplay are held until now). */
+  /** Step 3 of a win: once the popup has landed in the WIN box, add the win to the balance —
+   * the win's animation is then complete and SPIN/autoplay are free again. */
   const creditAfterWinBox = useCallback(() => {
-    if (creditTimerRef.current !== null) return;
     if (pendingCreditRef.current === null) {
       setCreditPending(false);
       return;
     }
-    creditTimerRef.current = window.setTimeout(() => {
-      creditTimerRef.current = null;
-      if (pendingCreditRef.current !== null) setBalance(pendingCreditRef.current);
-      pendingCreditRef.current = null;
-      setCreditPending(false);
-    }, BALANCE_CREDIT_DELAY_MS);
+    // Credited at once (was 1.9s later): SPIN must not wait for it, and crediting before the next spin takes its bet keeps the balance right.
+    setBalance(pendingCreditRef.current);
+    pendingCreditRef.current = null;
+    setCreditPending(false);
   }, [setBalance]);
 
   // Never lose a pending win's credit if the player leaves mid-animation.
   useEffect(
     () => () => {
-      if (creditTimerRef.current !== null) window.clearTimeout(creditTimerRef.current);
       if (pendingCreditRef.current !== null) setBalance(pendingCreditRef.current);
     },
     [setBalance]
   );
 
-  // Safety net: never leave SPIN locked if the controller's end signal somehow doesn't arrive.
+  // After a win lands in the WIN box, SPIN stays held for exactly WIN_BOX_HOLD_MS, then frees up.
   useEffect(() => {
     if (!controllerWinPending) return;
-    const id = window.setTimeout(() => {
-      setControllerWinPending(false);
-      creditAfterWinBox();
-    }, 6000);
+    const id = window.setTimeout(() => setControllerWinPending(false), WIN_BOX_HOLD_MS);
     return () => window.clearTimeout(id);
-  }, [controllerWinPending, creditAfterWinBox]);
+  }, [controllerWinPending]);
 
   // Auto-continue while respins remain — after the previous win's animations finish, and only
   // once the player has started the round from its "PLAY TO START" banner.
@@ -527,15 +518,12 @@ export function Crazy777Game() {
           winAmount={simpleWinPopup.amount}
           targetRef={winBoxRef}
           onComplete={() => {
-            // Step 2: the popup has landed in the WIN box — the box counts up to it now. Same
-            // amount as the box already shows → the controller won't re-animate, so go straight on.
+            // Step 2: the popup (1s) has landed in the WIN box. The WIN box and balance update now;
+            // SPIN is held WIN_BOX_HOLD_MS more (1s) — 2s in all after the reels stop.
             setSimpleWinPopup(null);
-            if (simpleWinPopup.boxAmount !== winAmountRef.current) {
-              setControllerWinPending(true);
-              setWinAmount(simpleWinPopup.boxAmount);
-            } else {
-              creditAfterWinBox();
-            }
+            if (simpleWinPopup.boxAmount !== winAmountRef.current) setWinAmount(simpleWinPopup.boxAmount);
+            creditAfterWinBox();
+            setControllerWinPending(true);
           }}
         />
       )}
@@ -603,10 +591,6 @@ export function Crazy777Game() {
               ? respinStartRequested
               : !ready || spinning || inRespins || winAnimating || respinRoundTotal !== null
           }
-          onWinAnimationEnd={() => {
-            setControllerWinPending(false);
-            creditAfterWinBox();
-          }}
           onSpin={() => (respinIntro !== null ? setRespinStartRequested(true) : runSpin(false))}
           auto={autoplay}
           onToggleAuto={() => {

@@ -41,7 +41,7 @@ const WIN_SOUND: sound.WinSound = "bells";
 // cuts that dead air so the loop doesn't have an audible gap before jumping back to the start.
 const BG_MUSIC_TRIM_END_SECONDS = 270;
 
-const DEFAULT_BET_LEVELS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5];
+const DEFAULT_BET_LEVELS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 10]; // = api.ts BET_LEVELS
 
 const OFFER_LABELS = ["First Offer", "Second Offer", "Third Offer", "Last Offer"];
 
@@ -376,6 +376,7 @@ export function TopDollarGame() {
         // keeps ringing through the scroll and the pause that follows it, right up until the
         // bundle-selection chase actually starts (confirmed with user: this exact sequencing).
         sceneRef.current.playWinHighlights(DOLLAR_HIGHLIGHT_ROWS);
+        sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
         sound.startBonusAlarmLoop();
         await new Promise((resolve) => setTimeout(resolve, 3500));
         sceneRef.current.clearWinHighlights();

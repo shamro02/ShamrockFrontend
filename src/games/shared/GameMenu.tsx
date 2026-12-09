@@ -1,4 +1,4 @@
-import { CSSProperties, ReactNode, useState } from "react";
+import { CSSProperties, ReactNode, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { House, Info, Volume2, VolumeX } from "lucide-react";
 import { GAME_EXIT_PATH } from "./gameExit";
@@ -282,15 +282,28 @@ interface GameMenuProps {
   scale?: number;
 }
 
+/** How long after opening the menu ignores taps on its backdrop (see GameMenu). Covers a slow
+ *  phone tap's finger-lift; far shorter than anyone reaching to close it on purpose. */
+const OPEN_GRACE_MS = 700;
+
 /** Pop-up menu opened from a game's menu button: Home, sound settings and game info, stacked in a
  * tall pill. Tapping anywhere outside it closes it. Render it inside the game's scaled card. */
 export function GameMenu({ theme, onInfo, onClose, style, hideHome = false, hideSound = false, scale = 1 }: GameMenuProps) {
   const muted = isSilent(useSoundSettings());
   const [soundOpen, setSoundOpen] = useState(false);
+  // On a phone the Menu key opens this the instant the finger lands; the same tap's `click` then
+  // arrives when the finger lifts — on this backdrop when it covers the key (e.g. 5x Rewind) — and
+  // would shut the menu at once, so only a long press (no click) kept it open. Ignore backdrop
+  // clicks for a moment after opening; a real "tap outside to close" comes later than that.
+  const openedAt = useRef(performance.now());
+  const closeFromBackdrop = () => {
+    if (performance.now() - openedAt.current < OPEN_GRACE_MS) return;
+    onClose();
+  };
   return (
     <>
       {soundOpen && <SoundSettingsPopup onClose={() => setSoundOpen(false)} />}
-      <div className="absolute inset-0 z-20" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 z-20" onClick={closeFromBackdrop} aria-hidden />
       <div
         className="absolute z-30"
         style={{ ...style, transform: scale !== 1 ? `scale(${scale})` : undefined, transformOrigin: "bottom left" }}

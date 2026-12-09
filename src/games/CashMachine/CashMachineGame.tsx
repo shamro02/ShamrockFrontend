@@ -33,9 +33,9 @@ const MAX_BACKING_PIXELS = 800_000;
 /** Mirrors the backend's BET_TIERS mapping (bet -> reels in play) — used purely to dim
  * the not-in-play reels immediately when the bet changes, before the next spin. */
 function getActiveReelsForBet(bet: number): number {
-  if (bet === 0.1 || bet === 1) return 1;
-  if (bet === 0.5 || bet === 5) return 2;
-  return 3;
+  if (bet === 0.1) return 1;
+  if (bet === 0.5) return 2;
+  return 3; // 0.90, 1, 5 and 10
 }
 
 export function CashMachineGame() {

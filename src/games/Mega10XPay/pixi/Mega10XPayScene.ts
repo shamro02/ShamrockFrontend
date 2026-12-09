@@ -60,15 +60,35 @@ const READOUT_BOX_BOTTOM_FRAC = 524 / CANVAS_HEIGHT;
 const BET_GHOST_PATTERN = "00000.00";
 const WIN_GHOST_PATTERN = "00000.00";
 
-const GHOST_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: 30, fill: 0x3f3f46 });
-const BET_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: 30, fill: 0xf4f4f5 });
-const WIN_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: 30, fill: 0xef4444 });
+/** Digits and labels sized to fill the readout bar (56 design px tall). */
+const DIGIT_FONT_SIZE = 42;
+const GHOST_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: DIGIT_FONT_SIZE, fill: 0x2e2e33 });
+/** Black LED panel behind each number, so the digits read clearly over the purple art. */
+const DIGIT_PANEL_FILL = 0x000000;
+const DIGIT_PANEL_BORDER = 0x52525b;
+const DIGIT_PANEL_PAD_X = 12;
+/** Panel height as a share of the readout bar's height. */
+const DIGIT_PANEL_HEIGHT_FRAC = 0.74;
+/** The Digital-7 digits sit a little below their text box's middle — the panel follows them. */
+const DIGIT_PANEL_OFFSET_Y = 3;
+const BET_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: DIGIT_FONT_SIZE, fill: 0xf4f4f5 });
+const WIN_VALUE_STYLE = new TextStyle({ fontFamily: "Digital-7, monospace", fontSize: DIGIT_FONT_SIZE, fill: 0xef4444 });
 const LABEL_STYLE = new TextStyle({
   fontFamily: "Arial Black, Arial, sans-serif",
   fontWeight: "900",
-  fontSize: 15,
-  fill: 0xd4d4d8,
+  fontSize: 24,
+  fill: 0xe4e4e7,
 });
+
+/** A black rounded box covering a right-anchored number's full ghost pattern (plus padding). */
+function digitPanel(rightEdge: number, centerY: number, ghost: Text, barHeight: number): Graphics {
+  const w = ghost.width + DIGIT_PANEL_PAD_X * 2;
+  const h = barHeight * DIGIT_PANEL_HEIGHT_FRAC;
+  return new Graphics()
+    .roundRect(rightEdge + DIGIT_PANEL_PAD_X - w, centerY + DIGIT_PANEL_OFFSET_Y - h / 2, w, h, 6)
+    .fill(DIGIT_PANEL_FILL)
+    .stroke({ color: DIGIT_PANEL_BORDER, width: 1.5 });
+}
 
 /** The payline: black at rest, blue while a winning combination sits on it (like Crazy 777). */
 const PAYLINE_COLOR_IDLE = 0x000000;
@@ -198,6 +218,7 @@ export class Mega10XPayScene {
     const boxRight = READOUT_BOX_RIGHT_FRAC * app.screen.width;
     const boxWidth = boxRight - boxLeft;
     const centerY = ((READOUT_BOX_TOP_FRAC + READOUT_BOX_BOTTOM_FRAC) / 2) * app.screen.height;
+    const barHeight = (READOUT_BOX_BOTTOM_FRAC - READOUT_BOX_TOP_FRAC) * app.screen.height;
 
     const betLabel = new Text({ text: "BET", style: LABEL_STYLE });
     betLabel.anchor.set(0, 0.5);
@@ -207,6 +228,7 @@ export class Mega10XPayScene {
 
     const betRightEdge = boxLeft + boxWidth * 0.42;
     this.betGhostText = new Text({ text: BET_GHOST_PATTERN, style: GHOST_STYLE });
+    this.root.addChild(digitPanel(betRightEdge, centerY, this.betGhostText, barHeight));
     this.betGhostText.anchor.set(1, 0.5);
     this.betGhostText.x = betRightEdge;
     this.betGhostText.y = centerY;
@@ -226,6 +248,7 @@ export class Mega10XPayScene {
 
     const winRightEdge = boxLeft + boxWidth * 0.91;
     this.winGhostText = new Text({ text: WIN_GHOST_PATTERN, style: GHOST_STYLE });
+    this.root.addChild(digitPanel(winRightEdge, centerY, this.winGhostText, barHeight));
     this.winGhostText.anchor.set(1, 0.5);
     this.winGhostText.x = winRightEdge;
     this.winGhostText.y = centerY;

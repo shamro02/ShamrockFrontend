@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { BuffaloSymbol, PayoutRow } from "../api";
 import {
   loadSymbolTextures,
@@ -93,7 +93,7 @@ const TURBO_SPEED_MULTIPLIER = 2.5;
 /** Fractional (x, y) center of the empty dark slot on the wooden sign under each payout row
  * baked into bg.webp / BonusSpinBg.webp (both 1672x941, identical ladder layout) — left ladder
  * highest-to-lowest, then right ladder highest-to-lowest. Measured from the art's pixels. */
-const LADDER_POSITIONS: Record<PayoutRow["symbol"], { xFrac: number; yFrac: number }> = {
+export const LADDER_POSITIONS: Record<PayoutRow["symbol"], { xFrac: number; yFrac: number }> = {
   COIN: { xFrac: 0.0700, yFrac: 0.1860 },
   MONEY_BAG: { xFrac: 0.0700, yFrac: 0.3209 },
   TRIPLE_BAR: { xFrac: 0.0700, yFrac: 0.4633 },
@@ -107,15 +107,6 @@ const LADDER_POSITIONS: Record<PayoutRow["symbol"], { xFrac: number; yFrac: numb
   JACK: { xFrac: 0.9238, yFrac: 0.7370 },
   TEN: { xFrac: 0.9238, yFrac: 0.8751 },
 };
-
-const LADDER_TEXT_STYLE = new TextStyle({
-  fontFamily: "Arial Black, Arial, sans-serif",
-  fontWeight: "900",
-  fontSize: 22,
-  fill: 0xffe37a,
-  stroke: { color: 0x3a1e08, width: 4 },
-  align: "center",
-});
 
 /** How many coin sprites spill out per win-line payout. */
 const COIN_FALL_COUNT = 56;
@@ -133,7 +124,6 @@ const COIN_FALL_MAX_STAGGER_MS = 850;
 export class Buffalo777Scene {
   private reels: Reel[] = [];
   private root: Container;
-  private ladderTexts: Partial<Record<PayoutRow["symbol"], Text>> = {};
   // Start empty and fill in once loadWinAnimationsInBackground() resolves — every Reel holds
   // this exact object (not a copy), so later Object.assign()ing new entries into it is enough
   // for their next win lookup to see them, with no extra plumbing needed. This is what lets
@@ -203,15 +193,9 @@ export class Buffalo777Scene {
       this.reels.push(reel);
     }
 
-    // Win-value readouts on the wooden signs baked into bg.png's side ladders.
-    for (const [symbol, pos] of Object.entries(LADDER_POSITIONS) as [PayoutRow["symbol"], { xFrac: number; yFrac: number }][]) {
-      const text = new Text({ text: "", style: LADDER_TEXT_STYLE });
-      text.anchor.set(0.5);
-      text.x = pos.xFrac * app.screen.width;
-      text.y = pos.yFrac * app.screen.height;
-      this.root.addChild(text);
-      this.ladderTexts[symbol] = text;
-    }
+    // The ladder signs' win values are HTML over the canvas (Buffalo777Game's LadderValues), not
+    // Pixi Text: a phone dropping/restoring the WebGL context or a resolution change could leave
+    // canvas text blank until the bet changed — HTML text can't vanish that way.
 
     // On top of everything (reels + ladder text) so falling coins read clearly over both.
     this.coinLayer = new Container();
@@ -252,16 +236,6 @@ export class Buffalo777Scene {
       // Both loaders already catch per-symbol so a single bad asset can't reach here — this is
       // just a last-resort net so a genuinely unexpected failure logs instead of vanishing.
       .catch((err) => console.error("Buffalo777: win-celebration animations failed to load", err));
-  }
-
-  /** Fills in each ladder sign with the dollar amount that payout is actually worth at the
-   * current bet (payout multiplier × bet) — recompute whenever the bet changes. */
-  updatePayoutValues(paytable: PayoutRow[], betAmount: number): void {
-    for (const row of paytable) {
-      const text = this.ladderTexts[row.symbol];
-      // 3x Gold Coin starts the free spins bonus instead of paying a prize.
-      if (text) text.text = row.symbol === "COIN" ? "BONUS" : (row.payout * betAmount).toFixed(2);
-    }
   }
 
   /** Spins all reels and lands on the given result. Resolves once every reel has stopped.

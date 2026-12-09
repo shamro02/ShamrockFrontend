@@ -333,7 +333,7 @@ export function RubberDuckGame() {
         if (isFreeSpin) {
           setFreeSpins((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
           if (result.retriggered) {
-            sound.playFreeSpinsJingle();
+            sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
             setFreeSpins((prev) => (prev ? { ...prev, remaining: prev.remaining + 10, total: prev.total + 10 } : prev));
             setRetriggerToast(true);
             window.setTimeout(() => setRetriggerToast(false), RETRIGGER_TOAST_MS);
@@ -348,7 +348,7 @@ export function RubberDuckGame() {
             setAutoplay(false);
           }
         } else if (result.freeSpinsAwarded) {
-          sound.playFreeSpinsJingle();
+          sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
           // The round's total starts from the triggering spin's own (held) win.
           roundWinRef.current = result.winAmount;
           triggerWinRef.current = result.winAmount;

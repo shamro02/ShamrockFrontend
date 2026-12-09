@@ -39,10 +39,10 @@ const img = (s: CashSymbol) => `${ASSET_BASE}/${SYMBOL_FILES[s]}`;
  * is 10x (`numberScale`). */
 const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: number; numberScale?: number }[] = [
   { bet: 0.1, reels: 1, fullBet: 1 },
-  { bet: 1, reels: 1, fullBet: 1 },
   { bet: 0.5, reels: 2, fullBet: 5 },
-  { bet: 5, reels: 2, fullBet: 5 },
-  { bet: 0.9, reels: 3, fullBet: 10, payShare: 0.1, numberScale: 10 },
+  { bet: 0.9, reels: 3, fullBet: 10, numberScale: 10 },
+  { bet: 1, reels: 3, fullBet: 10, numberScale: 10 },
+  { bet: 5, reels: 3, fullBet: 10, numberScale: 10 },
   { bet: 10, reels: 3, fullBet: 10, numberScale: 10 },
 ];
 
@@ -78,7 +78,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
           <InfoLead>
             There are no symbols to match — every reel prints a <InfoAccent>digit</InfoAccent> or a blank. With all 3 reels in play,{" "}
             <InfoAccent>reel 1 is the number</InfoAccent>, <InfoAccent>reel 2 adds tenths</InfoAccent> (its digit × 0.10) and the{" "}
-            <InfoAccent>third reel is a multiplier</InfoAccent>: (reel 1 + reel 2 × 0.10) × reel 3. A blank on reel 1 or 2 counts as 0, a
+            <InfoAccent>third reel is a multiplier</InfoAccent>, all times your bet: (reel 1 + reel 2 × 0.10) × reel 3 × bet — e.g. 5 | 5 | 5
+            at a 0.90 bet pays 5.5 × 5 × 0.90 = 24.75. A blank on reel 1 or 2 counts as 0, a
             blank third reel means × 1. If the first two reels are blank, the third stays blank too. With fewer reels in play, read them
             left to right, skip the blanks, and that number is your prize.
           </InfoLead>

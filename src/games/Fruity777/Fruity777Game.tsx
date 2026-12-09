@@ -371,7 +371,7 @@ export function Fruity777Game() {
           setFreeGames((prev) => (prev ? { ...prev, remaining: prev.remaining - 1, totalWin: prev.totalWin + result.winAmount } : prev));
         } else if (result.freeSpinsAwarded > 0) {
           sceneRef.current.playBonusTrigger();
-          sound.playFreeSpinsJingle();
+          sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
           await new Promise((r) => window.setTimeout(r, fastSpin ? WIN_REVEAL_DELAY_MS : BONUS_BELL_INTRO_MS));
           if (!sceneRef.current) return;
           // The round's total starts from the triggering spin's own (held) win.

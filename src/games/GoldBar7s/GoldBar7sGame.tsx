@@ -299,7 +299,7 @@ export function GoldBar7sGame() {
           },
         });
         sound.stopReelSpinLoop();
-        if (result.bonusStart || (result.freeSpin && result.freeSpin.addedSpins > 0)) sound.playFreeSpinsJingle();
+        if (result.bonusStart || (result.freeSpin && result.freeSpin.addedSpins > 0)) sound.playWinHorn(); // bonus symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
         let balanceAfter = result.balance;

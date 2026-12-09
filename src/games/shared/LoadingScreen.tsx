@@ -70,6 +70,24 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
     return () => window.clearInterval(id);
   }, []);
 
+  return <LoadingView title={title} progress={progress} tip={TIPS[tipIndex]} error={error} onRetry={onRetry} />;
+}
+
+/** The loading screen's look (your loadingPage.webp + title, tip and bar) — shared by the game's own
+ * LoadingScreen and GameLoadingFallback, so the two hand over with no visible change. */
+function LoadingView({
+  title,
+  progress,
+  tip,
+  error,
+  onRetry,
+}: {
+  title: string;
+  progress: number;
+  tip: string;
+  error?: string | null;
+  onRetry?: () => void;
+}) {
   return (
     <div className="loading-screen-root fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden bg-slate-950">
       <img
@@ -100,7 +118,7 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
         ) : (
           <>
             <p className="text-sm font-semibold text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
-              {TIPS[tipIndex]}
+              {tip}
             </p>
 
             <div className="mt-1 w-full">
@@ -117,4 +135,16 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
       </div>
     </div>
   );
+}
+
+/** Shown before a game's own LoadingScreen can be (its code still downloading, the login or
+ * access check still running) — the same loading image, never a black "Loading..." page. The
+ * bar waits at 0%, where the game's LoadingScreen then starts. */
+export function GameLoadingFallback({ title = "game" }: { title?: string }) {
+  const [tipIndex, setTipIndex] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTipIndex((i) => (i + 1) % TIPS.length), 900);
+    return () => window.clearInterval(id);
+  }, []);
+  return <LoadingView title={title} progress={0} tip={TIPS[tipIndex]} />;
 }

@@ -1301,6 +1301,36 @@ export function playFreeSpinsJingle(): void {
   playSequence([784, 988, 1175, 1568], 0.12, 0.3, "square", 0.2);
 }
 
+/** The horn played the moment a game's free spins / free games / bonus symbols land (every game). */
+export const WIN_HORN_URL = "/Sound/winHorn.mp3";
+const WIN_HORN_GAIN = 0.9;
+
+/** Fetches + decodes the horn ahead of time, so it plays the instant the symbols land. */
+export function preloadWinHorn(): void {
+  loadWinSoundBuffer(getContext(), WIN_HORN_URL).catch(() => {});
+}
+
+/** Free spins / free games / bonus symbols landed: plays winHorn.mp3 (music dips under it). */
+export function playWinHorn(): void {
+  if (effectsSilent()) return;
+  const ctx = getContext();
+  loadWinSoundBuffer(ctx, WIN_HORN_URL)
+    .then((buffer) => {
+      if (effectsSilent()) return;
+      duckMusicFor(0.4, buffer.duration * 1000 + 200);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const gain = ctx.createGain();
+      gain.gain.value = WIN_HORN_GAIN;
+      source.connect(gain);
+      gain.connect(soundGain!);
+      source.start();
+    })
+    .catch(() => {
+      /* the file failed to load — the game plays on without the horn */
+    });
+}
+
 /** Bigger fanfare for tiered wins, scaling with tier. */
 export function playCelebration(tier: "BIG WIN" | "MEGA WIN" | "JACKPOT"): void {
   const sequences: Record<typeof tier, number[]> = {

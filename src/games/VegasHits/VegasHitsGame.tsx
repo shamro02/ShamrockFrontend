@@ -276,6 +276,7 @@ export function VegasHitsGame() {
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, sound.reelStopSounds(3), turbo);
         sound.stopReelSpinLoop();
+        if (result.freeGamesAward) sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
 
         // A spin that starts Free Games holds its own win too: it's the round's first win.
         const startsRound = !isFreeSpin && !!result.freeGamesAward;

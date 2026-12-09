@@ -36,6 +36,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="Shamrock Spin" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2" />
+    <!-- the game loading image (games/shared/LoadingScreen): fetched up front so opening a game
+         shows it at once, never a black screen while it downloads -->
+    <link rel="preload" as="image" href="/images/loadingPage.webp" type="image/webp" />
   </head>
   <body>
     <div id="root"></div>

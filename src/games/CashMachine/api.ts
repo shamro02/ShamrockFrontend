@@ -124,12 +124,15 @@ export interface BetTier {
   payShare?: number;
 }
 
+// 0.10 plays 1 reel, 0.50 plays 2 and 0.90 all 3; 1, 5 and 10 all play all 3 reels (agreed
+// 2026-12-09). Every 3-reel bet pays (reel 1 + reel 2 x 0.1) x reel 3 x bet — boardValue is in
+// tenths, so that's boardValue x bet / 10 (fullBetForReels 10): 5 | 5 | 5 at 0.90 = 5.5 x 5 x 0.90 = 24.75.
 const BET_TIERS: BetTier[] = [
   { bet: 0.1, activeReels: 1, fullBetForReels: 1 },
-  { bet: 1, activeReels: 1, fullBetForReels: 1 },
   { bet: 0.5, activeReels: 2, fullBetForReels: 5 },
-  { bet: 5, activeReels: 2, fullBetForReels: 5 },
-  { bet: 0.9, activeReels: 3, fullBetForReels: 10, payShare: 0.1 },
+  { bet: 0.9, activeReels: 3, fullBetForReels: 10 },
+  { bet: 1, activeReels: 3, fullBetForReels: 10 },
+  { bet: 5, activeReels: 3, fullBetForReels: 10 },
   { bet: 10, activeReels: 3, fullBetForReels: 10 },
 ];
 
@@ -427,8 +430,9 @@ function concatenatedValue(symbols: readonly CashSymbol[]): number {
 
 /** With all 3 reels in play (agreed 2026-12-08): reel 1 is the number, reel 2 is that number's
  * tenths (its digit x 0.10) and reel 3 the multiplier (blank = x1; a blank reel 1 / 2 counts 0):
- * win = (reel 1 + reel 2 x 0.10) x reel 3, so 5 | 5 | 1 = 5.5 x 1 and 1 | blank | 2 = 1.0 x 2. The
- * 0.90 bet pays exactly that; the 10 bet ten times it (boardValue works in tenths: 55, 20). With
+ * win = (reel 1 + reel 2 x 0.10) x reel 3 x bet, so 5 | 5 | 1 = 5.5 x 1 and 1 | blank | 2 = 1.0 x 2,
+ * times the bet (agreed 2026-12-09: 5 | 5 | 5 at 0.90 = 5.5 x 5 x 0.90 = 24.75). boardValue works
+ * in tenths (55, 20), so a bet pays boardValue x bet / 10. With
  * 1-2 reels in play there is no multiplier reel — the reels just spell the number. */
 const MULTIPLIER_REEL_INDEX = 2;
 

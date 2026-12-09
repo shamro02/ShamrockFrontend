@@ -300,6 +300,7 @@ export function SizzlingSevensGame() {
       },
       isFreeSpin: boolean
     ) => {
+      if (result.freeGamesAward) sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
       // Order: the winning symbols animate first, then WIN counts up in the controller, then the
       // win is added to the balance (which counts up too) once WIN has finished.
       // The frames are normally ready (freezeSpin starts decoding them while the reels land);

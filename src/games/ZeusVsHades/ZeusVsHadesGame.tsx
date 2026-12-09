@@ -39,24 +39,43 @@ const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
 const START_FRAME_COUNT = 40;
 const START_FRAME_MS = 50;
 const startFrameUrl = (i: number) => `/symbols/zeusVsHades/firstFrame/frame_${String(i).padStart(2, "0")}.webp`;
+/** Downloads + decodes one image; resolves either way (a failed one is just skipped when drawn). */
+function loadImage(url: string, priority: "high" | "low" = "low"): Promise<HTMLImageElement> {
+  const img = new Image();
+  (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = priority;
+  img.src = url;
+  return img
+    .decode()
+    .catch(() => {})
+    .then(() => img);
+}
+let firstScreenPromise: Promise<HTMLImageElement> | null = null;
+/** What the Choose Volatility screen needs to appear complete: its background and the
+ * animation's first frame — fetched first, at high priority. Resolves with frame 0. */
+function loadFirstScreen(): Promise<HTMLImageElement> {
+  if (!firstScreenPromise) {
+    const frame0 = loadImage(startFrameUrl(0), "high");
+    firstScreenPromise = Promise.all([frame0, loadImage(UI.chooserBg, "high")]).then(() => frame0);
+  }
+  return firstScreenPromise;
+}
 let startFramesPromise: Promise<HTMLImageElement[]> | null = null;
-/** Downloads + decodes every frame once (shared by the loading screen and the start screen). */
+/** Every frame (6.6 MB in all), started only after the first screen's images so they never
+ * compete with them on a slow phone connection. */
 function loadStartFrames(): Promise<HTMLImageElement[]> {
   if (!startFramesPromise) {
-    startFramesPromise = Promise.all(
-      Array.from({ length: START_FRAME_COUNT }, (_, i) => {
-        const img = new Image();
-        img.src = startFrameUrl(i);
-        return img
-          .decode()
-          .catch(() => {}) // a frame that fails is just skipped when drawing
-          .then(() => img);
-      })
+    startFramesPromise = loadFirstScreen().then((frame0) =>
+      Promise.all([
+        frame0,
+        ...Array.from({ length: START_FRAME_COUNT - 1 }, (_, i) => loadImage(startFrameUrl(i + 1))),
+      ])
     );
   }
   return startFramesPromise;
 }
-const START_BG_WAIT_MS = 10_000;
+/** Last-resort cap on the loading screen waiting for the first screen's two images (each load
+ * resolves even on failure, so this only matters for a connection that stalls outright). */
+const START_BG_WAIT_MS = 45_000;
 const FONT = "'Lilita One', 'Arial Black', sans-serif";
 const AUTOPLAY_DELAY_MS = 400;
 const BANNER_AUTO_DISMISS_MS = 2600;
@@ -166,8 +185,8 @@ export function ZeusVsHadesGame() {
   autoplayRef.current = autoplay;
   const bannerResolveRef = useRef<(() => void) | null>(null);
 
-  // Download (and decode) the start animation's frames during the loading screen, so the Choose
-  // Volatility screen never shows half-loaded.
+  // The loading screen waits for the Choose Volatility screen's background + first frame, so it
+  // never shows half-loaded; the other 39 animation frames keep downloading behind it.
   const [startBgReady, setStartBgReady] = useState(false);
   useEffect(() => {
     let done = false;
@@ -176,7 +195,8 @@ export function ZeusVsHadesGame() {
       done = true;
       setStartBgReady(true);
     };
-    void loadStartFrames().finally(finish);
+    void loadFirstScreen().finally(finish);
+    void loadStartFrames(); // the rest, in the background
     const t = window.setTimeout(finish, START_BG_WAIT_MS);
     return () => {
       done = true;
@@ -295,8 +315,8 @@ export function ZeusVsHadesGame() {
 
       const fs = result.freeSpins;
       if (fs) {
+        sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
         if (result.base) await scene.presentScatters(result.base.scatterCells);
-        sound.playFreeSpinsJingle();
         setInFreeSpins(true);
         // Let the player see the trigger pattern first — the banner comes after a pause.
         await waitWinReveal();
@@ -1195,6 +1215,12 @@ function StartAnimation() {
   useEffect(() => {
     let raf = 0;
     let alive = true;
+    // Frame 0 at once (the loading screen already waited for it), so the screen is never empty
+    // while the rest of the animation is still downloading on a slow phone.
+    void loadFirstScreen().then((frame0) => {
+      const ctx = canvasRef.current?.getContext("2d");
+      if (alive && ctx && frame0.naturalWidth > 0) ctx.drawImage(frame0, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    });
     void loadStartFrames().then((frames) => {
       const ctx = canvasRef.current?.getContext("2d");
       if (!alive || !ctx) return;
