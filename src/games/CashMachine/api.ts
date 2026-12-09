@@ -129,7 +129,7 @@ export interface BetTier {
 // tenths, so that's boardValue x bet / 10 (fullBetForReels 10): 5 | 5 | 5 at 0.90 = 5.5 x 5 x 0.90 = 24.75.
 const BET_TIERS: BetTier[] = [
   { bet: 0.1, activeReels: 1, fullBetForReels: 1 },
-  { bet: 0.5, activeReels: 2, fullBetForReels: 5 },
+  { bet: 0.5, activeReels: 2, fullBetForReels: 1 }, // number x 0.50 (agreed 2026-12-09): 2 | 5 pays 25 x 0.50 = 12.50
   { bet: 0.9, activeReels: 3, fullBetForReels: 10 },
   { bet: 1, activeReels: 3, fullBetForReels: 10 },
   { bet: 5, activeReels: 3, fullBetForReels: 10 },
