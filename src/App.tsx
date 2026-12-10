@@ -54,14 +54,15 @@ const AdminAnnouncementsPage = lazy(() =>
 const AdminPlayerDetailPage = lazy(() =>
   import("./admin/AdminPlayerDetailPage").then((m) => ({ default: m.AdminPlayerDetailPage }))
 );
-const AdminBalanceReportPage = lazy(() =>
-  import("./admin/AdminBalanceReportPage").then((m) => ({ default: m.AdminBalanceReportPage }))
+const AdminTransactionsPage = lazy(() =>
+  import("./admin/AdminTransactionsPage").then((m) => ({ default: m.AdminTransactionsPage }))
 );
 const AdminJackpotPage = lazy(() => import("./admin/AdminJackpotPage").then((m) => ({ default: m.AdminJackpotPage })));
 const AdminLobbyGamesPage = lazy(() =>
   import("./admin/AdminLobbyGamesPage").then((m) => ({ default: m.AdminLobbyGamesPage }))
 );
 const AdminGameHoldPage = lazy(() => import("./admin/AdminGameHoldPage").then((m) => ({ default: m.AdminGameHoldPage })));
+const AdminHouseTesterPage = lazy(() => import("./admin/AdminHouseTesterPage").then((m) => ({ default: m.AdminHouseTesterPage })));
 const AdminHoldReportPage = lazy(() => import("./admin/AdminHoldReportPage").then((m) => ({ default: m.AdminHoldReportPage })));
 const AdminVendorEarningsPage = lazy(() =>
   import("./admin/AdminVendorEarningsPage").then((m) => ({ default: m.AdminVendorEarningsPage }))
@@ -295,10 +296,18 @@ function AppShell() {
         }
       />
       <Route
-        path="balance-report"
+        path="transactions"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <AdminBalanceReportPage />
+            <AdminTransactionsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="house-tester"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminHouseTesterPage />
           </Suspense>
         }
       />

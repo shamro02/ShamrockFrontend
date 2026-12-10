@@ -5,36 +5,32 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { useDashboard } from "./dashboardContext";
 import { useLiveRefresh } from "./liveEvents";
 import { StatTile } from "./StatTile";
-import { adminApi, BalanceReportFilters, BalanceReportResponse, BalanceReportType } from "./adminApi";
+import { adminApi, type TransactionFilters, type TransactionsResponse, type TransactionType } from "./adminApi";
 import { formatBalance, formatCount, formatFullDateTime } from "./format";
 
-const TYPE_OPTIONS: { value: BalanceReportType; label: string }[] = [
-  { value: "admin", label: "All admin changes" },
-  { value: "admin_add", label: "Added by admin" },
-  { value: "admin_remove", label: "Removed by admin" },
-  { value: "starting_balance", label: "Starting balances" },
-  { value: "demo_credits", label: "Demo credits" },
-  { value: "daily_bonus", label: "Daily bonus" },
-  { value: "withdrawal", label: "Withdrawals" },
-  { value: "all", label: "Everything" },
-];
+/**
+ * Transactions Report: every Add balance / Redeem — date and time, vendor, player, amount, the
+ * player's balance before → after and the vendor's shareable balance before → after
+ * (backEnd controllers/admin/transactionsController.ts). A vendor sees only its own transactions
+ * (the server enforces it); the Super Admin sees all and can pick a vendor.
+ */
 
 const inputClass = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800";
 
 interface FilterForm {
-  type: BalanceReportType;
+  type: TransactionType | "all";
   player: string;
-  adminId: string;
+  vendorId: string;
   from: string;
   to: string;
 }
 
-/** The form's calendar days cover the admin's own whole local day, whatever the server's timezone. */
-function toRequestFilters(form: FilterForm): BalanceReportFilters {
+/** The form's calendar days cover the viewer's own whole local day, whatever the server's timezone. */
+function toRequestFilters(form: FilterForm): TransactionFilters {
   return {
     type: form.type,
     player: form.player.trim() || undefined,
-    adminId: form.adminId || undefined,
+    vendorId: form.vendorId || undefined,
     from: form.from ? new Date(`${form.from}T00:00:00`).toISOString() : undefined,
     to: form.to ? new Date(`${form.to}T23:59:59.999`).toISOString() : undefined,
   };
@@ -42,7 +38,7 @@ function toRequestFilters(form: FilterForm): BalanceReportFilters {
 
 async function errorMessage(err: unknown, fallback: string): Promise<string> {
   const data = (err as { response?: { data?: unknown } })?.response?.data;
-  // The export asks for a file, so its error body arrives as a Blob too.
+  // the export asks for a file, so its error body arrives as a Blob too
   if (data instanceof Blob) {
     try {
       return (JSON.parse(await data.text()) as { error?: string }).error ?? fallback;
@@ -53,45 +49,44 @@ async function errorMessage(err: unknown, fallback: string): Promise<string> {
   return (data as { error?: string } | undefined)?.error ?? fallback;
 }
 
-export function AdminBalanceReportPage() {
-  // links stay inside the current dashboard (/admin or /vendor)
-  const { base } = useDashboard();
+const beforeAfter = (before: number | null, after: number | null) =>
+  before === null || after === null ? (
+    <span className="text-slate-400">—</span>
+  ) : (
+    <>
+      {formatBalance(before)} <span className="text-slate-400">→</span> <b className="font-medium text-slate-700">{formatBalance(after)}</b>
+    </>
+  );
+
+export function AdminTransactionsPage() {
+  const { base, isVendor } = useDashboard();
   const [searchParams] = useSearchParams();
-  const [form, setForm] = useState<FilterForm>({
-    type: "admin",
-    player: searchParams.get("player") ?? "",
-    adminId: "",
-    from: "",
-    to: "",
-  });
-  const [applied, setApplied] = useState<BalanceReportFilters>(() => toRequestFilters(form));
+  const [form, setForm] = useState<FilterForm>({ type: "all", player: searchParams.get("player") ?? "", vendorId: "", from: "", to: "" });
+  const [applied, setApplied] = useState<TransactionFilters>(() => toRequestFilters(form));
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<BalanceReportResponse | null>(null);
+  const [data, setData] = useState<TransactionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // live: a balance change (money added / removed, daily bonus…) reloads the report
+  // live: a new add / redeem shows up without a reload
   const [liveTick, setLiveTick] = useState(0);
   useLiveRefresh(() => setLiveTick((n) => n + 1), { types: ["balance"] });
 
   useEffect(() => {
     let current = true;
-    // (a live reload keeps the table on screen instead of flashing "loading")
     if (liveTick === 0) setLoading(true);
     adminApi
-      .getBalanceReport(applied, page)
+      .getTransactions(applied, page)
       .then((response) => {
         if (!current) return;
         setData(response);
         setError(null);
       })
       .catch(async (err) => {
-        const message = await errorMessage(err, "Could not load the report.");
+        const message = await errorMessage(err, "Could not load the transactions.");
         if (current) setError(message);
       })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
+      .finally(() => current && setLoading(false));
     return () => {
       current = false;
     };
@@ -107,26 +102,28 @@ export function AdminBalanceReportPage() {
     setExporting(true);
     setError(null);
     try {
-      const url = URL.createObjectURL(await adminApi.exportBalanceReport(applied));
+      const url = URL.createObjectURL(await adminApi.exportTransactions(applied));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "balance-report.csv";
+      link.download = "transactions-report.csv";
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(await errorMessage(err, "Could not export the report."));
+      setError(await errorMessage(err, "Could not export the transactions."));
     } finally {
       setExporting(false);
     }
   };
 
   const lastPage = data ? Math.max(Math.ceil(data.total / data.pageSize), 1) : 1;
+  const showVendor = !isVendor;
+  const columns = 6 + (showVendor ? 1 : 0);
 
   return (
     <div>
       <AdminPageHeader
-        title="Balance Report"
-        description="Every balance change: when, how much and who made it."
+        title="Transactions Report"
+        description={isVendor ? "Every balance you added to or redeemed from your players, with date and time." : "Every Add balance and Redeem, with date and time."}
         actions={
           <button
             onClick={exportCsv}
@@ -142,16 +139,10 @@ export function AdminBalanceReportPage() {
       <form onSubmit={applyFilters} className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <label className="text-xs text-slate-500">
           <span className="mb-1 block">Type</span>
-          <select
-            value={form.type}
-            onChange={(e) => setForm({ ...form, type: e.target.value as BalanceReportType })}
-            className={inputClass}
-          >
-            {TYPE_OPTIONS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
+          <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as FilterForm["type"] })} className={inputClass}>
+            <option value="all">Add &amp; Redeem</option>
+            <option value="add">Add balance</option>
+            <option value="redeem">Redeem</option>
           </select>
         </label>
         <label className="text-xs text-slate-500">
@@ -164,17 +155,19 @@ export function AdminBalanceReportPage() {
             className={inputClass}
           />
         </label>
-        <label className="text-xs text-slate-500">
-          <span className="mb-1 block">Admin</span>
-          <select value={form.adminId} onChange={(e) => setForm({ ...form, adminId: e.target.value })} className={inputClass}>
-            <option value="">All admins</option>
-            {data?.admins.map((a) => (
-              <option key={a._id} value={a._id}>
-                {a.username}
-              </option>
-            ))}
-          </select>
-        </label>
+        {showVendor && (
+          <label className="text-xs text-slate-500">
+            <span className="mb-1 block">Vendor</span>
+            <select value={form.vendorId} onChange={(e) => setForm({ ...form, vendorId: e.target.value })} className={inputClass}>
+              <option value="">All vendors</option>
+              {data?.vendors.map((v) => (
+                <option key={v._id} value={v._id}>
+                  {v.username}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="text-xs text-slate-500">
           <span className="mb-1 block">From</span>
           <input type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} className={inputClass} />
@@ -194,7 +187,7 @@ export function AdminBalanceReportPage() {
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <StatTile label="Total added" value={formatBalance(data.totals.added)} icon={ArrowUpCircle} accent="emerald" />
-            <StatTile label="Total removed" value={formatBalance(data.totals.removed)} icon={ArrowDownCircle} accent="rose" />
+            <StatTile label="Total redeemed" value={formatBalance(data.totals.redeemed)} icon={ArrowDownCircle} accent="rose" />
             <StatTile label="Net" value={formatBalance(data.totals.net)} icon={Scale} accent="indigo" />
           </div>
 
@@ -202,43 +195,51 @@ export function AdminBalanceReportPage() {
             <table className="w-full text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-3 py-2">When</th>
+                  <th className="px-3 py-2">Date &amp; time</th>
+                  {showVendor && <th className="px-3 py-2">Vendor</th>}
                   <th className="px-3 py-2">Player</th>
                   <th className="px-3 py-2">Type</th>
                   <th className="px-3 py-2 text-right">Amount</th>
-                  <th className="px-3 py-2 text-right">Before</th>
-                  <th className="px-3 py-2 text-right">After</th>
-                  <th className="px-3 py-2">Changed by</th>
+                  <th className="px-3 py-2">Player before → after</th>
+                  <th className="px-3 py-2">{isVendor ? "Your balance before → after" : "Vendor before → after"}</th>
                 </tr>
               </thead>
               <tbody>
                 {data.rows.map((r) => (
                   <tr key={r._id} className="border-t border-slate-200">
                     <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatFullDateTime(r.createdAt)}</td>
+                    {showVendor && <td className="px-3 py-2 text-slate-700">{r.vendor ?? <span className="text-slate-400">—</span>}</td>}
                     <td className="px-3 py-2">
                       {r.playerExists ? (
-                        <Link to={`${base}/users/${r.userId}`} className="font-medium text-indigo-600 hover:text-indigo-500">
-                          {r.username}
+                        <Link to={`${base}/users/${r.playerId}`} className="font-medium text-indigo-600 hover:text-indigo-500">
+                          {r.player}
                         </Link>
                       ) : (
-                        <span className="text-slate-500">{r.username} (purged)</span>
+                        <span className="text-slate-500">{r.player} (purged)</span>
                       )}
-                      {r.fullName && <div className="text-xs text-slate-500">{r.fullName}</div>}
+                      {r.playerFullName && <div className="text-xs text-slate-500">{r.playerFullName}</div>}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">{r.typeLabel}</td>
-                    <td className={`whitespace-nowrap px-3 py-2 text-right font-medium ${r.delta >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                      {r.delta >= 0 ? "+" : "-"}
-                      {formatBalance(Math.abs(r.delta))}
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          r.type === "add" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                        }`}
+                      >
+                        {r.type === "add" ? "Add" : "Redeem"}
+                      </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right text-slate-500">{formatBalance(r.previousBalance)}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right text-slate-500">{formatBalance(r.newBalance)}</td>
-                    <td className="px-3 py-2 text-slate-600">{r.changedBy}</td>
+                    <td className={`whitespace-nowrap px-3 py-2 text-right font-medium ${r.type === "add" ? "text-emerald-600" : "text-rose-600"}`}>
+                      {r.type === "add" ? "+" : "-"}
+                      {formatBalance(r.amount)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-500">{beforeAfter(r.playerBalanceBefore, r.playerBalanceAfter)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-500">{beforeAfter(r.vendorBalanceBefore, r.vendorBalanceAfter)}</td>
                   </tr>
                 ))}
                 {data.rows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
-                      No balance changes match these filters.
+                    <td colSpan={columns} className="px-3 py-8 text-center text-slate-500">
+                      No transactions match these filters.
                     </td>
                   </tr>
                 )}
@@ -248,7 +249,7 @@ export function AdminBalanceReportPage() {
 
           <div className="mt-4 flex items-center justify-between text-sm text-slate-500">
             <span>
-              {formatCount(data.total)} {data.total === 1 ? "record" : "records"}
+              {formatCount(data.total)} {data.total === 1 ? "transaction" : "transactions"}
             </span>
             <div className="flex items-center gap-3">
               <button

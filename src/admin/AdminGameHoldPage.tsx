@@ -9,16 +9,18 @@ import { formatBalance } from "./format";
  * Game Hold (Super Admin only): EACH vendor has its own setting for its benchmark pool (all its
  * games; every game keeps its own RTP). In hold mode the benchmark pool runs through 7 segments: each
  * collects up to its amount at about its collect RTP, releases exactly its release amount at about
- * its release RTP, then sends its % of what's left to the house hold pool and carries the rest into
- * the next segment; after segment 7, segment 1 again. backEnd routes/admin/gameHold.ts and
+ * its release RTP, then sends all that's left to the house hold pool; after segment 7, segment 1
+ * again. The house % on top scales the releases (keeping their shape) so they total (100 − it)% of
+ * the collects. backEnd routes/admin/gameHold.ts and
  * services/houseHold.ts.
  */
 
 type StageDraft = { collect: string; release: string; collectRtp: string; releaseRtp: string; percent: string };
-type Draft = { enabled: boolean; stages: StageDraft[] };
+type Draft = { enabled: boolean; housePercent: string; stages: StageDraft[] };
 
 const toDraft = (s: GameHoldSettingValues): Draft => ({
   enabled: s.enabled,
+  housePercent: String(s.housePercent ?? 30),
   stages: s.stages.map((st) => ({
     collect: String(st.collect),
     release: String(st.release),
@@ -28,7 +30,21 @@ const toDraft = (s: GameHoldSettingValues): Draft => ({
   })),
 });
 
-const nums = (st: StageDraft) => ({ collect: Number(st.collect), release: Number(st.release), percent: Number(st.percent) || 0 });
+/** The releases as they'll be played: scaled (shape kept) to total (100 − house %)% of the collects,
+ * rounded to cents with the last segment taking the difference — as the server saves them. */
+function scaledReleases(d: Draft): number[] {
+  const collects = d.stages.map((st) => Number(st.collect) || 0);
+  const releases = d.stages.map((st) => Number(st.release) || 0);
+  const p = Number(d.housePercent);
+  const totalCollect = collects.reduce((a, b) => a + b, 0);
+  const totalRelease = releases.reduce((a, b) => a + b, 0);
+  if (!(totalRelease > 0) || !(totalCollect > 0) || !Number.isFinite(p)) return releases;
+  const target = Math.round(totalCollect * (100 - p)) / 100;
+  const out = releases.map((r) => Math.round((r * target * 100) / totalRelease) / 100);
+  const diff = Math.round((target - out.reduce((a, b) => a + b, 0)) * 100) / 100;
+  out[out.length - 1] = Math.round((out[out.length - 1] + diff) * 100) / 100;
+  return out;
+}
 
 /** One pass of the segments from segment 1, starting with the pools as they are now (`pool` in
  * play, `house` kept), every collect reaching just its amount — as the server runs them. A release
@@ -36,8 +52,9 @@ const nums = (st: StageDraft) => ({ collect: Number(st.collect), release: Number
 function preview(d: Draft, pool: number, house: number) {
   let p = Math.max(pool, 0);
   let h = house;
-  return d.stages.map((raw) => {
-    const st = nums(raw);
+  const releases = scaledReleases(d);
+  return d.stages.map((raw, i) => {
+    const st = { collect: Number(raw.collect), release: releases[i], percent: 100 };
     const carried = p;
     const lose = Math.max(st.collect - p, 0);
     p = Math.max(p, st.collect);
@@ -55,12 +72,13 @@ function preview(d: Draft, pool: number, house: number) {
 /** What's wrong with a draft, or null. Same rules as the server. */
 function problem(d: Draft): string | null {
   if (!d.enabled) return null;
-  const fields = d.stages.flatMap((st) => [st.collect, st.release, st.collectRtp, st.releaseRtp, st.percent]);
+  const hp = Number(d.housePercent);
+  if (d.housePercent === "" || !Number.isFinite(hp) || hp < 0 || hp >= 100) return "House % must be from 0 to below 100.";
+  const fields = d.stages.flatMap((st) => [st.collect, st.release, st.collectRtp, st.releaseRtp]);
   if (!fields.map(Number).every(Number.isFinite) || fields.some((f) => f === "")) return "Fill in every field.";
   for (const [i, st] of d.stages.entries()) {
-    const [c, r, cr, rr, pc] = [st.collect, st.release, st.collectRtp, st.releaseRtp, st.percent].map(Number);
+    const [c, r, cr, rr] = [st.collect, st.release, st.collectRtp, st.releaseRtp].map(Number);
     if (c <= 0 || r <= 0) return `Segment ${i + 1}: amounts must be above 0.`;
-    if (pc < 0 || pc > 100) return `Segment ${i + 1}: % to house must be from 0 to 100.`;
     if (cr < 0 || cr >= 100) return `Segment ${i + 1}: collect RTP must be below 100%.`;
     if (rr <= 100 || rr > 300) return `Segment ${i + 1}: release RTP must be above 100% (up to 300%).`;
   }
@@ -103,12 +121,13 @@ export function AdminGameHoldPage() {
     try {
       await adminApi.saveGameHold(row.vendorKey, {
         enabled: d.enabled,
+        housePercent: Number(d.housePercent),
         stages: d.stages.map((st) => ({
           collect: Number(st.collect),
           release: Number(st.release),
           collectRtp: Number(st.collectRtp),
           releaseRtp: Number(st.releaseRtp),
-          percent: Number(st.percent) || 0,
+          percent: 100,
         })),
       });
       await Swal.fire({ title: "Saved", text: `${row.vendor}: ${d.enabled ? "hold mode on" : "plays normally"}.`, icon: "success", timer: 1600 });
@@ -151,8 +170,12 @@ export function AdminGameHoldPage() {
             below $0 (the house pays it in advance and gets it back from the next segments' %).
           </li>
           <li>
-            After the release, the segment's <b>% to house</b> of what's left goes to the house hold pool, and the rest carries into the next segment
-            (after the last segment, segment 1). E.g. 300 left at 50%: 150 to the house hold pool, 150 into segment 1.
+            After the release, <b>all</b> that's left goes to the house hold pool, and the next segment starts from $0.
+          </li>
+          <li>
+            <b>House %</b> is the house's share of a whole cycle. The releases you type set the <b>shape</b>; they're scaled so all 7 total
+            (100 − house %) of all 7 collects. E.g. collects totalling $1,000 at 30%: the releases total $700. <b>Default</b> fills in the
+            standard segments at 30% (then Save).
           </li>
           <li>
             While releasing, one spin never wins more than {capPercent}% of the segment's release amount or {minBetX}× its bet, whichever is bigger,
@@ -176,6 +199,9 @@ export function AdminGameHoldPage() {
           if (!d) return null;
           const issue = problem(d);
           const rows = preview(d, v.hold, v.housePool);
+          const played = scaledReleases(d);
+          const totalCollect = d.stages.reduce((a, st) => a + (Number(st.collect) || 0), 0);
+          const totalRelease = played.reduce((a, r) => a + r, 0);
           const c = v.cycle;
           return (
             <div key={v.vendorKey} className="rounded-xl border border-slate-200 bg-white p-4">
@@ -218,6 +244,33 @@ export function AdminGameHoldPage() {
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="mt-4 flex flex-wrap items-end gap-4">
+                <div>
+                  <p className="mb-1 text-xs font-medium text-slate-500">House %</p>
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    step="0.1"
+                    disabled={!d.enabled}
+                    value={d.housePercent}
+                    onChange={(e) => change(v.vendorKey, { housePercent: e.target.value })}
+                    className={INPUT}
+                  />
+                </div>
+                <p className="pb-1.5 text-xs text-slate-500">
+                  Players get back <b>{Number.isFinite(Number(d.housePercent)) ? Math.round((100 - Number(d.housePercent)) * 10) / 10 : "—"}%</b> of
+                  each cycle: {money(totalCollect)} collected, {money(totalRelease)} released.
+                </p>
+                <button
+                  type="button"
+                  disabled={!d.enabled}
+                  onClick={() => data && change(v.vendorKey, { ...toDraft(data.defaults), enabled: d.enabled })}
+                  className="mb-0.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Default
+                </button>
               </div>
 
               <div className="mt-4 overflow-x-auto">
@@ -268,9 +321,24 @@ export function AdminGameHoldPage() {
                           </td>
                           {field("collect", 0, undefined, "0.01")}
                           {field("collectRtp", 0, 99, "0.1")}
-                          {field("release", 0, undefined, "0.01")}
+                          <td className="whitespace-nowrap px-2 py-1">
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              disabled={!d.enabled}
+                              value={st.release}
+                              onChange={(e) => changeStage(v.vendorKey, i, { release: e.target.value })}
+                              className={INPUT}
+                            />
+                            {Math.abs(played[i] - Number(st.release)) >= 0.005 && (
+                              <span className="ml-1 text-xs text-amber-700" title="Played as, after the house % scaling">
+                                → {money(played[i])}
+                              </span>
+                            )}
+                          </td>
                           {field("releaseRtp", 101, 300, "0.1")}
-                          {field("percent", 0, 100, "0.1")}
+                          <td className="px-2 py-1 text-slate-500">100</td>
                           <td className="whitespace-nowrap px-2 py-1 text-slate-600">
                             {money(pv.lose)}
                             {pv.carried > 0 && <span className="ml-1 text-xs text-slate-400">({money(pv.carried)} carried in)</span>}

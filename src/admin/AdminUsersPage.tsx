@@ -14,6 +14,7 @@ import { gameName } from "./VendorGamesModal";
 const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
 const PLAYER_PASSWORD_MIN = 6;
 import { notifyVendorBalanceChanged } from "./vendorBalance";
+import { PlayerBalanceModal, type BalanceMode } from "./PlayerBalanceModal";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -94,6 +95,9 @@ export function AdminUsersPage() {
   // Super Admin views them (the server refuses it too).
   const manage = (permission: string) => isVendor && can(permission);
   const [showCreate, setShowCreate] = useState(false);
+  // the Add balance / Redeem popup: which player (by id, so the row's live balance shows in it)
+  const [balanceModal, setBalanceModal] = useState<{ id: string; mode: BalanceMode } | null>(null);
+  const balancePlayer = balanceModal ? users.find((u) => u._id === balanceModal.id) ?? null : null;
   const [form, setForm] = useState({ fullName: "", phone: "", email: "", startingBalance: defaultBalance, vendorId: "", username: "", password: "", confirmPassword: "" });
   const [creating, setCreating] = useState(false);
   // Super Admin: the Vendors (for the filter, and to choose who a new player belongs to)
@@ -219,6 +223,17 @@ export function AdminUsersPage() {
 
   return (
     <div>
+      {balancePlayer && balanceModal && (
+        <PlayerBalanceModal
+          player={balancePlayer}
+          mode={balanceModal.mode}
+          onClose={() => setBalanceModal(null)}
+          onDone={(updated) => {
+            setUsers((list) => list.map((u) => (u._id === updated._id ? { ...u, balance: updated.balance } : u)));
+            setBalanceModal(null);
+          }}
+        />
+      )}
       <AdminPageHeader
         title="Players"
         description={
@@ -454,6 +469,22 @@ export function AdminUsersPage() {
                   <div className="flex justify-end gap-1.5">
                     {!u.deletedAt && (
                       <>
+                        {manage("balance.add") && (
+                          <button
+                            onClick={() => setBalanceModal({ id: u._id, mode: "add" })}
+                            className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-500"
+                          >
+                            Add Balance
+                          </button>
+                        )}
+                        {manage("balance.remove") && (
+                          <button
+                            onClick={() => setBalanceModal({ id: u._id, mode: "redeem" })}
+                            className="rounded-md bg-amber-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-400"
+                          >
+                            Redeem
+                          </button>
+                        )}
                         {manage("players.reset_password") && (
                           <button
                             onClick={() => resetPassword(u)}
