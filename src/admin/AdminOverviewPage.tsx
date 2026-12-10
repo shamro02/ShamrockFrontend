@@ -226,7 +226,7 @@ function QuickActions({ base, can, theme }: { base: string; can: (...p: string[]
     { to: "users", label: "Players", icon: Users, show: can("players.view") },
     { to: "withdrawals", label: "Withdrawals", icon: Banknote, show: true },
     { to: "earnings", label: "Earnings", icon: TrendingUp, show: can("earnings.view") },
-    { to: "balance-report", label: "Balance Report", icon: ReceiptText, show: can("balance_report.view") },
+    { to: "transactions", label: "Transactions Report", icon: ReceiptText, show: can("transactions.view") },
     { to: "live-feed", label: "Live Feed", icon: Radio, show: can("live_feed.view") },
     { to: "announcements", label: "Announcements", icon: Megaphone, show: can("announcements.manage") },
   ].filter((i) => i.show);
