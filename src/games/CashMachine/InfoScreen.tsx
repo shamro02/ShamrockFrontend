@@ -39,12 +39,15 @@ const img = (s: CashSymbol) => `${ASSET_BASE}/${SYMBOL_FILES[s]}`;
  * is 10x (`numberScale`). */
 const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: number; numberScale?: number }[] = [
   { bet: 0.1, reels: 1, fullBet: 1 },
-  { bet: 0.5, reels: 2, fullBet: 5 },
+  { bet: 0.5, reels: 2, fullBet: 1 },
   { bet: 0.9, reels: 3, fullBet: 10, numberScale: 10 },
   { bet: 1, reels: 3, fullBet: 10, numberScale: 10 },
   { bet: 5, reels: 3, fullBet: 10, numberScale: 10 },
   { bet: 10, reels: 3, fullBet: 10, numberScale: 10 },
 ];
+
+/** A number each reel count can actually show, for the "at your bet" line (1 reel can't make 25). */
+const EXAMPLE_NUMBER: Record<number, number> = { 1: 5, 2: 25, 3: 5.5 };
 
 /** Mirrors api.ts's boardValue with 3 reels: (reel 1 + reel 2 x 0.10) x reel 3 (blank = 0 / x1). */
 const EXAMPLES: { reels: CashSymbol[]; number: number; how: string }[] = [
@@ -81,7 +84,8 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
             <InfoAccent>third reel is a multiplier</InfoAccent>, all times your bet: (reel 1 + reel 2 × 0.10) × reel 3 × bet — e.g. 5 | 5 | 5
             at a 0.90 bet pays 5.5 × 5 × 0.90 = 24.75. A blank on reel 1 or 2 counts as 0, a
             blank third reel means × 1. If the first two reels are blank, the third stays blank too. With fewer reels in play, read them
-            left to right, skip the blanks, and that number is your prize.
+            left to right, skip the blanks, and that number times your bet is your prize — e.g. 2 | 5 at a 0.50 bet pays 25 × 0.50 =
+            12.50, and 5 at a 0.10 bet pays 5 × 0.10 = 0.50.
           </InfoLead>
           <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
             {(["0", "1", "2", "5", "10", "null"] as CashSymbol[]).map((s) => (
@@ -149,7 +153,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
           </InfoCard>
           <p className="mt-4 text-center">
             At your bet of <InfoMoney>{fmtMoney(bet)}</InfoMoney>, a{" "}
-            <InfoAccent>{tier.reels === 3 ? "5.5" : "25"}</InfoAccent> pays <InfoMoney>{fmtMoney((tier.reels === 3 ? 5.5 : 25) * scale)}</InfoMoney>.
+            <InfoAccent>{EXAMPLE_NUMBER[tier.reels]}</InfoAccent> pays <InfoMoney>{fmtMoney(EXAMPLE_NUMBER[tier.reels] * scale)}</InfoMoney>.
           </p>
         </>
       ),

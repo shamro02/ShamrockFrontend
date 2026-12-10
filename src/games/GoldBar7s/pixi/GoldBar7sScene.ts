@@ -37,6 +37,8 @@ const DECEL_CELLS = 4;
 const TURBO_SPEED_MULTIPLIER = 2.5;
 
 // --- Near-miss suspense: the reels still to stop glow and spin longer ------------------------
+/** Off at the client's request (2026-12-09): every reel stops on its normal stagger, no glow, no drum roll. */
+const SUSPENSE_ON = false;
 /** Gold Bricks landed before a reel stops that make it a suspense reel (when 5 can still be reached). */
 const SUSPENSE_FROM_BRICKS = 3;
 /** Extra cells each suspense reel scrolls on top of the normal stagger (even: keeps strip phase). */
@@ -79,6 +81,10 @@ export function suspenseReels(grid: Cell[][]): boolean[] {
   const flags: boolean[] = [];
   let landed = 0;
   for (let i = 0; i < grid.length; i++) {
+    if (!SUSPENSE_ON) {
+      flags.push(false);
+      continue;
+    }
     const stillPossible = landed + 2 * (grid.length - i) >= BRICK_TRIGGER_COUNT;
     flags.push(landed >= SUSPENSE_FROM_BRICKS && stillPossible);
     landed += grid[i].filter((c) => c.symbol === "BRICK").length;

@@ -34,7 +34,7 @@ const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
 // flow still continues instead of hanging forever and freezing the SPIN button.
 const SPECIAL_REVEAL_TIMEOUT_MS = 3500;
 /** How long SPIN stays held after a win's popup lands in the WIN box (popup 1s + this = 2s). */
-const WIN_BOX_HOLD_MS = 1000;
+const WIN_BOX_HOLD_MS = 300;
 
 function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
   return Promise.race([promise, new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);
@@ -519,7 +519,7 @@ export function Crazy777Game() {
           targetRef={winBoxRef}
           onComplete={() => {
             // Step 2: the popup (1s) has landed in the WIN box. The WIN box and balance update now;
-            // SPIN is held WIN_BOX_HOLD_MS more (1s) — 2s in all after the reels stop.
+            // SPIN is held WIN_BOX_HOLD_MS more (0.3s) — 1s in all after the reels stop.
             setSimpleWinPopup(null);
             if (simpleWinPopup.boxAmount !== winAmountRef.current) setWinAmount(simpleWinPopup.boxAmount);
             creditAfterWinBox();

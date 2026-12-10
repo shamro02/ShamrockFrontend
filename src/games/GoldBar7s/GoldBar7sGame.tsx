@@ -280,14 +280,14 @@ export function GoldBar7sGame() {
         spinResolved = true;
         sound.startReelSpinLoop();
         const reelStop = sound.reelStopSounds(5);
-        // A landing Gold Brick only shows a value when it actually pays: during free spins (each pays
-        // the Brick Value) or when 5+ start the bonus (their values make the Brick Value). Fewer than
-        // 5 in the base game pay nothing, so they land like any other symbol — no value, no pop.
-        const paysValue = result.freeSpin ? result.freeSpin.brickValue : null;
-        const bricksPay = result.freeSpin !== null || result.bonusStart !== null;
+        // Gold Bricks never show an amount on the reels (client request, 2026-12-09). In the base game
+        // they land plain, even when 5+ start the bonus, so nothing gives the bonus away before the reels
+        // stop; the bonus intro reveals their values. In free spins a paying brick still pops (flash +
+        // sound) but with no number: the round's wins show in the banner and counter.
+        const bricksPop = result.freeSpin !== null;
         await sceneRef.current.spin(result.grid, fast, {
           onReelLand: () => reelStop(),
-          brickLabel: (cell) => (bricksPay ? cents((paysValue ?? cell.value) * spinBet).toFixed(2) : null),
+          brickLabel: () => (bricksPop ? "" : null),
           onBrickLand: (count) => sound.playSymbolHit(count - 1),
           onSuspenseStart: (ms) => {
             stopDrumRollRef.current?.();

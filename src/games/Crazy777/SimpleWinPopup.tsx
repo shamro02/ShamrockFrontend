@@ -9,10 +9,10 @@ interface SimpleWinPopupProps {
 }
 
 /** Enter + hold + drop = 1s in all: the number has landed in the WIN box 1s after it appears. */
-const COUNT_UP_MS = 400;
-const ENTER_MS = 300; // the multi-stage burst
-const HOLD_MS = 450;
-const DROP_MS = 250;
+const COUNT_UP_MS = 300;
+const ENTER_MS = 200; // the multi-stage burst
+const HOLD_MS = 330;
+const DROP_MS = 170;
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);

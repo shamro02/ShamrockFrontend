@@ -265,6 +265,7 @@ export class Reel {
     text.anchor.set(0.5);
     text.x = this.cellWidth / 2;
     text.y = this.cellHeight / 2;
+    text.visible = label !== "";
     view.addChild(text);
 
     const start = performance.now();
