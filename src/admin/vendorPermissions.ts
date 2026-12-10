@@ -53,7 +53,7 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
     title: "Reports (their own players)",
     permissions: [
       { key: "earnings.view", label: "Earnings", description: "Wagered, paid out and profit" },
-      { key: "balance_report.view", label: "Balance Report", description: "Every balance change, with export" },
+      { key: "transactions.view", label: "Transactions Report", description: "Every Add balance / Redeem with date and time (only their own), with export" },
       { key: "live_feed.view", label: "Live Feed", description: "Spins as they happen" },
     ],
   },
@@ -121,7 +121,7 @@ export const VENDOR_PERMISSION_LABELS: Record<string, string> = Object.fromEntri
 export const DEFAULT_PARTNER_PERMISSIONS: string[] = [
   ...DEFAULT_VENDOR_PERMISSIONS,
   "earnings.view",
-  "balance_report.view",
+  "transactions.view",
   "live_feed.view",
   "accounts.create",
   "accounts.edit",

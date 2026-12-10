@@ -178,39 +178,47 @@ export interface BalanceAdjustmentEntry {
   createdAt: string;
 }
 
-export type BalanceReportType = "all" | "admin" | "admin_add" | "admin_remove" | "starting_balance" | "demo_credits" | "daily_bonus" | "withdrawal";
+export type TransactionType = "add" | "redeem";
 
-export interface BalanceReportFilters {
-  type: BalanceReportType;
+/** Transactions Report filters (backEnd controllers/admin/transactionsController.ts). */
+export interface TransactionFilters {
+  type: TransactionType | "all";
   player?: string;
-  adminId?: string;
+  /** The admin / a distributor: one vendor ("none" = players without one). Ignored for a vendor. */
+  vendorId?: string;
   /** ISO timestamps. */
   from?: string;
   to?: string;
 }
 
-export interface BalanceReportRow {
+/** One Add balance / Redeem, both sides. */
+export interface TransactionRow {
   _id: string;
-  userId: string;
-  username: string;
-  fullName: string | null;
+  type: TransactionType;
+  amount: number;
+  playerId: string;
   /** False once the account has been purged — its record stays, but there's no page to link to. */
   playerExists: boolean;
-  typeLabel: string;
-  delta: number;
-  previousBalance: number;
-  newBalance: number;
-  changedBy: string;
+  player: string;
+  playerFullName: string | null;
+  vendor: string | null;
+  playerBalanceBefore: number;
+  playerBalanceAfter: number;
+  /** null when not known (no vendor, or an old row without its vendor record). */
+  vendorBalanceBefore: number | null;
+  vendorBalanceAfter: number | null;
+  by: string;
   createdAt: string;
 }
 
-export interface BalanceReportResponse {
-  rows: BalanceReportRow[];
+export interface TransactionsResponse {
+  rows: TransactionRow[];
   page: number;
   pageSize: number;
   total: number;
-  totals: { added: number; removed: number; net: number };
-  admins: { _id: string; username: string }[];
+  totals: { added: number; redeemed: number; net: number };
+  /** For the vendor filter (empty for a vendor). */
+  vendors: { _id: string; username: string }[];
 }
 
 export interface SpinEntry {
@@ -1720,6 +1728,8 @@ export interface GameHoldStage {
 
 export interface GameHoldSettingValues {
   enabled: boolean;
+  /** The house's share of a cycle (%): the releases are scaled to total (100 − this)% of the collects. */
+  housePercent: number;
   /** 7 segments, played in turn, then from segment 1 again. */
   stages: GameHoldStage[];
 }
@@ -1833,6 +1843,8 @@ export interface HoldReportData {
 export interface GameHoldData {
   paySpinCapPercent: number;
   paySpinMinBetX: number;
+  /** What the Default button fills in. */
+  defaults: GameHoldSettingValues;
   vendors: VendorHoldRow[];
 }
 
@@ -2017,11 +2029,11 @@ export const adminApi = {
   adjustBalance: async (id: string, action: "add" | "remove", amount: number): Promise<AdminUser> =>
     (await apiClient.post(`/api/admin/users/${id}/balance-adjustments`, { action, amount })).data.user,
 
-  getBalanceReport: async (filters: BalanceReportFilters, page: number): Promise<BalanceReportResponse> =>
-    (await apiClient.get("/api/admin/balance-report", { params: { ...filters, page } })).data,
+  getTransactions: async (filters: TransactionFilters, page: number): Promise<TransactionsResponse> =>
+    (await apiClient.get("/api/admin/transactions", { params: { ...filters, page } })).data,
 
-  exportBalanceReport: async (filters: BalanceReportFilters): Promise<Blob> =>
-    (await apiClient.get("/api/admin/balance-report/export", { params: filters, responseType: "blob" })).data,
+  exportTransactions: async (filters: TransactionFilters): Promise<Blob> =>
+    (await apiClient.get("/api/admin/transactions/export", { params: filters, responseType: "blob" })).data,
 
   createForcedOutcome: async (userId: string, gameId: string, targetTier: string): Promise<ForcedOutcomeEntry> =>
     (await apiClient.post("/api/admin/forced-outcomes", { userId, gameId, targetTier })).data.forcedOutcome,

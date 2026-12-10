@@ -34,6 +34,7 @@ import {
   Building2,
   Building,
   type LucideIcon,
+  SlidersHorizontal,
 } from "lucide-react";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { useAuth } from "../context/AuthContext";
@@ -71,12 +72,14 @@ const NAV: NavItem[] = [
   { path: "earnings", label: "Earnings", icon: TrendingUp, perm: "earnings.view" },
   // per game: normal play, or collect up to a max hold / pay back down to a min — Super Admin only
   { path: "game-hold", label: "Game Hold", icon: Vault, perm: "super_admin.only" },
+  // every vendor's real house %, and a −60…+60 slider to test another (display only) — Super Admin only
+  { path: "house-tester", label: "Vendor Share Tester", icon: SlidersHorizontal, perm: "super_admin.only" },
   // one vendor: hold, stages held / released, players vs. their deposit — Super Admin only
   { path: "hold-report", label: "Hold Report", icon: ChartColumn, perm: "super_admin.only" },
   // what the house earned through each Vendor, and each Vendor's house hold per game — Super Admin only
   { path: "vendor-earnings", label: "Vendor Earnings", icon: Wallet, perm: "super_admin.only" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },
-  { path: "balance-report", label: "Balance Report", icon: ReceiptText, perm: "balance_report.view" },
+  { path: "transactions", label: "Transactions Report", icon: ReceiptText, perm: "transactions.view" },
   // messages to the Vendor's own players (home page megaphone); the Super Admin views them read-only
   { path: "announcements", label: "Announcements", icon: Megaphone, perm: "announcements.manage" },
   // players' withdrawal (redeem) requests — every Vendor approves its own players'; the Super Admin

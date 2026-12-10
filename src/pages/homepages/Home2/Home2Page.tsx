@@ -24,6 +24,7 @@ import { AnnouncementsModal } from "../../../components/AnnouncementsModal";
 import { LeaderboardModal } from "../../../components/LeaderboardModal";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { useAuth } from "../../../context/AuthContext";
+import { usePlayerBalanceStream } from "../../../api/balanceStream";
 import { useLoginModal } from "../../../context/LoginModalContext";
 import { DailyBonusModal } from "../../../components/dailyBonus/DailyBonusModal";
 import { PlayerProfileModal } from "../../../components/PlayerProfileModal";
@@ -480,6 +481,8 @@ export function Home2Page() {
     setShowBalance(signedIn);
   }, [signedIn]);
   const { setBalance, logout } = useAuth();
+  // the header balance follows changes made outside a spin (Vendor add / redeem, withdrawals…) live
+  usePlayerBalanceStream();
   // the profile popup (tap your picture in the header)
   const [profileOpen, setProfileOpen] = useState(false);
   // the gear icon's sound settings popup (shared with the games)

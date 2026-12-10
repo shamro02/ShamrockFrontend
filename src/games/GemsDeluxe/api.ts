@@ -173,20 +173,21 @@ export interface GemsDeluxeRtpConfig {
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-gemsdeluxe-rtp-config";
 export const DEFAULT_GEMS_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 
-/** Balanced to 90% RTP with about 25% of spins winning — the same numbers as Top Dollar. The bonus
- * averages about 34x an offer, so at 1% of spins it's about 34 points of RTP; 1 Diamond (2x) is the
- * small win that keeps losses down, at about 44 points; everything else shares about 12. */
+/** Balanced to 90% RTP with about 18.6% of spins winning. The 1 Diamond (2x) used to be 22% of all
+ * spins (44 RTP points), so almost every win was a 2x — it's now 14% (28 points), and the rest went
+ * to the bigger lines (each roughly 2-5x as often as before) and the Dollar Bonus (1% -> 1.2%, about
+ * 41 points at ~34x an offer). */
 const BASE_TIERS: GemsTierRow[] = [
-  { key: "loss", frequencyPercent: 75.23, payoutMultiplier: null },
+  { key: "loss", frequencyPercent: 81.42, payoutMultiplier: null },
   { key: "seven", frequencyPercent: 0.02, payoutMultiplier: 50 },
   { key: "tripleBar", frequencyPercent: 0.03, payoutMultiplier: 30 },
-  { key: "doubleBar", frequencyPercent: 0.05, payoutMultiplier: 20 },
-  { key: "singleBar", frequencyPercent: 0.1, payoutMultiplier: 10 },
-  { key: "anyBar", frequencyPercent: 0.6, payoutMultiplier: 5 },
-  { key: "diamondThree", frequencyPercent: 0.05, payoutMultiplier: 10 },
-  { key: "diamondTwo", frequencyPercent: 0.92, payoutMultiplier: 5 },
-  { key: "diamondOne", frequencyPercent: 22, payoutMultiplier: 2 },
-  { key: "dollarBonus", frequencyPercent: 1, payoutMultiplier: null },
+  { key: "doubleBar", frequencyPercent: 0.06, payoutMultiplier: 20 },
+  { key: "singleBar", frequencyPercent: 0.12, payoutMultiplier: 10 },
+  { key: "anyBar", frequencyPercent: 1, payoutMultiplier: 5 },
+  { key: "diamondThree", frequencyPercent: 0.2, payoutMultiplier: 10 },
+  { key: "diamondTwo", frequencyPercent: 2, payoutMultiplier: 5 },
+  { key: "diamondOne", frequencyPercent: 13.95, payoutMultiplier: 2 },
+  { key: "dollarBonus", frequencyPercent: 1.2, payoutMultiplier: null },
 ];
 
 const BASE_BONUS_POOL: BonusPoolTierRow[] = [
@@ -445,7 +446,7 @@ let nextBonusId = 1;
 
 /** Testing switch — set to true to make every spin land the DOLLAR symbol and start the bonus; set
  * back to false for normal random play. Must be false when deployed. */
-const FORCE_DOLLAR_BONUS = false;
+const FORCE_DOLLAR_BONUS = true;
 
 /** Runs one local, authoritative spin: the tier is decided first (from the live RTP config), then
  * reel symbols are built to match it exactly — same algorithm as the old backend's engine.ts. If

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import Swal from "sweetalert2";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { StatTile } from "./StatTile";
 import { adminApi, AdminUser, BalanceAdjustmentEntry, SpinEntry, ForcedOutcomeEntry } from "./adminApi";
@@ -9,14 +8,7 @@ import { ArrowLeft, Coins, Wifi, WifiOff } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { useLiveRefresh } from "./liveEvents";
 import { gameName } from "./VendorGamesModal";
-import { notifyVendorBalanceChanged, useMyVendorBalance } from "./vendorBalance";
-
-const swalStyle = {
-  background: "#ffffff",
-  color: "#1e293b",
-  confirmButtonColor: "#6366f1",
-  cancelButtonColor: "#000",
-};
+import { PlayerBalanceModal, type BalanceMode } from "./PlayerBalanceModal";
 
 /** What a history row was, including rows saved before types were recorded. */
 function historyLabel(b: BalanceAdjustmentEntry): string {
@@ -65,18 +57,13 @@ function BackButton({ base }: { base: string }) {
 export function AdminPlayerDetailPage() {
   const { id } = useParams();
   const { base, isVendor, can } = useDashboard();
-  // The Vendor's own balance: adding money to a player comes out of it.
-  const { info: myBalance } = useMyVendorBalance(isVendor);
   // Money is managed by the player's Vendor only (the Super Admin views), within its permissions
   const actions = (["add", "remove"] as const).filter((a) => isVendor && can(a === "add" ? "balance.add" : "balance.remove"));
   const [user, setUser] = useState<AdminUser | null>(null);
   const [balanceHistory, setBalanceHistory] = useState<BalanceAdjustmentEntry[]>([]);
   const [spins, setSpins] = useState<SpinEntry[]>([]);
   const [pending, setPending] = useState<ForcedOutcomeEntry[]>([]);
-  const [action, setAction] = useState<"add" | "remove">(actions[0] ?? "add");
-  const [amount, setAmount] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [modal, setModal] = useState<BalanceMode | null>(null);
 
   const load = () => {
     if (!id) return;
@@ -100,37 +87,8 @@ export function AdminPlayerDetailPage() {
       </div>
     );
 
-  const amountValue = Number(amount);
-  const amountValid = Number.isFinite(amountValue) && amountValue > 0;
-  const previewBalance = user.balance + (action === "add" ? amountValue : -amountValue);
   /** While the player is in a game their balance can't be changed (the server refuses it too). */
   const inGame = user.inGame ?? null;
-
-  const saveAdjustment = async () => {
-    if (!id || !amountValid) return;
-    const confirm = await Swal.fire({
-      title: `${action === "add" ? "Add" : "Remove"} ${formatBalance(amountValue)} ${action === "add" ? "to" : "from"} ${user.username}?`,
-      text: `Balance goes from ${formatBalance(user.balance)} to ${formatBalance(previewBalance)}.`,
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonText: action === "add" ? "Add" : "Remove",
-      ...swalStyle,
-    });
-    if (!confirm.isConfirmed) return;
-
-    setSaving(true);
-    setError(null);
-    try {
-      setUser(await adminApi.adjustBalance(id, action, amountValue));
-      setAmount("");
-      notifyVendorBalanceChanged();
-      load();
-    } catch (err: unknown) {
-      setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? "Could not change the balance.");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <div>
@@ -149,77 +107,56 @@ export function AdminPlayerDetailPage() {
       </div>
 
       {actions.length > 0 && (
-      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800">
-          {actions.length === 2 ? "Add or remove balance" : actions[0] === "add" ? "Add balance" : "Remove balance"}
-        </h2>
-        {inGame && (
-          <p className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
-            Player is in the game ({gameName(inGame)}) — the balance can't be changed until they leave it.
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
-            {actions.map((a) => (
-              <button
-                key={a}
-                onClick={() => setAction(a)}
-                className={`rounded-md px-3 py-1 text-xs font-medium ${
-                  action === a ? "bg-indigo-500 text-white" : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                {a === "add" ? "Add" : "Remove"}
-              </button>
-            ))}
-          </div>
-          <input
-            type="number"
-            min={0}
-            step="0.01"
-            placeholder="Amount"
-            aria-label="Amount"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-32 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
-          />
-          <button
-            onClick={saveAdjustment}
-            disabled={saving || !amountValid || !!inGame}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
-          >
-            {saving ? "Saving..." : action === "add" ? "Add balance" : "Remove balance"}
-          </button>
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          {actions.includes("add") && (
+            <button
+              type="button"
+              onClick={() => setModal("add")}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
+            >
+              Add balance
+            </button>
+          )}
+          {actions.includes("remove") && (
+            <button
+              type="button"
+              onClick={() => setModal("redeem")}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-500"
+            >
+              Redeem
+            </button>
+          )}
+          {inGame && (
+            <span className="flex items-center gap-2 text-sm font-medium text-amber-800">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+              In a game ({gameName(inGame)}): the balance can't be changed until they leave it.
+            </span>
+          )}
         </div>
-        {isVendor && myBalance && (
-          <p className="mt-2 text-xs text-emerald-700">
-            Your balance to give: <b>{formatBalance(myBalance.vendorBalance)}</b> — adding money takes it from here, removing money returns it.
-          </p>
-        )}
-        {isVendor && myBalance && action === "add" && amountValid && amountValue > myBalance.vendorBalance && (
-          <p className="mt-1 text-xs font-medium text-rose-600">More than your balance to give — ask the admin to add more.</p>
-        )}
-        {amountValid && (
-          <p className={`mt-2 text-xs ${previewBalance < 0 ? "text-rose-600" : "text-slate-500"}`}>
-            {previewBalance < 0
-              ? `The player only has ${formatBalance(user.balance)}.`
-              : `New balance will be ${formatBalance(previewBalance)}.`}
-          </p>
-        )}
-        {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
-      </div>
+      )}
+      {modal && (
+        <PlayerBalanceModal
+          player={user}
+          mode={modal}
+          onClose={() => setModal(null)}
+          onDone={(updated) => {
+            setUser(updated);
+            setModal(null);
+            load();
+          }}
+        />
       )}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <h2 className="text-sm font-semibold text-slate-800">Balance history</h2>
-            {can("balance_report.view") && (
+            {can("transactions.view") && (
               <Link
-                to={`${base}/balance-report?player=${encodeURIComponent(user.username)}`}
+                to={`${base}/transactions?player=${encodeURIComponent(user.username)}`}
                 className="text-xs font-medium text-indigo-600 hover:text-indigo-500"
               >
-                Full report
+                Transactions
               </Link>
             )}
           </div>
