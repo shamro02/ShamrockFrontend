@@ -32,9 +32,11 @@ interface Props {
 
 /** Phones / tablets: little graphics memory, and a game opened from here needs its own WebGL context. */
 const IS_TOUCH = typeof window !== "undefined" && !!window.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
-/** most cards animating at the same time (the row shows ~5.5 cards; a little headroom for scrolling).
- * Fewer on phones, so less graphics memory is in use when a game starts. */
-const MAX_LIVE = IS_TOUCH ? 4 : 8;
+/** most cards animating at the same time — each holds its 16 frames in graphics memory (~27 MB at
+ * 520×800), so too many at once can run a laptop's graphics chip out of memory: Chrome then stops
+ * painting the cards further along the row (they show see-through until a hover repaints them).
+ * The row shows 4.65 cards on a laptop / desktop, 4 on phones; further cards wait as still pictures. */
+const MAX_LIVE = IS_TOUCH ? 4 : 5;
 /** sharpest a card renders at (device pixels per CSS pixel) — a little lower on phones */
 const MAX_RES = IS_TOUCH ? 2 : 2.5;
 /** how long a card stays alive after leaving the screen before it's torn down (fast swipes back) */
@@ -201,12 +203,19 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
           });
           s.ro.observe(host);
 
-          sprite.play();
-          // Draw the first frame now, and only then hide the still picture. If the graphics card
-          // can't draw it (out of memory etc.), the still stays — the card is never left empty.
-          pixi.render();
+          // Put every frame on the graphics card now (each is drawn once), ending on the first frame,
+          // and only then hide the still picture. If the graphics card can't take them (out of
+          // memory, context lost), the still picture stays — the card is never left see-through.
           const gl = (pixi.renderer as unknown as { gl?: WebGLRenderingContext }).gl;
-          if (gl?.isContextLost?.()) throw new Error("graphics context lost while starting");
+          gl?.getError(); // clear any earlier error
+          for (let i = textures.length - 1; i >= 0; i--) {
+            sprite.gotoAndStop(i);
+            pixi.render();
+          }
+          if (gl && (gl.isContextLost() || gl.getError() === gl.OUT_OF_MEMORY)) {
+            throw new Error("not enough graphics memory for this card's animation");
+          }
+          sprite.play();
           if (!unmounted) setRunning(true);
           syncPlayback();
         } catch (err) {
