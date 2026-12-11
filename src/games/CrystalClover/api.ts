@@ -28,7 +28,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX, capLossPercent } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
@@ -243,8 +243,10 @@ function applyHouseRules(config: CrystalCloverRtpConfig): CrystalCloverRtpConfig
     outcomes: config.outcomes.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
     specialReelTiers: config.specialReelTiers.map((r) => ({ ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
   };
-  if (Math.abs(computeCrystalCloverRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
-  return { ...whole, outcomes: fitFrequencies(whole.outcomes, (r) => computeCrystalCloverRtpPercent({ ...whole, outcomes: r }), rescaleCrystalCloverOutcomes, targetRtpPercent) };
+  const rtpOf = (r: typeof whole.outcomes) => computeCrystalCloverRtpPercent({ ...whole, outcomes: r });
+  const fitted = Math.abs(rtpOf(whole.outcomes) - targetRtpPercent) < 0.05 ? whole.outcomes : fitFrequencies(whole.outcomes, rtpOf, rescaleCrystalCloverOutcomes, targetRtpPercent);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+  return { ...whole, outcomes: capLossPercent(fitted, rtpOf, targetRtpPercent) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on

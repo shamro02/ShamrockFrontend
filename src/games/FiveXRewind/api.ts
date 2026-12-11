@@ -23,7 +23,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX, capLossPercent } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
@@ -441,8 +441,10 @@ function applyHouseRules(config: FiveXRtpConfig): FiveXRtpConfig {
     targetRtpPercent,
     tiers: config.tiers.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
   };
-  if (Math.abs(computeFiveXRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
-  return { ...whole, tiers: fitFrequencies(whole.tiers, (r) => computeFiveXRtpPercent({ ...whole, tiers: r }), rescaleFiveXTiers, targetRtpPercent) };
+  const rtpOf = (r: typeof whole.tiers) => computeFiveXRtpPercent({ ...whole, tiers: r });
+  const fitted = Math.abs(rtpOf(whole.tiers) - targetRtpPercent) < 0.05 ? whole.tiers : fitFrequencies(whole.tiers, rtpOf, rescaleFiveXTiers, targetRtpPercent);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+  return { ...whole, tiers: capLossPercent(fitted, rtpOf, targetRtpPercent) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on

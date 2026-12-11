@@ -25,15 +25,43 @@ interface FilterForm {
   to: string;
 }
 
-/** The form's calendar days cover the viewer's own whole local day, whatever the server's timezone. */
+/** The form's date + time are the viewer's own local time, whatever the server's timezone; "To"
+ * includes its whole minute. */
 function toRequestFilters(form: FilterForm): TransactionFilters {
   return {
     type: form.type,
     player: form.player.trim() || undefined,
     vendorId: form.vendorId || undefined,
-    from: form.from ? new Date(`${form.from}T00:00:00`).toISOString() : undefined,
-    to: form.to ? new Date(`${form.to}T23:59:59.999`).toISOString() : undefined,
+    from: form.from ? new Date(form.from).toISOString() : undefined,
+    to: form.to ? new Date(new Date(form.to).getTime() + 59_999).toISOString() : undefined,
   };
+}
+
+/** Clicking anywhere on a date/time box opens its calendar (no typing needed). */
+function openPicker(e: React.MouseEvent<HTMLInputElement>) {
+  try {
+    e.currentTarget.showPicker();
+  } catch {
+    /* older browsers: they open it from the calendar icon */
+  }
+}
+
+/** The date/time is picked from the calendar, not typed — Tab moves on, Space opens it, Backspace/Delete clears. */
+function blockTyping(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (e.key === "Tab" || e.key === "Enter") return; // Enter still applies the filter
+  e.preventDefault();
+  if (e.key === "Backspace" || e.key === "Delete") {
+    const input = e.currentTarget;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  } else if (e.key === " ") {
+    try {
+      e.currentTarget.showPicker();
+    } catch {
+      /* not supported */
+    }
+  }
 }
 
 async function errorMessage(err: unknown, fallback: string): Promise<string> {
@@ -170,11 +198,25 @@ export function AdminTransactionsPage() {
         )}
         <label className="text-xs text-slate-500">
           <span className="mb-1 block">From</span>
-          <input type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} className={inputClass} />
+          <input
+            type="datetime-local"
+            value={form.from}
+            onChange={(e) => setForm({ ...form, from: e.target.value })}
+            onClick={openPicker}
+            onKeyDown={blockTyping}
+            className={`${inputClass} cursor-pointer`}
+          />
         </label>
         <label className="text-xs text-slate-500">
           <span className="mb-1 block">To</span>
-          <input type="date" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} className={inputClass} />
+          <input
+            type="datetime-local"
+            value={form.to}
+            onChange={(e) => setForm({ ...form, to: e.target.value })}
+            onClick={openPicker}
+            onKeyDown={blockTyping}
+            className={`${inputClass} cursor-pointer`}
+          />
         </label>
         <button type="submit" className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400">
           Apply

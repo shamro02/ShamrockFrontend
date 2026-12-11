@@ -32,6 +32,9 @@ const MAX_DRAWS = 80;
 const STEER_DRAWS = 30;
 /** Same as the server's SLIDE_SHARE (services/houseHold.ts). */
 const SLIDE_SHARE = 0.25;
+/** Releasing never plays below this RTP % (same as the server's): at 100% or less the benchmark pool
+ * wouldn't come down, so the release would never finish and the cycle would stall. */
+const RELEASE_RTP_FLOOR = 101;
 /** While releasing, a losing draw is swapped for a SMALL win — this many × the bet — so the release
  * is paid back as many frequent wins rather than a few big ones. */
 const RELEASE_WIN_MIN_X = 1;
@@ -230,7 +233,7 @@ function targetRtp(h: HoldRules): number {
   const lo = st?.collectRtp ?? h.rtpMin;
   const hi = st?.releaseRtp ?? h.rtpMax;
   const slide = (hi - lo) * SLIDE_SHARE;
-  return h.phase === "collect" ? lo + slide * t : hi - slide * t;
+  return h.phase === "collect" ? lo + slide * t : Math.max(hi - slide * t, RELEASE_RTP_FLOOR);
 }
 
 /** Records a played spin in the local copy of the hold. */

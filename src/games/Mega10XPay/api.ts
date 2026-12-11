@@ -22,7 +22,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX, capLossPercent } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
@@ -237,8 +237,10 @@ function applyHouseRules(config: Mega10xPayRtpConfig): Mega10xPayRtpConfig {
     targetRtpPercent,
     tiers: tiers.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
   };
-  if (Math.abs(computeMega10xRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
-  return { ...whole, tiers: fitFrequencies(whole.tiers, (r) => computeMega10xRtpPercent({ ...whole, tiers: r }), rescaleMega10xTiers, targetRtpPercent) };
+  const rtpOf = (r: typeof whole.tiers) => computeMega10xRtpPercent({ ...whole, tiers: r });
+  const fitted = Math.abs(rtpOf(whole.tiers) - targetRtpPercent) < 0.05 ? whole.tiers : fitFrequencies(whole.tiers, rtpOf, rescaleMega10xTiers, targetRtpPercent);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+  return { ...whole, tiers: capLossPercent(fitted, rtpOf, targetRtpPercent) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (spinRequest re-reads this on

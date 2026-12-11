@@ -27,7 +27,7 @@ import gemsDeluxeThumbnail from "/symbols/gemsDeluxe/thumbnail.webp";
 import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.png";
 import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
 
-import fishGameThumbanail from "/symbols/fishGame/thumbnail.png";
+import fishGameThumbanail from "/symbols/fishGame/banner.webp";
 import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";

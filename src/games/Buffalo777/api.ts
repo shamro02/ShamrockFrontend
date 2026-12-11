@@ -26,7 +26,7 @@ import {
   type MinWeights,
 } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX, capLossPercent } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { planRewardRound } from "../shared/playerReward";
@@ -220,7 +220,12 @@ export function rescaleBuffaloTiers(tiers: TierRow[], scale: number): TierRow[] 
 export function getBuffaloDefaultConfig(): Buffalo777RtpConfig {
   return {
     targetRtpPercent: DEFAULT_BUFFALO_TARGET_RTP_PERCENT,
-    tiers: fitFrequencies(BASE_TIERS, computeBuffaloRtpPercent, rescaleBuffaloTiers, DEFAULT_BUFFALO_TARGET_RTP_PERCENT),
+    // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+    tiers: capLossPercent(
+      fitFrequencies(BASE_TIERS, computeBuffaloRtpPercent, rescaleBuffaloTiers, DEFAULT_BUFFALO_TARGET_RTP_PERCENT),
+      computeBuffaloRtpPercent,
+      DEFAULT_BUFFALO_TARGET_RTP_PERCENT
+    ),
   };
 }
 
@@ -274,7 +279,9 @@ function applyHouseRules(config: Buffalo777RtpConfig): Buffalo777RtpConfig {
   const rtpOf = (t: TierRow[]) => computeBuffaloRtpPercent(t, config.freeSpinMinRange);
   const tiers =
     Math.abs(rtpOf(whole) - targetRtpPercent) < 0.05 ? whole : fitFrequencies(whole, rtpOf, rescaleBuffaloTiers, targetRtpPercent);
-  return { targetRtpPercent, tiers, ...(config.freeSpinMinRange ? { freeSpinMinRange: config.freeSpinMinRange } : {}) };
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts) — the coin (free games) row keeps its frequency
+  const capped = capLossPercent(tiers, rtpOf, targetRtpPercent);
+  return { targetRtpPercent, tiers: capped, ...(config.freeSpinMinRange ? { freeSpinMinRange: config.freeSpinMinRange } : {}) };
 }
 
 /** Persists a new RTP config — takes effect on the very next spin (rollTier() re-reads this

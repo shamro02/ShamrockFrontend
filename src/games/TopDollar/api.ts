@@ -37,7 +37,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX, capLossPercent } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
@@ -296,8 +296,10 @@ function applyHouseRules(config: TopDollarRtpConfig): TopDollarRtpConfig {
     targetRtpPercent,
     tiers: config.tiers.map((r) => (r.payoutMultiplier === null ? r : { ...r, payoutMultiplier: wholeX(r.payoutMultiplier) })),
   };
-  if (Math.abs(computeTopDollarRtpPercent(whole) - targetRtpPercent) < 0.05) return whole;
-  return { ...whole, tiers: fitFrequencies(whole.tiers, (r) => computeTopDollarRtpPercent({ ...whole, tiers: r }), rescaleAllWinRows, targetRtpPercent) };
+  const rtpOf = (r: typeof whole.tiers) => computeTopDollarRtpPercent({ ...whole, tiers: r });
+  const fitted = Math.abs(rtpOf(whole.tiers) - targetRtpPercent) < 0.05 ? whole.tiers : fitFrequencies(whole.tiers, rtpOf, rescaleAllWinRows, targetRtpPercent);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+  return { ...whole, tiers: capLossPercent(fitted, rtpOf, targetRtpPercent) };
 }
 
 /** Frequency-only rescale over every non-loss row — including the bonus trigger (whose RTP comes

@@ -26,7 +26,7 @@ import { topDollarMeta } from "./TopDollar/meta";
 import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
-// import { fishGameMeta } from "./FishGame/meta";
+import { fishGameMeta } from "./FishGame/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
@@ -357,6 +357,15 @@ export const gameRegistry: GameRegistryEntry[] = [
     name: "Gold Dragon",
     description: "Coming soon.",
     category: "slots",
+    status: "coming-soon",
+  },
+  // The fish game is still being built (its entry above is commented out) — a locked card in the
+  // lobby meanwhile, using its own thumbnail. Remove this when that entry comes back.
+  {
+    slug: fishGameMeta.slug,
+    name: fishGameMeta.name,
+    description: "Coming soon.",
+    category: "fishing",
     status: "coming-soon",
   },
 ];
