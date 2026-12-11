@@ -63,6 +63,7 @@ const prefersReducedMotion = () =>
 
 export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const [running, setRunning] = useState(false);
   /** the mouse is over this card: the animation is paused and its first frame shows as a still */
   const [hovered, setHovered] = useState(false);
@@ -75,6 +76,7 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
     let onScreen = false;
     let hovering = false;
     let teardownTimer: number | undefined;
+    let waitingForStill = false;
     /** one start → teardown cycle; `alive` is false once torn down (stale async work bails out) */
     let session: { alive: boolean; app: Application | null; slot: boolean; ro: ResizeObserver | null; fit: (() => void) | null } | null = null;
 
@@ -108,6 +110,21 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
 
     const tryStart = () => {
       if (session || unmounted || !onScreen) return;
+      // The still picture first: on a slow connection the animation's 16 frames would otherwise
+      // compete with it for bandwidth and the card would sit empty. Start once it has arrived.
+      const still = imgRef.current;
+      if (still && !still.complete) {
+        if (!waitingForStill) {
+          waitingForStill = true;
+          const go = () => {
+            waitingForStill = false;
+            tryStart();
+          };
+          still.addEventListener("load", go, { once: true });
+          still.addEventListener("error", go, { once: true });
+        }
+        return;
+      }
       if (!takeSlot()) {
         // all slots busy: wait as a still picture until one frees up
         waiters.add(tryStart);
@@ -179,10 +196,17 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
           s.ro = new ResizeObserver(() => {
             pixi.renderer.resolution = Math.min((window.devicePixelRatio || 1) * screenScale(), MAX_RES);
             pixi.resize();
+            // resizing clears the canvas: draw again now (a paused card wouldn't redraw on its own)
+            pixi.render();
           });
           s.ro.observe(host);
 
           sprite.play();
+          // Draw the first frame now, and only then hide the still picture. If the graphics card
+          // can't draw it (out of memory etc.), the still stays — the card is never left empty.
+          pixi.render();
+          const gl = (pixi.renderer as unknown as { gl?: WebGLRenderingContext }).gl;
+          if (gl?.isContextLost?.()) throw new Error("graphics context lost while starting");
           if (!unmounted) setRunning(true);
           syncPlayback();
         } catch (err) {
@@ -245,6 +269,7 @@ export function PixiCardArt({ frames, fps, fallbackSrc, alt }: Props) {
   return (
     <div ref={hostRef} className="relative h-full w-full overflow-hidden">
       <img
+        ref={imgRef}
         src={fallbackSrc}
         alt={alt}
         draggable={false}

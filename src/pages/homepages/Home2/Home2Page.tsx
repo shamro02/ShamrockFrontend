@@ -89,7 +89,8 @@ const FOOTER_ITEMS: { label: string; icon: string; tab?: GameTab; gold?: boolean
   { label: "All Games", icon: HOME_IMAGES.all, tab: "all" },
   { label: "Reels", icon: HOME_IMAGES.reels, tab: "reels" },
   { label: "Share", icon: HOME_IMAGES.share },
-  { label: "Fish", icon: HOME_IMAGES.fish, tab: "fish" },
+  // Fish tab switched off while the Fish game is not finalized
+  // { label: "Fish", icon: HOME_IMAGES.fish, tab: "fish" },
   { label: "Other", icon: HOME_IMAGES.others, tab: "other" },
   { label: "Daily Bonus", icon: HOME_IMAGES.dailyBonus, gold: true, dailyBonus: true },
 ];

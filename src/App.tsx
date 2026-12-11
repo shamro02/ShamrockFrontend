@@ -16,13 +16,20 @@ import { firstSegment, looksLikeVendorSlug, vendorBase } from "./admin/vendorPat
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
-import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
+// (only the Fish game route used it here — switched off; GamePage has its own)
+// import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
 import { IdleLogout } from "./auth/IdleLogout";
 import { DesktopFullscreen } from "./components/DesktopFullscreen";
 import { SessionGuard } from "./auth/SessionGuard";
 import { MaintenanceGate } from "./components/MaintenanceGate";
 import { GameAccessGate } from "./components/GameAccessGate";
-import { FishGameGame } from "./games/FishGame/FishGameGame";
+// Fish game: switched off while it is not finalized — not loaded anywhere for players; its address
+// sends them to the home page (GamePage: no playable game by that name) and the lobby shows it as a
+// locked "Coming soon" card (games/registry.ts). To bring it back, uncomment these lines and its
+// route below. Loaded only when opened, like every other game (imported up front it put the whole
+// Fish game and PixiJS into the main script every visitor downloads first).
+// import { GameLoadingFallback } from "./games/shared/LoadingScreen";
+// const FishGameGame = lazy(() => import("./games/FishGame/FishGameGame").then((m) => ({ default: m.FishGameGame })));
 import { hasOwnDashboard } from "./auth/roles";
 
 const AdminLayout = lazy(() => import("./admin/AdminLayout").then((m) => ({ default: m.AdminLayout })));
@@ -687,21 +694,25 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          {/* Fish game route — switched off while the game is not finalized (see the note at the top).
           {/* Rendered directly rather than via GamePage (which resolves its game from a ":slug"
               route param this literal path doesn't have) — but protected like every other game,
-              since every hit now spends the player's real balance. */}
+              since every hit now spends the player's real balance. *\/}
           <Route
             path="/games/fish-game"
             element={
               <ProtectedRoute>
                 <GameAccessGate slug="fish-game">
-                  <FishGameGame />
-                  {/* same lost-graphics recovery as every GamePage game */}
+                  <Suspense fallback={<GameLoadingFallback />}>
+                    <FishGameGame />
+                  </Suspense>
+                  {/* same lost-graphics recovery as every GamePage game *\/}
                   <GraphicsRecovery />
                 </GameAccessGate>
               </ProtectedRoute>
             }
           />
+          */}
           <Route
             path="/games/:slug"
             element={
