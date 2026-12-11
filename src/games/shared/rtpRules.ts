@@ -63,6 +63,72 @@ export function fitFrequencies<T>(
   return current;
 }
 
+/** Most spins that may lose (pay nothing), as a % — agreed 2026-12-11. */
+export const MAX_LOSS_PERCENT = 75;
+/** capLossPercent never makes the other wins / bonuses more than 1 / this rarer — past that the
+ * table would be nothing but its smallest win, so the game keeps its own odds instead. */
+const CAP_LOSS_MIN_SCALE = 0.1;
+
+/**
+ * Caps the "loss" row at `maxLoss` % while keeping the RTP on `target`: the freed share goes to the
+ * paying row that costs the least RTP per spin it lands (measured with `rtpOf`, so a "1x" row that
+ * also starts a wild/respin feature isn't mistaken for a small win), and the other winning rows are
+ * all scaled down by one common factor (their shape kept) so the RTP stays put — more small wins,
+ * bigger wins rarer. Feature rows (payoutMultiplier null: bonus / free spins / coins) keep their
+ * frequency when that works; if even all-small-wins would pay too much with them as they are, they
+ * are scaled down along with the rest. Nothing is made more than 1 / CAP_LOSS_MIN_SCALE rarer. A
+ * table already at or under the cap, or one it can't be done for, is returned untouched.
+ */
+export function capLossPercent<R extends { key: string; frequencyPercent: number; payoutMultiplier: number | null }>(
+  rows: R[],
+  rtpOf: (rows: R[]) => number,
+  target: number,
+  maxLoss = MAX_LOSS_PERCENT
+): R[] {
+  const loss = rows.find((r) => r.key === "loss");
+  if (!loss || loss.frequencyPercent <= maxLoss + 0.005) return rows;
+  const base = rtpOf(rows);
+  if (!Number.isFinite(base)) return rows;
+  // RTP added per 1% of spins moved from loss to the row
+  const costOf = (row: R) => rtpOf(rows.map((r) => (r === row ? { ...r, frequencyPercent: r.frequencyPercent + 1 } : r === loss ? { ...r, frequencyPercent: r.frequencyPercent - 1 } : r))) - base;
+  const paying = rows.filter((r) => r.key !== "loss" && r.payoutMultiplier !== null && r.payoutMultiplier > 0);
+  const cheapest = paying.map((r) => ({ r, cost: costOf(r) })).filter((c) => Number.isFinite(c.cost) && c.cost > 0).sort((a, b) => a.cost - b.cost)[0]?.r;
+  if (!cheapest) return rows;
+  const total = rows.reduce((sum, r) => sum + r.frequencyPercent, 0);
+
+  const attempt = (scaleFeatures: boolean): R[] | null => {
+    const scaled = new Set(rows.filter((r) => r !== loss && r !== cheapest && (scaleFeatures || r.payoutMultiplier !== null)));
+    const fixedSum = rows.reduce((sum, r) => (r !== loss && r !== cheapest && !scaled.has(r) ? sum + r.frequencyPercent : sum), 0);
+    const scaledSum = [...scaled].reduce((sum, r) => sum + r.frequencyPercent, 0);
+    const winShare = total - maxLoss - fixedSum;
+    if (!(winShare > 0) || !(scaledSum > 0)) return null;
+    const build = (s: number): R[] =>
+      rows.map((r) =>
+        r === loss
+          ? { ...r, frequencyPercent: maxLoss }
+          : r === cheapest
+            ? { ...r, frequencyPercent: Math.max(0, winShare - s * scaledSum) }
+            : scaled.has(r)
+              ? { ...r, frequencyPercent: r.frequencyPercent * s }
+              : r
+      );
+    // s low: nearly every win is the cheapest row (lowest RTP); s = winShare / scaledSum: the
+    // cheapest row is gone (highest RTP). The RTP rises with s, so bisect for the target.
+    let lo = Math.min(CAP_LOSS_MIN_SCALE, winShare / scaledSum);
+    let hi = winShare / scaledSum;
+    const rtpLo = rtpOf(build(lo));
+    const rtpHi = rtpOf(build(hi));
+    if (!Number.isFinite(rtpLo) || !Number.isFinite(rtpHi) || rtpLo > target || rtpHi < target) return null;
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi) / 2;
+      if (rtpOf(build(mid)) < target) lo = mid;
+      else hi = mid;
+    }
+    return build((lo + hi) / 2);
+  };
+  return attempt(false) ?? attempt(true) ?? rows;
+}
+
 /** Reads a game's config from localStorage under `key`, parsing with `parse` (which returns the
  * default for a missing/invalid value) and then applying `houseRules`. The result is cached per
  * raw stored string, so the (possibly costly) rules run once per saved config, not on every spin. */

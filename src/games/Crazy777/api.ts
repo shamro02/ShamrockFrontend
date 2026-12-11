@@ -24,7 +24,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { wholeX } from "../shared/rtpRules";
+import { wholeX, capLossPercent } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
@@ -210,8 +210,11 @@ function applyHouseRules(input: Crazy777RtpConfig): Crazy777RtpConfig {
     tiers: input.tiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
     specialReelTiers: input.specialReelTiers.map((t) => ({ ...t, payoutMultiplier: wholeX(t.payoutMultiplier) })),
   };
+  const rtpOf = (t: typeof config.tiers) => computeCrazy777RtpPercent({ ...config, tiers: t });
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+  const capped = (c: Crazy777RtpConfig): Crazy777RtpConfig => ({ ...c, tiers: capLossPercent(c.tiers, rtpOf, c.targetRtpPercent) });
   const rtp = computeCrazy777RtpPercent(config);
-  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
+  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return capped(config);
   // RESPIN's retrigger term moves with the line rows too, so iterate (same loop as the admin page).
   let tiers = config.tiers;
   for (let i = 0; i < 40; i++) {
@@ -219,7 +222,7 @@ function applyHouseRules(input: Crazy777RtpConfig): Crazy777RtpConfig {
     if (!Number.isFinite(current) || current <= 0 || Math.abs(current - config.targetRtpPercent) < 0.005) break;
     tiers = rescaleCrazy777Tiers(tiers, config.targetRtpPercent / current);
   }
-  return { ...config, tiers };
+  return capped({ ...config, tiers });
 }
 
 function isValidConfig(value: unknown): value is Crazy777RtpConfig {

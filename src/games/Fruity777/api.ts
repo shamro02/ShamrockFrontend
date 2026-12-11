@@ -27,7 +27,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX, capLossPercent } from "../shared/rtpRules";
 import { distinctPays, expectedBonusRoundTotalX, minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRoundMinimum";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
@@ -198,8 +198,9 @@ function applyHouseRules(input: Fruity777RtpConfig): Fruity777RtpConfig {
     })),
   };
   const rtp = computeFruityRtpPercent(config);
-  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
-  return { ...config, tiers: fitFruityTiersToTarget(config, config.targetRtpPercent) };
+  const fitted = !Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05 ? config.tiers : fitFruityTiersToTarget(config, config.targetRtpPercent);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts) — the freeSpin row keeps its frequency
+  return { ...config, tiers: capLossPercent(fitted, (t) => computeFruityRtpPercent({ ...config, tiers: t }), config.targetRtpPercent) };
 }
 
 function isValidConfig(value: unknown): value is Fruity777RtpConfig {
