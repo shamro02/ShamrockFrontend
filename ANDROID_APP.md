@@ -9,7 +9,7 @@ don't need a new APK. The same website serves browsers and the app.
 | --- | --- |
 | App name | Shamrock Spins |
 | Package (appId) | `com.texas.app` (placeholder: **permanent once uploaded to Play**, so confirm it first) |
-| Server | `TEXAS_SERVER_URL`. The default is the live site `https://gamefront.dexacode.online` (API: `https://gameback.dexacode.online`) |
+| Server | `TEXAS_SERVER_URL`. The default is the live site `https://gamefront.dexacode.online` (API: `https://backend.theshamrockspin.com`, set in .env.production) |
 | Download link | `https://gamefront.dexacode.online/download/Texas.apk` (no Google Play) |
 | Orientation | Landscape only, full screen (immersive) |
 | Min / target SDK | 24 (Android 7) / 36 |
