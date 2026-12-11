@@ -9,7 +9,7 @@ import {
   Store,
   Wallet,
   ArrowUpRight,
-  Percent,
+  PiggyBank,
   Banknote,
   Radio,
   Megaphone,
@@ -407,11 +407,11 @@ export function AdminOverviewPage() {
           <KpiCard theme={theme} label="Balance in circulation" value={formatBalance(stats.totalBalance)} icon={Coins} accent="amber" hint="Held by players right now" />
           <KpiCard
             theme={theme}
-            label="House hold today"
-            value={`${stats.today.wagered > 0 ? (((stats.today.wagered - stats.today.won) / stats.today.wagered) * 100).toFixed(1) : "0.0"}%`}
-            icon={Percent}
+            label="House hold available"
+            value={formatBalance(stats.houseHoldPool ?? 0)}
+            icon={PiggyBank}
             accent="rose"
-            hint="Kept by the house ÷ wagered"
+            hint="In the house hold pool right now"
           />
         </div>
       )}

@@ -384,6 +384,8 @@ export interface AdminStats {
   totalBalance: number;
   today: { spinCount: number; wagered: number; won: number };
   pendingForcedOutcomes: number;
+  /** The house hold pool available right now (sum over the Vendors in scope). */
+  houseHoldPool?: number;
 }
 
 export type EarningsRange = "today" | "week" | "month" | "year";
