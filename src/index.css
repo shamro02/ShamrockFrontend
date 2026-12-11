@@ -69,6 +69,14 @@ html.rotate-screen .rotate-splash {
   }
 }
 
+/* Google Chrome on iPhone only (IOSFullscreen.tsx adds .ios-chrome): no bounce past the top of the
+ * page — pulling down there opens Chrome's New Tab / Reload / Close Tab menu, which a swipe for full
+ * screen kept landing in (and opening or closing tabs). */
+html.ios-bar-collapse.ios-chrome,
+html.ios-bar-collapse.ios-chrome body {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   background-color: #020617;

@@ -30,6 +30,13 @@ const MAX_BACKING_PIXELS = 400_000;
 /** The soft green backdrop behind the whole game (960x540, scaled to cover the screen). */
 const BACKDROP_URL = "/symbols/crystalClover/bg.webp";
 
+/** The game's name in one row ("CRYSTAL CLOVER", the gold lettering cut from its card art — title.webp,
+ * 1874×171, transparent), in its own row above the reels. Sized to fit the jackpot bar's wide gap. */
+const TITLE_SRC = "/symbols/crystalClover/title.webp";
+const TITLE_ASPECT = 1874 / 171;
+const TITLE_HEIGHT = 56;
+const TITLE_ROW_HEIGHT = 72;
+
 /** The console in Crystal Clover's own colours: an emerald-glass deck with the frame's gold trim,
  * emerald / teal / gold keys and a green SPIN (the cabinet's clover green). */
 const CONSOLE_THEME: SlotConsoleTheme = {
@@ -351,8 +358,19 @@ export function CrystalCloverGame() {
         >
 
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
-          <GameJackpotBar gameId="crystal-clover" show="slot" busy={spinning} />
+          <GameJackpotBar gameId="crystal-clover" show="slot" busy={spinning} wideNotch />
           {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
+
+          {/* Row 0: the game's name, centred above the reels */}
+          <div className="pointer-events-none relative z-[10] flex shrink-0 items-center justify-center" style={{ height: TITLE_ROW_HEIGHT }}>
+            <img
+              src={TITLE_SRC}
+              alt="Crystal Clover"
+              draggable={false}
+              className="select-none"
+              style={{ height: TITLE_HEIGHT, width: TITLE_HEIGHT * TITLE_ASPECT, filter: "drop-shadow(0 4px 5px rgba(0,0,0,0.55))" }}
+            />
+          </div>
 
           {/* Row 1: canvas (reels) */}
           <div className="relative overflow-hidden rounded-lg">

@@ -24,6 +24,26 @@ const LANDSCAPE_QUERY = "(orientation: landscape)";
 /** iPhone: bars count as collapsed once the visible height is within this of the screen height. */
 const IOS_BAR_TOLERANCE = 24;
 
+/**
+ * Google Chrome on iPhone (`CriOS` in its user agent) differs from Safari in two ways that broke the swipe:
+ *  - Pulling the page down past its top opens Chrome's own New Tab / Reload / Close Tab menu (a
+ *    slightly sideways release picks New Tab or Close Tab). The page was put back at the very top
+ *    after every swipe, so a swipe that started a little downward, or its bounce, landed in that menu.
+ *    Fixes: no bounce past the top (index.css, html.ios-chrome) and the page is put back 1px below
+ *    the top instead of at 0.
+ *  - Its collapsed address bar keeps a strip with the site name, taller than Safari's, so the
+ *    Safari check above never saw the bars as gone: the layer stayed and the page kept being put back
+ *    (bringing the bars back). Chrome also counts as collapsed once the visible height has grown by
+ *    CHROME_COLLAPSE_GROWTH since the smallest landscape height seen (= its bars fully showing).
+ * Safari and every other browser keep the behaviour unchanged.
+ */
+const IS_IOS_CHROME = /CriOS/.test(navigator.userAgent);
+const CHROME_COLLAPSE_GROWTH = 15;
+/** where the page is put back to between swipes */
+const REARM_TOP = IS_IOS_CHROME ? 1 : 0;
+/** Chrome: the smallest landscape visible height seen since the last rotation (its bars showing) */
+let chromeBarsShownHeight = Infinity;
+
 type FsDocument = Document & { webkitFullscreenEnabled?: boolean };
 type FsElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
 
@@ -58,7 +78,10 @@ function recentTapActive(): boolean {
 /** iPhone: Safari's bars are collapsed when the visible height is (about) the screen's short side. */
 function iosBarsCollapsed(): boolean {
   const screenHeight = Math.min(window.screen.width, window.screen.height);
-  return window.innerHeight >= screenHeight - IOS_BAR_TOLERANCE;
+  if (window.innerHeight >= screenHeight - IOS_BAR_TOLERANCE) return true;
+  if (!IS_IOS_CHROME || !window.matchMedia(LANDSCAPE_QUERY).matches) return false;
+  chromeBarsShownHeight = Math.min(chromeBarsShownHeight, window.innerHeight);
+  return window.innerHeight - chromeBarsShownHeight >= CHROME_COLLAPSE_GROWTH;
 }
 
 export function IOSFullscreen() {
@@ -113,6 +136,7 @@ function IPhoneSwipeUp() {
   useEffect(() => {
     // scroll room for the swipe (index.css) — only while this flow is mounted
     document.documentElement.classList.add("ios-bar-collapse");
+    if (IS_IOS_CHROME) document.documentElement.classList.add("ios-chrome");
     const mql = window.matchMedia(LANDSCAPE_QUERY);
     let touching = false;
     let rearmTimer: number | undefined;
@@ -128,12 +152,13 @@ function IPhoneSwipeUp() {
       window.clearTimeout(rearmTimer);
       rearmTimer = window.setTimeout(() => {
         if (touching || !mql.matches || iosBarsCollapsed()) return;
-        if (window.scrollY > 0) window.scrollTo(0, 0);
+        if (window.scrollY !== REARM_TOP) window.scrollTo(0, REARM_TOP);
       }, REARM_DELAY_MS);
     };
 
     const onRotate = () => {
       setLandscape(mql.matches);
+      chromeBarsShownHeight = Infinity; // new orientation: measure Chrome's bars again
       if (!mql.matches) window.scrollTo(0, 0);
       rearm();
     };
@@ -162,6 +187,7 @@ function IPhoneSwipeUp() {
     return () => {
       window.clearTimeout(rearmTimer);
       document.documentElement.classList.remove("ios-bar-collapse");
+      document.documentElement.classList.remove("ios-chrome");
       mql.removeEventListener("change", onRotate);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update);
