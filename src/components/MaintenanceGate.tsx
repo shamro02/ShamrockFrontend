@@ -72,7 +72,7 @@ function MaintenancePage({ message }: { message: string }) {
       <div className="pointer-events-none absolute left-1/2 top-1/3 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400/20 blur-3xl" />
 
       <div className="relative m-auto flex w-full max-w-lg flex-col items-center">
-        <img src="/logo/logo.png" alt="Shamrock Spin" className="h-auto max-h-[30vh] w-56 object-contain drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)] sm:w-72" />
+        <img src="/logo/logo2.webp" alt="Shamrock Spin" className="h-auto max-h-[30vh] w-56 object-contain drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)] sm:w-72" />
 
         <div className="mt-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-300/40 bg-amber-400/15 text-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.25)]">
           <Wrench size={28} className="animate-[spin_3s_ease-in-out_infinite]" />

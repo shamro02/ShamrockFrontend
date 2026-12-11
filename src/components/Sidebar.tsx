@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { CATEGORIES, type GameCategory } from "../games/registry";
-import Logo from "../../public/logo/logo.png"
+import Logo from "../../public/logo/logo2.webp"
 
 interface SidebarProps {
   active: "all" | GameCategory;

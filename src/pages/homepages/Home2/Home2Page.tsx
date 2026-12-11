@@ -645,7 +645,7 @@ export function Home2Page() {
               className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center py-0.5"
             >
               <img
-                src="/logo/logo2.png"
+                src="/logo/logo2.webp"
                 alt="Shamrock Spin"
                 draggable={false}
                 className="h-full w-auto select-none object-contain "
