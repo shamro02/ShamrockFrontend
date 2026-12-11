@@ -25,7 +25,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX, capLossPercent } from "../shared/rtpRules";
 import {
   BONUS_ROUND_MIN_LOW_X,
   BONUS_ROUND_MIN_WEIGHTS,
@@ -269,13 +269,15 @@ function fitConfigToItsTarget(input: ShamrockRtpConfig): ShamrockRtpConfig {
   };
   const weights = minimumWeights(config.freeSpinMinRange);
   const rtp = computeRtpFromOutcomes(config.outcomes, config.freeSpinsGranted, FREE_SPIN_MIN_WIN_MULTIPLIER, weights);
-  if (!Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05) return config;
-  const outcomes = fitShamrockOutcomesToTarget(
-    config.outcomes,
-    config.freeSpinsGranted,
-    FREE_SPIN_MIN_WIN_MULTIPLIER,
-    config.targetRtpPercent,
-    weights
+  const fitted =
+    !Number.isFinite(rtp) || rtp <= 0 || Math.abs(rtp - config.targetRtpPercent) < 0.05
+      ? config.outcomes
+      : fitShamrockOutcomesToTarget(config.outcomes, config.freeSpinsGranted, FREE_SPIN_MIN_WIN_MULTIPLIER, config.targetRtpPercent, weights);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts) — the freeSpin row keeps its frequency
+  const outcomes = capLossPercent(
+    fitted,
+    (o) => computeRtpFromOutcomes(o, config.freeSpinsGranted, FREE_SPIN_MIN_WIN_MULTIPLIER, weights),
+    config.targetRtpPercent
   );
   return { ...config, outcomes };
 }

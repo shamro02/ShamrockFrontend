@@ -24,8 +24,8 @@ const toDraft = (s: GameHoldSettingValues): Draft => ({
   stages: s.stages.map((st) => ({
     collect: String(st.collect),
     release: String(st.release),
-    collectRtp: String(st.collectRtp ?? 40),
-    releaseRtp: String(st.releaseRtp ?? 120),
+    collectRtp: String(st.collectRtp ?? 60),
+    releaseRtp: String(st.releaseRtp ?? 100),
     percent: String(st.percent ?? 0),
   })),
 });
@@ -80,7 +80,7 @@ function problem(d: Draft): string | null {
     const [c, r, cr, rr] = [st.collect, st.release, st.collectRtp, st.releaseRtp].map(Number);
     if (c <= 0 || r <= 0) return `Segment ${i + 1}: amounts must be above 0.`;
     if (cr < 0 || cr >= 100) return `Segment ${i + 1}: collect RTP must be below 100%.`;
-    if (rr <= 100 || rr > 300) return `Segment ${i + 1}: release RTP must be above 100% (up to 300%).`;
+    if (rr < 100 || rr > 300) return `Segment ${i + 1}: release RTP must be from 100% to 300%.`;
   }
   return null;
 }
@@ -337,7 +337,7 @@ export function AdminGameHoldPage() {
                               </span>
                             )}
                           </td>
-                          {field("releaseRtp", 101, 300, "0.1")}
+                          {field("releaseRtp", 100, 300, "0.1")}
                           <td className="px-2 py-1 text-slate-500">100</td>
                           <td className="whitespace-nowrap px-2 py-1 text-slate-600">
                             {money(pv.lose)}

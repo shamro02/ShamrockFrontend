@@ -31,7 +31,7 @@
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
-import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies } from "../shared/rtpRules";
+import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, capLossPercent } from "../shared/rtpRules";
 import { apiClient } from "../../api/client";
 import { drawWithinHold, ensureHold } from "../shared/houseHold";
 import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
@@ -211,9 +211,10 @@ export function getCashDefaultConfig(): CashRtpConfig {
  * the number the reels spell out, and each band's payoutMultiplier is only an RTP estimate. */
 function applyHouseRules(config: CashRtpConfig): CashRtpConfig {
   const targetRtpPercent = capTargetRtp(config.targetRtpPercent);
-  if (Math.abs(computeCashRtpPercent(config) - targetRtpPercent) < 0.05) return { ...config, targetRtpPercent };
-  const tiers = fitFrequencies(config.tiers, (t) => computeCashRtpPercent({ ...config, tiers: t }), rescaleCashTiers, targetRtpPercent);
-  return { ...config, targetRtpPercent, tiers };
+  const rtpOf = (t: CashTierRow[]) => computeCashRtpPercent({ ...config, tiers: t });
+  const fitted = Math.abs(rtpOf(config.tiers) - targetRtpPercent) < 0.05 ? config.tiers : fitFrequencies(config.tiers, rtpOf, rescaleCashTiers, targetRtpPercent);
+  // at most MAX_LOSS_PERCENT of spins lose (shared/rtpRules.ts)
+  return { ...config, targetRtpPercent, tiers: capLossPercent(fitted, rtpOf, targetRtpPercent) };
 }
 
 function isValidConfig(value: unknown): value is CashRtpConfig {
