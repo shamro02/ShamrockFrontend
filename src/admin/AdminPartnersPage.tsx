@@ -1,6 +1,9 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
-import { ArrowRightLeft, ChevronDown, Flame, KeyRound, Power, ShieldCheck, Trash2, UserPen, UserPlus } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Flame, KeyRound, Power, ShieldCheck, Trash2, UserPen, UserPlus, Wallet } from "lucide-react";
+import { VendorBalanceModal } from "./vendorBalance";
+import { useStaffBalanceLive } from "./liveEvents";
+import { formatBalance } from "./format";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, Partner, PartnerKind, VendorStatusFilter } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
@@ -11,8 +14,11 @@ import { DEFAULT_PARTNER_PERMISSIONS, VENDOR_PERMISSION_LABELS, permissionGroups
 import {
   EMPTY,
   MIN_PASSWORD,
+  FormRow,
+  Modal,
+  CANCEL_BUTTON,
+  SAVE_BUTTON,
   INPUT,
-  LABEL,
   swalStyle,
   apiError,
   PasswordInput,
@@ -83,6 +89,12 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
   const [editAccess, setEditAccess] = useState<{ account: Partner; selected: Set<string>; saving: boolean; error: string | null } | null>(null);
   const [editProfile, setEditProfile] = useState<Partner | null>(null);
   const [moving, setMoving] = useState<Partner | null>(null);
+  /** "Balance": give to / take back from it — its own parent (the admin for a distributor); the
+   * admin can also look at a sub-distributor's (the server decides who may change it). */
+  const [editBalance, setEditBalance] = useState<Partner | null>(null);
+  const showBalance = isAdmin || (role === "distributor" && isSubKind);
+  // live: a balance in this table changed → show it at once
+  useStaffBalanceLive((p) => setAccounts((list) => (list.some((x) => x._id === p.accountId) ? list.map((x) => (x._id === p.accountId ? { ...x, balance: p.balance } : x)) : list)));
 
   const set = (key: keyof typeof EMPTY) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -136,8 +148,6 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
       const account = await adminApi.createPartner(kind, {
         fullName: form.fullName.trim(),
         username: form.username.trim(),
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
         password: form.password,
         confirmPassword: form.confirmPassword,
         permissions: givable.filter((k) => permissions.has(k)),
@@ -224,7 +234,7 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
     }
   };
 
-  const columns = 8 + (showPasswords ? 1 : 0) + (isAdmin && isSubKind ? 1 : 0) + (isSubKind ? 0 : 1);
+  const columns = 8 + (showBalance ? 1 : 0) + (showPasswords ? 1 : 0) + (isAdmin && isSubKind ? 1 : 0) + (isSubKind ? 0 : 1);
 
   return (
     <div>
@@ -242,10 +252,10 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
             <button
               type="button"
               onClick={() => {
-                setShowForm((v) => !v);
+                setShowForm(true);
                 setError(null);
+                setSuccess(null);
               }}
-              aria-expanded={showForm}
               className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-purple-500"
             >
               <UserPlus size={16} />
@@ -259,90 +269,6 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
         <p role="status" className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
           {success}
         </p>
-      )}
-
-      {showForm && (
-        <form onSubmit={submit} className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
-          <p className="mb-3 text-xs text-slate-500">Fill in the {t.one}'s details, then choose its dashboard access.</p>
-          {isAdmin && isSubKind && (
-            <div className="mb-4">
-              <label htmlFor="partner-parent" className={LABEL}>
-                Distributor <span className="text-rose-500">*</span>
-              </label>
-              <select id="partner-parent" required value={parentId} onChange={(e) => setParentId(e.target.value)} className={`${INPUT} sm:w-96`}>
-                <option value="">Select the distributor this sub-distributor belongs to…</option>
-                {distributors.map((d) => (
-                  <option key={d._id} value={d._id}>
-                    {d.fullName ? `${d.fullName} (${d.username})` : d.username}
-                  </option>
-                ))}
-              </select>
-              {distributors.length === 0 && (
-                <p className="mt-1 text-xs text-amber-700">No distributors yet — create one first (Network → Distributors).</p>
-              )}
-            </div>
-          )}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label htmlFor="partner-fullname" className={LABEL}>
-                Full name <span className="text-rose-500">*</span>
-              </label>
-              <input id="partner-fullname" required maxLength={80} value={form.fullName} onChange={(e) => set("fullName")(e.target.value)} placeholder="e.g. John Smith" className={INPUT} />
-            </div>
-            <div>
-              <label htmlFor="partner-username" className={LABEL}>
-                Username <span className="text-rose-500">*</span>
-              </label>
-              <input
-                id="partner-username"
-                required
-                minLength={3}
-                maxLength={32}
-                pattern="[A-Za-z0-9_.\-]{3,32}"
-                title="3–32 characters: letters, numbers, dot, dash or underscore"
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={form.username}
-                onChange={(e) => set("username")(e.target.value)}
-                placeholder="e.g. johnsmith"
-                className={INPUT}
-              />
-            </div>
-            <div>
-              <label htmlFor="partner-email" className={LABEL}>
-                Email <span className="text-slate-400">(optional)</span>
-              </label>
-              <input id="partner-email" type="email" autoComplete="off" value={form.email} onChange={(e) => set("email")(e.target.value)} placeholder="name@example.com" className={INPUT} />
-            </div>
-            <div>
-              <label htmlFor="partner-phone" className={LABEL}>
-                Phone <span className="text-slate-400">(optional)</span>
-              </label>
-              <input id="partner-phone" type="tel" autoComplete="off" value={form.phone} onChange={(e) => set("phone")(e.target.value)} placeholder="+1 555 123 4567" className={INPUT} />
-            </div>
-            <div>
-              <label htmlFor="partner-password" className={LABEL}>
-                Password <span className="text-rose-500">*</span>
-              </label>
-              <PasswordInput id="partner-password" value={form.password} onChange={set("password")} placeholder={`At least ${MIN_PASSWORD} characters`} />
-            </div>
-            <div>
-              <label htmlFor="partner-confirm" className={LABEL}>
-                Confirm password <span className="text-rose-500">*</span>
-              </label>
-              <PasswordInput id="partner-confirm" value={form.confirmPassword} onChange={set("confirmPassword")} placeholder="Type the password again" />
-            </div>
-          </div>
-          {error && (
-            <p role="alert" className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
-              {error}
-            </p>
-          )}
-          <button type="submit" disabled={saving} className="mt-4 w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50">
-            Create {t.one}
-          </button>
-        </form>
       )}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -387,9 +313,10 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
             <tr>
               <th className="px-3 py-2">Username</th>
               {showPasswords && <th className="px-3 py-2">Password</th>}
-              <th className="px-3 py-2">Full name</th>
+              <th className="px-3 py-2">Nick name</th>
               {isAdmin && isSubKind && <th className="px-3 py-2">Distributor</th>}
               {!isSubKind && <th className="px-3 py-2">Sub-dist.</th>}
+              {showBalance && <th className="px-3 py-2">Balance</th>}
               <th className="px-3 py-2">Vendors</th>
               <th className="px-3 py-2">Players</th>
               <th className="px-3 py-2">Permissions</th>
@@ -415,6 +342,9 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
                       <td className="px-3 py-2 text-slate-700">{a.fullName ?? "-"}</td>
                       {isAdmin && isSubKind && <td className="px-3 py-2 text-slate-600">{a.parentUsername ?? "-"}</td>}
                       {!isSubKind && <td className="px-3 py-2 font-medium text-slate-700">{a.subDistributorCount ?? 0}</td>}
+                      {showBalance && (
+                        <td className="whitespace-nowrap px-3 py-2 font-medium tabular-nums text-emerald-700">{formatBalance(a.balance ?? 0)}</td>
+                      )}
                       <td className="px-3 py-2 font-medium text-slate-700">{a.vendorCount ?? 0}</td>
                       <td className="px-3 py-2 font-medium text-slate-700">{a.playerCount ?? 0}</td>
                       <td className="px-3 py-2">
@@ -460,6 +390,11 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
                               {manage("accounts.edit") && (
                                 <IconAction label="Edit access" onClick={() => setEditAccess({ account: a, selected: new Set(a.permissions), saving: false, error: null })}>
                                   <ShieldCheck size={16} />
+                                </IconAction>
+                              )}
+                              {showBalance && (
+                                <IconAction label="Balance" onClick={() => setEditBalance(a)}>
+                                  <Wallet size={16} />
                                 </IconAction>
                               )}
                               {isAdmin && isSubKind && (
@@ -533,6 +468,78 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
         </table>
       </div>
 
+      {/* the add form (opened by "Add …"); its button opens Dashboard access next */}
+      {showForm && !accessOpen && (
+        <Modal
+          title={`Add ${t.one}`}
+          subtitle={`Fill in the ${t.one}'s details, then choose its dashboard access.`}
+          onClose={() => setShowForm(false)}
+          footer={
+            <>
+              {error && (
+                <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                  {error}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowForm(false)} className={CANCEL_BUTTON}>
+                  Cancel
+                </button>
+                <button type="submit" form="add-partner-form" disabled={saving} className={SAVE_BUTTON}>
+                  <UserPlus size={16} />
+                  Next: dashboard access
+                </button>
+              </div>
+            </>
+          }
+        >
+          <form id="add-partner-form" onSubmit={submit} className="space-y-3">
+            {isAdmin && isSubKind && (
+              <FormRow
+                label="Distributor"
+                htmlFor="partner-parent"
+                required
+                hint={distributors.length === 0 ? "No distributors yet — create one first (Network → Distributors)." : undefined}
+              >
+                <select id="partner-parent" required value={parentId} onChange={(e) => setParentId(e.target.value)} className={INPUT}>
+                  <option value="">Select…</option>
+                  {distributors.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {d.fullName ? `${d.fullName} (${d.username})` : d.username}
+                    </option>
+                  ))}
+                </select>
+              </FormRow>
+            )}
+            <FormRow label="Nick name" htmlFor="partner-fullname">
+              <input id="partner-fullname" autoFocus maxLength={80} value={form.fullName} onChange={(e) => set("fullName")(e.target.value)} placeholder="Optional" className={INPUT} />
+            </FormRow>
+            <FormRow label="Username" htmlFor="partner-username" required>
+              <input
+                id="partner-username"
+                required
+                minLength={3}
+                maxLength={32}
+                pattern="[A-Za-z0-9_.\-]{3,32}"
+                title="3–32 characters: letters, numbers, dot, dash or underscore"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={form.username}
+                onChange={(e) => set("username")(e.target.value)}
+                placeholder="e.g. johnsmith"
+                className={INPUT}
+              />
+            </FormRow>
+            <FormRow label="Password" htmlFor="partner-password" required>
+              <PasswordInput id="partner-password" value={form.password} onChange={set("password")} placeholder={`At least ${MIN_PASSWORD} characters`} />
+            </FormRow>
+            <FormRow label="Confirm password" htmlFor="partner-confirm" required>
+              <PasswordInput id="partner-confirm" value={form.confirmPassword} onChange={set("confirmPassword")} placeholder="Type the password again" />
+            </FormRow>
+          </form>
+        </Modal>
+      )}
       {accessOpen && (
         <AccessModal
           vendorName={form.username.trim()}
@@ -572,6 +579,14 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
             setEditProfile(null);
           }}
           onClose={() => setEditProfile(null)}
+        />
+      )}
+      {editBalance && (
+        <VendorBalanceModal
+          vendor={editBalance}
+          kind={t.one}
+          onChanged={(balance) => setAccounts((list) => list.map((x) => (x._id === editBalance._id ? { ...x, balance } : x)))}
+          onClose={() => setEditBalance(null)}
         />
       )}
       {moving && (

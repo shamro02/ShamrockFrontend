@@ -12,8 +12,11 @@ import { adminApi, Partner, Vendor, VendorStatusFilter } from "./adminApi";
 import {
   EMPTY,
   MIN_PASSWORD,
+  FormRow,
+  Modal,
+  CANCEL_BUTTON,
+  SAVE_BUTTON,
   INPUT,
-  LABEL,
   swalStyle,
   apiError,
   PasswordInput,
@@ -23,7 +26,7 @@ import {
   PasswordCell,
   showCredentials,
 } from "./accountUi";
-import { useLiveEvent } from "./liveEvents";
+import { useLiveEvent, useStaffBalanceLive } from "./liveEvents";
 import { SearchBox } from "./SearchBox";
 import { DEFAULT_VENDOR_PERMISSIONS, VENDOR_PERMISSION_LABELS, permissionGroupsFor } from "./vendorPermissions";
 
@@ -96,7 +99,7 @@ export function AdminAddVendorPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   /** The "Dashboard access" popup for a NEW vendor (opened by Add Vendor once the form is filled in). */
   const [accessOpen, setAccessOpen] = useState(false);
-  /** The add-vendor form — hidden until "Add vendor" is pressed (like "Generate player"). */
+  /** The add-vendor popup — opened by "Add vendor" (like "Generate player"). */
   const [showForm, setShowForm] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   /** "Edit access" on an existing vendor. */
@@ -184,8 +187,6 @@ export function AdminAddVendorPage() {
       const vendor = await adminApi.createVendor({
         fullName: form.fullName.trim(),
         username: form.username.trim(),
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
         password: form.password,
         confirmPassword: form.confirmPassword,
         // in the list's order
@@ -297,7 +298,13 @@ export function AdminAddVendorPage() {
     }
   };
 
-  const columnCount = 8 + (showPasswords ? 1 : 0) + (showTreeColumns ? 1 : 0) + (isAdmin ? 1 : 0);
+  // Balance: a sub-distributor gives to / takes back from its own vendors; the admin can look
+  const showBalance = isAdmin || isSub;
+  // live: a vendor's balance changed (its sub-distributor gave / took back, or it gave its players)
+  useStaffBalanceLive((p) =>
+    setVendors((list) => (list.some((x) => x._id === p.accountId) ? list.map((x) => (x._id === p.accountId ? { ...x, vendorBalance: p.balance } : x)) : list))
+  );
+  const columnCount = 6 + (showPasswords ? 1 : 0) + (showTreeColumns ? 1 : 0) + (showBalance ? 1 : 0);
 
   return (
     <div>
@@ -311,14 +318,14 @@ export function AdminAddVendorPage() {
               : "The vendors of your sub-distributors."
         }
         actions={
-          // like "Generate player": the form opens below the header
+          // like "Generate player": the form opens in a popup
           canCreate && <button
             type="button"
             onClick={() => {
-              setShowForm((v) => !v);
+              setShowForm(true);
               setError(null);
+              setSuccess(null);
             }}
-            aria-expanded={showForm}
             className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-purple-500"
           >
             <UserPlus size={16} />
@@ -331,128 +338,6 @@ export function AdminAddVendorPage() {
         <p role="status" className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
           {success}
         </p>
-      )}
-
-      {/* ---------------- form (opened by "Add vendor") ---------------- */}
-      {showForm && (
-      <form onSubmit={submit} className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
-        <p className="mb-3 text-xs text-slate-500">Fill in the vendor's details, then choose its dashboard access.</p>
-        {/* Super Admin: every vendor sits under a sub-distributor — choose which (required) */}
-        {isAdmin && (
-          <div className="mb-4">
-            <label htmlFor="vendor-sub" className={LABEL}>
-              Sub-distributor <span className="text-rose-500">*</span>
-            </label>
-            <select
-              id="vendor-sub"
-              required
-              value={subDistributorId}
-              onChange={(e) => setSubDistributorId(e.target.value)}
-              className={`${INPUT} sm:w-96`}
-            >
-              <option value="">Select the sub-distributor this vendor belongs to…</option>
-              {subDistributors.map((d) => (
-                <option key={d._id} value={d._id}>
-                  {d.fullName ? `${d.fullName} (${d.username})` : d.username}
-                  {d.parentUsername ? ` — under ${d.parentUsername}` : ""}
-                </option>
-              ))}
-            </select>
-            {subDistributors.length === 0 && (
-              <p className="mt-1 text-xs text-amber-700">No sub-distributors yet — create one first (Network → Sub-distributors).</p>
-            )}
-          </div>
-        )}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label htmlFor="vendor-fullname" className={LABEL}>
-              Full name <span className="text-rose-500">*</span>
-            </label>
-            <input
-              id="vendor-fullname"
-              required
-              maxLength={80}
-              value={form.fullName}
-              onChange={(e) => set("fullName")(e.target.value)}
-              placeholder="e.g. John Smith"
-              className={INPUT}
-            />
-          </div>
-          <div>
-            <label htmlFor="vendor-username" className={LABEL}>
-              Username <span className="text-rose-500">*</span>
-            </label>
-            <input
-              id="vendor-username"
-              required
-              minLength={3}
-              maxLength={32}
-              pattern="[A-Za-z0-9_.\-]{3,32}"
-              title="3–32 characters: letters, numbers, dot, dash or underscore"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={form.username}
-              onChange={(e) => set("username")(e.target.value)}
-              placeholder="e.g. johnsmith"
-              className={INPUT}
-            />
-          </div>
-          <div>
-            <label htmlFor="vendor-email" className={LABEL}>
-              Email <span className="text-slate-400">(optional)</span>
-            </label>
-            <input
-              id="vendor-email"
-              type="email"
-              autoComplete="off"
-              value={form.email}
-              onChange={(e) => set("email")(e.target.value)}
-              placeholder="name@example.com"
-              className={INPUT}
-            />
-          </div>
-          <div>
-            <label htmlFor="vendor-phone" className={LABEL}>
-              Phone <span className="text-slate-400">(optional)</span>
-            </label>
-            <input
-              id="vendor-phone"
-              type="tel"
-              autoComplete="off"
-              value={form.phone}
-              onChange={(e) => set("phone")(e.target.value)}
-              placeholder="+1 555 123 4567"
-              className={INPUT}
-            />
-          </div>
-          <div>
-            <label htmlFor="vendor-password" className={LABEL}>
-              Password <span className="text-rose-500">*</span>
-            </label>
-            <PasswordInput id="vendor-password" value={form.password} onChange={set("password")} placeholder={`At least ${MIN_PASSWORD} characters`} />
-          </div>
-          <div>
-            <label htmlFor="vendor-confirm" className={LABEL}>
-              Confirm password <span className="text-rose-500">*</span>
-            </label>
-            <PasswordInput id="vendor-confirm" value={form.confirmPassword} onChange={set("confirmPassword")} placeholder="Type the password again" />
-          </div>
-        </div>
-
-        {error && (
-          <p role="alert" className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={saving}
-          className="mt-4 w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
-        >
-          Create vendor
-        </button>
-      </form>
       )}
 
       {/* ---------------- vendors table ---------------- */}
@@ -505,12 +390,10 @@ export function AdminAddVendorPage() {
             <tr>
               <th className="px-3 py-2">Username</th>
               {showPasswords && <th className="px-3 py-2">Password</th>}
-              <th className="px-3 py-2">Full name</th>
+              <th className="px-3 py-2">Nick name</th>
               {showTreeColumns && <th className="px-3 py-2">Sub-distributor</th>}
-              <th className="px-3 py-2">Email</th>
-              <th className="px-3 py-2">Phone</th>
               <th className="px-3 py-2">Players</th>
-              {isAdmin && <th className="px-3 py-2">Balance</th>}
+              {showBalance && <th className="px-3 py-2">Balance</th>}
               <th className="px-3 py-2">Permissions</th>
               <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2">Created</th>
@@ -538,10 +421,8 @@ export function AdminAddVendorPage() {
                           {v.subDistributorUsername ?? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">unassigned</span>}
                         </td>
                       )}
-                      <td className="px-3 py-2 text-slate-500">{v.email ?? "-"}</td>
-                      <td className="px-3 py-2 text-slate-500">{v.phone ?? "-"}</td>
                       <td className="px-3 py-2 font-medium text-slate-700">{v.playerCount ?? 0}</td>
-                      {isAdmin && (
+                      {showBalance && (
                         <td className="whitespace-nowrap px-3 py-2 font-medium tabular-nums text-emerald-700">{formatBalance(v.vendorBalance ?? 0)}</td>
                       )}
                       <td className="px-3 py-2">
@@ -595,13 +476,15 @@ export function AdminAddVendorPage() {
                                   <IconAction label="Move to another sub-distributor" onClick={() => setMoving(v)}>
                                     <ArrowRightLeft size={16} />
                                   </IconAction>
-                                  <IconAction label="Balance" onClick={() => setEditBalance(v)}>
-                                    <Wallet size={16} />
-                                  </IconAction>
                                   <IconAction label="Games & RTP" onClick={() => setEditGames(v)}>
                                     <Gamepad2 size={16} />
                                   </IconAction>
                                 </>
+                              )}
+                              {showBalance && (
+                                <IconAction label="Balance" onClick={() => setEditBalance(v)}>
+                                  <Wallet size={16} />
+                                </IconAction>
                               )}
                               {manage("accounts.reset_password") && (
                                 <IconAction label="Reset password" onClick={() => void resetPassword(v)}>
@@ -653,7 +536,7 @@ export function AdminAddVendorPage() {
                       : status === "deleted"
                         ? "No deleted vendors."
                         : canCreate
-                          ? "No vendors yet — add the first one with the form above."
+                          ? "No vendors yet — add the first one with \"Add vendor\"."
                           : "No vendors yet.")}
                 </td>
               </tr>
@@ -670,6 +553,80 @@ export function AdminAddVendorPage() {
       </div>
 
       {/* ---------------- popups ---------------- */}
+      {/* the add-vendor form (opened by "Add vendor"); its button opens Dashboard access next */}
+      {showForm && !accessOpen && (
+        <Modal
+          title="Add vendor"
+          subtitle="Fill in the vendor's details, then choose its dashboard access."
+          onClose={() => setShowForm(false)}
+          footer={
+            <>
+              {error && (
+                <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                  {error}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowForm(false)} className={CANCEL_BUTTON}>
+                  Cancel
+                </button>
+                <button type="submit" form="add-vendor-form" disabled={saving} className={SAVE_BUTTON}>
+                  <UserPlus size={16} />
+                  Next: dashboard access
+                </button>
+              </div>
+            </>
+          }
+        >
+          <form id="add-vendor-form" onSubmit={submit} className="space-y-3">
+            {/* Super Admin: every vendor sits under a sub-distributor — choose which (required) */}
+            {isAdmin && (
+              <FormRow
+                label="Sub-distributor"
+                htmlFor="vendor-sub"
+                required
+                hint={subDistributors.length === 0 ? "No sub-distributors yet — create one first (Network → Sub-distributors)." : undefined}
+              >
+                <select id="vendor-sub" required value={subDistributorId} onChange={(e) => setSubDistributorId(e.target.value)} className={INPUT}>
+                  <option value="">Select…</option>
+                  {subDistributors.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {d.fullName ? `${d.fullName} (${d.username})` : d.username}
+                      {d.parentUsername ? ` — under ${d.parentUsername}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </FormRow>
+            )}
+            <FormRow label="Nick name" htmlFor="vendor-fullname">
+              <input id="vendor-fullname" autoFocus maxLength={80} value={form.fullName} onChange={(e) => set("fullName")(e.target.value)} placeholder="Optional" className={INPUT} />
+            </FormRow>
+            <FormRow label="Username" htmlFor="vendor-username" required>
+              <input
+                id="vendor-username"
+                required
+                minLength={3}
+                maxLength={32}
+                pattern="[A-Za-z0-9_.\-]{3,32}"
+                title="3–32 characters: letters, numbers, dot, dash or underscore"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={form.username}
+                onChange={(e) => set("username")(e.target.value)}
+                placeholder="e.g. johnsmith"
+                className={INPUT}
+              />
+            </FormRow>
+            <FormRow label="Password" htmlFor="vendor-password" required>
+              <PasswordInput id="vendor-password" value={form.password} onChange={set("password")} placeholder={`At least ${MIN_PASSWORD} characters`} />
+            </FormRow>
+            <FormRow label="Confirm password" htmlFor="vendor-confirm" required>
+              <PasswordInput id="vendor-confirm" value={form.confirmPassword} onChange={set("confirmPassword")} placeholder="Type the password again" />
+            </FormRow>
+          </form>
+        </Modal>
+      )}
       {accessOpen && (
         <AccessModal
           vendorName={form.username.trim()}

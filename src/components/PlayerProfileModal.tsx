@@ -181,9 +181,7 @@ export function PlayerProfileModal({ user, onClose, onLogout }: Props) {
 
   const rows: { label: string; value: string | null }[] = [
     { label: "Username", value: user.username },
-    { label: "Name", value: user.fullName?.trim() || null },
-    { label: "Email", value: user.email?.trim() || null },
-    { label: "Phone", value: user.phone?.trim() || null },
+    { label: "Nick name", value: user.fullName?.trim() || null },
     { label: "Balance", value: `$${user.balance.toFixed(2)}` },
     { label: "Member since", value: sinceText },
   ];

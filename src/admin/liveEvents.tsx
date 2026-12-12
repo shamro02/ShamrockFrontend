@@ -64,6 +64,29 @@ export type LiveEvent =
   | { type: "presence"; data: LivePresencePayload }
   | { type: "vendor"; data: LiveVendorPayload };
 
+/**
+ * An account's balance to give changed (backEnd StaffBalanceEvent) — the account's own and those of
+ * the accounts directly under it (the Super Admin: all). Not part of LiveEvent: it's passed on as a
+ * window event (STAFF_BALANCE_EVENT) so the balance pill outside this provider hears it too.
+ */
+export interface StaffBalancePayload {
+  accountId: string;
+  parentId: string | null;
+  balance: number;
+}
+export const STAFF_BALANCE_EVENT = "staff-balance-live";
+
+/** Calls `onChange` whenever an account's balance to give changes live. */
+export function useStaffBalanceLive(onChange: (payload: StaffBalancePayload) => void): void {
+  const ref = useRef(onChange);
+  ref.current = onChange;
+  useEffect(() => {
+    const fn = (e: Event) => ref.current((e as CustomEvent<StaffBalancePayload>).detail);
+    window.addEventListener(STAFF_BALANCE_EVENT, fn);
+    return () => window.removeEventListener(STAFF_BALANCE_EVENT, fn);
+  }, []);
+}
+
 /** The player events (most pages react only to these). */
 const PLAYER_TYPES: LiveEventType[] = ["spin", "balance", "presence"];
 
@@ -118,6 +141,14 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
               for (const fn of listeners.current) fn(event);
             });
           }
+          source.addEventListener("staffBalance", (e) => {
+            try {
+              const detail = JSON.parse((e as MessageEvent).data) as StaffBalancePayload;
+              window.dispatchEvent(new CustomEvent(STAFF_BALANCE_EVENT, { detail }));
+            } catch {
+              /* ignore a bad message */
+            }
+          });
         })
         .catch(scheduleRetry);
     }

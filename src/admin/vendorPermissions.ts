@@ -55,6 +55,7 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
       { key: "earnings.view", label: "Earnings", description: "Wagered, paid out and profit" },
       { key: "transactions.view", label: "Transactions Report", description: "Every Add balance / Redeem with date and time (only their own), with export" },
       { key: "live_feed.view", label: "Live Feed", description: "Spins as they happen" },
+      { key: "jackpot_records.view", label: "Jackpot Record", description: "Which of their players won which jackpot (view only — not the Jackpot settings)" },
     ],
   },
   // (Reward is Super Admin only — never given to anyone)
@@ -111,6 +112,7 @@ export const DEFAULT_VENDOR_PERMISSIONS: string[] = [
   "balance.add",
   "balance.remove",
   "announcements.manage",
+  "jackpot_records.view",
 ];
 export const VENDOR_PERMISSION_LABELS: Record<string, string> = Object.fromEntries(
   ALL_VENDOR_PERMISSIONS.map((p) => [p.key, p.label])

@@ -9,7 +9,7 @@ import type { VendorPermissionGroup } from "./vendorPermissions";
  * cell and the row's icon buttons.
  */
 
-export const EMPTY = { fullName: "", username: "", email: "", phone: "", password: "", confirmPassword: "" };
+export const EMPTY = { fullName: "", username: "", password: "", confirmPassword: "" };
 export const MIN_PASSWORD = 8;
 
 export const INPUT =
@@ -63,6 +63,34 @@ export function PasswordInput({
       >
         {show ? <EyeOff size={16} /> : <Eye size={16} />}
       </button>
+    </div>
+  );
+}
+
+/** One form row: the label on the left, the field on the right (with an optional hint under it). */
+export function FormRow({
+  label,
+  htmlFor,
+  required,
+  hint,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  required?: boolean;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-x-3 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+      <label htmlFor={htmlFor} className="pt-2 text-sm font-medium text-slate-700">
+        {label}
+        {required && <span className="text-rose-500"> *</span>}
+      </label>
+      <div className="min-w-0">
+        {children}
+        {hint && <p className="mt-1 text-[11px] leading-snug text-slate-500">{hint}</p>}
+      </div>
     </div>
   );
 }
@@ -279,7 +307,7 @@ export function AccessModal({
           {error && (
             <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
               {error}
-              {errorHint && /(username|email|phone|password|name)/i.test(error) && ` — ${errorHint}`}
+              {errorHint && /(username|password|name)/i.test(error) && ` — ${errorHint}`}
             </p>
           )}
           <div className="flex items-center justify-between gap-3">
@@ -306,7 +334,8 @@ export function AccessModal({
   );
 }
 
-/** "Edit profile" popup: full name, email, phone (the username can't change). `save` sends it. */
+/** "Edit profile" popup: nick name, optional (the username can't change). Email and phone are no longer asked
+ * for; whatever is already saved is sent back unchanged (the server would clear them otherwise). */
 export function ProfileModal<T>({
   vendor,
   kindLabel = "Vendor",
@@ -321,8 +350,6 @@ export function ProfileModal<T>({
   onClose: () => void;
 }) {
   const [fullName, setFullName] = useState(vendor.fullName ?? "");
-  const [email, setEmail] = useState(vendor.email ?? "");
-  const [phone, setPhone] = useState(vendor.phone ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -332,7 +359,7 @@ export function ProfileModal<T>({
     setError(null);
     setSaving(true);
     try {
-      onSaved(await send({ fullName: fullName.trim(), email: email.trim(), phone: phone.trim() }));
+      onSaved(await send({ fullName: fullName.trim(), email: vendor.email ?? "", phone: vendor.phone ?? "" }));
     } catch (err) {
       setError(apiError(err, "Couldn't save the profile."));
       setSaving(false);
@@ -369,28 +396,12 @@ export function ProfileModal<T>({
       }
     >
       <form id="vendor-profile-form" onSubmit={save} className="space-y-4">
-        <div>
-          <label className={LABEL}>Username</label>
+        <FormRow label="Username">
           <input value={vendor.username} disabled className={`${INPUT} cursor-not-allowed bg-slate-100 text-slate-500`} />
-        </div>
-        <div>
-          <label htmlFor="profile-fullname" className={LABEL}>
-            Full name <span className="text-rose-500">*</span>
-          </label>
-          <input id="profile-fullname" required maxLength={80} value={fullName} onChange={(e) => setFullName(e.target.value)} className={INPUT} />
-        </div>
-        <div>
-          <label htmlFor="profile-email" className={LABEL}>
-            Email <span className="text-slate-400">(optional)</span>
-          </label>
-          <input id="profile-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className={INPUT} />
-        </div>
-        <div>
-          <label htmlFor="profile-phone" className={LABEL}>
-            Phone <span className="text-slate-400">(optional)</span>
-          </label>
-          <input id="profile-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 123 4567" className={INPUT} />
-        </div>
+        </FormRow>
+        <FormRow label="Nick name" htmlFor="profile-fullname">
+          <input id="profile-fullname" maxLength={80} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Optional" className={INPUT} />
+        </FormRow>
       </form>
     </Modal>
   );

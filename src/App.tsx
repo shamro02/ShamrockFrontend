@@ -74,6 +74,12 @@ const AdminHoldReportPage = lazy(() => import("./admin/AdminHoldReportPage").the
 const AdminVendorEarningsPage = lazy(() =>
   import("./admin/AdminVendorEarningsPage").then((m) => ({ default: m.AdminVendorEarningsPage }))
 );
+const AdminBalanceReportPage = lazy(() =>
+  import("./admin/AdminBalanceReportPage").then((m) => ({ default: m.AdminBalanceReportPage }))
+);
+const AdminJackpotRecordsPage = lazy(() =>
+  import("./admin/AdminJackpotRecordsPage").then((m) => ({ default: m.AdminJackpotRecordsPage }))
+);
 const AdminWithdrawalsPage = lazy(() =>
   import("./admin/AdminWithdrawalsPage").then((m) => ({ default: m.AdminWithdrawalsPage }))
 );
@@ -339,6 +345,22 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminVendorEarningsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="balance-report"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminBalanceReportPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="jackpot-records"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminJackpotRecordsPage />
           </Suspense>
         }
       />
