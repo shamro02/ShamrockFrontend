@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   PiggyBank,
   Banknote,
+  Building,
   Radio,
   Megaphone,
   ReceiptText,
@@ -224,7 +225,8 @@ function WeekChart({ data, theme }: { data: EarningsResponse | null; theme: Them
 function QuickActions({ base, can, theme }: { base: string; can: (...p: string[]) => boolean; theme: Theme }) {
   const items = [
     { to: "users", label: "Players", icon: Users, show: can("players.view") },
-    { to: "withdrawals", label: "Withdrawals", icon: Banknote, show: true },
+    // withdrawals: the Super Admin only for now (not distributors, sub-distributors or vendors)
+    { to: "withdrawals", label: "Withdrawals", icon: Banknote, show: can("super_admin.only") },
     { to: "earnings", label: "Earnings", icon: TrendingUp, show: can("earnings.view") },
     { to: "transactions", label: "Transactions Report", icon: ReceiptText, show: can("transactions.view") },
     { to: "live-feed", label: "Live Feed", icon: Radio, show: can("live_feed.view") },
@@ -308,13 +310,15 @@ function RecentActivity({ base }: { base: string }) {
 }
 
 export function AdminOverviewPage() {
-  const { base, isVendor, isAdmin, can } = useDashboard();
+  const { base, isVendor, isAdmin, can, role } = useDashboard();
+  const isPartner = role === "distributor" || role === "sub_distributor";
   const { user } = useAuth();
   const theme = isVendor ? THEMES.vendor : THEMES.admin;
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [week, setWeek] = useState<EarningsResponse | null>(null);
-  // A Vendor's own balance — the money the admin gave it to hand out to its players.
-  const { info: myBalance, reload: reloadMyBalance } = useMyVendorBalance(isVendor);
+  // The account's own balance to give (a vendor: from its sub-distributor; a distributor /
+  // sub-distributor: from the account above) — live (vendorBalance.tsx).
+  const { info: myBalance, reload: reloadMyBalance } = useMyVendorBalance(isVendor || isPartner);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const showChart = can("earnings.view");
 
@@ -362,7 +366,9 @@ export function AdminOverviewPage() {
       {isAdmin && <MaintenancePanel />}
 
       {stats && (
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+        // auto-fit: however many cards this role has (4 for a distributor / sub-distributor, more for
+        // the admin), they share the whole row — never an empty gap at the end
+        <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,12.5rem),1fr))] gap-3 sm:gap-4">
           {/* Vendor: its balance to give its players (click for the history) */}
           {isVendor && (
             <KpiCard
@@ -375,11 +381,36 @@ export function AdminOverviewPage() {
               onClick={() => setBalanceOpen(true)}
             />
           )}
+          {/* Distributor / sub-distributor: its own balance first (in place of "Balance in circulation");
+              opens its Balance Report (its own transactions) */}
+          {isPartner && (
+            <KpiCard
+              theme={theme}
+              label="Your balance"
+              value={myBalance ? formatBalance(myBalance.vendorBalance) : "…"}
+              icon={Wallet}
+              accent="emerald"
+              hint="Open your transactions report"
+              to={`${base}/balance-report`}
+            />
+          )}
+          {/* Distributor: its sub-distributors */}
+          {role === "distributor" && stats.totalSubDistributors !== undefined && (
+            <KpiCard
+              theme={theme}
+              label="Sub-distributors"
+              value={formatCount(stats.totalSubDistributors)}
+              icon={Building}
+              accent="amber"
+              hint="Open your sub-distributors"
+              to={`${base}/network/sub-distributors`}
+            />
+          )}
           {/* Super Admin / distributors / sub-distributors: how many vendors (under them) */}
           {!isVendor && stats.totalVendors !== undefined && (
             <KpiCard
               theme={theme}
-              label="Total vendors"
+              label={isPartner ? "Vendors" : "Total vendors"}
               value={formatCount(stats.totalVendors)}
               icon={Store}
               accent="violet"
@@ -389,12 +420,14 @@ export function AdminOverviewPage() {
           )}
           <KpiCard
             theme={theme}
-            label={isVendor ? "Your players" : "Total players"}
+            label={isVendor ? "Your players" : isPartner ? "Players" : "Total players"}
             value={formatCount(stats.totalPlayers)}
             icon={Users}
             accent="indigo"
             to={can("players.view") ? `${base}/users` : undefined}
           />
+          {/* not for a distributor (Balance, Sub-distributors, Vendors, Players only) */}
+          {role !== "distributor" && (
           <KpiCard
             theme={theme}
             label="Online now"
@@ -404,15 +437,21 @@ export function AdminOverviewPage() {
             live
             hint={stats.totalPlayers > 0 ? `${((stats.onlineNow / stats.totalPlayers) * 100).toFixed(0)}% of players` : undefined}
           />
-          <KpiCard theme={theme} label="Balance in circulation" value={formatBalance(stats.totalBalance)} icon={Coins} accent="amber" hint="Held by players right now" />
-          <KpiCard
-            theme={theme}
-            label="House hold available"
-            value={formatBalance(stats.houseHoldPool ?? 0)}
-            icon={PiggyBank}
-            accent="rose"
-            hint="In the house hold pool right now"
-          />
+          )}
+          {!isPartner && (
+            <KpiCard theme={theme} label="Balance in circulation" value={formatBalance(stats.totalBalance)} icon={Coins} accent="amber" hint="Held by players right now" />
+          )}
+          {/* not for distributors / sub-distributors */}
+          {!isPartner && (
+            <KpiCard
+              theme={theme}
+              label="House hold available"
+              value={formatBalance(stats.houseHoldPool ?? 0)}
+              icon={PiggyBank}
+              accent="rose"
+              hint="In the house hold pool right now"
+            />
+          )}
         </div>
       )}
 

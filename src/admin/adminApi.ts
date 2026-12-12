@@ -9,6 +9,41 @@ const vendorScope = () => {
   return vendorId ? { vendorId } : {};
 };
 
+/** One paid jackpot (GET /api/admin/jackpot-records). */
+export interface JackpotRecord {
+  _id: string;
+  paidAt: string | null;
+  tier: string;
+  tierLabel: string;
+  amount: number;
+  gameId: string | null;
+  playerId: string;
+  username: string;
+  /** The player's nick name (stored as fullName). */
+  nickname: string | null;
+  playerDeleted: boolean;
+  vendorUsername: string | null;
+}
+
+export interface JackpotRecordsPage {
+  records: JackpotRecord[];
+  total: number;
+  /** Everything won, across all pages. */
+  totalAmount: number;
+  page: number;
+  pages: number;
+  pageSize: number;
+}
+
+/** A page of players (GET /api/admin/users?page=). */
+export interface PlayersPage {
+  users: AdminUser[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+}
+
 export interface AdminUser {
   _id: string;
   email: string | null;
@@ -67,6 +102,8 @@ export interface Partner {
   email: string | null;
   phone: string | null;
   permissions: string[];
+  /** The balance it can give the accounts under it. */
+  balance?: number;
   /** A sub-distributor's distributor (null for a distributor). */
   parentId: string | null;
   parentUsername: string | null;
@@ -108,24 +145,58 @@ export interface StaffTree {
   unassigned?: TreeNode[];
 }
 
-/** One move of a Vendor's balance (backEnd models/VendorBalanceEntry.ts). */
+/** One move of an account's balance (backEnd models/VendorBalanceEntry.ts). */
 export interface VendorBalanceEntry {
   _id: string;
-  /** admin_add / admin_remove: the admin gave / took back balance; to_player / from_player: the
-   * Vendor gave a player money / took money back from one. */
-  type: "admin_add" | "admin_remove" | "to_player" | "from_player" | "player_withdrawal";
+  /** admin_add / admin_remove: the admin gave / took back balance (before the chain); to_player /
+   * from_player: the Vendor gave a player money / took money back from one; from_parent /
+   * parent_takeback: the account above gave / took back; to_child / from_child: this account gave /
+   * took back from one directly under it. */
+  type:
+    | "admin_add"
+    | "admin_remove"
+    | "to_player"
+    | "from_player"
+    | "player_withdrawal"
+    | "from_parent"
+    | "parent_takeback"
+    | "to_child"
+    | "from_child";
   delta: number;
   previousBalance: number;
   newBalance: number;
   playerId: string | null;
   playerUsername: string | null;
+  /** to_child / from_child: the account below; from_parent / parent_takeback: the account above
+   * (null when that's the admin). */
+  childId?: string | null;
+  childUsername?: string | null;
   createdByUsername: string | null;
   createdAt: string;
+  /** Balance Report, admin only: the account's balance after the move (the admin has none). */
+  accountBalanceAfter?: number;
 }
 
 export interface VendorBalanceInfo {
   vendorBalance: number;
   history: VendorBalanceEntry[];
+  /** GET /accounts/:id/balance: whether the caller may add / take back (it's directly above). */
+  canChange?: boolean;
+}
+
+/** GET /api/admin/balance-report — the caller's own balance moves, a page at a time. */
+export interface BalanceReportPage {
+  rows: VendorBalanceEntry[];
+  total: number;
+  totalIn: number;
+  totalOut: number;
+  /** The caller's balance now (null: the admin, which has none). */
+  myBalance: number | null;
+  page: number;
+  pages: number;
+  pageSize: number;
+  /** What the accounts directly under the caller are ("distributor", "sub-distributor", "vendor"). */
+  childLabel: string | null;
 }
 
 export type VendorStatusFilter = "active" | "deleted" | "all";
@@ -379,6 +450,8 @@ export interface SiteProtection {
 export interface AdminStats {
   /** Super Admin only: Vendors (not deleted). */
   totalVendors?: number;
+  /** A distributor only: its sub-distributors (not deleted). */
+  totalSubDistributors?: number;
   totalPlayers: number;
   onlineNow: number;
   totalBalance: number;
@@ -1970,6 +2043,14 @@ export const adminApi = {
   /** The signed-in Vendor's own balance and history. */
   getMyVendorBalance: async (): Promise<VendorBalanceInfo> => (await apiClient.get("/api/admin/my-vendor-balance")).data,
 
+  /** The balance chain: an account's balance and history (its parent can change it; the admin views). */
+  getAccountBalance: async (id: string): Promise<VendorBalanceInfo> => (await apiClient.get(`/api/admin/accounts/${id}/balance`)).data,
+  /** Give to / take back from an account directly under the caller. Returns its new balance. */
+  adjustAccountBalance: async (id: string, action: "add" | "remove", amount: number): Promise<number> =>
+    (await apiClient.post(`/api/admin/accounts/${id}/balance`, { action, amount })).data.vendorBalance,
+  /** The caller's own balance moves (Balance Report), 10 a page. */
+  balanceReport: async (page: number): Promise<BalanceReportPage> => (await apiClient.get("/api/admin/balance-report", { params: { page } })).data,
+
   deleteVendor: async (id: string): Promise<Vendor> => (await apiClient.patch(`/api/admin/vendors/${id}/delete`)).data.vendor,
 
   purgeVendor: async (id: string): Promise<void> => {
@@ -1979,6 +2060,25 @@ export const adminApi = {
   /** `vendorId` (admin only): just that Vendor's players. */
   listUsers: async (status: "active" | "deleted" | "all" = "active", vendorId?: string): Promise<AdminUser[]> =>
     (await apiClient.get("/api/admin/users", { params: { status, ...(vendorId ? { vendorId } : {}) } })).data.users,
+
+  /** One page of the Players page (deleted players never): `onlyActive` true = active players only,
+   * false = active and switched-off (disabled) players; `q` = part of the
+   * username. The server sorts newest first. */
+  listUsersPage: async (params: { onlyActive: boolean; page: number; q?: string; vendorId?: string }): Promise<PlayersPage> =>
+    (
+      await apiClient.get("/api/admin/users", {
+        params: {
+          status: params.onlyActive ? "enabled" : "active",
+          page: params.page,
+          ...(params.q ? { q: params.q } : {}),
+          ...(params.vendorId ? { vendorId: params.vendorId } : {}),
+        },
+      })
+    ).data,
+
+  /** Jackpot Record: jackpots won by the caller's own players, one page (10) at a time. */
+  jackpotRecords: async (page: number, q?: string): Promise<JackpotRecordsPage> =>
+    (await apiClient.get("/api/admin/jackpot-records", { params: { page, ...(q ? { q } : {}) } })).data,
 
   /** The Super Admin's Vendor Report: every Vendor with totals for the players under it. */
   vendorReport: async (): Promise<VendorReport> => (await apiClient.get("/api/admin/vendors/report")).data,

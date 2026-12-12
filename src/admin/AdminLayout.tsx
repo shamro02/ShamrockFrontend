@@ -13,6 +13,8 @@ import {
   Gauge,
   Fish,
   Trophy,
+  Medal,
+  Landmark,
   LayoutGrid,
   Scale,
   Store,
@@ -84,7 +86,14 @@ const NAV: NavItem[] = [
   { path: "announcements", label: "Announcements", icon: Megaphone, perm: "announcements.manage" },
   // players' withdrawal (redeem) requests — every Vendor approves its own players'; the Super Admin
   // sees them all (and decides only for players without a Vendor)
-  { path: "withdrawals", label: "Withdrawals", icon: Banknote, perm: ALL_STAFF },
+  // for now the Super Admin only — hidden (and blocked) for distributors, sub-distributors and vendors
+  { path: "withdrawals", label: "Withdrawals", icon: Banknote, perm: "super_admin.only" },
+  // who won which jackpot — only the account's own players (a Vendor: its players); view only.
+  // Its own permission (ticked by default), separate from "Jackpot" (the settings)
+  { path: "jackpot-records", label: "Jackpot Record", icon: Medal, perm: "jackpot_records.view" },
+  // the account's own balance moves: received, given, taken back (the admin: what it gave its
+  // distributors) — everyone, only their own
+  { path: "balance-report", label: "Balance Report", icon: Landmark, perm: ALL_STAFF },
   // Now the Player Rewards page (AdminForceOutcomePage.tsx) — Super Admin only: no Vendor
   // permission grants it (the server allows only the Super Admin too).
   { path: "reward", label: "Reward", icon: Zap, perm: "super_admin.only" },
@@ -353,8 +362,8 @@ export function AdminLayout() {
   const isAdmin = role === "admin";
   const isVendor = role === "vendor";
   const isPartner = role === "distributor" || role === "sub_distributor";
-  // A Vendor's balance — the money the admin gave it to hand out to its players.
-  const { info: myBalance } = useMyVendorBalance(isVendor);
+  // The balance to give — vendors, distributors and sub-distributors (given by the account above).
+  const { info: myBalance } = useMyVendorBalance(isVendor || isPartner);
   const [balanceOpen, setBalanceOpen] = useState(false);
   // the admin: /admin · everyone else: /<name>-<last 4 of its id> (admin/vendorPath.ts)
   const base = !isAdmin && user ? vendorBase(user) : "/admin";
@@ -479,11 +488,21 @@ export function AdminLayout() {
             </span>
           )}
           {isPartner && (
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold text-white ${role === "distributor" ? "bg-violet-600" : "bg-amber-600"}`}>
-              {theme.title} dashboard
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBalanceOpen(true)}
+                title="The money you can give the accounts under you — click for the history"
+                className="rounded-full border border-emerald-600 bg-white px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+              >
+                Balance to give: {myBalance ? formatBalance(myBalance.vendorBalance) : "…"}
+              </button>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold text-white ${role === "distributor" ? "bg-violet-600" : "bg-amber-600"}`}>
+                {theme.title} dashboard
+              </span>
             </span>
           )}
-          {isVendor && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
+          {(isVendor || isPartner) && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
         </div>
 
         <div className="relative flex flex-1 overflow-hidden">

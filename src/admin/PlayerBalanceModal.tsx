@@ -49,7 +49,7 @@ export function PlayerBalanceModal({
   const problem = !valid
     ? null
     : isAdd && shareable !== null && value > shareable
-      ? "More than your shareable balance — ask the admin to add more."
+      ? "More than your shareable balance — ask your sub-distributor to add more."
       : !isAdd && value > player.balance
         ? `The player only has ${formatBalance(player.balance)}.`
         : null;

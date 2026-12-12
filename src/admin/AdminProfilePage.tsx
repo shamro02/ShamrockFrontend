@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
-import { Camera, CalendarDays, Mail, Phone, Save, ShieldCheck, Store, Trash2, User } from "lucide-react";
+import { Camera, CalendarDays, Save, ShieldCheck, Store, Trash2, User } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, StaffProfile } from "./adminApi";
 import { useAuth } from "../context/AuthContext";
@@ -9,8 +9,8 @@ import { ROLE_LABELS } from "../auth/roles";
 
 /**
  * Dashboard → Profile — the logged-in Super Admin's or Vendor's own account: profile picture,
- * username and role (read-only), and full name / email / phone, which can be filled in or changed
- * at any time (empty until then).
+ * username and role (read-only), and full name, which can be filled in or changed at any time
+ * (empty until then). Email and phone are no longer asked for; whatever is already saved is kept.
  */
 
 const INPUT =
@@ -235,38 +235,6 @@ export function AdminProfilePage() {
                   maxLength={80}
                   value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                  placeholder="Not added yet"
-                  className={`${INPUT} pl-9`}
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="profile-email" className="mb-1 block text-xs font-medium text-slate-600">
-                Email
-              </label>
-              <div className="relative">
-                <Mail size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="profile-email"
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="Not added yet"
-                  className={`${INPUT} pl-9`}
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="profile-phone" className="mb-1 block text-xs font-medium text-slate-600">
-                Phone
-              </label>
-              <div className="relative">
-                <Phone size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="profile-phone"
-                  type="tel"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="Not added yet"
                   className={`${INPUT} pl-9`}
                 />
