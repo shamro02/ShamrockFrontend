@@ -5,7 +5,7 @@ import { useLoginModal } from "../context/LoginModalContext";
 import { IS_NATIVE } from "../platform";
 
 export function Navbar() {
-  const { user, logout } = useAuth();
+  const { user, logoutWithSpinner } = useAuth();
   const { openLogin } = useLoginModal();
   const { pathname } = useLocation();
   // The Super Admin in the admin dashboard: the logo opens the games home page in a new tab, so the
@@ -44,7 +44,7 @@ export function Navbar() {
                 Admin
               </Link>
             )}
-            <button onClick={logout} className="text-xs text-slate-500 hover:text-slate-300 sm:text-sm">
+            <button onClick={logoutWithSpinner} className="text-xs text-slate-500 hover:text-slate-300 sm:text-sm">
               Log out
             </button>
           </>

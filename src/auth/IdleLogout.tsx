@@ -6,8 +6,7 @@ import { useLoginModal } from "../context/LoginModalContext";
 import { apiClient } from "../api/client";
 import { idleLockRequest } from "../api/authApi";
 import {
-  IDLE_LIMIT_MS,
-  VENDOR_IDLE_LIMIT_MS,
+  IDLE_LIMIT_MINUTES,
   IDLE_TIMEOUT_EVENT,
   LOGOUT_KEY,
   WARNING_MS,
@@ -18,26 +17,27 @@ import {
 } from "./activity";
 
 /**
- * Logs ANY account out after 5 minutes without activity — players (home page and every game), the
- * Super Admin and all staff (distributor, sub-distributor, vendor dashboards).
+ * Logs ANY account out after a while without activity (IDLE_LIMIT_MINUTES in auth/activity.ts):
+ * players 15 minutes (home page and every game), the Super Admin, distributors and sub-distributors
+ * 30, vendors 60 (in their own way — see below).
  *
  *   - Activity: a tap, click, key, mouse move, scroll or swipe, and any action the page sends to
  *     the server (a spin — autoplay included —, a bet…) — see auth/activity.ts.
- *   - At 4:30 an "Are you still there?" warning counts down 30 seconds; "Stay logged in" (or any
- *     activity) keeps the player in. At 5:00 they're logged out and land on the lobby with the
+ *   - 30 seconds before that an "Are you still there?" warning counts down 30 seconds; "Stay logged in" (or any
+ *     activity) keeps the player in. At the limit they're logged out and land on the lobby with the
  *     login popup and a short note. Logging in again returns to the page they were on.
  *   - Logged out like that, any tap or click anywhere asks them to log in again (the login popup
  *     comes back if they closed it) — nothing on the page works until they do.
  *   - The last activity time is shared by all tabs and kept across reloads: activity in any tab
- *     keeps every tab in, a logout in one logs out all, and coming back after more than 5 minutes
+ *     keeps every tab in, a logout in one logs out all, and coming back after longer than that
  *     away (screen locked, app switched, tab closed) logs out straight away.
  *   - The server enforces it too (backEnd services/playerIdle.ts): this sends a "still active"
  *     signal about once a minute while the player is active, and if the server reports the login
  *     idle (401 IDLE_TIMEOUT, seen by api/client.ts), this logs out.
  */
 
-const NOTICE = "You were logged out after 5 minutes of inactivity. Please log in again.";
-const VENDOR_NOTICE = "You were logged out after 5 minutes of inactivity. Log in again and type the code to continue.";
+const idleNotice = (minutes: number) => `You were logged out after ${minutes} minutes of inactivity. Please log in again.`;
+const VENDOR_NOTICE = `You were logged out after ${IDLE_LIMIT_MINUTES.vendor} minutes of inactivity. Log in again and type the code to continue.`;
 /** written by the tab that locks a Vendor — the Vendor's other tabs lock too */
 const VENDOR_LOCK_KEY = "texas-slots-vendor-idle-lock";
 /** the login, shared by every tab — a new one written means the Vendor logged in again somewhere */
@@ -50,7 +50,7 @@ export function IdleLogout() {
   const { user, logout } = useAuth();
   const { openLogin, isOpen: loginOpen, openRelogin, closeRelogin } = useLoginModal();
   /**
-   * Vendors are handled differently (no warning, no leaving the page): after 5 minutes without
+   * Vendors are handled differently (no warning, no leaving the page): after 60 minutes without
    * activity the server logs them out (POST /api/auth/idle-lock — every later request is refused),
    * but their page stays exactly as it was. When they come back and do anything (move the mouse,
    * click, type, scroll), a black overlay covers the page with the login popup; they log in again
@@ -58,6 +58,10 @@ export function IdleLogout() {
    * Logged in again, the overlay goes and they carry on where they were.
    */
   const isVendor = user?.role === "vendor";
+  /** this account's limit; the ref keeps the last one for the note shown after logging out */
+  const limitMinutes = user ? IDLE_LIMIT_MINUTES[user.role] : null;
+  const noticeMinutes = useRef(IDLE_LIMIT_MINUTES.user);
+  if (limitMinutes !== null) noticeMinutes.current = limitMinutes;
   const [vendorLocked, setVendorLocked] = useState(false);
   const vendorLockedRef = useRef(false);
   const lockVendor = useCallback((tellOtherTabs: boolean) => {
@@ -105,7 +109,7 @@ export function IdleLogout() {
       logout();
       setIdleLoggedOut(true);
       navigate("/", { replace: true });
-      openLogin(returnTo.current, NOTICE);
+      openLogin(returnTo.current, idleNotice(noticeMinutes.current), true);
     },
     [logout, navigate, openLogin]
   );
@@ -122,20 +126,19 @@ export function IdleLogout() {
       if (loginOpenRef.current) return; // the popup itself (typing, logging in, closing it)
       e.preventDefault();
       e.stopPropagation();
-      openLogin(returnTo.current, NOTICE);
+      openLogin(returnTo.current, idleNotice(noticeMinutes.current));
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
   }, [loggedIn, idleLoggedOut, openLogin]);
 
   useEffect(() => {
-    if (!loggedIn) return;
+    if (!loggedIn || limitMinutes === null) return;
     loggingOut.current = false;
 
-    // Back after more than 5 minutes away (screen locked, tab closed…)? Then the login is over.
+    // Back after longer than the limit away (screen locked, tab closed…)? Then the login is over.
     const stored = storedLastActivity();
-    // Vendors get 60 minutes, everyone else 5
-    const limit = isVendor ? VENDOR_IDLE_LIMIT_MS : IDLE_LIMIT_MS;
+    const limit = limitMinutes * 60_000;
     if (stored && Date.now() - stored >= limit) {
       if (isVendor) lockVendor(true);
       else {
@@ -149,11 +152,11 @@ export function IdleLogout() {
       const idle = Date.now() - lastActivity();
       if (isVendor) {
         // Vendors: no warning — quietly logged out (on the server); the page stays as it is
-        if (idle >= VENDOR_IDLE_LIMIT_MS) lockVendor(true);
+        if (idle >= limit) lockVendor(true);
         return;
       }
-      if (idle >= IDLE_LIMIT_MS) doLogout(true);
-      else if (idle >= IDLE_LIMIT_MS - WARNING_MS) setSecondsLeft(Math.ceil((IDLE_LIMIT_MS - idle) / 1000));
+      if (idle >= limit) doLogout(true);
+      else if (idle >= limit - WARNING_MS) setSecondsLeft(Math.ceil((limit - idle) / 1000));
       else setSecondsLeft(null);
     };
     const tick = window.setInterval(check, 1000);
@@ -200,7 +203,7 @@ export function IdleLogout() {
       window.removeEventListener(IDLE_TIMEOUT_EVENT, onServerTimeout);
       setSecondsLeft(null);
     };
-  }, [loggedIn, doLogout, isVendor, lockVendor]);
+  }, [loggedIn, limitMinutes, doLogout, isVendor, lockVendor]);
 
   // A locked Vendor comes back: the first activity (mouse move, click, key, scroll…) shows the black
   // overlay and the login popup with the code. Logging in again (here or in another tab) unlocks.

@@ -92,6 +92,7 @@ function MaintenancePage({ message }: { message: string }) {
         </div>
 
         {/* the Super Admin / Vendors still log in from here (players are refused while it's on) */}
+        {/* (bringing this back: LoginModalContext shows no popup on "/" — allow it there for this page) */}
         {/* {!user && (
           <button type="button" onClick={() => openLogin()} className="mt-8 text-xs text-white/35 underline-offset-2 hover:text-white/70 hover:underline">
             Staff login

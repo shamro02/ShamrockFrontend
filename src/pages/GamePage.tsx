@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { GameLoadingFallback } from "../games/shared/LoadingScreen";
 import { useParams, Navigate } from "react-router-dom";
 import { gameIdFromUrlSlug, gamePath, getGameBySlug } from "../games/registry";
-import { preloadWinHorn, resumeAudio } from "../games/shared/sound/soundEngine";
+import { preloadReelSpinSound, preloadWinHorn, resumeAudio } from "../games/shared/sound/soundEngine";
 import { ensureHold } from "../games/shared/houseHold";
 import { useAuth } from "../context/AuthContext";
 import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
@@ -52,8 +52,9 @@ export function GamePage() {
       }
     };
     unlock();
-    // the free spins / bonus horn (winHorn.mp3), ready before the symbols can land
+    // the reels' sound and the free spins / bonus horn (winHorn.mp3), ready before the first spin
     try {
+      preloadReelSpinSound();
       preloadWinHorn();
     } catch {
       /* no audio this session */

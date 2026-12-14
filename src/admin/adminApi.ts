@@ -447,6 +447,19 @@ export interface SiteProtection {
   updatedAt: string | null;
 }
 
+/** The home page's background picture (Super Admin → Overview → "Home page background"). */
+export interface HomeBackgroundInfo {
+  /** false: none uploaded — the home page shows its built-in picture */
+  uploaded: boolean;
+  width: number;
+  height: number;
+  /** bytes */
+  size: number;
+  /** changes with every upload (the picture's address uses it) */
+  version: number | null;
+  updatedAt: string | null;
+}
+
 export interface AdminStats {
   /** Super Admin only: Vendors (not deleted). */
   totalVendors?: number;
@@ -1956,6 +1969,13 @@ export const adminApi = {
   /** Super Admin: maintenance mode on / off and its message (Overview → Maintenance). */
   setMaintenance: async (change: { maintenance?: boolean; maintenanceMessage?: string }): Promise<SiteProtection> =>
     (await apiClient.put("/api/admin/site-protection", change)).data,
+
+  /** Super Admin: the home page's background picture (Overview → "Home page background"). */
+  getHomeBackground: async (): Promise<HomeBackgroundInfo> => (await apiClient.get("/api/admin/home-background")).data,
+  /** the body is the WebP file itself (the server checks it: WebP, ≤ 1 MB, ≥ 1280×720, landscape) */
+  uploadHomeBackground: async (file: Blob): Promise<HomeBackgroundInfo> =>
+    (await apiClient.put("/api/admin/home-background", file, { headers: { "Content-Type": "image/webp" }, timeout: 60000 })).data,
+  removeHomeBackground: async (): Promise<HomeBackgroundInfo> => (await apiClient.delete("/api/admin/home-background")).data,
 
   /** Super Admin → Overview → Danger zone: balances / history back to 0 (accounts kept). `vendor`:
    * "all" = everything, a Vendor's id = only that Vendor's data, "none" = players without a Vendor. */

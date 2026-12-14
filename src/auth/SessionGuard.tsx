@@ -30,7 +30,7 @@ export function SessionGuard() {
     loggingOut.current = true;
     logout();
     navigate("/", { replace: true });
-    openLogin(undefined, NOTICE);
+    openLogin(undefined, NOTICE, true);
   }, [logout, navigate, openLogin]);
 
   // the server said so (any request, including the checks below)

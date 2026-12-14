@@ -53,7 +53,7 @@ export async function getCaptchaRequest() {
   return data;
 }
 
-/** A Vendor's browser saw 5 minutes without activity: the server logs the account out now. */
+/** A Vendor's browser saw 60 minutes without activity: the server logs the account out now. */
 export async function idleLockRequest() {
   await apiClient.post("/api/auth/idle-lock", null, { timeout: 10_000 });
 }
