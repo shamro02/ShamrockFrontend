@@ -23,6 +23,7 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "president-45": { path: "president-47-rtp", configId: "president-45" },
   "crazy-7": { path: "crazy-7-rtp", configId: "crazy-7" },
   "gold-bar-7s": { path: "gold-bar-7s-rtp", configId: "gold-bar-7s" },
+  "fortune-luck": { path: "fortune-luck-rtp", configId: "fortune-luck" },
   "pancncks-gold": { path: "pancncks-gold-rtp", configId: "pancncks-gold" },
   "shamrock-spin": { path: "shamrock-rtp", configId: "shamrock-spin" },
   "crazy-777": { path: "crazy777-rtp", configId: "crazy-777" },
@@ -36,8 +37,9 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "vegas-hits": { path: "vegas-hits-rtp", configId: "vegas-hits" },
   "top-dollar": { path: "top-dollar-rtp", configId: "top-dollar" },
   "zeus-vs-hades": { path: "zeus-vs-hades-rtp", configId: "zeus-vs-hades" },
-  "hexa-keno": { path: "keno-rtp", configId: "keno" },
-  "super-keno-balls": { path: "keno-rtp", configId: "keno" },
+  "hexa-keno": { path: "hexa-keno-rtp", configId: "keno" },
+  "super-keno-balls": { path: "super-keno-balls-rtp", configId: "keno" },
+  "supernova-keno": { path: "supernova-keno-rtp", configId: "keno" },
 };
 
 /** The admin page a game's RTP is set on — with ?vendor= to open it on that Vendor. */

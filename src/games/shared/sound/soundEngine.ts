@@ -1314,18 +1314,18 @@ export function preloadWinHorn(): void {
   loadWinSoundBuffer(getContext(), WIN_HORN_URL).catch(() => {});
 }
 
-/** Free spins / free games / bonus symbols landed: plays winHorn.mp3 (music dips under it). */
-export function playWinHorn(): void {
+/** Free spins / free games / bonus symbols landed: plays winHorn.mp3 (music dips to `musicLevel` under it). */
+export function playWinHorn(hornGain = WIN_HORN_GAIN, musicLevel = 0.4): void {
   if (effectsSilent()) return;
   const ctx = getContext();
   loadWinSoundBuffer(ctx, WIN_HORN_URL)
     .then((buffer) => {
       if (effectsSilent()) return;
-      duckMusicFor(0.4, buffer.duration * 1000 + 200);
+      duckMusicFor(musicLevel, buffer.duration * 1000 + 200);
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.value = WIN_HORN_GAIN;
+      gain.gain.value = hornGain;
       source.connect(gain);
       gain.connect(soundGain!);
       source.start();

@@ -181,6 +181,23 @@ export async function syncRtpConfigFromServer(gameId: string, storageKey: string
   }
 }
 
+/** Admin page for ONE game of a config several games share (Keno): reads the config as it's saved
+ * now, lets `change` return it with that game's part replaced, and saves it — so the other games keep
+ * what was saved for them. Throws (saving nothing) if it can't be read. The Vendor is taken once, up
+ * front: leaving the page mid-save can't send it to another one. */
+export async function updateRtpConfigOnServer<T>(gameId: string, change: (saved: unknown) => T): Promise<T> {
+  const params = adminParams();
+  const { data } = await apiClient.get<AdminRtpTables>(`/api/admin/rtp-config/${gameId}`, { timeout: 8000, params });
+  const next = change(data?.config ?? null);
+  await apiClient.put(`/api/admin/rtp-config/${gameId}`, { config: next }, { params });
+  try {
+    window.dispatchEvent(new Event(RTP_TABLE_SAVED_EVENT));
+  } catch {
+    /* not in a browser */
+  }
+  return next;
+}
+
 /** Admin page: saves a game's config to the server (every player's game loads it from there) —
  * into the table the page is editing. Throws if the server rejects it, so the page can say so
  * instead of claiming it saved. */

@@ -1,20 +1,21 @@
 /**
- * Hexa Keno and Super Keno Balls — shared draw engine and admin settings, all client-side like
+ * Hexa Keno, Super Keno Balls and SuperNova Keno — shared draw engine and admin settings, all client-side like
  * the slot games: every draw is resolved in the browser and the balance is updated through
  * AuthContext. Ported from what used to live in backEnd/src/games/{HexaKeno,SuperKenoBalls}
  * (same pool, draw and paytables). No Big/Mega/Jackpot celebration tiers.
  *
- * Both games' settings live in one localStorage document, edited on one admin page
+ * All three games' settings live in one localStorage document, edited on one admin page
  * (admin/AdminKenoRtpPage.tsx). Every draw re-reads it, so a saved change applies to the next
  * draw.
  *
  * RTP is exact here, not simulated: P(k matches | p picks) is hypergeometric,
- * C(p,k)*C(80-p,20-k)/C(80,20). Super Keno Balls' bonus ball is the last number drawn, which
+ * C(p,k)*C(80-p,20-k)/C(80,20). The bonus ball (Super Keno Balls, and SuperNova Keno's last
+ * ball — the same rule) is the last number drawn, which
  * is uniform over the 20 drawn numbers, so given k matches it's one of the player's with
  * probability k/20 and multiplies the pay by the bonus multiplier.
  */
 
-import { saveRtpConfigToServer, syncRtpConfigFromServer } from "./serverRtpConfig";
+import { updateRtpConfigOnServer, syncRtpConfigFromServer } from "./serverRtpConfig";
 import { apiClient } from "../../api/client";
 
 export const POOL_SIZE = 80;
@@ -22,18 +23,23 @@ export const DRAWN_COUNT = 20;
 export const MIN_PICKS = 1;
 export const MAX_PICKS = 10;
 
-export type KenoGameId = "hexa-keno" | "super-keno-balls";
+export type KenoGameId = "hexa-keno" | "super-keno-balls" | "supernova-keno";
+
+/** SuperNova Keno pays a win this many times when its last ball is one of the matches. Fixed — its
+ * art says "WIN X4" / "x4" — so the admin page doesn't let it be changed. */
+export const SUPERNOVA_LAST_BALL_MULTIPLIER = 4;
 
 export const KENO_GAMES: { id: KenoGameId; name: string }[] = [
   { id: "hexa-keno", name: "Hexa Keno" },
   { id: "super-keno-balls", name: "Super Keno Balls" },
+  { id: "supernova-keno", name: "SuperNova Keno" },
 ];
 
 export interface KenoGameSettings {
   targetRtpPercent: number;
   /** Pay in x bet, indexed [picks][matches]; row 0 unused. */
   paytable: number[][];
-  /** Super Keno Balls only: pay multiplier when the bonus ball is one of the matches. */
+  /** Pay multiplier when the bonus (last) ball is one of the matches; null = no bonus ball (Hexa Keno). */
   bonusMultiplier: number | null;
   betLevels: number[];
 }
@@ -41,7 +47,7 @@ export interface KenoGameSettings {
 export type KenoRtpConfig = Record<KenoGameId, KenoGameSettings>;
 
 const RTP_CONFIG_STORAGE_KEY = "texas-slots-keno-rtp-config";
-export const DEFAULT_KENO_TARGET_RTP_PERCENT = 75; // was 90 until 2026-11-24 (the default paytables below are re-balanced to it)
+export const DEFAULT_KENO_TARGET_RTP_PERCENT = 85; // 90 until 2026-11-24, 75 until 2026-12-14 (the default paytables below are re-balanced to it). Same value in the backend: services/kenoRtp.ts
 
 /** Fewest hits that can win for a pick count — fewer always pays nothing. 10 picks needs at
  * least 4 hits; every other pick count can win from any hit the paytable pays. */
@@ -49,6 +55,7 @@ const MIN_WINNING_HITS: Partial<Record<number, number>> = { 10: 4 };
 export const minWinningHits = (picks: number): number => MIN_WINNING_HITS[picks] ?? 0;
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
+const SUPERNOVA_BET_LEVELS = [0.1, 0.2, 0.5, 1, 2, 5];
 
 /** Default paytables, 90% RTP per pick count with whole-number pays (balanceAllRows). Each row's
  * fewest paying hits is set so its loss rate sits as close to 75-80% as that pick count allows —
@@ -81,6 +88,20 @@ const DEFAULT_PAYTABLES: Record<KenoGameId, number[][]> = {
     [0, 0, 0, 1, 1, 2, 35, 578, 4852], // loss 68.3%
     [0, 0, 0, 0, 1, 2, 26, 146, 1828, 7378], // loss 84.7%
     [0, 0, 0, 0, 1, 4, 8, 25, 131, 526, 1003], // loss 78.8%
+  ],
+  // The pays the game was delivered with (its 100-entry bet = 1x), balanced to the target below.
+  "supernova-keno": [
+    [],
+    [0, 3],
+    [0, 0, 9],
+    [0, 0, 2, 25],
+    [0, 0, 1, 5, 100],
+    [0, 0, 0, 2, 15, 500],
+    [0, 0, 0, 1, 5, 50, 1500],
+    [0, 0, 0, 1, 3, 20, 200, 2000],
+    [0, 0, 0, 0, 2, 10, 50, 1000, 2000],
+    [0, 0, 0, 0, 1, 5, 20, 200, 2000, 2000],
+    [0, 0, 0, 0, 1, 4, 10, 24, 116, 2000, 2000],
   ],
 };
 
@@ -219,6 +240,12 @@ function rawKenoDefaultConfig(): KenoRtpConfig {
       bonusMultiplier: 4,
       betLevels: [...DEFAULT_BET_LEVELS],
     },
+    "supernova-keno": {
+      targetRtpPercent: DEFAULT_KENO_TARGET_RTP_PERCENT,
+      paytable: DEFAULT_PAYTABLES["supernova-keno"].map((r) => [...r]),
+      bonusMultiplier: SUPERNOVA_LAST_BALL_MULTIPLIER,
+      betLevels: [...SUPERNOVA_BET_LEVELS],
+    },
   };
 }
 
@@ -243,18 +270,28 @@ function isValidSettings(v: unknown, hasBonus: boolean): v is KenoGameSettings {
   );
 }
 
-/** Reads the admin's saved keno settings — falls back to the defaults if nothing's been saved,
- * the stored value is malformed (including older saves with decimal pays, or 10-pick pays under
- * 4 hits), or localStorage is unavailable. */
+/** A saved keno config as the games play it — the defaults if there is none or it's malformed
+ * (including older saves with decimal pays, or 10-pick pays under 4 hits). */
+export function parseKenoRtpConfig(saved: unknown): KenoRtpConfig {
+  if (!saved || typeof saved !== "object") return getKenoDefaultConfig();
+  const parsed = { ...(saved as Record<string, unknown>) };
+  if (!isValidSettings(parsed["hexa-keno"], false) || !isValidSettings(parsed["super-keno-balls"], true)) {
+    return getKenoDefaultConfig();
+  }
+  // Configs saved before SuperNova Keno was added don't have it: it starts on its defaults, and
+  // the other games keep what the admin saved.
+  const nova = parsed["supernova-keno"];
+  if (!isValidSettings(nova, true) || nova.bonusMultiplier !== SUPERNOVA_LAST_BALL_MULTIPLIER) {
+    parsed["supernova-keno"] = getKenoDefaultConfig()["supernova-keno"];
+  }
+  return parsed as unknown as KenoRtpConfig;
+}
+
+/** Reads the admin's saved keno settings — see parseKenoRtpConfig; the defaults too if localStorage
+ * is unavailable. */
 export function getKenoRtpConfig(): KenoRtpConfig {
   try {
-    const raw = localStorage.getItem(RTP_CONFIG_STORAGE_KEY);
-    if (raw === null) return getKenoDefaultConfig();
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!isValidSettings(parsed["hexa-keno"], false) || !isValidSettings(parsed["super-keno-balls"], true)) {
-      return getKenoDefaultConfig();
-    }
-    return parsed as unknown as KenoRtpConfig;
+    return parseKenoRtpConfig(JSON.parse(localStorage.getItem(RTP_CONFIG_STORAGE_KEY) ?? "null"));
   } catch {
     return getKenoDefaultConfig();
   }
@@ -276,9 +313,10 @@ export function syncKenoRtpConfigFromServer(): Promise<boolean> {
   return syncRtpConfigFromServer("keno", RTP_CONFIG_STORAGE_KEY);
 }
 
-/** Admin page: saves the config to the server — every player's game loads it from there. */
-export function saveKenoRtpConfigToServer(config: KenoRtpConfig): Promise<void> {
-  return saveRtpConfigToServer("keno", config);
+/** Admin page: saves ONE game's settings to the server — every player's game loads them from there.
+ * The other Keno games keep what's saved for them. */
+export async function saveKenoGameToServer(id: KenoGameId, settings: KenoGameSettings): Promise<void> {
+  setKenoRtpConfig(await updateRtpConfigOnServer("keno", (saved) => ({ ...parseKenoRtpConfig(saved), [id]: settings })));
 }
 
 // --- Draw ------------------------------------------------------------------------------------
@@ -318,7 +356,7 @@ export interface KenoDrawResult {
   picks: number[];
   drawn: number[];
   matched: number[];
-  /** Super Keno Balls only (the last number drawn). */
+  /** The last number drawn, in games with a bonus ball (null in Hexa Keno). */
   bonusBall: number | null;
   bonusHit: boolean;
   multiplier: number;
@@ -365,7 +403,15 @@ export function playKenoDraw(gameId: KenoGameId, betAmount: number, picks: numbe
  * balance survives a refresh. Gameplay never waits on it. */
 export async function logKenoDraw(
   gameId: KenoGameId,
-  params: { betAmount: number; winAmount: number; picks: number[]; drawn: number[]; matched: number[] }
+  params: {
+    betAmount: number;
+    winAmount: number;
+    picks: number[];
+    drawn: number[];
+    matched: number[];
+    /** The balance shown after the draw, so the server's answer can correct it (api/spinLogQueue.ts). */
+    balanceAfter?: number;
+  }
 ): Promise<void> {
   await apiClient.post(`/api/games/${gameId}/spin-log`, params);
 }

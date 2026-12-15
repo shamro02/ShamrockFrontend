@@ -30,7 +30,10 @@ import { getVegasHitsRtpConfig, getVegasHitsDefaultConfig, solveVegasHitsWeights
 import { getPresident47RtpConfig, getPresident47DefaultConfig, solvePresident47Weights } from "../../games/President47/api";
 import { getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss } from "../../games/Crazy7/api";
 import { getGoldBar7sRtpConfig, getGoldBar7sDefaultConfig, solveGoldBar7sLoss } from "../../games/GoldBar7s/api";
+import { getFortuneLuckRtpConfig, getFortuneLuckDefaultConfig, solveFortuneLuckLoss } from "../../games/FortuneLuck/api";
 import { getPancncksGoldRtpConfig, getPancncksGoldDefaultConfig, solvePancncksGoldLoss } from "../../games/PancncksGold/api";
+
+import { KENO_RTP_PAGES } from "../kenoPages";
 
 type Config = { targetRtpPercent: number } & Record<string, unknown>;
 type Progress = (fraction: number) => void;
@@ -42,10 +45,12 @@ export interface GameAdapter {
   gameId: string;
   name: string;
   kind: GameKind;
-  /** The ids its spins are logged under (Keno's config covers two games). */
+  /** The ids its spins are logged under (Keno's config covers three games). */
   spinIds: string[];
   /** Admin page for this game. */
   page: string;
+  /** Games that share this config but each have their own page (Keno) — linked one by one. */
+  pages?: { name: string; page: string }[];
   storageKey?: string;
   getConfig?: () => Config;
   getDefault?: () => Config;
@@ -99,9 +104,11 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("crazy-7", "Lucky Fruit", "/admin/crazy-7-rtp", "texas-slots-crazy7-rtp-config", getCrazy7RtpConfig, getCrazy7DefaultConfig, solveCrazy7Loss),
   // Gold Bar 7s, like Crazy 7: its target is met with the losing share.
   solve("gold-bar-7s", "Gold Bar 7s", "/admin/gold-bar-7s-rtp", "texas-slots-goldbar7s-rtp-config", getGoldBar7sRtpConfig, getGoldBar7sDefaultConfig, solveGoldBar7sLoss),
+  // Fortune Luck, like Gold Bar 7s: its target is met with the losing share (ways wins and feature triggers).
+  solve("fortune-luck", "Fortune Luck", "/admin/fortune-luck-rtp", "texas-slots-fortuneluck-rtp-config", getFortuneLuckRtpConfig, getFortuneLuckDefaultConfig, solveFortuneLuckLoss),
   // Pancnck's Gold, like Gold Bar 7s: its target is met with the losing share.
   solve("pancncks-gold", "Pancnck's Gold", "/admin/pancncks-gold-rtp", "texas-slots-pancncksgold-rtp-config", getPancncksGoldRtpConfig, getPancncksGoldDefaultConfig, solvePancncksGoldLoss),
-  { gameId: "keno", name: "Hexa Keno + Super Keno Balls", kind: "own", spinIds: ["hexa-keno", "super-keno-balls"], page: "/admin/keno-rtp" },
+  { gameId: "keno", name: "Hexa Keno + Super Keno Balls + SuperNova Keno", kind: "own", spinIds: KENO_RTP_PAGES.map((k) => k.id), page: `/admin/${KENO_RTP_PAGES[0].path}`, pages: KENO_RTP_PAGES.map((k) => ({ name: k.name, page: `/admin/${k.path}` })) },
   { gameId: "zeus-vs-hades", name: "Zeus vs Hades", kind: "own", spinIds: ["zeus-vs-hades"], page: "/admin/zeus-vs-hades-rtp" },
   { gameId: "fish-game", name: "Fish Game", kind: "own", spinIds: ["fish-game"], page: "/admin/fish-game" },
 ];

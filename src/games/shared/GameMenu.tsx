@@ -159,6 +159,19 @@ export const SUPER_KENO_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** SuperNova Keno — its hot pink console with the fiery orange frame and the menu tab's blue. */
+export const SUPERNOVA_KENO_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(160,24,80,0.97) 0%, rgba(92,7,40,0.97) 50%, rgba(36,2,16,0.98) 100%)",
+  panelBorder: "rgba(255,178,74,0.85)",
+  faceBorder: "rgba(255,236,200,0.9)",
+  iconShadow: "rgba(40,2,16,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff3b0 0%, #ffd24a 30%, #ff7a12 65%, #7a2a00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #e0e4ff 0%, #7c83f5 30%, #3b3fc4 65%, #16184f 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ecfccb 0%, #a3e635 30%, #3f9a16 65%, #14420a 100%)",
+  },
+};
+
 /** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
 export const SHAMROCK_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",

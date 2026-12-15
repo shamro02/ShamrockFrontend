@@ -11,6 +11,12 @@ import {
   setAdminRtpVendor,
 } from "../games/shared/serverRtpConfig";
 
+/** A page's own status / reset, when "does this Vendor have its own document" isn't the answer. */
+export interface VendorScopeHandlers {
+  isCustom: (vendorId: string) => Promise<boolean>;
+  reset: (vendorId: string) => Promise<void>;
+}
+
 /**
  * "Settings for" picker at the top of a game's RTP page (Super Admin only): "All vendors (default)"
  * edits the shared settings every Vendor plays by default; picking a Vendor edits that Vendor's own
@@ -20,17 +26,17 @@ import {
  *
  * The picked Vendor is kept in the URL (?vendor=<id>) so the Vendors page can link straight to it.
  *
- * `gameId` is the backend RTP config id ("keno" for the Keno page); `fishGame` pages pass their own
- * status / reset handlers instead (the fish game stores its settings differently).
+ * `gameId` is the backend RTP config id ("keno" for every Keno page). `handlers` replaces the status /
+ * reset: the fish game stores its settings differently, and the Keno games share one document.
  */
 export function VendorRtpScope({
   gameId,
   children,
-  fishGame,
+  handlers,
 }: {
   gameId: string;
   children: ReactNode;
-  fishGame?: { isCustom: (vendorId: string) => Promise<boolean>; reset: (vendorId: string) => Promise<void> };
+  handlers?: VendorScopeHandlers;
 }) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -61,7 +67,7 @@ export function VendorRtpScope({
       setCustom(null);
       return;
     }
-    const check = fishGame ? fishGame.isCustom(vendorId) : getAdminRtpTables(gameId).then((t) => t.custom);
+    const check = handlers ? handlers.isCustom(vendorId) : getAdminRtpTables(gameId).then((t) => t.custom);
     check.then(setCustom).catch(() => setCustom(null));
   };
 
@@ -89,7 +95,7 @@ export function VendorRtpScope({
     setBusy(true);
     setMessage(null);
     try {
-      if (fishGame) await fishGame.reset(vendorId);
+      if (handlers) await handlers.reset(vendorId);
       else await resetVendorRtpConfig(gameId, vendorId);
       setCustom(false);
       setPageKey((k) => k + 1);

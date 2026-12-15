@@ -23,6 +23,7 @@ import {
   FileBarChart,
   PieChart,
   Gamepad2,
+  Grid3x3,
   Lock,
   PanelLeftClose,
   PanelLeftOpen,
@@ -38,6 +39,7 @@ import {
   type LucideIcon,
   SlidersHorizontal,
 } from "lucide-react";
+import { KENO_RTP_PAGES } from "./kenoPages";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { useAuth } from "../context/AuthContext";
 import { DashboardContext, type Dashboard } from "./dashboardContext";
@@ -54,6 +56,12 @@ import { formatBalance } from "./format";
  * The server enforces the same permissions on every request.
  */
 
+type GameGroup = "slots" | "keno";
+const GAME_GROUPS: Record<GameGroup, { label: string; icon: LucideIcon }> = {
+  slots: { label: "Slot Games", icon: Gamepad2 },
+  keno: { label: "Keno Games", icon: Grid3x3 },
+};
+
 type NavItem = {
   /** Path inside the dashboard ("" = the Overview). */
   path: string;
@@ -62,6 +70,8 @@ type NavItem = {
   end?: boolean;
   /** Game(s) the page controls — their thumbnails replace the icon. */
   games?: string[];
+  /** The sidebar group a game page is listed in. */
+  group?: GameGroup;
   /** The Vendor permission that shows this page. */
   perm: string;
 };
@@ -101,28 +111,30 @@ const NAV: NavItem[] = [
   { path: "lobby-games", label: "Lobby Games", icon: LayoutGrid, perm: "lobby_games.manage" },
   { path: "rtp", label: "RTP Control", icon: Sliders, perm: "rtp_control.manage" },
   { path: "general-rtp", label: "General RTP", icon: Scale, perm: "general_rtp.manage" },
-  { path: "buffalo-rtp", label: "Buffalo 777 RTP", icon: Gauge, games: ["buffalo-777"], perm: "game_rtp.manage" },
-  { path: "fish-game", label: "Fish Game", icon: Fish, games: ["fish-game"], perm: "fish_game.manage" },
-  { path: "sizzling-rtp", label: "Sizzling 7s RTP", icon: Gauge, games: ["sizzling-7s"], perm: "game_rtp.manage" },
-  { path: "life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"], perm: "game_rtp.manage" },
-  { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], perm: "game_rtp.manage" },
-  { path: "president-47-rtp", label: "President 47 RTP", icon: Gauge, games: ["president-45"], perm: "game_rtp.manage" },
-  { path: "crazy-7-rtp", label: "Lucky Fruit RTP", icon: Gauge, games: ["crazy-7"], perm: "game_rtp.manage" },
-  { path: "gold-bar-7s-rtp", label: "Gold Bar 7s RTP", icon: Gauge, games: ["gold-bar-7s"], perm: "game_rtp.manage" },
-  { path: "pancncks-gold-rtp", label: "Pancnck's Gold RTP", icon: Gauge, games: ["pancncks-gold"], perm: "game_rtp.manage" },
-  { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], perm: "game_rtp.manage" },
-  { path: "crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"], perm: "game_rtp.manage" },
-  { path: "5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"], perm: "game_rtp.manage" },
-  { path: "cash-machine-rtp", label: "Cash Machine RTP", icon: Gauge, games: ["cash-machine"], perm: "game_rtp.manage" },
-  { path: "crystal-clover-rtp", label: "7 Crystal Clover RTP", icon: Gauge, games: ["crystal-clover"], perm: "game_rtp.manage" },
-  { path: "fruity-777-rtp", label: "777 Fruity RTP", icon: Gauge, games: ["fruity-777"], perm: "game_rtp.manage" },
-  { path: "gems-deluxe-rtp", label: "Gems Deluxe RTP", icon: Gauge, games: ["gems-deluxe"], perm: "game_rtp.manage" },
-  { path: "mega-10x-pay-rtp", label: "Mega 10X Pay RTP", icon: Gauge, games: ["mega-10x-pay"], perm: "game_rtp.manage" },
-  { path: "rubber-duck-rtp", label: "Rubber Duck RTP", icon: Gauge, games: ["rubber-duck"], perm: "game_rtp.manage" },
-  { path: "vegas-hits-rtp", label: "Vegas Hits RTP", icon: Gauge, games: ["vegas-hits"], perm: "game_rtp.manage" },
-  { path: "top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge, games: ["top-dollar"], perm: "game_rtp.manage" },
-  { path: "zeus-vs-hades-rtp", label: "Zeus vs Hades RTP", icon: Gauge, games: ["zeus-vs-hades"], perm: "game_rtp.manage" },
-  { path: "keno-rtp", label: "Keno RTP", icon: Gauge, games: ["hexa-keno", "super-keno-balls"], perm: "game_rtp.manage" },
+  { path: "buffalo-rtp", label: "Buffalo 777 RTP", icon: Gauge, games: ["buffalo-777"], group: "slots", perm: "game_rtp.manage" },
+  { path: "sizzling-rtp", label: "Sizzling 7s RTP", icon: Gauge, games: ["sizzling-7s"], group: "slots", perm: "game_rtp.manage" },
+  { path: "life-of-luxury-rtp", label: "Life of Luxury RTP", icon: Gauge, games: ["life-of-luxury"], group: "slots", perm: "game_rtp.manage" },
+  { path: "the-finer-thing-rtp", label: "Final Thing RTP", icon: Gauge, games: ["the-finer-thing"], group: "slots", perm: "game_rtp.manage" },
+  { path: "president-47-rtp", label: "President 47 RTP", icon: Gauge, games: ["president-45"], group: "slots", perm: "game_rtp.manage" },
+  { path: "crazy-7-rtp", label: "Lucky Fruit RTP", icon: Gauge, games: ["crazy-7"], group: "slots", perm: "game_rtp.manage" },
+  { path: "gold-bar-7s-rtp", label: "Gold Bar 7s RTP", icon: Gauge, games: ["gold-bar-7s"], group: "slots", perm: "game_rtp.manage" },
+  { path: "fortune-luck-rtp", label: "Fortune Luck RTP", icon: Gauge, games: ["fortune-luck"], group: "slots", perm: "game_rtp.manage" },
+  { path: "pancncks-gold-rtp", label: "Pancnck's Gold RTP", icon: Gauge, games: ["pancncks-gold"], group: "slots", perm: "game_rtp.manage" },
+  { path: "shamrock-rtp", label: "Shamrock Spin RTP", icon: Gauge, games: ["shamrock-spin"], group: "slots", perm: "game_rtp.manage" },
+  { path: "crazy777-rtp", label: "Crazy 777 RTP", icon: Gauge, games: ["crazy-777"], group: "slots", perm: "game_rtp.manage" },
+  { path: "5x-rewind-rtp", label: "5x Rewind RTP", icon: Gauge, games: ["5x-rewind"], group: "slots", perm: "game_rtp.manage" },
+  { path: "cash-machine-rtp", label: "Cash Machine RTP", icon: Gauge, games: ["cash-machine"], group: "slots", perm: "game_rtp.manage" },
+  { path: "crystal-clover-rtp", label: "7 Crystal Clover RTP", icon: Gauge, games: ["crystal-clover"], group: "slots", perm: "game_rtp.manage" },
+  { path: "fruity-777-rtp", label: "777 Fruity RTP", icon: Gauge, games: ["fruity-777"], group: "slots", perm: "game_rtp.manage" },
+  { path: "gems-deluxe-rtp", label: "Gems Deluxe RTP", icon: Gauge, games: ["gems-deluxe"], group: "slots", perm: "game_rtp.manage" },
+  { path: "mega-10x-pay-rtp", label: "Mega 10X Pay RTP", icon: Gauge, games: ["mega-10x-pay"], group: "slots", perm: "game_rtp.manage" },
+  { path: "rubber-duck-rtp", label: "Rubber Duck RTP", icon: Gauge, games: ["rubber-duck"], group: "slots", perm: "game_rtp.manage" },
+  { path: "vegas-hits-rtp", label: "Vegas Hits RTP", icon: Gauge, games: ["vegas-hits"], group: "slots", perm: "game_rtp.manage" },
+  { path: "top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge, games: ["top-dollar"], group: "slots", perm: "game_rtp.manage" },
+  { path: "zeus-vs-hades-rtp", label: "Zeus vs Hades RTP", icon: Gauge, games: ["zeus-vs-hades"], group: "slots", perm: "game_rtp.manage" },
+  ...KENO_RTP_PAGES.map(({ id, name, path }): NavItem => ({ path, label: `${name} RTP`, icon: Gauge, games: [id], group: "keno", perm: "game_rtp.manage" })),
+  // neither a slot nor a Keno game: its own entry
+  { path: "fish-game", label: "Fish Game", icon: Fish, perm: "fish_game.manage" },
   { path: "live-feed", label: "Live Feed", icon: Radio, perm: "live_feed.view" },
 ];
 
@@ -232,7 +244,7 @@ function currentSectionLabel(inner: string, role: DashRole): string {
   const sub = VENDOR_MENU.find((item) => inner.startsWith(item.path));
   if (sub) return `Vendor / ${sub.label}`;
   const match = itemFor(inner);
-  if (match?.games) return `All Games / ${match.label}`;
+  if (match?.group) return `${GAME_GROUPS[match.group].label} / ${match.label}`;
   return match?.label ?? "Overview";
 }
 
@@ -418,10 +430,8 @@ export function AdminLayout() {
 
   const allowed = (perm: string) => perm === ALL_STAFF || dashboard.can(perm);
   const visible = NAV.filter((item) => allowed(item.perm));
-  const games = visible.filter((item) => item.games);
   const inner = innerPath(location.pathname, base);
   const current = itemFor(inner);
-  const isGamePage = Boolean(current?.games);
   const href = (path: string) => (path ? `${base}/${path}` : base);
   const navClass = ({ isActive }: { isActive: boolean }) =>
     collapsed
@@ -543,17 +553,18 @@ export function AdminLayout() {
 
             <nav className={`flex flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? "px-1" : "px-3"}`}>
               {visible.length === 0 && networkAccordion}
-              {visible.flatMap(({ path, label, icon: Icon, end, games: thumbs }, index) => {
-                // game pages live in the "All Games" accordion, shown where the first one was
-                if (thumbs) {
+              {visible.flatMap(({ path, label, icon: Icon, end, group }, index) => {
+                // game pages live in their group's accordion, shown where its first one was
+                if (group) {
+                  const games = visible.filter((item) => item.group === group);
                   return path === games[0]?.path
                     ? [
                         <SidebarAccordion
-                          key="games-accordion"
-                          id="admin-games-menu"
-                          label="All Games"
-                          icon={Gamepad2}
-                          inside={isGamePage}
+                          key={`${group}-accordion`}
+                          id={`admin-${group}-menu`}
+                          label={GAME_GROUPS[group].label}
+                          icon={GAME_GROUPS[group].icon}
+                          inside={current?.group === group}
                           theme={theme}
                           collapsed={collapsed}
                           onExpandSidebar={() => toggleSidebar(true)}

@@ -15,12 +15,15 @@ export const ROUND_WIN_CREDIT_DELAY_MS = COUNT_UP_MS + 200;
  * `collecting` is true between 3 and 4 — the game must not start a spin meanwhile (its balance
  * would be computed without the round's total), so add it to the SPIN / autoplay guards
  * (`collectingRef` is the same flag, for checks inside callbacks that shouldn't re-create).
+ * A game whose WIN box already shows the total when the card closes passes `creditDelayMs` 0: the
+ * balance starts counting on the click.
  * Leaving the game in that window still credits the total immediately, so it's never lost.
  */
 export function useCollectRoundWin(
   setWinAmount: (amount: number) => void,
   setBalance: (balance: number) => void,
-  balanceRef: MutableRefObject<number>
+  balanceRef: MutableRefObject<number>,
+  creditDelayMs = ROUND_WIN_CREDIT_DELAY_MS
 ) {
   const [collecting, setCollectingState] = useState(false);
   const collectingRef = useRef(false);
@@ -47,10 +50,14 @@ export function useCollectRoundWin(
       setWinAmount(amount);
       if (amount <= 0) return;
       pendingRef.current = Math.round((pendingRef.current + amount) * 100) / 100;
+      if (creditDelayMs <= 0) {
+        credit();
+        return;
+      }
       setCollecting(true);
-      if (timerRef.current === null) timerRef.current = window.setTimeout(credit, ROUND_WIN_CREDIT_DELAY_MS);
+      if (timerRef.current === null) timerRef.current = window.setTimeout(credit, creditDelayMs);
     },
-    [setWinAmount, credit, setCollecting]
+    [setWinAmount, credit, setCollecting, creditDelayMs]
   );
 
   // Leaving the game before the credit landed: credit it now.
