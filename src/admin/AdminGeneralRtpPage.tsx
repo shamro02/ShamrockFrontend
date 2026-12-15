@@ -407,9 +407,14 @@ export function AdminGeneralRtpPage() {
                 return (
                   <tr key={id} className={`border-t border-slate-200 ${isChanged ? "bg-amber-50" : "even:bg-slate-50"}`}>
                     <td className="px-3 py-2">
-                      <Link to={r.adapter.page} className="font-medium text-slate-800 hover:text-indigo-600">
-                        {r.adapter.name}
-                      </Link>
+                      {(r.adapter.pages ?? [{ name: r.adapter.name, page: r.adapter.page }]).map((p, i) => (
+                        <span key={p.page}>
+                          {i > 0 && " + "}
+                          <Link to={p.page} className="font-medium text-slate-800 hover:text-indigo-600">
+                            {p.name}
+                          </Link>
+                        </span>
+                      ))}
                       <div className="text-xs text-slate-400">
                         {r.adapter.kind === "fit"
                           ? "re-tunes instantly"

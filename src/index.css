@@ -121,8 +121,8 @@ body {
  * CSS-rotated content — if that ever reads upside-down on a real device, flip this to -90deg.
  */
 @media screen and (orientation: portrait) and (hover: none) and (pointer: coarse) {
-  /* html.rotate-screen (iPhone / iPad / Android Chrome) is excluded: there the RotatePhone screen covers upright pages instead */
-  html:not(.rotate-screen):not(.native-app) .force-landscape-wrapper {
+  /* html.rotate-screen (iPhone / iPad / Android Chrome) is excluded: there the RotatePhone screen covers upright pages instead. html.portrait-game (GamePage): a game played upright is never turned */
+  html:not(.rotate-screen):not(.native-app):not(.portrait-game) .force-landscape-wrapper {
     position: fixed !important;
     top: 50% !important;
     left: 50% !important;
@@ -145,7 +145,7 @@ body {
    * instead of depending silently on the inherited-containing-block behavior above. The same
    * reasoning covers every other fixed-position overlay nested in the wrapper (WinCelebration,
    * free-spin intro/outro, the WebGL-context-lost fallback) without needing a rule each. */
-  html:not(.rotate-screen):not(.native-app) .force-landscape-wrapper .loading-screen-root {
+  html:not(.rotate-screen):not(.native-app):not(.portrait-game) .force-landscape-wrapper .loading-screen-root {
     inset: 0 !important;
   }
 

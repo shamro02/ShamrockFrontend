@@ -5,6 +5,7 @@ import { App as CapApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { SplashScreen } from "@capacitor/splash-screen";
 import { GAME_EXIT_PATH } from "../games/shared/gameExit";
+import { isPortraitGamePath } from "../games/registry";
 import { useLoginModal } from "../context/LoginModalContext";
 
 /**
@@ -23,10 +24,10 @@ import { useLoginModal } from "../context/LoginModalContext";
 const ROOT_PATHS = new Set(["/", "/home2"]);
 const EXIT_WINDOW_MS = 2000;
 
-async function goFullscreen() {
+async function goFullscreen(pathname: string) {
   await Promise.all([
     SystemBars.hide().catch(() => {}),
-    ScreenOrientation.lock({ orientation: "landscape" }).catch(() => {}),
+    ScreenOrientation.lock({ orientation: isPortraitGamePath(pathname) ? "portrait" : "landscape" }).catch(() => {}),
   ]);
 }
 
@@ -43,8 +44,12 @@ export function NativeAppBridge() {
   pathRef.current = pathname;
   const lastBackAt = useRef(0);
 
+  // landscape everywhere, upright in a portrait game
   useEffect(() => {
-    void goFullscreen();
+    void goFullscreen(pathname);
+  }, [pathname]);
+
+  useEffect(() => {
     // the web app is mounted — drop the native launch splash (it also auto-hides after a few seconds,
     // so a failed start can never leave it stuck)
     void SplashScreen.hide().catch(() => {});
@@ -73,7 +78,7 @@ export function NativeAppBridge() {
 
     const state = CapApp.addListener("appStateChange", ({ isActive }) => {
       if (!isActive) return;
-      void goFullscreen();
+      void goFullscreen(pathRef.current);
       window.dispatchEvent(new Event("resize"));
     });
 

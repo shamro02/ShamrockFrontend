@@ -14,6 +14,7 @@ import theFinerThingThumbnail from "/symbols/theFinerThing/thumbnail.webp";
 import president47Thumbnail from "/symbols/president47/thumbnail.webp";
 import crazy7Thumbnail from "/symbols/crazy7/thumbnail.webp";
 import goldBar7sThumbnail from "/symbols/luckGoldBrick/thumbnail.webp";
+import fortuneLuckThumbnail from "/symbols/fortuneLuck/thumbnail.webp";
 import pancncksGoldThumbnail from "/symbols/pancnckGold/thumbnail.webp";
 import rubberDuckThumbnail from "/symbols/rubberDuck/thumbnail.webp";
 // No dedicated thumbnail.png shipped for this game yet — reusing the Top Dollar logo medallion
@@ -26,13 +27,13 @@ import gemsDeluxeThumbnail from "/symbols/gemsDeluxe/thumbnail.webp";
 
 import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.png";
 import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
+import superNovaKenoThumbnail from "/symbols/superNovaKeno/thumbnail.webp";
 
 // Fish game switched off while it is not finalized
 // import fishGameThumbanail from "/symbols/fishGame/banner.webp";
 import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
-import luckyFortune5Thumbnail from "/symbols/comingSoon/lucky-fortune-5.webp";
 import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
 import mexicoHotThumbnail from "/symbols/comingSoon/mexico-hot.webp";
 import hot7Thumbnail from "/symbols/comingSoon/hot-7.webp";
@@ -54,6 +55,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "president-45": president47Thumbnail,
   "crazy-7": crazy7Thumbnail,
   "gold-bar-7s": goldBar7sThumbnail,
+  "fortune-luck": fortuneLuckThumbnail,
   "pancncks-gold": pancncksGoldThumbnail,
   "rubber-duck": rubberDuckThumbnail,
   "top-dollar": topDollarThumbnail,
@@ -62,11 +64,11 @@ export const GAME_THUMBNAILS: Record<string, string> = {
 
   "hexa-keno": hexaKenoThumbnail,
   "super-keno-balls": superKenoBallsThumbnail,
+  "supernova-keno": superNovaKenoThumbnail,
   // "fish-game": fishGameThumbanail,
   "zeus-vs-hades": zeusVsHadesThumbnail,
 
   "lucky-shamrock": luckyShamrockThumbnail,
-  "lucky-fortune-5": luckyFortune5Thumbnail,
   "lucky-irish": luckyIrishThumbnail,
   "mexico-hot": mexicoHotThumbnail,
   "hot-7": hot7Thumbnail,

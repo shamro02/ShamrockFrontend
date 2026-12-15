@@ -408,6 +408,7 @@ const OFFLINE_GAME_SLUGS = new Set([
   "president-45",
   "crazy-7",
   "gold-bar-7s",
+  "fortune-luck",
   "pancncks-gold",
   "shamrock-spin",
   "crazy-777",
@@ -423,6 +424,7 @@ const OFFLINE_GAME_SLUGS = new Set([
   // These have their own RTP pages too (Keno RTP, Zeus vs Hades RTP) and no backend paytable.
   "hexa-keno",
   "super-keno-balls",
+  "supernova-keno",
   "zeus-vs-hades",
   "fish-game",
 ]);
@@ -661,7 +663,7 @@ export function AdminRtpPage() {
 
       {RTP_CONTROLLED_GAMES.length === 0 ? (
         <div className="max-w-3xl rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
-          Every game now has its own RTP page — open it from <b>All Games</b> in the menu (or use <b>General RTP</b> to set every game at once).
+          Every game now has its own RTP page — open it from <b>Slot Games</b> or <b>Keno Games</b> in the menu (or use <b>General RTP</b> to set every game at once).
         </div>
       ) : loadError ? (
         <div className="text-sm font-medium text-rose-600">{loadError}</div>

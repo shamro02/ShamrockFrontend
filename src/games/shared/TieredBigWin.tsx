@@ -49,7 +49,20 @@ export interface BigWinTheme {
  * after the count-up plus a hold. Render it inside the game card (absolute, covers it). Display
  * only — the win is already decided by the time it shows.
  */
-export function TieredBigWin({ tier, amount, theme, onDone }: { tier: BigWinTier; amount: number; theme: BigWinTheme; onDone: () => void }) {
+export function TieredBigWin({
+  tier,
+  amount,
+  theme,
+  onDone,
+  fallPx = 1200,
+}: {
+  tier: BigWinTier;
+  amount: number;
+  theme: BigWinTheme;
+  onDone: () => void;
+  /** How far the coins fall, in the game's design px — more for a game taller than 1080. */
+  fallPx?: number;
+}) {
   const cfg = TIERS[tier];
   const [shown, setShown] = useState(0);
   const [closing, setClosing] = useState(false);
@@ -123,7 +136,7 @@ export function TieredBigWin({ tier, amount, theme, onDone }: { tier: BigWinTier
         @keyframes gbwFade { from { opacity: 0 } to { opacity: 1 } }
         @keyframes gbwSlam { 0% { transform: scale(3); opacity: 0 } 55% { transform: scale(0.92); opacity: 1 } 75% { transform: scale(1.06) } 100% { transform: scale(1) } }
         @keyframes gbwRays { from { transform: translate(-50%,-50%) rotate(0deg) } to { transform: translate(-50%,-50%) rotate(360deg) } }
-        @keyframes gbwDrop { from { transform: translateY(-160px) rotate(0deg) } to { transform: translateY(1200px) rotate(var(--spin)) } }
+        @keyframes gbwDrop { from { transform: translateY(-160px) rotate(0deg) } to { transform: translateY(${fallPx}px) rotate(var(--spin)) } }
         @keyframes gbwPulse { 0%,100% { transform: scale(1) } 50% { transform: scale(1.04) } }
       `}</style>
 

@@ -20,6 +20,9 @@ interface FitScaleOptions {
    * (aspect-ratio preserved) on every screen size, instead of only shrinking below
    * `maxWidth` on narrow/mobile viewports and otherwise staying at natural (1x) size. */
   fillViewport?: boolean;
+  /** A game played upright (registry `portrait`): its page is never CSS-rotated into landscape on a
+   * phone, so the viewport's own width / height are always the right ones. */
+  upright?: boolean;
 }
 
 /**
@@ -37,22 +40,22 @@ interface FitScaleOptions {
  * pixel size with letterboxing.
  */
 export function useFitScale(measureRefs: RefObject<HTMLElement | null>[], options: FitScaleOptions = {}): number {
-  const { maxWidth = 900, reserveRef, extraShrink = 1, fillViewport = false } = options;
+  const { maxWidth = 900, reserveRef, extraShrink = 1, fillViewport = false, upright = false } = options;
   const [scale, setScale] = useState(1);
   // Whether the force-landscape CSS rotation is currently active (see FORCE_LANDSCAPE_QUERY's
   // doc comment) — a plain media-query match, not a sensor reading, so no permission and no
   // debounce is needed; it's already exactly as stable as the browser's own orientation state.
   // iOS / Android Chrome never CSS-rotate (RotatePhone screen instead — see index.css), so never "rotated" there.
-  const [rotated, setRotated] = useState(() => !USES_ROTATE_SCREEN && window.matchMedia(FORCE_LANDSCAPE_QUERY).matches);
+  const [rotated, setRotated] = useState(() => !USES_ROTATE_SCREEN && !upright && window.matchMedia(FORCE_LANDSCAPE_QUERY).matches);
 
   useEffect(() => {
-    if (USES_ROTATE_SCREEN) return;
+    if (USES_ROTATE_SCREEN || upright) return;
     const mql = window.matchMedia(FORCE_LANDSCAPE_QUERY);
     const handleChange = () => setRotated(mql.matches);
     handleChange();
     mql.addEventListener("change", handleChange);
     return () => mql.removeEventListener("change", handleChange);
-  }, []);
+  }, [upright]);
 
   useEffect(() => {
     function recompute() {

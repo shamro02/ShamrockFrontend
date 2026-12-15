@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { JackpotInfo, JackpotRecordsTab } from "./jackpotApi";
 import { SlotJackpot } from "./SlotJackpot";
 import type { JackpotCardTheme } from "./JackpotWinCard";
@@ -151,6 +151,7 @@ export function GameJackpotBar({
   busy = false,
   theme,
   wideNotch = false,
+  renderBar,
 }: {
   gameId: string;
   onRecordsOpenChange?: (open: boolean) => void;
@@ -159,13 +160,15 @@ export function GameJackpotBar({
   theme?: JackpotCardTheme;
   /** See JackpotBar's wideNotch — for a game whose logo is wider than the normal notch. */
   wideNotch?: boolean;
+  /** Draws the tiers in the game's own art instead of the bar (`info` is null until connected). */
+  renderBar?: (info: JackpotInfo | null) => ReactNode;
 }) {
   // only a slot game delivers a jackpot (shows its card); the others just show the bar
   const { info, pending, takePending, claim } = useJackpot(gameId, { canDeliver: show === "slot" });
 
   return (
     <>
-      <JackpotBar info={info} onRecordsOpenChange={onRecordsOpenChange} wideNotch={wideNotch} />
+      {renderBar ? renderBar(info) : <JackpotBar info={info} onRecordsOpenChange={onRecordsOpenChange} wideNotch={wideNotch} />}
       {show === "slot" && <SlotJackpot gameId={gameId} busy={busy} pending={pending} takePending={takePending} claim={claim} theme={theme} />}
     </>
   );

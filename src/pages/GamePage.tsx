@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { GameLoadingFallback } from "../games/shared/LoadingScreen";
 import { useParams, Navigate } from "react-router-dom";
 import { gameIdFromUrlSlug, gamePath, getGameBySlug } from "../games/registry";
@@ -15,6 +15,14 @@ export function GamePage() {
   const pageRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const signedIn = !!user;
+  const portrait = game?.portrait === true;
+
+  /* A game played upright: index.css then leaves this page (and popups over it) unrotated on a phone. */
+  useLayoutEffect(() => {
+    if (!portrait) return;
+    document.documentElement.classList.add("portrait-game");
+    return () => document.documentElement.classList.remove("portrait-game");
+  }, [portrait]);
 
   /**
    * The game's Game Hold data (shared/houseHold.ts) is fetched as soon as the game opens, while it
@@ -85,6 +93,8 @@ export function GamePage() {
     <div
       ref={pageRef}
       className="force-landscape-wrapper flex min-h-screen w-full items-center justify-center overflow-hidden bg-black"
+      // upright phones: the visible height, so the browser's bars never cover the controls
+      style={portrait ? { minHeight: "100dvh" } : undefined}
     >
       <Suspense fallback={<GameLoadingFallback title={game.name} />}>
         <GameComponent />

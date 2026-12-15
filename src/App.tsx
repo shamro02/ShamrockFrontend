@@ -8,9 +8,11 @@ import { RotatePhone } from "./components/RotatePhone";
 import { IOSFullscreen } from "./components/IOSFullscreen";
 import { AndroidChromeFullscreen } from "./components/AndroidChromeFullscreen";
 import { IS_ANDROID_CHROME, IS_IOS, IS_NATIVE, USES_ROTATE_SCREEN } from "./platform";
+import { isPortraitGamePath } from "./games/registry";
 import { NativeAppBridge } from "./native/NativeAppBridge";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequireAdmin, RequireVendor } from "./components/RequireAdmin";
+import { KENO_RTP_PAGES } from "./admin/kenoPages";
 import { firstSegment, looksLikeVendorSlug, vendorBase } from "./admin/vendorPath";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
@@ -117,6 +119,7 @@ const AdminPresident47RtpPage = lazy(() =>
 );
 const AdminCrazy7RtpPage = lazy(() => import("./admin/AdminCrazy7RtpPage").then((m) => ({ default: m.AdminCrazy7RtpPage })));
 const AdminGoldBar7sRtpPage = lazy(() => import("./admin/AdminGoldBar7sRtpPage").then((m) => ({ default: m.AdminGoldBar7sRtpPage })));
+const AdminFortuneLuckRtpPage = lazy(() => import("./admin/AdminFortuneLuckRtpPage").then((m) => ({ default: m.AdminFortuneLuckRtpPage })));
 const AdminPancncksGoldRtpPage = lazy(() =>
   import("./admin/AdminPancncksGoldRtpPage").then((m) => ({ default: m.AdminPancncksGoldRtpPage }))
 );
@@ -153,6 +156,11 @@ const AdminVegasHitsRtpPage = lazy(() =>
 const AdminKenoRtpPage = lazy(() =>
   import("./admin/AdminKenoRtpPage").then((m) => ({ default: m.AdminKenoRtpPage }))
 );
+/** The old page for every Keno game → the first game's own page (keeping ?vendor=). */
+function OldKenoRtpRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`../${KENO_RTP_PAGES[0].path}${search}`} replace />;
+}
 const AdminZeusVsHadesRtpPage = lazy(() =>
   import("./admin/AdminZeusVsHadesRtpPage").then((m) => ({ default: m.AdminZeusVsHadesRtpPage }))
 );
@@ -406,7 +414,7 @@ function AppShell() {
         path="fish-game"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <VendorRtpScope gameId="fish-game" fishGame={FISH_VENDOR_SCOPE}>
+            <VendorRtpScope gameId="fish-game" handlers={FISH_VENDOR_SCOPE}>
               <AdminFishGamePage />
             </VendorRtpScope>
           </Suspense>
@@ -475,6 +483,18 @@ function AppShell() {
             <VendorRtpScope gameId="gold-bar-7s">
               <RtpTableSwitcher gameId="gold-bar-7s">
                 <AdminGoldBar7sRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="fortune-luck-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="fortune-luck">
+              <RtpTableSwitcher gameId="fortune-luck">
+                <AdminFortuneLuckRtpPage />
               </RtpTableSwitcher>
             </VendorRtpScope>
           </Suspense>
@@ -646,16 +666,19 @@ function AppShell() {
           </Suspense>
         }
       />
-      <Route
-        path="keno-rtp"
-        element={
-          <Suspense fallback={<AdminFallback />}>
-            <VendorRtpScope gameId="keno">
-              <AdminKenoRtpPage />
-            </VendorRtpScope>
-          </Suspense>
-        }
-      />
+      {/* one page per Keno game — keyed, so going from one to another starts the page afresh */}
+      {KENO_RTP_PAGES.map(({ id, path }) => (
+        <Route
+          key={id}
+          path={path}
+          element={
+            <Suspense fallback={<AdminFallback />}>
+              <AdminKenoRtpPage key={id} gameId={id} />
+            </Suspense>
+          }
+        />
+      ))}
+      <Route path="keno-rtp" element={<OldKenoRtpRedirect />} />
       <Route
         path="jackpot"
         element={
@@ -694,7 +717,7 @@ function AppShell() {
       {/* iPhone / iPad (any browser) and Android Chrome, every page except admin: "Please rotate your
           phone" when upright (pure CSS — hides the instant the device is turned) and full screen in
           landscape (each platform its own way) */}
-      {USES_ROTATE_SCREEN && !inAdmin && <RotatePhone touchPortraitOnly />}
+      {USES_ROTATE_SCREEN && !inAdmin && !isPortraitGamePath(location.pathname) && <RotatePhone touchPortraitOnly />}
       {IS_IOS && !inAdmin && <IOSFullscreen />}
       {IS_ANDROID_CHROME && !inAdmin && <AndroidChromeFullscreen />}
       <Routes>
