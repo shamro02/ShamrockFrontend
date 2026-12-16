@@ -80,7 +80,7 @@ export function MaintenancePanel() {
 
   return (
     <section
-      className={`mt-6 rounded-2xl border bg-white p-5 shadow-sm ${active ? "border-amber-300 ring-2 ring-amber-200" : "border-slate-200"}`}
+      className={`h-full rounded-2xl border bg-white p-5 shadow-sm ${active ? "border-amber-300 ring-2 ring-amber-200" : "border-slate-200"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

@@ -239,3 +239,81 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .coming-soon-shine, .coming-soon-lock { animation: none; }
 }
+
+/* Home page footer → "Daily Bonus": today's bonus is waiting (not collected) — the icon shakes with a
+   soft light-yellow glow behind it for 5 seconds (Home2Page adds / removes the class). */
+.daily-bonus-nudge {
+  isolation: isolate; /* keeps the glow (z-index -1) just behind the icon, inside the button */
+  animation: daily-bonus-shake 0.7s ease-in-out infinite;
+}
+.daily-bonus-nudge::before {
+  content: "";
+  position: absolute;
+  inset: -22%;
+  z-index: -1;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(254, 240, 138, 0.95) 0%,
+    rgba(254, 240, 138, 0.6) 45%,
+    rgba(254, 240, 138, 0.22) 72%,
+    rgba(254, 240, 138, 0) 100%
+  );
+  animation: daily-bonus-glow 0.7s ease-in-out infinite;
+}
+@keyframes daily-bonus-shake {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(-14deg) scale(1.06); }
+  30% { transform: rotate(12deg) scale(1.06); }
+  45% { transform: rotate(-9deg) scale(1.04); }
+  60% { transform: rotate(6deg) scale(1.02); }
+  75% { transform: rotate(-3deg); }
+}
+@keyframes daily-bonus-glow {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .daily-bonus-nudge, .daily-bonus-nudge::before { animation: none; }
+}
+
+/* Home page: login screen <-> lobby (Home2Page). Only transform / opacity move, so it stays smooth on
+   phones. `backwards`: each part waits hidden for its turn, and nothing is left on it afterwards. */
+.login-screen-enter .login-logo { animation: home-drop-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.login-screen-enter .login-panel { animation: home-rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.12s backwards; }
+/* drawn but unseen (any fainter and Chrome skips the drawing) */
+.login-screen-warm { pointer-events: none; opacity: 0.01; }
+.login-logo, .login-panel { will-change: transform, opacity; }
+/* logging in: the form makes way for the spinner (and comes back if the login is refused) */
+.login-form { transition: opacity 0.25s ease, visibility 0s; }
+.login-form-away { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s 0.25s; }
+.login-spinner { animation: home-fade-in 0.3s ease-out 0.12s backwards; }
+.logout-spinner { animation: home-fade-in 0.3s ease-out 0.12s backwards; }
+.logout-spinner-leave { animation: home-fade-out 0.3s ease-in forwards; }
+.login-screen-leave { pointer-events: none; animation: home-fade-out 0.36s ease-in forwards; }
+.login-screen-leave .login-logo { animation: home-leave-up 0.36s ease-in forwards; }
+.login-screen-leave .login-panel { animation: home-leave-down 0.36s ease-in forwards; }
+.lobby-enter > header { animation: home-slide-down 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.22s backwards; }
+.lobby-enter > footer { animation: home-slide-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.22s backwards; }
+.lobby-enter .lobby-card { animation: home-rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) calc(0.3s + var(--i, 0) * 0.08s) backwards; }
+/* back after the login screen (the row kept its place): the cards come up together */
+.lobby-return > header { animation: home-slide-down 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards; }
+.lobby-return > footer { animation: home-slide-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards; }
+.lobby-return > main { animation: home-rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.22s backwards; }
+/* behind the login screen: faded out, then really hidden (no taps, no keyboard focus) */
+.lobby-leave { pointer-events: none; animation: home-lobby-out 0.3s ease-in forwards; }
+@keyframes home-lobby-out { to { opacity: 0; visibility: hidden; } }
+@keyframes home-drop-in { from { opacity: 0; transform: translateY(-28px); } }
+@keyframes home-rise-in { from { opacity: 0; transform: translateY(36px); } }
+@keyframes home-leave-up { to { transform: translateY(-24px); } }
+@keyframes home-leave-down { to { transform: translateY(28px); } }
+@keyframes home-slide-down { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes home-slide-up { from { opacity: 0; transform: translateY(100%); } }
+@keyframes home-fade-out { to { opacity: 0; } }
+@keyframes home-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .login-screen-enter .login-logo, .login-screen-enter .login-panel,
+  .login-screen-leave .login-logo, .login-screen-leave .login-panel,
+  .lobby-return > header, .lobby-return > footer, .lobby-return > main,
+  .lobby-enter > header, .lobby-enter > footer, .lobby-enter .lobby-card { animation: none; }
+}

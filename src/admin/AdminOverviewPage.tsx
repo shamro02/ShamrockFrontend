@@ -26,6 +26,7 @@ import { useDashboard } from "./dashboardContext";
 import { VendorBalanceModal, useMyVendorBalance } from "./vendorBalance";
 import { InspectLockSwitch } from "./InspectLockSwitch";
 import { MaintenancePanel } from "./MaintenancePanel";
+import { HomeBackgroundPanel } from "./HomeBackgroundPanel";
 import { ResetDataPanel } from "./ResetDataPanel";
 import { useAuth } from "../context/AuthContext";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -362,8 +363,14 @@ export function AdminOverviewPage() {
 
       </div>
 
-      {/* Super Admin only: switch the site into maintenance (players see the maintenance page) */}
-      {isAdmin && <MaintenancePanel />}
+      {/* Super Admin only, side by side (stacked on small screens): switch the site into maintenance
+          (players see the maintenance page) · change the home page's background picture */}
+      {isAdmin && (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <MaintenancePanel />
+          <HomeBackgroundPanel />
+        </div>
+      )}
 
       {stats && (
         // auto-fit: however many cards this role has (4 for a distributor / sub-distributor, more for

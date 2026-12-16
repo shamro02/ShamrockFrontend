@@ -1,3 +1,5 @@
+import type { UserRole } from "../api/authApi";
+
 /**
  * The player's last activity, shared by every tab of this site (localStorage) — see IdleLogout.tsx.
  *
@@ -6,10 +8,15 @@
  * background requests. Kept separate from the React component so the API client can report actions.
  */
 
-/** logged out after this long without activity */
-export const IDLE_LIMIT_MS = 5 * 60_000;
-/** Vendors: logged out after 60 minutes without activity instead (auth/IdleLogout.tsx). */
-export const VENDOR_IDLE_LIMIT_MS = 60 * 60_000;
+/** Minutes without activity before each role is logged out. Keep the same as the server's:
+ * backEnd src/services/playerIdle.ts. */
+export const IDLE_LIMIT_MINUTES: Record<UserRole, number> = {
+  user: 15,
+  admin: 30,
+  distributor: 30,
+  sub_distributor: 30,
+  vendor: 60,
+};
 /** the "Are you still there?" warning shows this long before that */
 export const WARNING_MS = 30_000;
 

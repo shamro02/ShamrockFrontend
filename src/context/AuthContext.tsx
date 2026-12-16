@@ -1,10 +1,17 @@
 import { markActivity, resetActivity } from "../auth/activity";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from "react";
 import axios from "axios";
 import { AuthUser, loginRequest, meRequest } from "../api/authApi";
 import type { CaptchaAnswer } from "../api/authApi";
 import { clearToken, getToken, setToken } from "../api/client";
 import { SERVER_BALANCE_EVENT, type ServerBalanceDetail } from "../api/spinLogQueue";
+
+/** how long the spinner shows after pressing the login / "Log out" button (components/GooeySpinner) */
+export const SPINNER_MS = 3000;
+/** the last part of that time: they're already logged in / out, and the page behind the spinner updates
+ * (balance, favourites, bonus…) — so it's done before the page animates in and can't make it stutter */
+const SETTLE_MS = 600;
+const wait = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms));
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -15,10 +22,18 @@ interface AuthContextValue {
   authError: string | null;
   retryAuthCheck: () => void;
   /** Logs in and resolves with the account (so the caller can send a Vendor to its dashboard). */
-  /** captcha: the code typed, when the login asks for one (a Vendor after inactivity) */
+  /** captcha: the code typed, when the login asks for one (a Vendor after inactivity). Takes at least
+   * SPINNER_MS (the server's answer is part of that time); a refused login fails right away. */
   login: (identifier: string, password: string, captcha?: CaptchaAnswer) => Promise<AuthUser>;
   // (no register: nobody signs up — accounts are created from the dashboard)
+  /** a login is on its way (its spinner shows) */
+  loggingIn: boolean;
+  /** Logs out right now (inactivity, logged in on another device). */
   logout: () => void;
+  /** The "Log out" buttons: the spinner for SPINNER_MS, then logged out. */
+  logoutWithSpinner: () => void;
+  /** that spinner is showing */
+  loggingOut: boolean;
   setBalance: (balance: number) => void;
   /** Updates the logged-in account's details here after they changed (e.g. dashboard → Profile). */
   updateUser: (changes: Partial<AuthUser>) => void;
@@ -61,19 +76,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const retryAuthCheck = useCallback(() => setRetryCount((c) => c + 1), []);
 
+  const [loggingIn, setLoggingIn] = useState(false);
   const login = useCallback(async (identifier: string, password: string, captcha?: CaptchaAnswer) => {
-    const { token, user: loggedInUser } = await loginRequest(identifier, password, captcha);
-    setToken(token);
-    // a fresh login starts a fresh 5-minute idle clock (auth/IdleLogout.tsx)
-    markActivity();
-    setUser(loggedInUser);
-    return loggedInUser;
+    const almostDone = wait(SPINNER_MS - SETTLE_MS);
+    setLoggingIn(true);
+    try {
+      const { token, user: loggedInUser } = await loginRequest(identifier, password, captcha);
+      await almostDone;
+      setToken(token);
+      // a fresh login starts a fresh idle clock (auth/IdleLogout.tsx)
+      markActivity();
+      setUser(loggedInUser);
+      await wait(SETTLE_MS);
+      return loggedInUser;
+    } finally {
+      setLoggingIn(false);
+    }
   }, []);
 
+  const [loggingOut, setLoggingOut] = useState(false);
+  const logoutTimer = useRef<number | undefined>(undefined);
   const logout = useCallback(() => {
+    window.clearTimeout(logoutTimer.current);
+    logoutTimer.current = undefined;
     clearToken();
     resetActivity();
     setUser(null);
+    setLoggingOut(false);
+  }, []);
+  const logoutWithSpinner = useCallback(() => {
+    if (logoutTimer.current !== undefined) return; // already on its way
+    setLoggingOut(true);
+    logoutTimer.current = window.setTimeout(() => {
+      clearToken();
+      resetActivity();
+      setUser(null);
+      logoutTimer.current = window.setTimeout(() => {
+        logoutTimer.current = undefined;
+        setLoggingOut(false);
+      }, SETTLE_MS);
+    }, SPINNER_MS - SETTLE_MS);
   }, []);
 
   const setBalance = useCallback((balance: number) => {
@@ -102,8 +144,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, authError, retryAuthCheck, login, logout, setBalance, updateUser }),
-    [user, loading, authError, retryAuthCheck, login, logout, setBalance, updateUser]
+    () => ({ user, loading, authError, retryAuthCheck, login, loggingIn, logout, logoutWithSpinner, loggingOut, setBalance, updateUser }),
+    [user, loading, authError, retryAuthCheck, login, loggingIn, logout, logoutWithSpinner, loggingOut, setBalance, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

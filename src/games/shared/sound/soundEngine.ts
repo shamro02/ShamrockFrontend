@@ -126,8 +126,6 @@ function getContext(): AudioContext {
     musicUserGain = audioCtx.createGain();
     musicUserGain.gain.value = musicLevel();
     musicUserGain.connect(masterGain);
-    // Fetch + decode the default spin sound now, so the very first spin doesn't start silent.
-    loadReelSpinBuffer(audioCtx, DEFAULT_REEL_SPIN_SOUND_URL, DEFAULT_REEL_SPIN_SLICE).catch(() => {});
   }
   // Stays paused while the tab is in the background (see the visibilitychange handler below),
   // even if something tries to play a sound meanwhile.
@@ -354,6 +352,12 @@ let spinLoopGain: GainNode | null = null;
 // Bumped on every start/stop so a slow-to-decode load from a previous call
 // can't start playback after a newer stop (or a newer start superseded it).
 let spinLoopToken = 0;
+
+/** Fetch + decode the default spin sound, so a game's very first spin doesn't start silent. Called as
+ * a game opens (GamePage) — not on the home page, where it would hold up the cards. */
+export function preloadReelSpinSound(): void {
+  loadReelSpinBuffer(getContext(), DEFAULT_REEL_SPIN_SOUND_URL, DEFAULT_REEL_SPIN_SLICE).catch(() => {});
+}
 
 /** Starts the looping spin sound — by default the recorded spinning reel above. A game can pass
  * its own `url`; `trimEndSeconds`, if given, loops only the first N seconds of it. */

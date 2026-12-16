@@ -80,7 +80,8 @@ export const GAME_THUMBNAILS: Record<string, string> = {
  * Home page cards played as a frame-by-frame animation with PixiJS (Home2/PixiCardArt.tsx): each
  * game's "main card sprite" (16 frames unless set below), from an optimised copy in public/symbols/<game>/mainCardSprite/
  * (520×800 WebP, about 0.4–1.6 MB per game; the full-size originals stay in each game's
- * "… main card sprite" folder). Add a game here once it has a mainCardSprite folder.
+ * "… main card sprite" folder). Add a game here once it has a mainCardSprite folder, then run
+ * `npm run pack:cards`: it joins the frames into one file (`pack`), so a card is one download, not 16.
  */
 const CARD_SPRITES: Record<string, { folder: string; prefix: string; frames?: number }> = {
   "shamrock-spin": { folder: "shamrockSpin", prefix: "shamrock-spin" },
@@ -113,8 +114,8 @@ const SPRITE_FPS = 10;
 const spriteFrames = ({ folder, prefix, frames = SPRITE_FRAMES }: { folder: string; prefix: string; frames?: number }) =>
   Array.from({ length: frames }, (_, i) => `/symbols/${folder}/mainCardSprite/${prefix}-${String(i).padStart(2, "0")}.webp`);
 
-export const HOME_CARD_ANIMATIONS: Record<string, { frames: string[]; fps: number }> = Object.fromEntries(
-  Object.entries(CARD_SPRITES).map(([slug, s]) => [slug, { frames: spriteFrames(s), fps: SPRITE_FPS }])
+export const HOME_CARD_ANIMATIONS: Record<string, { frames: string[]; pack: string; fps: number }> = Object.fromEntries(
+  Object.entries(CARD_SPRITES).map(([slug, s]) => [slug, { frames: spriteFrames(s), pack: `/symbols/${s.folder}/mainCardSprite/${s.prefix}-all.webp`, fps: SPRITE_FPS }])
 );
 
 /**

@@ -23,6 +23,7 @@ import { GamePage } from "./pages/GamePage";
 import { IdleLogout } from "./auth/IdleLogout";
 import { DesktopFullscreen } from "./components/DesktopFullscreen";
 import { SessionGuard } from "./auth/SessionGuard";
+import { LogoutSpinner } from "./components/LogoutSpinner";
 import { MaintenanceGate } from "./components/MaintenanceGate";
 import { GameAccessGate } from "./components/GameAccessGate";
 // Fish game: switched off while it is not finalized — not loaded anywhere for players; its address
@@ -811,12 +812,14 @@ export function App() {
           <MaintenanceGate>
             <AppShell />
           </MaintenanceGate>
-          {/* players: logged out after 5 minutes without activity (30-second warning first) */}
+          {/* every account: logged out after its role's time without activity (30-second warning first) */}
           <IdleLogout />
           {/* desktop browsers, player pages: fullscreen (at the loading bar's 50%, then on any click / key) */}
           <DesktopFullscreen />
           {/* one login per account: logged in on another device / browser → logged out here */}
           <SessionGuard />
+          {/* "Log out" pressed: the spinner until it's done */}
+          <LogoutSpinner />
         </LoginModalProvider>
       </BrowserRouter>
     </AuthProvider>

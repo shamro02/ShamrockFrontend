@@ -367,7 +367,7 @@ function NoAccess({ hasAny }: { hasAny: boolean }) {
 }
 
 export function AdminLayout() {
-  const { user, logout } = useAuth();
+  const { user, logoutWithSpinner } = useAuth();
   const location = useLocation();
   const role: DashRole =
     user?.role === "vendor" || user?.role === "distributor" || user?.role === "sub_distributor" ? user.role : "admin";
@@ -658,7 +658,7 @@ export function AdminLayout() {
                 {!collapsed && "Profile"}
               </NavLink>
               <button
-                onClick={logout}
+                onClick={logoutWithSpinner}
                 title={collapsed ? "Log out" : undefined}
                 aria-label={collapsed ? "Log out" : undefined}
                 className={`flex items-center gap-2 rounded-lg text-left text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${

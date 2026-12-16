@@ -43,6 +43,9 @@ export async function fetchBlockedGames(): Promise<string[]> {
   return data?.blockedGames ?? [];
 }
 
+/** always the same empty list — a new one each time would make the lobby rebuild its cards on every render */
+const NO_GAMES: string[] = [];
+
 export function useBlockedGames(): string[] | null {
   const { user } = useAuth();
   const userId = user?.id ?? null;
@@ -57,7 +60,7 @@ export function useBlockedGames(): string[] | null {
       cancelled = true;
     };
   }, [userId]);
-  if (!userId) return [];
+  if (!userId) return NO_GAMES;
   return blocked && blocked.userId === userId ? blocked.games : null;
 }
 

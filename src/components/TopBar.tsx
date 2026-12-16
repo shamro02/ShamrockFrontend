@@ -10,7 +10,7 @@ interface TopBarProps {
 }
 
 export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
-  const { user, logout } = useAuth();
+  const { user, logoutWithSpinner } = useAuth();
 
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -108,7 +108,7 @@ export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
               <button
                 onClick={() => {
                   setOpen(false);
-                  logout();
+                  logoutWithSpinner();
                 }}
                 className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-400 hover:bg-slate-700"
               >

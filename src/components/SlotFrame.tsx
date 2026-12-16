@@ -20,6 +20,11 @@ const VISIBLE_W = 304;
 const VISIBLE_H = 596;
 /** moves the stage so the visible area's centre (y 318) lands on the box's centre (320 - 318) */
 const VISIBLE_SHIFT_Y = 2;
+/** Without the jackpot sign only the gold tube is left: x 30–330, y 157–611 (its outer edge, +1),
+ * so the frame fits a 300:454 box (150:227) with no empty space above it. Centre y 384 → shift -64. */
+const TUBE_ONLY_W = 300;
+const TUBE_ONLY_H = 454;
+const TUBE_ONLY_SHIFT_Y = -64;
 const TICK_MS = 250;
 
 /* ---------- one 250ms timer shared by every frame on the page ---------- */
@@ -75,7 +80,7 @@ export function SlotFrame({
   children,
   className = "",
 }: {
-  /** false: no jackpot sign (e.g. "coming soon" cards) — the card keeps its size, so cards line up */
+  /** false: no jackpot sign — the frame is trimmed to the gold tube alone (a 150:227 box) */
   showJackpot?: boolean;
   /** the counter's starting amount */
   start?: number;
@@ -100,12 +105,15 @@ export function SlotFrame({
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.min(el.clientWidth / VISIBLE_W, el.clientHeight / VISIBLE_H));
+    const w = showJackpot ? VISIBLE_W : TUBE_ONLY_W;
+    const h = showJackpot ? VISIBLE_H : TUBE_ONLY_H;
+    const fit = () => setScale(Math.min(el.clientWidth / w, el.clientHeight / h));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [showJackpot]);
+  const shiftY = showJackpot ? VISIBLE_SHIFT_Y : TUBE_ONLY_SHIFT_Y;
 
   return (
     <div ref={boxRef} className={`relative min-w-0 overflow-hidden ${className}`}>
@@ -113,7 +121,7 @@ export function SlotFrame({
       <div
         className="absolute left-1/2 top-1/2 h-[640px] w-[360px]"
         style={{
-          transform: `translate(-50%, -50%) scale(${scale}) translateY(${VISIBLE_SHIFT_Y}px)`,
+          transform: `translate(-50%, -50%) scale(${scale}) translateY(${shiftY}px)`,
           visibility: scale ? "visible" : "hidden",
         }}
       >

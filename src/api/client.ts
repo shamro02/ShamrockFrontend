@@ -62,7 +62,7 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// The server logged this player out for being idle 5 minutes (backEnd services/playerIdle.ts):
+// The server logged this player out for being idle too long (backEnd services/playerIdle.ts):
 // tell IdleLogout, which logs out here too.
 apiClient.interceptors.response.use(undefined, (error) => {
   if (axios.isAxiosError(error) && error.response?.status === 401) {

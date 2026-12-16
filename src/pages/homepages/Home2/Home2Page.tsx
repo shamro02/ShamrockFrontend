@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   // LuGift,
@@ -12,17 +12,29 @@ import { SplashScreen } from "../shared/SplashScreen";
 import { tryDesktopFullscreen } from "../../../components/DesktopFullscreen";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
+import { useHomeBackground } from "../../../api/homeBackgroundApi";
 import { GAME_TAGS, gamePath } from "../../../games/registry";
 import { useVisibleLobbyGames, type LobbyGameState } from "../../../api/lobbyApi";
 import { useFavoriteGames } from "../../../api/favoritesApi";
 import { GAME_THUMBNAILS as THUMBNAILS, HOME_CARD_ANIMATIONS, HOME_CARD_IMAGES, HOME_CARD_IMAGE_FIT } from "../../../games/thumbnails";
-import { PixiCardArt } from "./PixiCardArt";
+import { PixiCardArt, preloadCardArt } from "./PixiCardArt";
 import { HEADER_PILL_SIZE /* , LevelBadge — hidden for now (see the header) */ } from "./LevelBadge";
 import { SoundSettingsPopup } from "../../../games/shared/SoundSettings";
+import { useGameMusic } from "../../../games/shared/sound/useGameMusic";
+import { resumeAudio } from "../../../games/shared/sound/soundEngine";
+
+/** The lobby's background music: a calm casino-lounge track, looped for as long as the home page is
+ * open (streamed — it never holds up the page). Swap the file here to change it. Browsers only allow
+ * sound after the visitor's first tap / key press, so it starts then. The gear icon's sound settings
+ * (Music / All Sound) control it, the same as in the games. */
+const HOME_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
 import { useAnnouncements } from "../../../api/announcementsApi";
 import { AnnouncementsModal } from "../../../components/AnnouncementsModal";
 import { LeaderboardModal } from "../../../components/LeaderboardModal";
 import { SlotFrame } from "../../../components/SlotFrame";
+import { LoginModal } from "../../../components/LoginModal";
+import { GooeySpinner } from "../../../components/GooeySpinner";
+import { usePresence } from "../shared/usePresence";
 import { useAuth } from "../../../context/AuthContext";
 import { usePlayerBalanceStream } from "../../../api/balanceStream";
 import { useLoginModal } from "../../../context/LoginModalContext";
@@ -66,6 +78,8 @@ function toHomeGames(lobbyGames: LobbyGameState[]) {
 }
 type HomeGame = ReturnType<typeof toHomeGames>[number];
 
+
+const LOGO_URL = "/logo/logo2.webp";
 
 const HEADER_ICONS = [
   { src: HOME_IMAGES.bonusReward, alt: "Reward", dot: true, dailyBonus: true },
@@ -111,29 +125,33 @@ function gamesForTab(games: HomeGame[], tab: GameTab, favorites: string[]): Home
   }
 }
 
-/** Each card's slot in the row: exactly 4 slots across on phones / tablets, 5 on laptops and
- * desktops (lg+). `cq*` units = the row's inner box (GamesCarousel's scroller is the size container,
- * its side padding outside them), so N slots fill it exactly. The card is centred in its slot; any
- * width the card can't use (it's limited by the row's height) becomes even spacing around it. */
-// Laptops / desktops (lg+): 4.65 slots fill the row from its first card to the screen edge (its
-// right padding included — 40px at lg, 64px at xl), so the first view shows 4 cards and about two
-// thirds of the 5th, hinting the row scrolls. Phones / tablets keep exactly 4 slots.
+/** Each card's slot in the row. `cq*` units = the row's inner box (GamesCarousel's scroller is the
+ * size container, its side padding outside them). Neighbouring cards are 10% of a card's width apart
+ * (5% each side, inside the slot).
+ * - Phones / tablets: the card fills the row's full height and the slot follows its width.
+ * - Laptops / desktops (lg+): 4.5 slots fill the row from its first card to the screen edge (its
+ *   right padding included: 40px at lg, 64px at xl), so the first view shows 4 cards and half of
+ *   the 5th, hinting the row scrolls. To show more / fewer, change 4.5. (slot / 22 = 5% of a card.) */
 const CARD_SLOT =
-  "flex h-full w-[calc(100cqw/4)] shrink-0 snap-start items-center justify-center px-0.5 lg:w-[calc((100cqw+40px)/4.65)] xl:w-[calc((100cqw+64px)/4.65)] xl:px-1";
+  "flex h-full w-[min(calc(100cqh*150/227*1.1),100cqw)] shrink-0 snap-start items-center justify-center px-[calc(100cqh*150/227*0.05)] " +
+  "lg:w-[calc((100cqw+40px)/4.5)] lg:px-[calc((100cqw+40px)/4.5/22)] xl:w-[calc((100cqw+64px)/4.5)] xl:px-[calc((100cqw+64px)/4.5/22)]";
 
 /** Card box: as big as its slot allows — the slot's width, or the row's height (keeping the slot
  * frame's 76:149 shape), whichever is smaller — capped at 380px wide. */
 // (the height limit uses the same 76:149 shape, so a card is never taller than the row — 82 here
 // made cards ~8% too tall on screens where the height limits them, cutting their top and bottom)
 // (capped at 380px wide — the frame is drawn in vectors, so it stays sharp above its 304px design size)
-const CARD_BOX = "relative aspect-[76/149] w-[min(100%,calc(100cqh*76/149),380px)] min-w-0";
+// (old: "relative aspect-[76/149] w-[min(100%,calc(100cqh*76/149),380px)] min-w-0" — with the jackpot sign)
+// Now the frame is the gold tube alone (SlotFrame showJackpot={false}): a 150:227 shape, no width cap.
+const CARD_BOX = "relative aspect-[150/227] w-[min(100%,calc(100cqh*150/227))] min-w-0";
 
-/** Each card's decorative jackpot counter starts at its own amount (stable per game). */
-function jackpotStart(slug: string): number {
-  let h = 0;
-  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
-  return 20000 + (h % 60000) + (h % 10) / 10;
-}
+/** Each card's decorative jackpot counter starts at its own amount (stable per game).
+ * Not used while the cards' jackpot sign is hidden (see GameCard) — uncomment with it. */
+// function jackpotStart(slug: string): number {
+//   let h = 0;
+//   for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
+//   return 20000 + (h % 60000) + (h % 10) / 10;
+// }
 
 /* ------------------------------------------------------------------ */
 /*  Game card                                                          */
@@ -141,13 +159,30 @@ function jackpotStart(slug: string): number {
 
 /** A game in the slot-machine frame (components/SlotFrame): jackpot sign + gold arch, the game's
  * picture in the window. No name / PLAY button — the whole card opens the game. */
-function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favorite: boolean; onToggleFavorite: () => void }) {
+function GameCard({
+  game,
+  favorite,
+  order,
+  holdAnimation,
+  pauseAnimation,
+  onToggleFavorite,
+}: {
+  game: HomeGame;
+  /** its place in the row */
+  order: number;
+  favorite: boolean;
+  /** still picture only, while the lobby is coming in */
+  holdAnimation: boolean;
+  /** the lobby is hidden behind the login screen / spinner */
+  pauseAnimation: boolean;
+  onToggleFavorite: () => void;
+}) {
   const { user } = useAuth();
   const { openLogin } = useLoginModal();
   // a card with a frame sequence plays it with PixiJS (still picture until it runs)
   const animation = HOME_CARD_ANIMATIONS[game.slug];
   const art = animation && game.image ? (
-    <PixiCardArt frames={animation.frames} fps={animation.fps} fallbackSrc={game.image} alt={game.title} />
+    <PixiCardArt pack={animation.pack} order={order} frames={animation.frames} fps={animation.fps} fallbackSrc={game.image} alt={game.title} hold={holdAnimation} paused={pauseAnimation} />
   ) : game.image ? (
     <img
       src={game.image}
@@ -218,7 +253,10 @@ function GameCard({ game, favorite, onToggleFavorite }: { game: HomeGame; favori
         }}
         className="block h-full w-full"
       >
-        <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full">
+        {/* jackpot sign above the card hidden for now — to bring it back, replace showJackpot={false}
+            with start={jackpotStart(game.slug)} */}
+        {/* <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full"> */}
+        <SlotFrame showJackpot={false} className="h-full w-full">
           <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">{art}</div>
           {badge}
         </SlotFrame>
@@ -244,7 +282,7 @@ function FavoriteHeart({ title, favorite, onToggle }: { title: string; favorite:
         onToggle();
       }}
       // no border — just a light, see-through black circle behind the heart
-      className="absolute right-[5.5%] top-[25.2%] z-10 flex aspect-square w-[13%] items-center justify-center rounded-full bg-black/30 transition-transform hover:scale-110 active:scale-90"
+      className="absolute right-[5%] top-[2.9%] z-10 flex aspect-square w-[13.2%] items-center justify-center rounded-full bg-black/30 transition-transform hover:scale-110 active:scale-90"
     >
       <FaHeartIcon filled={favorite} />
     </button>
@@ -276,11 +314,22 @@ function GamesCarousel({
   games,
   favorites,
   onToggleFavorite,
+  entering,
+  hidden,
+  firstOnly,
   empty,
 }: {
   games: HomeGame[];
   favorites: string[];
   onToggleFavorite: (slug: string) => void;
+  /** the lobby is coming in: the cards appear one after another (index.css .lobby-enter), as
+   * still pictures until that's over */
+  entering: boolean;
+  /** the lobby has made way for the login screen / spinner: the animations wait, and carry on after */
+  hidden: boolean;
+  /** make only the first 6 cards (all the first view shows) for now; the rest join right after,
+   * off-screen — making all of them at once would hold up the movement */
+  firstOnly: boolean;
   /** shown instead of the row when there are no games to show (e.g. no favourites yet) */
   empty?: ReactNode;
 }) {
@@ -371,6 +420,7 @@ function GamesCarousel({
     <div className="relative h-full w-full">
       <div
         ref={scrollerRef}
+        data-cards-row
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -379,11 +429,12 @@ function GamesCarousel({
         onClickCapture={onClickCapture}
         onDragStart={(e) => e.preventDefault()}
         // the size container the cards measure themselves against (4 / 5 across — see CARD_SLOT)
-        className="homepages-scrollbar-hide flex h-full cursor-grab select-none [container-type:size] snap-x snap-mandatory flex-nowrap items-center overflow-x-auto scroll-px-10 px-10 py-1 active:cursor-grabbing xl:scroll-px-16 xl:px-16 xl:py-2"
+        className="homepages-scrollbar-hide flex h-full cursor-grab select-none [container-type:size] snap-x snap-mandatory flex-nowrap items-center overflow-x-auto scroll-px-10 px-10 py-[5cqh] active:cursor-grabbing xl:scroll-px-16 xl:px-16"
       >
-        {games.map((g) => (
-          <div key={g.slug} className={CARD_SLOT}>
-            <GameCard game={g} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
+        {(firstOnly ? games.slice(0, 6) : games).map((g, i) => (
+          // --i: its turn when the cards come in (those off to the side come with the last visible one)
+          <div key={g.slug} className={`lobby-card ${CARD_SLOT}`} style={{ "--i": Math.min(i, 5) } as CSSProperties}>
+            <GameCard game={g} order={i} holdAnimation={entering} pauseAnimation={hidden} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
           </div>
         ))}
       </div>
@@ -472,7 +523,7 @@ function CountingBalance({ value, gain }: { value: number; gain: { amount: numbe
 
 export function Home2Page() {
   const { user, requireAuth, goToDashboard, hasDashboard } = useHomeAuthActions();
-  const { openLogin } = useLoginModal();
+  const { openLogin, closeLogin, homeLogin } = useLoginModal();
   /** a signed-in player's balance shows straight away; a tap hides it (*****), another shows it
    * again. Signed out it's masked and a tap goes to login. */
   const [showBalance, setShowBalance] = useState(true);
@@ -481,13 +532,22 @@ export function Home2Page() {
     // logging in shows it; logging out masks it
     setShowBalance(signedIn);
   }, [signedIn]);
-  const { setBalance, logout } = useAuth();
+  const { setBalance, logoutWithSpinner, loggingOut, loading: authLoading, authError, retryAuthCheck } = useAuth();
   // the header balance follows changes made outside a spin (Vendor add / redeem, withdrawals…) live
   usePlayerBalanceStream();
   // the profile popup (tap your picture in the header)
   const [profileOpen, setProfileOpen] = useState(false);
   // the gear icon's sound settings popup (shared with the games)
   const [soundOpen, setSoundOpen] = useState(false);
+  // lobby music, looped; stops when a game opens (the game plays its own) and starts again back here
+  useGameMusic(HOME_MUSIC_URL, true);
+  // the background picture the Super Admin uploaded (dashboard → Overview), else the built-in one
+  const backgroundUrl = useHomeBackground(HOME_IMAGES.backgroundBody);
+  // useGameMusic unlocks sound on the first tap; a key press (desktop) does it too
+  useEffect(() => {
+    window.addEventListener("keydown", resumeAudio, { once: true });
+    return () => window.removeEventListener("keydown", resumeAudio);
+  }, []);
   // the megaphone: the player's own vendor's announcements (server-scoped), red badge while unread
   const {
     announcements,
@@ -591,11 +651,100 @@ export function Home2Page() {
   const [showSplash, setShowSplash] = useState(true);
   const finishSplash = useCallback(() => setShowSplash(false), []);
 
+  /* The lobby (header, cards, footer) shows to everyone, signed in or not. When something needs a login
+   * (a game, the avatar, ♥ …) it fades out and the logo and login panel take its place on the same
+   * background (components/LoginModal `screen`); logging in, or ✕, brings it back (index.css
+   * .lobby-enter / .lobby-return). Behind the login it stays in place, hidden, so the row keeps its
+   * position and coming back costs nothing. */
+  const loginOpen = homeLogin.open;
+  // "Log out" pressed: the same, with the spinner instead of the login (AuthContext logoutWithSpinner)
+  const lobbyOn = !showSplash && !loginOpen && !loggingOut;
+  const logoutSpinner = usePresence(!showSplash && loggingOut, 320);
+  const loginScreen = usePresence(!showSplash && loginOpen, 420);
+  const lobbySeen = useRef(false);
+  if (lobbyOn) lobbySeen.current = true;
+  /** it has made way for the login before: it comes back as a whole, not card by card */
+  const [cameBack, setCameBack] = useState(false);
+  // the lobby's coming-in is over: the cards' animations may start (and tab switches don't replay it)
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (!lobbyOn && lobbySeen.current) setCameBack(true);
+    // leaving: the cards' animations are let go only once the login panel has settled — doing that
+    // takes a moment too, and would make its arrival stutter
+    const id = window.setTimeout(() => setEntered(lobbyOn), lobbyOn ? 1300 : 1000);
+    return () => window.clearTimeout(id);
+  }, [lobbyOn]);
+  // a visitor's first login screen is drawn once ahead of time, unseen, so it opens without a stutter
+  const [loginWarm, setLoginWarm] = useState<"no" | "drawing" | "done">("no");
+  useEffect(() => {
+    if (loginWarm === "done" || !entered || signedIn || authLoading) return;
+    if (loginWarm === "no") {
+      // after the cards' animations have had their own start
+      const id = window.setTimeout(() => setLoginWarm("drawing"), 700);
+      return () => window.clearTimeout(id);
+    }
+    const id = window.setTimeout(() => setLoginWarm("done"), 600);
+    return () => window.clearTimeout(id);
+  }, [loginWarm, entered, signedIn, authLoading]);
+  // this page shows the login itself — no popup over it
+  const setLoginShown = homeLogin.setShown;
+  useLayoutEffect(() => {
+    setLoginShown(true);
+    return () => setLoginShown(false);
+  }, [setLoginShown]);
+  // while the player types: fetch the pictures the first view needs, so nothing pops in after login
+  useEffect(() => {
+    if (!loginScreen.on || allGames.length === 0) return;
+    const urls = [...HEADER_ICONS.map((i) => i.src), ...FOOTER_ITEMS.map((i) => i.icon), ...allGames.slice(0, 6).map((g) => g.image)];
+    const images = urls.flatMap((src) => (src ? [Object.assign(new Image(), { src })] : []));
+    return () => {
+      images.length = 0;
+    };
+  }, [loginScreen.on, allGames]);
+
+  // already behind the splash: the page's own pictures, then the first cards' animations, so it all
+  // shows complete and starts moving right away
+  const firstCards = allGames.slice(0, 6).map((g) => g.slug).join(" ");
+  useEffect(() => {
+    if (!firstCards || !showSplash) return; // (later the cards load their own)
+    return preloadCardArt(
+      [LOGO_URL, backgroundUrl, ...HEADER_ICONS.map((i) => i.src), ...FOOTER_ITEMS.map((i) => i.icon)],
+      firstCards.split(" ").flatMap((slug) => {
+        const a = HOME_CARD_ANIMATIONS[slug];
+        return a ? [{ still: a.frames[0], pack: a.pack }] : [];
+      })
+    );
+    // only when the games themselves change; the splash ending must not call it off
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstCards]);
+
   // The daily bonus never opens by itself — the player opens it from the footer's "Daily Bonus" or
   // the header's reward icon. While today's bonus is NOT collected yet (ready to open, or a won
   // prize still waiting for COLLECT), both show a red badge; once it's collected the badge goes and
   // the footer shows the countdown to the next one (and the badge comes back when that runs out).
   const bonusNotCollected = Boolean(user) && bonusTimer.loaded && !bonusTimer.locked;
+  // …and the footer's Daily Bonus icon shakes with a light-yellow glow (index.css .daily-bonus-nudge):
+  // 5s shaking, 2s still — 3 times, then it stops. Only for a signed-in player whose bonus isn't
+  // collected yet; collecting it stops the shaking at once (the bonus clock locks), and a player who
+  // has already collected today's never sees it. Starts once the page is showing (after the splash),
+  // and again when a new bonus becomes ready (the countdown ran out) or another player logs in.
+  const [bonusNudge, setBonusNudge] = useState(false);
+  useEffect(() => {
+    if (!bonusNotCollected || showSplash) return;
+    const SHAKE_MS = 5000;
+    const PAUSE_MS = 2000;
+    const ROUNDS = 3;
+    const timers: number[] = [];
+    for (let i = 0; i < ROUNDS; i++) {
+      const start = i * (SHAKE_MS + PAUSE_MS);
+      timers.push(window.setTimeout(() => setBonusNudge(true), start));
+      timers.push(window.setTimeout(() => setBonusNudge(false), start + SHAKE_MS));
+    }
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      setBonusNudge(false);
+    };
+  }, [bonusNotCollected, showSplash, user?.id]);
   if (showSplash) {
     // Same 90° landscape rotation as the page itself on phones/tablets held upright — the
     // splash's own fixed full-screen root fills this rotated box (see index.css).
@@ -629,12 +778,33 @@ export function Home2Page() {
     <div className="force-landscape-page flex h-[100dvh] w-full justify-center overflow-hidden bg-[#050a1e] font-ui">
       <div
         className="relative flex h-full w-full max-w-[1800px] flex-col overflow-hidden bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${HOME_IMAGES.backgroundBody})` }}
+        style={{ backgroundImage: `url("${backgroundUrl}")` }}
       >
         {/* Night-city backdrop: darkened top and bottom, clearer through the middle. */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#050a1e]/85 via-[#050a1e]/45 to-[#050a1e]/85" />
 
-        <div className="relative flex h-full min-h-0 flex-col">
+        {loginWarm === "drawing" && !loginScreen.mounted && (
+          <LoginModal screen warmUp onClose={closeLogin} onLoggedIn={homeLogin.onLoggedIn} />
+        )}
+        {loginScreen.mounted && (
+          <LoginModal
+            screen
+            leaving={!loginScreen.on}
+            onClose={closeLogin}
+            onLoggedIn={homeLogin.onLoggedIn}
+            notice={homeLogin.notice ?? authError ?? undefined}
+            onRetry={!homeLogin.notice && authError ? retryAuthCheck : undefined}
+          />
+        )}
+
+        {logoutSpinner.mounted && (
+          <div className={`pointer-events-none absolute inset-0 z-30 flex items-center justify-center ${logoutSpinner.on ? "logout-spinner" : "logout-spinner-leave"}`}>
+            <GooeySpinner label="Logging out" />
+          </div>
+        )}
+
+        {lobbySeen.current && (
+        <div className={`relative flex h-full min-h-0 flex-col ${!lobbyOn ? "lobby-leave" : cameBack ? "lobby-return" : entered ? "" : "lobby-enter"}`} aria-hidden={!lobbyOn || undefined}>
           {/* ---------------- Header ---------------- */}
           {/* its height = the tallest item (avatar / icon tiles) + this padding, a step taller on each
               screen size; the logo fills that height */}
@@ -646,7 +816,7 @@ export function Home2Page() {
               className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center py-0.5"
             >
               <img
-                src="/logo/logo2.webp"
+                src={LOGO_URL}
                 alt="Shamrock Spin"
                 draggable={false}
                 className="h-full w-auto select-none object-contain "
@@ -767,9 +937,11 @@ export function Home2Page() {
           </header>
 
           {/* ---------------- Cards ---------------- */}
-          <main className="flex min-h-0 flex-1 items-center py-0.5 xl:py-2">
+          {/* no padding here: the gaps above / below the cards (5% of this area's height each) are the
+              row's own padding (GamesCarousel, py-[5cqh] — cqh measured against this size container) */}
+          <main className="flex min-h-0 flex-1 items-center [container-type:size]">
             {/* key: switching tabs starts the row from its first card */}
-            <GamesCarousel key={tab} games={games} favorites={favorites} onToggleFavorite={onToggleFavorite} empty={emptyMessage} />
+            <GamesCarousel key={tab} entering={!entered} hidden={!lobbyOn} firstOnly={!entered && !cameBack} games={games} favorites={favorites} onToggleFavorite={onToggleFavorite} empty={emptyMessage} />
           </main>
 
           {/* ---------------- Footer ---------------- */}
@@ -791,7 +963,7 @@ export function Home2Page() {
                   } ${selected ? "bg-[#FBC227]/20 shadow-[inset_0_2px_0_#FBC227]" : ""}`}
                 >
                   {item.dailyBonus && user ? (
-                    <span className="relative inline-flex">
+                    <span className={`relative inline-flex ${bonusNudge && bonusNotCollected && !bonusOpen ? "daily-bonus-nudge" : ""}`}>
                       <BonusClockIcon
                         src={item.icon}
                         progress={bonusTimer.progress}
@@ -832,6 +1004,7 @@ export function Home2Page() {
             </nav>
           </footer>
         </div>
+        )}
 
         {bonusOpen && user && <DailyBonusModal onClose={closeDailyBonus} onClaimed={onBonusClaimed} />}
         {soundOpen && <SoundSettingsPopup onClose={closeSound} className="force-landscape-wrapper" />}
@@ -851,7 +1024,7 @@ export function Home2Page() {
             onClose={closeProfile}
             onLogout={() => {
               setProfileOpen(false);
-              logout();
+              logoutWithSpinner();
             }}
           />
         )}
