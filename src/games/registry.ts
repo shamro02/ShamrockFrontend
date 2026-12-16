@@ -5,32 +5,32 @@ import {
   Fish, Grid3x3, House, 
   // ShipWheel, Spade,
   type LucideIcon } from "lucide-react";
-// import { shamrockSpinMeta } from "./ShamrockSpin/meta";
-// import { cashMachineMeta } from "./CashMachine/meta";
-// import { buffalo777Meta } from "./Buffalo777/meta";
-// import { crazy777Meta } from "./Crazy777/meta";
-// import { fiveXRewindMeta } from "./FiveXRewind/meta";
-// import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
-// import { crystalCloverMeta } from "./CrystalClover/meta";
-// import { fruity777Meta } from "./Fruity777/meta";
-// import { mega10xPayMeta } from "./Mega10XPay/meta";
-// import { vegasHitsMeta } from "./VegasHits/meta";
-// import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
-// import { theFinerThingMeta } from "./TheFinerThing/meta";
-// import { president47Meta } from "./President47/meta";
-// import { crazy7Meta } from "./Crazy7/meta";
-// import { goldBar7sMeta } from "./GoldBar7s/meta";
+import { shamrockSpinMeta } from "./ShamrockSpin/meta";
+import { cashMachineMeta } from "./CashMachine/meta";
+import { buffalo777Meta } from "./Buffalo777/meta";
+import { crazy777Meta } from "./Crazy777/meta";
+import { fiveXRewindMeta } from "./FiveXRewind/meta";
+import { sizzlingSevensMeta } from "./SizzlingSevens/meta";
+import { crystalCloverMeta } from "./CrystalClover/meta";
+import { fruity777Meta } from "./Fruity777/meta";
+import { mega10xPayMeta } from "./Mega10XPay/meta";
+import { vegasHitsMeta } from "./VegasHits/meta";
+import { lifeOfLuxuryMeta } from "./LifeOfLuxury/meta";
+import { theFinerThingMeta } from "./TheFinerThing/meta";
+import { president47Meta } from "./President47/meta";
+import { crazy7Meta } from "./Crazy7/meta";
+import { goldBar7sMeta } from "./GoldBar7s/meta";
 import { fortuneLuckMeta } from "./FortuneLuck/meta";
-// import { pancncksGoldMeta } from "./PancncksGold/meta";
-// import { rubberDuckMeta } from "./RubberDuck/meta";
-// import { topDollarMeta } from "./TopDollar/meta";
-// import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
-// import { hexaKenoMeta } from "./HexaKeno/meta";
-// import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
+import { pancncksGoldMeta } from "./PancncksGold/meta";
+import { rubberDuckMeta } from "./RubberDuck/meta";
+import { topDollarMeta } from "./TopDollar/meta";
+import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
+import { hexaKenoMeta } from "./HexaKeno/meta";
+import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
 // Fish game: switched off while it is not finalized (also its locked card at the end of the list)
 // import { fishGameMeta } from "./FishGame/meta";
-// import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
+import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -82,51 +82,51 @@ export const gameRegistry: GameRegistryEntry[] = [
   // the rest spread out by thumbnail colour so no two same-coloured cards (the greens especially:
   // Cash Machine, Gems Deluxe, Crystal Clover, Life of Luxury, Crazy 777, Pancnck's Gold) sit next to
   // each other; then the Keno games; the locked coming-soon cards always last.
-  // {
-  //   slug: shamrockSpinMeta.slug,
-  //   name: shamrockSpinMeta.name,
-  //   description: shamrockSpinMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./ShamrockSpin/ShamrockSpinGame").then((m) => ({ default: m.ShamrockSpinGame }))
-  //   ),
-  // },
-  // {
-  //   slug: topDollarMeta.slug,
-  //   name: topDollarMeta.name,
-  //   description: topDollarMeta.description,
-  //   category: "slots",
-  //   tag: "HOT",
-  //   component: lazy(() =>
-  //     import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
-  //   ),
-  // },
-  // {
-  //   slug: zeusVsHadesMeta.slug,
-  //   name: zeusVsHadesMeta.name,
-  //   description: zeusVsHadesMeta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./ZeusVsHades/ZeusVsHadesGame").then((m) => ({ default: m.ZeusVsHadesGame }))
-  //   ),
-  // },
-  // {
-  //   slug: crazy7Meta.slug,
-  //   name: crazy7Meta.name,
-  //   description: crazy7Meta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() => import("./Crazy7/Crazy7Game").then((m) => ({ default: m.Crazy7Game }))),
-  // },
-  // {
-  //   slug: goldBar7sMeta.slug,
-  //   name: goldBar7sMeta.name,
-  //   description: goldBar7sMeta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() => import("./GoldBar7s/GoldBar7sGame").then((m) => ({ default: m.GoldBar7sGame }))),
-  // },
+  {
+    slug: shamrockSpinMeta.slug,
+    name: shamrockSpinMeta.name,
+    description: shamrockSpinMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./ShamrockSpin/ShamrockSpinGame").then((m) => ({ default: m.ShamrockSpinGame }))
+    ),
+  },
+  {
+    slug: topDollarMeta.slug,
+    name: topDollarMeta.name,
+    description: topDollarMeta.description,
+    category: "slots",
+    tag: "HOT",
+    component: lazy(() =>
+      import("./TopDollar/TopDollarGame").then((m) => ({ default: m.TopDollarGame }))
+    ),
+  },
+  {
+    slug: zeusVsHadesMeta.slug,
+    name: zeusVsHadesMeta.name,
+    description: zeusVsHadesMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./ZeusVsHades/ZeusVsHadesGame").then((m) => ({ default: m.ZeusVsHadesGame }))
+    ),
+  },
+  {
+    slug: crazy7Meta.slug,
+    name: crazy7Meta.name,
+    description: crazy7Meta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./Crazy7/Crazy7Game").then((m) => ({ default: m.Crazy7Game }))),
+  },
+  {
+    slug: goldBar7sMeta.slug,
+    name: goldBar7sMeta.name,
+    description: goldBar7sMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./GoldBar7s/GoldBar7sGame").then((m) => ({ default: m.GoldBar7sGame }))),
+  },
   {
     slug: fortuneLuckMeta.slug,
     name: fortuneLuckMeta.name,
@@ -136,142 +136,142 @@ export const gameRegistry: GameRegistryEntry[] = [
     component: lazy(() => import("./FortuneLuck/FortuneLuckGame").then((m) => ({ default: m.FortuneLuckGame }))),
     portrait: true,
   },
-  // {
-  //   slug: vegasHitsMeta.slug,
-  //   name: vegasHitsMeta.name,
-  //   description: vegasHitsMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
-  //   ),
-  // },
-  // {
-  //   slug: cashMachineMeta.slug,
-  //   name: cashMachineMeta.name,
-  //   description: cashMachineMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
-  //   ),
-  // },
-  // {
-  //   slug: rubberDuckMeta.slug,
-  //   name: rubberDuckMeta.name,
-  //   description: rubberDuckMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./RubberDuck/RubberDuckGame").then((m) => ({ default: m.RubberDuckGame }))
-  //   ),
-  // },
-  // {
-  //   slug: president47Meta.slug,
-  //   name: president47Meta.name,
-  //   description: president47Meta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./President47/President47Game").then((m) => ({ default: m.President47Game }))
-  //   ),
-  // },
-  // {
-  //   slug: fruity777Meta.slug,
-  //   name: fruity777Meta.name,
-  //   description: fruity777Meta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Fruity777/Fruity777Game").then((m) => ({ default: m.Fruity777Game }))
-  //   ),
-  // },
-  // {
-  //   slug: gemsDeluxeMeta.slug,
-  //   name: gemsDeluxeMeta.name,
-  //   description: gemsDeluxeMeta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./GemsDeluxe/GemsDeluxeGame").then((m) => ({ default: m.GemsDeluxeGame }))
-  //   ),
-  // },
-  // {
-  //   slug: fiveXRewindMeta.slug,
-  //   name: fiveXRewindMeta.name,
-  //   description: fiveXRewindMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./FiveXRewind/FiveXRewindGame").then((m) => ({ default: m.FiveXRewindGame }))
-  //   ),
-  // },
-  // {
-  //   slug: crystalCloverMeta.slug,
-  //   name: crystalCloverMeta.name,
-  //   description: crystalCloverMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./CrystalClover/CrystalCloverGame").then((m) => ({ default: m.CrystalCloverGame }))
-  //   ),
-  // },
-  // {
-  //   slug: buffalo777Meta.slug,
-  //   name: buffalo777Meta.name,
-  //   description: buffalo777Meta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
-  //   ),
-  // },
-  // {
-  //   slug: sizzlingSevensMeta.slug,
-  //   name: sizzlingSevensMeta.name,
-  //   description: sizzlingSevensMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./SizzlingSevens/SizzlingSevensGame").then((m) => ({ default: m.SizzlingSevensGame }))
-  //   ),
-  // },
-  // {
-  //   slug: lifeOfLuxuryMeta.slug,
-  //   name: lifeOfLuxuryMeta.name,
-  //   description: lifeOfLuxuryMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
-  //   ),
-  // },
-  // {
-  //   slug: crazy777Meta.slug,
-  //   name: crazy777Meta.name,
-  //   description: crazy777Meta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Crazy777/Crazy777Game").then((m) => ({ default: m.Crazy777Game }))
-  //   ),
-  // },
-  // {
-  //   slug: theFinerThingMeta.slug,
-  //   name: theFinerThingMeta.name,
-  //   description: theFinerThingMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
-  //   ),
-  // },
-  // {
-  //   slug: pancncksGoldMeta.slug,
-  //   name: pancncksGoldMeta.name,
-  //   description: pancncksGoldMeta.description,
-  //   category: "slots",
-  //   tag: "NEW",
-  //   component: lazy(() => import("./PancncksGold/PancncksGoldGame").then((m) => ({ default: m.PancncksGoldGame }))),
-  // },
-  // {
-  //   slug: mega10xPayMeta.slug,
-  //   name: mega10xPayMeta.name,
-  //   description: mega10xPayMeta.description,
-  //   category: "slots",
-  //   component: lazy(() =>
-  //     import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
-  //   ),
-  // },
+  {
+    slug: vegasHitsMeta.slug,
+    name: vegasHitsMeta.name,
+    description: vegasHitsMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./VegasHits/VegasHitsGame").then((m) => ({ default: m.VegasHitsGame }))
+    ),
+  },
+  {
+    slug: cashMachineMeta.slug,
+    name: cashMachineMeta.name,
+    description: cashMachineMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./CashMachine/CashMachineGame").then((m) => ({ default: m.CashMachineGame }))
+    ),
+  },
+  {
+    slug: rubberDuckMeta.slug,
+    name: rubberDuckMeta.name,
+    description: rubberDuckMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./RubberDuck/RubberDuckGame").then((m) => ({ default: m.RubberDuckGame }))
+    ),
+  },
+  {
+    slug: president47Meta.slug,
+    name: president47Meta.name,
+    description: president47Meta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./President47/President47Game").then((m) => ({ default: m.President47Game }))
+    ),
+  },
+  {
+    slug: fruity777Meta.slug,
+    name: fruity777Meta.name,
+    description: fruity777Meta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./Fruity777/Fruity777Game").then((m) => ({ default: m.Fruity777Game }))
+    ),
+  },
+  {
+    slug: gemsDeluxeMeta.slug,
+    name: gemsDeluxeMeta.name,
+    description: gemsDeluxeMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./GemsDeluxe/GemsDeluxeGame").then((m) => ({ default: m.GemsDeluxeGame }))
+    ),
+  },
+  {
+    slug: fiveXRewindMeta.slug,
+    name: fiveXRewindMeta.name,
+    description: fiveXRewindMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./FiveXRewind/FiveXRewindGame").then((m) => ({ default: m.FiveXRewindGame }))
+    ),
+  },
+  {
+    slug: crystalCloverMeta.slug,
+    name: crystalCloverMeta.name,
+    description: crystalCloverMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./CrystalClover/CrystalCloverGame").then((m) => ({ default: m.CrystalCloverGame }))
+    ),
+  },
+  {
+    slug: buffalo777Meta.slug,
+    name: buffalo777Meta.name,
+    description: buffalo777Meta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./Buffalo777/Buffalo777Game").then((m) => ({ default: m.Buffalo777Game }))
+    ),
+  },
+  {
+    slug: sizzlingSevensMeta.slug,
+    name: sizzlingSevensMeta.name,
+    description: sizzlingSevensMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./SizzlingSevens/SizzlingSevensGame").then((m) => ({ default: m.SizzlingSevensGame }))
+    ),
+  },
+  {
+    slug: lifeOfLuxuryMeta.slug,
+    name: lifeOfLuxuryMeta.name,
+    description: lifeOfLuxuryMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./LifeOfLuxury/LifeOfLuxuryGame").then((m) => ({ default: m.LifeOfLuxuryGame }))
+    ),
+  },
+  {
+    slug: crazy777Meta.slug,
+    name: crazy777Meta.name,
+    description: crazy777Meta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./Crazy777/Crazy777Game").then((m) => ({ default: m.Crazy777Game }))
+    ),
+  },
+  {
+    slug: theFinerThingMeta.slug,
+    name: theFinerThingMeta.name,
+    description: theFinerThingMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./TheFinerThing/TheFinerThingGame").then((m) => ({ default: m.TheFinerThingGame }))
+    ),
+  },
+  {
+    slug: pancncksGoldMeta.slug,
+    name: pancncksGoldMeta.name,
+    description: pancncksGoldMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./PancncksGold/PancncksGoldGame").then((m) => ({ default: m.PancncksGoldGame }))),
+  },
+  {
+    slug: mega10xPayMeta.slug,
+    name: mega10xPayMeta.name,
+    description: mega10xPayMeta.description,
+    category: "slots",
+    component: lazy(() =>
+      import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
+    ),
+  },
   // {
   //   slug: fishGameMeta.slug,
   //   name: fishGameMeta.name,
@@ -284,54 +284,54 @@ export const gameRegistry: GameRegistryEntry[] = [
   // },
   // Fishing games are still in development — these are placeholder cards (no
   // component, no route) so the category isn't empty in the lobby while they're built.
-  // {
-  //   slug: "fish-hunter",
-  //   name: "Fish Hunter",
-  //   description: "Lock onto a target and blast your way through the reef for a payout.",
-  //   category: "fishing",
-  //   status: "coming-soon",
-  //   thumbnailGradient: "from-amber-500 via-orange-600 to-red-700",
-  //   icon: "🎣",
-  // },
-  // {
-  //   slug: "deep-sea-reels",
-  //   name: "Deep Sea Reels",
-  //   description: "Cast your line into the depths and reel in escalating multipliers.",
-  //   category: "fishing",
-  //   status: "coming-soon",
-  //   thumbnailGradient: "from-orange-500 via-red-600 to-rose-700",
-  //   icon: "🐟",
-  // },
-  // {
-  //   slug: "golden-catch",
-  //   name: "Golden Catch",
-  //   description: "Chase the rarest catch of the day for the biggest payout in the reef.",
-  //   category: "fishing",
-  //   status: "coming-soon",
-  //   thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
-  //   icon: "🐠",
-  // },
+  {
+    slug: "fish-hunter",
+    name: "Fish Hunter",
+    description: "Lock onto a target and blast your way through the reef for a payout.",
+    category: "fishing",
+    status: "coming-soon",
+    thumbnailGradient: "from-amber-500 via-orange-600 to-red-700",
+    icon: "🎣",
+  },
+  {
+    slug: "deep-sea-reels",
+    name: "Deep Sea Reels",
+    description: "Cast your line into the depths and reel in escalating multipliers.",
+    category: "fishing",
+    status: "coming-soon",
+    thumbnailGradient: "from-orange-500 via-red-600 to-rose-700",
+    icon: "🐟",
+  },
+  {
+    slug: "golden-catch",
+    name: "Golden Catch",
+    description: "Chase the rarest catch of the day for the biggest payout in the reef.",
+    category: "fishing",
+    status: "coming-soon",
+    thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
+    icon: "🐠",
+  },
   // ---- Keno: after every other playable game ----
-  // {
-  //   slug: hexaKenoMeta.slug,
-  //   name: hexaKenoMeta.name,
-  //   description: hexaKenoMeta.description,
-  //   category: "keno",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./HexaKeno/HexaKenoGame").then((m) => ({ default: m.HexaKenoGame }))
-  //   ),
-  // },
-  // {
-  //   slug: superKenoBallsMeta.slug,
-  //   name: superKenoBallsMeta.name,
-  //   description: superKenoBallsMeta.description,
-  //   category: "keno",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
-  //   ),
-  // },
+  {
+    slug: hexaKenoMeta.slug,
+    name: hexaKenoMeta.name,
+    description: hexaKenoMeta.description,
+    category: "keno",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./HexaKeno/HexaKenoGame").then((m) => ({ default: m.HexaKenoGame }))
+    ),
+  },
+  {
+    slug: superKenoBallsMeta.slug,
+    name: superKenoBallsMeta.name,
+    description: superKenoBallsMeta.description,
+    category: "keno",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
+    ),
+  },
   {
     slug: superNovaKenoMeta.slug,
     name: superNovaKenoMeta.name,
@@ -343,41 +343,41 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   // ---- coming soon: locked preview cards, always last (art: public/symbols/comingSoon/) ----
-  // {
-  //   slug: "lucky-shamrock",
-  //   name: "Lucky Shamrock",
-  //   description: "Coming soon.",
-  //   category: "slots",
-  //   status: "coming-soon",
-  // },
-  // {
-  //   slug: "lucky-irish",
-  //   name: "Lucky Irish",
-  //   description: "Coming soon.",
-  //   category: "slots",
-  //   status: "coming-soon",
-  // },
-  // {
-  //   slug: "mexico-hot",
-  //   name: "Mexico Hot",
-  //   description: "Coming soon.",
-  //   category: "slots",
-  //   status: "coming-soon",
-  // },
-  // {
-  //   slug: "hot-7",
-  //   name: "Hot 7",
-  //   description: "Coming soon.",
-  //   category: "slots",
-  //   status: "coming-soon",
-  // },
-  // {
-  //   slug: "gold-dragon",
-  //   name: "Gold Dragon",
-  //   description: "Coming soon.",
-  //   category: "slots",
-  //   status: "coming-soon",
-  // },
+  {
+    slug: "lucky-shamrock",
+    name: "Lucky Shamrock",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "lucky-irish",
+    name: "Lucky Irish",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "mexico-hot",
+    name: "Mexico Hot",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "hot-7",
+    name: "Hot 7",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
+  {
+    slug: "gold-dragon",
+    name: "Gold Dragon",
+    description: "Coming soon.",
+    category: "slots",
+    status: "coming-soon",
+  },
   // The fish game is still being built (its entry above is commented out). Its locked "Coming soon"
   // card is switched off too, so nothing of the Fish game loads on the home page.
   // {
