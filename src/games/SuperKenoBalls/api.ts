@@ -1,11 +1,8 @@
 /**
- * Super Keno Balls runs fully client-side: draws are resolved in the browser by
- * games/shared/keno.ts with the admin's saved settings (admin/AdminKenoRtpPage.tsx), and the
- * balance is updated through AuthContext. Same function names as the old network calls, so
- * SuperKenoBallsGame.tsx barely changed.
+ * Super Keno Balls: draws are decided and paid on the server (backEnd src/games/shared/kenoEngine.ts) with
+ * the admin's saved settings (admin/AdminKenoRtpPage.tsx), within the Vendor's house hold.
  */
-import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw } from "../shared/keno";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
+import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoOnServer } from "../shared/keno";
 import { superKenoBallsMeta } from "./meta";
 
 
@@ -51,15 +48,9 @@ export async function getSuperKenoBallsConfig(): Promise<SuperKenoBallsConfigRes
   };
 }
 
-export async function spinSuperKenoBalls(
-  betAmount: number,
-  picks: number[],
-  balance: number
-): Promise<SuperKenoBallsSpinResponse> {
-  // The Vendor's house hold (shared/houseHold.ts): a draw may never pay more than the hold — one
-  // that would is drawn again.
-  await ensureHold("super-keno-balls");
-  const r = drawWithinHold("super-keno-balls", betAmount, () => playKenoDraw("super-keno-balls", betAmount, picks, balance), (d) => d.winAmount);
+/** One draw, decided and paid on the server. */
+export async function spinSuperKenoBalls(betAmount: number, picks: number[], _balance: number): Promise<SuperKenoBallsSpinResponse> {
+  const r = await playKenoOnServer("super-keno-balls", betAmount, picks);
   return {
     picks: r.picks,
     drawn: r.drawn,

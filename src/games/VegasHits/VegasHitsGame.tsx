@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { VegasHitsScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT } from "./pixi/VegasHitsScene";
-import { getVegasHitsRtpConfig, getVegasHitsConfig, spinRequest, logSpinResult, VegasHitsConfigResponse, syncVegasHitsRtpConfigFromServer } from "./api";
+import { getVegasHitsRtpConfig, getVegasHitsConfig, spinRequest, VegasHitsConfigResponse, syncVegasHitsRtpConfigFromServer } from "./api";
 import { BigWinBanner, FreeSpinsBanner } from "./BigWinBanner";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -14,12 +14,12 @@ import { GameMenu, VEGAS_HITS_MENU_THEME } from "../shared/GameMenu";
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
 const GameController3rd = lazy(() => import("../shared/GameController3rd"));
 import { GameJackpotBar, jackpotBarHeight } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 const IDLE_MAX_FPS = 30;
 const BG_FRAME_0_URL = "/symbols/vegasHit/bg_000.webp";
 const BG_FRAME_1_URL = "/symbols/vegasHit/bg_001.webp";
@@ -34,10 +34,6 @@ const MAX_TOTAL_FREE_SPINS = 700;
 /** Testing aid — true shows the Big Win banner on EVERY winning spin (any amount > 0), so the
  * banner can be checked without waiting for a real big win. false = only real big wins. */
 const SHOW_EVERY_WIN_AS_BIG_WIN = false;
-/** Testing aid — true lands a BONUS on every reel of every paid spin (3 scatters), so Free Games
- * trigger every time. Never applied to the free spins themselves, so a round still ends.
- * false = normal play. */
-const FORCE_FREE_GAMES = false;
 
 /** Full-screen banners, shown one at a time in order (see `banners` state). */
 /** `roundTotal`: the Free Games round's end card — closing it collects the round's total. */
@@ -109,8 +105,6 @@ export function VegasHitsGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncVegasHitsRtpConfigFromServer().then(() => {
@@ -271,7 +265,7 @@ export function VegasHitsGame() {
       if (appRef.current) appRef.current.ticker.maxFPS = 60;
 
       try {
-        const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore, FORCE_FREE_GAMES && !isFreeSpin);
+        const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore);
         spinResolved = true;
         sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, sound.reelStopSounds(3), turbo);
@@ -280,29 +274,15 @@ export function VegasHitsGame() {
 
         // A spin that starts Free Games holds its own win too: it's the round's first win.
         const startsRound = !isFreeSpin && !!result.freeGamesAward;
-        let balanceAfter = result.balance;
         if (isFreeSpin) {
           // Only the FREE GAMES counter shows it — no WIN box, no balance until the round ends.
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else if (startsRound) {
           roundWinRef.current = result.winAmount;
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
           setBalance(result.balance);
         }
-
-        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-        // waits on or depends on this succeeding.
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : spinBetLevel,
-          winAmount: result.winAmount,
-          reelSymbols: result.grid,
-          balanceAfter,
-          tier: result.tier,
-          rewardId: result.rewardId,
-        }).catch(() => { });
 
         if (result.evaluation.winningPositions.length > 0) {
           sceneRef.current.showWinHighlights(result.evaluation.winningPositions);
@@ -362,7 +342,7 @@ export function VegasHitsGame() {
         setError(message);
         setAutoplay(false);
         // The spin request itself failed — give the bet back.
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         if (isFreeSpin) {
           // The round can't continue — still show (and pay) what it had won so far.
           setFreeGames(null);
@@ -907,5 +887,4 @@ function InfoScreen({ config, onClose }: { config: VegasHitsConfigResponse; onCl
     </div>
   );
 }
-
 

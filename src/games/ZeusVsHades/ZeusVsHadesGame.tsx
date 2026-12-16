@@ -7,8 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/ZeusVsHadesScene";
 import { SYMBOL_NAMES } from "./pixi/symbols";
 import { CELEBRATION_FX, COLUMN_STONE, REEL_FRAMES, UI, symbolUrl } from "./art";
-import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, logSpinResult, playBuy, playSpinOrReward, spinCost, type PlayedRound, syncZeusRtpConfigFromServer } from "./api";
-import { watchPlayerReward } from "../shared/playerReward";
+import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, playBuy, playSpin, spinCost, type PlayedRound, syncZeusRtpConfigFromServer } from "./api";
 import {
   RULES,
   MULTIPLIER_VALUES,
@@ -143,8 +142,6 @@ export function ZeusVsHadesGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncZeusRtpConfigFromServer().then(() => {
@@ -287,7 +284,6 @@ export function ZeusVsHadesGame() {
       const { result, coinValue } = played;
       const startBalance = balanceRef.current;
       setBalance(round2(startBalance - played.cost));
-      logSpinResult(played, round2(startBalance - played.cost + played.win)).catch(() => {});
       setMessage({ kind: "luck" });
 
       const spinOpts = {
@@ -351,7 +347,7 @@ export function ZeusVsHadesGame() {
         setInFreeSpins(false);
       }
 
-      setBalance(round2(startBalance - played.cost + played.win));
+      setBalance(played.balance);
       setMessage(played.win > 0 ? { kind: "win", amount: played.win, winner: false } : { kind: "idle" });
       // No Big/Mega/Jackpot win words — every win just shows its amount.
     },
@@ -384,7 +380,7 @@ export function ZeusVsHadesGame() {
 
   const runSpin = useCallback(() => {
     if (!profile) return;
-    return startRound(spinCost(bet, special), () => playSpinOrReward(bet, profile, special), special === "none");
+    return startRound(spinCost(bet, special), () => playSpin(bet, profile, special), special === "none");
   }, [startRound, bet, profile, special]);
 
   const runBuy = useCallback(

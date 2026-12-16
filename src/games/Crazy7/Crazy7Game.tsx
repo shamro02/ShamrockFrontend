@@ -19,7 +19,6 @@ import { symbolUrl } from "./pixi/symbols";
 import {
   getCrazy7Config,
   spinRequest,
-  logSpinResult,
   syncCrazy7RtpConfigFromServer,
   PAYLINES,
   CRAZY7_GAME_ID,
@@ -29,7 +28,6 @@ import { InfoScreen } from "./InfoScreen";
 import { FreeSpinIntro, type FreeGamesTrigger } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import * as sound from "../shared/sound/soundEngine";
-import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
@@ -43,6 +41,7 @@ const BG_MUSIC_URL = "/Sound/atlasaudio-game-game-music-576637.mp3";
 import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 
 /** Design space: a near-16:9 card (so it fills a widescreen display with no side bands), with the
  * frame art (frame.webp, 1821x864, at its own pixel size) attached to the top and the casino background
@@ -172,8 +171,6 @@ export function Crazy7Game() {
   useFreeGamesMusic(inFreeSpins);
 
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncCrazy7RtpConfigFromServer().then(() => {
@@ -371,23 +368,13 @@ export function Crazy7Game() {
         if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
-        let balanceAfter = result.balance;
         if (isFreeSpin) {
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
           // A spin that starts free games holds its own win — credited with the round's total.
           if (!result.freeSpinsAwarded) setBalance(result.balance);
         }
-
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : spinBet,
-          winAmount: result.winAmount,
-          reelSymbols: result.grid,
-          balanceAfter,
-          rewardId: result.rewardId,
-        }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0) {
           // Fire frames on every winning symbol (they keep burning), then each winning line shown once.
@@ -427,7 +414,7 @@ export function Crazy7Game() {
           setFreeSpins({ remaining: result.freeSpinsAwarded, total: result.freeSpinsAwarded, played: 0, lockedBetIndex: betIndex });
         }
       } catch (err) {
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         setError(err instanceof Error ? err.message : "Spin failed");
         if (isFreeSpin) {
           setFreeSpins(null);
@@ -542,7 +529,6 @@ export function Crazy7Game() {
 
           {/* The winning line on show. */}
           {activeLine !== null && <ActiveLineTag lineNumber={activeLine} />}
-
 
           {/* Status strip — free games counter during a round, the line count otherwise. */}
           <div

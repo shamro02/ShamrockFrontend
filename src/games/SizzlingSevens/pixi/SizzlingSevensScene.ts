@@ -234,43 +234,24 @@ export class SizzlingSevensScene {
     return symbols.every((s) => ANY_BAR_SET.has(s));
   }
 
-  /** Stops every reel (advance-and-bounce, no predetermined target, no symbol swap — see
-   * Reel.stopAndSettle) simultaneously and returns the resulting grid for the caller to send
-   * off for scoring. First peeks what every reel would land on (without animating), decides
-   * once whether that grid wins anything, then tells every reel to land clean (a win) or with a
-   * cosmetic "near miss" offset (a loss) — see stopAndSettle's landClean param. The peek and the
-   * real settle happen back-to-back with no animation frame between them, so the symbols
-   * reported here are guaranteed identical to what was peeked; only the landing's visual
-   * cleanliness differs. */
-  async freezeSpin(
-    forceBonus = false,
-    forceLoss?: { isLosing: (grid: Grid) => boolean },
-    /** A Free Games round's guaranteed last spin (see api.ts's pickCoveringGrid): given what the
-     * reels would land on and a way to draw fresh landings (same blank layout, same reel
-     * weights), returns the board to land instead. */
-    forceWin?: { pick: (natural: Grid, draw: () => Grid) => Grid },
+  /** Stops every reel together (advance-and-bounce, see Reel.stopAndSettle) on `target` — the board
+   * the server decided — and returns what landed. `target` null (the spin never happened): lands a
+   * board that `isLosing` says pays nothing, so the player never sees a win that wasn't paid. A win
+   * lands clean, a loss with a cosmetic "near miss" offset (stopAndSettle's landClean param). The
+   * landing and the settle happen back-to-back with no animation frame between them, so what's
+   * reported is exactly what was set. */
+  async landSpin(
+    target: Grid | null,
+    isLosing: (grid: Grid) => boolean,
     /** Fires once, the moment the reels visually land (they all stop together) — for the stop sound. */
     onLanded?: () => void
   ): Promise<Grid> {
-    // Testing aid: one BONUS per reel = 3 scatters = guaranteed Free Games trigger.
-    if (forceBonus) this.reels.forEach((reel) => reel.forceLandingSymbol(BONUS));
+    if (target) this.reels.forEach((reel, i) => reel.landOn(target[i]));
     let peeked = this.reels.map((reel) => reel.peekStopSymbols());
-    if (!forceBonus && forceWin) {
-      const natural = peeked;
-      const draw = () => natural.map((column, i) => column.map((c) => (c === null ? null : this.reels[i].drawSymbol())));
-      const chosen = forceWin.pick(natural, draw);
-      if (chosen !== natural) {
-        this.reels.forEach((reel, i) => reel.setLandingSymbols(chosen[i]));
-        peeked = this.reels.map((reel) => reel.peekStopSymbols());
-      }
-    }
-    // Admin "Loss %" (see api.ts's getForcedLossChance): this spin must lose, so a would-be win
-    // has its landing symbols re-drawn (same blank layout, same reel weights) until the game's
-    // real scoring says it pays nothing — the player just sees an ordinary losing stop.
-    if (!forceBonus && forceLoss && !forceLoss.isLosing(peeked)) {
+    if (!target && !isLosing(peeked)) {
       for (let attempt = 0; attempt < 500; attempt++) {
         const candidate = peeked.map((column, i) => column.map((c) => (c === null ? null : this.reels[i].drawSymbol())));
-        if (forceLoss.isLosing(candidate)) {
+        if (isLosing(candidate)) {
           this.reels.forEach((reel, i) => reel.setLandingSymbols(candidate[i]));
           peeked = this.reels.map((reel) => reel.peekStopSymbols());
           break;
@@ -278,7 +259,7 @@ export class SizzlingSevensScene {
       }
     }
     const winners = this.winningSymbols(peeked);
-    const landClean = forceLoss ? !forceLoss.isLosing(peeked) : winners.size > 0;
+    const landClean = target ? !isLosing(peeked) : false;
     // A win: start fetching/decoding the winning lines' frames now, while the reels settle, so
     // showWinHighlights can play them the moment the reels stop (decoding is async — see
     // symbols.ts's loadImage — so this doesn't stall the landing animation).

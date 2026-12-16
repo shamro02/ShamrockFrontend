@@ -7,7 +7,6 @@ import { GoldBar7sScene, GRID_WIDTH, GRID_HEIGHT, type PaylinePattern } from "./
 import {
   getGoldBar7sConfig,
   spinRequest,
-  logSpinResult,
   syncGoldBar7sRtpConfigFromServer,
   PAYLINES,
   GOLD_BAR_7S_GAME_ID,
@@ -22,7 +21,6 @@ import { BonusOutro } from "./BonusOutro";
 import { TieredBigWin, bigWinTier, type BigWinTier, type BigWinTheme } from "../shared/TieredBigWin";
 import { MarqueeLights } from "../shared/MarqueeLights";
 import * as sound from "../shared/sound/soundEngine";
-import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
@@ -33,6 +31,7 @@ import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/echobrainz-casino-96-bitrates.mp3";
@@ -153,7 +152,6 @@ export function GoldBar7sGame() {
   useFreeGamesMusic(inFreeSpins);
 
   const [rtpReady, setRtpReady] = useState(false);
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncGoldBar7sRtpConfigFromServer().then(() => {
@@ -302,10 +300,8 @@ export function GoldBar7sGame() {
         if (result.bonusStart || (result.freeSpin && result.freeSpin.addedSpins > 0)) sound.playWinHorn(); // bonus symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
-        let balanceAfter = result.balance;
         if (isFreeSpin) {
           roundWinRef.current = cents(roundWinRef.current + result.winAmount);
-          balanceAfter = cents(balanceRef.current + roundWinRef.current);
         } else {
           setWinAmount(result.winAmount);
           // A spin that starts the bonus holds its own win — credited with the round's total.
@@ -314,14 +310,6 @@ export function GoldBar7sGame() {
           const tier = result.bonusStart ? null : bigWinTier(result.winAmount, spinBet);
           if (tier) setBigWin({ id: Date.now(), tier, amount: result.winAmount });
         }
-
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : spinBet,
-          winAmount: result.winAmount,
-          grid: result.grid,
-          balanceAfter,
-          rewardId: result.rewardId,
-        }).catch(() => {});
 
         // Bricks light up when they pay (free spins) or trigger the bonus.
         const litBricks = isFreeSpin || result.bonusStart ? result.brickPositions : [];
@@ -373,7 +361,7 @@ export function GoldBar7sGame() {
           });
         }
       } catch (err) {
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         setError(err instanceof Error ? err.message : "Spin failed");
         if (isFreeSpin) {
           setFreeSpins(null);

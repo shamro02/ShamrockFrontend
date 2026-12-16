@@ -23,15 +23,14 @@ export function BonusDoors({
   freeSpins,
   fortuneSpins,
   redTotal,
-  forced,
   onChoose,
   onOpened,
 }: {
   freeSpins: number;
   fortuneSpins: number;
   redTotal: number;
-  forced: FeatureKind | null;
-  onChoose: (kind: FeatureKind) => void;
+  /** The pick, sent to the server: the doors open once it's taken. */
+  onChoose: (kind: FeatureKind) => void | Promise<void>;
   onOpened: () => void;
 }) {
   const [stage, setStage] = useState<"closing" | "choose" | "picked" | "opening">("closing");
@@ -51,9 +50,10 @@ export function BonusDoors({
   useEffect(() => {
     if (stage === "picked" && chosen) {
       const id = window.setTimeout(() => {
-        cb.current.onChoose(chosen);
-        sound.playCardFanfare("start");
-        setStage("opening");
+        void Promise.resolve(cb.current.onChoose(chosen)).then(() => {
+          sound.playCardFanfare("start");
+          setStage("opening");
+        });
       }, PICKED_MS);
       return () => window.clearTimeout(id);
     }
@@ -149,18 +149,17 @@ export function BonusDoors({
         <div className="absolute inset-x-0 top-[1300px] flex flex-col items-center">
           <div className="flex gap-8">
             {options.map((o) => {
-              const off = forced !== null && forced !== o.kind;
               return (
                 <button
                   key={o.kind}
                   type="button"
-                  disabled={off || stage !== "choose"}
+                  disabled={stage !== "choose"}
                   onClick={() => choose(o.kind)}
                   className="flex h-[440px] w-[490px] flex-col items-center justify-center rounded-[40px] border-[8px] border-[#ffd23f] transition-[transform,filter] duration-200 enabled:hover:scale-[1.04] enabled:active:scale-95 disabled:cursor-default"
                   style={{
                     background: o.face,
                     boxShadow: "0 0 0 4px #5a2a00, 0 16px 30px rgba(40,0,0,0.7), inset 0 6px 10px rgba(255,255,255,0.35)",
-                    filter: off || (chosen && chosen !== o.kind) ? "brightness(0.4)" : undefined,
+                    filter: chosen && chosen !== o.kind ? "brightness(0.4)" : undefined,
                     transform: chosen === o.kind ? "scale(1.06)" : undefined,
                   }}
                 >
@@ -182,7 +181,7 @@ export function BonusDoors({
             })}
           </div>
           <div className="mt-9 rounded-full bg-[#3a0000]/80 px-8 py-2 text-[28px] font-bold text-white">
-            {chosen ? "Good luck!" : forced ? "Tap to start" : "Tap one to choose"}
+            {chosen ? "Good luck!" : "Tap one to choose"}
           </div>
         </div>
       </div>

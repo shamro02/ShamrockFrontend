@@ -8,7 +8,6 @@ import {
   getGemsDeluxeConfig,
   spinRequest,
   bonusResolveRequest,
-  logSpinResult,
   GemsDeluxeConfigResponse,
   PayoutRow,
   SpinResponseBonus,
@@ -22,7 +21,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GameMenu, GEMS_DELUXE_MENU_THEME } from "../shared/GameMenu";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
+import { PlayFailed, showPlayNotice } from "../shared/serverPlay";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
@@ -168,7 +167,6 @@ function computeWinHighlightRows(reels: [ReelResult, ReelResult, ReelResult]): [
 interface BonusUiState {
   bonusId: string;
   amount: number;
-  reelSymbols: GemsDeluxeSymbol[][];
 }
 
 /** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
@@ -230,8 +228,6 @@ export function GemsDeluxeGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncGemsDeluxeRtpConfigFromServer().then(() => {
@@ -386,24 +382,14 @@ export function GemsDeluxeGame() {
     setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
 
     try {
-      const result = await spinRequest(betAmount, balanceBefore);
+      const result = await spinRequest(betAmount);
       spinResolved = true;
       sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
       await sceneRef.current.spin(result.reels, emptyReelIndex);
       sound.stopReelSpinLoop();
       setBalance(result.balance);
-
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding. A bonus trigger logs the stake now (win 0) and
-      // the credited offer separately once resolved (see handleTakeIt below) — same two-rows-
-      // per-round pattern Crazy 777's respins already use.
-      logSpinResult({
-        betAmount,
-        winAmount: result.winAmount,
-        reelSymbols: result.reels.map((r) => r.symbols),
-        balanceAfter: result.balance,
-      }).catch(() => {});
+      if (result.rewardPaid > 0) showPlayNotice(`Player reward: +$${result.rewardPaid.toFixed(2)}`);
 
       if (result.bonusTriggered) {
         const bonusResult = result as SpinResponseBonus;
@@ -431,7 +417,6 @@ export function GemsDeluxeGame() {
         setBonus({
           bonusId: bonusResult.bonusId,
           amount: bonusResult.currentOffer,
-          reelSymbols: result.reels.map((r) => r.symbols),
         });
       } else {
         setWinAmount(result.winAmount);
@@ -443,8 +428,8 @@ export function GemsDeluxeGame() {
         }
       }
     } catch (err) {
-      // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      // The spin didn't happen (or its answer never came: useServerPlay then fetches the real balance).
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
     } finally {
@@ -464,18 +449,9 @@ export function GemsDeluxeGame() {
       sound.playSweepDown();
       await sceneRef.current?.playTakeItPayout();
       const creditBefore = balanceRef.current;
-      const res = await bonusResolveRequest(bonus.bonusId, creditBefore);
+      const res = await bonusResolveRequest(bonus.bonusId);
       setBalance(res.balance);
       setCreditDisplay(creditBefore);
-      // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
-      // stake was already logged at trigger time, this logs the credited offer, bet 0.
-      logSpinResult({
-        betAmount: 0,
-        winAmount: res.winAmount,
-        reelSymbols: bonus.reelSymbols,
-        balanceAfter: res.balance,
-        rewardId: res.rewardId,
-      }).catch(() => {});
       // Hide the TAKE IT button immediately, before the scroll even starts — otherwise it stays
       // mounted (fixed on screen) for the whole ~900ms scroll while the bonus board slides away
       // underneath it, which reads as the button itself sliding down with it.

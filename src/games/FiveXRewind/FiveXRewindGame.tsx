@@ -8,8 +8,6 @@ import {
   getFiveXRewindConfig,
   getFiveXPaytable,
   spinRequest,
-  rewardFreeSpinsState,
-  logSpinResult,
   syncFiveXRtpConfigFromServer,
   type FiveXPaytable,
   type SpinResponse,
@@ -31,9 +29,8 @@ const LOGO_URL = "/symbols/5xRewind/logo.webp?v=2";
 const LOGO_TOP = 10;
 /** The one-line badge is ~3.8x as wide as tall: 140 high = ~530 wide, inside the wide notch. */
 const LOGO_HEIGHT = 140;
-import { watchPlayerReward } from "../shared/playerReward";
-import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 // import { CelebrationGifOverlay } from "./CelebrationGifOverlay";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
@@ -115,10 +112,6 @@ export function FiveXRewindGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
-  /** A Player Reward's free spins still to play (they auto-play, no bet taken). */
-  const [rewardSpins, setRewardSpins] = useState<{ left: number; total: number } | null>(null);
   useEffect(() => {
     let cancelled = false;
     void syncFiveXRtpConfigFromServer().then(() => {
@@ -273,9 +266,7 @@ export function FiveXRewindGame() {
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning || spinLockRef.current) return;
-    // A Player Reward free spin: no bet taken, played at the bet the reward was claimed at.
-    const rewardFree = rewardFreeSpinsState() !== null;
-    const stake = rewardFree ? 0 : betAmount;
+    const stake = betAmount;
     if (!user || user.balance < stake) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -306,7 +297,6 @@ export function FiveXRewindGame() {
 
     try {
       const result = await spinRequest(betAmount, balanceBefore);
-      setRewardSpins(rewardFreeSpinsState());
       spinResolved = true;
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop(), turbo, (ms) =>
@@ -314,16 +304,6 @@ export function FiveXRewindGame() {
       );
       sound.stopReelSpinLoop();
       setBalance(result.balance);
-
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding.
-      logSpinResult({
-        betAmount: stake,
-        winAmount: result.winAmount,
-        reelSymbols: result.reels.map((s) => [s]),
-        balanceAfter: result.balance,
-        rewardId: result.rewardId,
-      }).catch(() => {});
 
       if (result.winAmount > 0) {
         sceneRef.current.setWinGlow(true);
@@ -335,7 +315,7 @@ export function FiveXRewindGame() {
       }
     } catch (err) {
       // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
@@ -352,15 +332,9 @@ export function FiveXRewindGame() {
   useEffect(() => {
     if (!autoplay) autoFirstSpinRef.current = true;
   }, [autoplay]);
-  // A Player Reward's free spins play themselves, one after another.
-  useEffect(() => {
-    if (!rewardSpins || spinning || presenting || !ready) return;
-    const id = window.setTimeout(() => runSpin(), 900);
-    return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, presenting, ready, runSpin]);
 
   useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || presenting || !ready) return;
+    if (!autoplay || spinning || presenting || !ready) return;
     const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
     const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
@@ -368,7 +342,7 @@ export function FiveXRewindGame() {
       runSpin();
     }, delay);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, presenting, ready, runSpin]);
+  }, [autoplay, spinning, presenting, ready, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -404,7 +378,6 @@ export function FiveXRewindGame() {
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="5x-rewind" show="slot" busy={spinning} wideNotch />
-      {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
       {/* <CelebrationGifOverlay
         active={celebrationGifActive}
@@ -518,7 +491,6 @@ export function FiveXRewindGame() {
     </div>
 
     {showInfo && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
-
 
     {showLoadingScreen && (
       <LoadingScreen

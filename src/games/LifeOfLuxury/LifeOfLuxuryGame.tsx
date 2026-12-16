@@ -14,10 +14,9 @@ import {
   PaylinePattern,
   WinHighlightGroup,
 } from "./pixi/LifeOfLuxuryScene";
-import { getLifeOfLuxuryConfig, spinRequest, logSpinResult, Grid, syncLifeOfLuxuryRtpConfigFromServer, LifeOfLuxuryConfigResponse } from "./api";
+import { getLifeOfLuxuryConfig, spinRequest, Grid, syncLifeOfLuxuryRtpConfigFromServer, LifeOfLuxuryConfigResponse } from "./api";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
-import { watchPlayerReward } from "../shared/playerReward";
 import { FreeSpinIntro } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -31,6 +30,7 @@ import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
@@ -231,8 +231,6 @@ export function LifeOfLuxuryGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncLifeOfLuxuryRtpConfigFromServer().then(() => {
@@ -514,13 +512,11 @@ export function LifeOfLuxuryGame() {
         if (result.freeSpinsAwarded) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
-        let balanceAfter = result.balance;
         if (isFreeSpin) {
           // Free-spin wins (and, on the last spin, the round's wild bonus) add up in the round's counter;
           // the balance is only credited when the round's outro is tapped away (see collectRoundWin).
           roundWinRef.current =
             Math.round((roundWinRef.current + result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0)) * 100) / 100;
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
           // A spin that starts a free-spin round holds its own win too — it's credited with the
@@ -528,17 +524,8 @@ export function LifeOfLuxuryGame() {
           if (!(result.freeSpinsAwarded)) setBalance(result.balance);
         }
 
-        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-        // waits on or depends on this succeeding. winAmount includes this spin's own line/
         // scatter win plus, on the free spin that ends a round, the round-end wild bonus —
         // mirrors what the old backend's SpinHistory recorded (result.winAmount + bonusWin).
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : spinBet,
-          winAmount: result.winAmount + (result.freeSpinRoundResult?.bonusWin ?? 0),
-          reelSymbols: result.grid,
-          balanceAfter,
-          rewardId: result.rewardId,
-        }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0 || result.evaluation.scatter.triggered) {
           const groups = sceneRef.current.buildWinGroups(result.evaluation.lineWins, result.evaluation.scatter.positions, LINE_DOT_COLORS);
@@ -592,7 +579,7 @@ export function LifeOfLuxuryGame() {
         }
       } catch (err) {
         // The spin request itself failed — give the bet back.
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
         if (isFreeSpin) {
@@ -893,7 +880,6 @@ export function LifeOfLuxuryGame() {
           plain fixed overlay outside the scaled/transformed game card so getBoundingClientRect
           viewport coordinates apply directly, with no containing-block transform to fight. */}
       <div ref={wildFlightLayerRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 9998 }} />
-
 
       {showInfo && config && (
         <InfoScreen

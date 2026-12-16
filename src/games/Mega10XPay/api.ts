@@ -23,9 +23,7 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX, capLossPercent } from "../shared/rtpRules";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type Mega10xSymbol =
   | "TEN_X"
@@ -443,49 +441,6 @@ function wildFactor(config: Mega10xPayRtpConfig, tier: TierKey): number {
   return multiplierChances(config, tier).reduce((sum, o) => sum + o.chance * o.multiplier, 0) || 1;
 }
 
-function rollWildMultiplier(config: Mega10xPayRtpConfig, tier: TierKey): number {
-  const chances = multiplierChances(config, tier);
-  let roll = Math.random();
-  for (const { multiplier, chance } of chances) {
-    roll -= chance;
-    if (roll < 0) return multiplier;
-  }
-  return chances[chances.length - 1]?.multiplier ?? 1;
-}
-
-const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
-
-/** How a loss shows on the reels, like Crazy 777: how many reels stop between two symbols
- * (leaving their payline spot empty), as a percent of losses. Always at least 1: on a one-line
- * game, 3 symbols filling the payline would read as a win. */
-const LOSS_HALF_STOP_ODDS: { count: number; percent: number }[] = [
-  { count: 1, percent: 60 },
-  { count: 2, percent: 30 },
-  { count: 3, percent: 10 },
-];
-
-/** Symbols that can sit on the payline next to an empty spot without making a win — anything
- * but CHERRY (1 Cherry anywhere on the line pays) and the wilds (a 10X / 3X on the line pays). */
-const LOSS_LINE_SYMBOLS = DISPLAY_SYMBOLS.filter((s) => s !== "CHERRY" && !isWild(s));
-
-/** A losing spin's payline + which reels half-stop. With at least one empty spot no 3-symbol
- * combination can form, so the rest only need to avoid CHERRY and the wilds. */
-function buildLoss(): { line: Line; halfStops: [boolean, boolean, boolean] } {
-  let roll = Math.random() * 100;
-  let count = 1;
-  for (const o of LOSS_HALF_STOP_ODDS) {
-    roll -= o.percent;
-    if (roll < 0) {
-      count = o.count;
-      break;
-    }
-  }
-  const order = [0, 1, 2].sort(() => Math.random() - 0.5);
-  const halfStops = [0, 1, 2].map((i) => order.indexOf(i) < count) as [boolean, boolean, boolean];
-  const line = halfStops.map((half) => (half ? randomSymbol() : pick(LOSS_LINE_SYMBOLS))) as Line;
-  return { line, halfStops };
-}
-
 /** The specific symbol each exact "3 of a kind" tier requires. */
 const TIER_SYMBOL: Partial<Record<TierKey, Mega10xSymbol>> = {
   tenX: "TEN_X",
@@ -498,131 +453,15 @@ const TIER_SYMBOL: Partial<Record<TierKey, Mega10xSymbol>> = {
   singleBar: "SINGLE_BAR",
 };
 
-function randomSymbol(): Mega10xSymbol {
-  return DISPLAY_SYMBOLS[Math.floor(Math.random() * DISPLAY_SYMBOLS.length)];
-}
-
-function buildReel(middle: Mega10xSymbol): [Mega10xSymbol, Mega10xSymbol, Mega10xSymbol] {
-  return [randomSymbol(), middle, randomSymbol()];
-}
-
-/** Weighted-random pick of one tier row by frequencyPercent. */
-function rollTier(tiers: Mega10xTierRow[]): Mega10xTierRow {
-  const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
-  for (const tier of tiers) {
-    roll -= tier.frequencyPercent;
-    if (roll < 0) return tier;
-  }
-  return tiers[tiers.length - 1];
-}
-
-/** Runs one local, outcome-first spin: the tier is decided first (by frequency), then the wild
- * multiplier, then a payline is picked from every line that pays exactly that — so what's on the
- * reels always matches what's paid. `currentBalance` is the player's balance right before this
- * spin — the new balance (bet deducted, win credited) is computed here and returned. Resolves on
- * the same tick (no network involved), kept async so call sites can keep using `await`. */
-/** One normal paid spin (bet taken). */
-function rollSpin(betAmount: number, currentBalance = 0): Omit<SpinResponse, "rewardId"> {
-  const config = getMega10xRtpConfig();
-  const table = lineTable(config);
-  const tier = rollTier(config.tiers);
-
-  let lineSymbols: Line;
-  let wildMultiplier = 1;
-  let winningReels: [boolean, boolean, boolean] = [false, false, false];
-  let halfStopReels: [boolean, boolean, boolean] = [false, false, false];
-  let lines: Line[] | undefined;
-  if (tier.key === "tenX" || tier.key === "threeX") {
-    lines = [[TIER_SYMBOL[tier.key]!, TIER_SYMBOL[tier.key]!, TIER_SYMBOL[tier.key]!]];
-  } else if (tier.key !== "loss" && tier.payoutMultiplier !== null) {
-    wildMultiplier = rollWildMultiplier(config, tier.key);
-    lines = table.byOutcome.get(`${tier.key}|${wildMultiplier}`);
-  }
-  // No line pays exactly this (only if an admin zeroed a pay) — it's a loss.
-  const isLoss = !lines;
-  if (lines) {
-    lineSymbols = pick(lines);
-    const payout = (k: TierKey) => config.tiers.find((t) => t.key === k)?.payoutMultiplier ?? 0;
-    winningReels = evaluateLine(lineSymbols, payout)?.winning ?? [true, true, true];
-  } else {
-    wildMultiplier = 1;
-    ({ line: lineSymbols, halfStops: halfStopReels } = buildLoss());
-  }
-
-  const multiplier = isLoss ? 0 : (tier.payoutMultiplier ?? 0) * wildMultiplier;
-  const winAmount = Math.round(multiplier * betAmount * 100) / 100;
-  const reels: [Mega10xSymbol, Mega10xSymbol, Mega10xSymbol][] = [
-    buildReel(lineSymbols[0]),
-    buildReel(lineSymbols[1]),
-    buildReel(lineSymbols[2]),
-  ];
-
-  const balance = Math.round((currentBalance - betAmount + winAmount) * 100) / 100;
-
-  return {
-    reels,
-    lineSymbols,
-    winTierKey: isLoss ? null : tier.key,
-    multiplier,
-    wildMultiplier,
-    winningReels,
-    halfStopReels,
-    winAmount,
-    balance,
-    meta: { forced: false },
-  };
-}
-
 // --- Player Rewards ---------------------------------------------------------------------------
 
-type RolledSpin = ReturnType<typeof rollSpin>;
 
-/** A Player Reward being paid as free spins (this game has no free spins feature of its own): the
- * paid spin that claims it plays as normal, then REWARD_FREE_SPINS free spins whose wins add up to
- * exactly the reward. Lost on a page reload (the server keeps the unpaid part for later). */
-let rewardRun: RewardFreeSpins<RolledSpin> | null = null;
 
-/** The reward free spins still to play ({ left, total }), or null when none. While some are left,
- * the next spin is one of them: free, at the bet the reward was claimed at. */
-export function rewardFreeSpinsState(): { left: number; total: number } | null {
-  return rewardRun && rewardRun.left > 0 ? { left: rewardRun.left, total: rewardRun.total } : null;
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("mega-10x-pay");
 
-export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
-  // A reward free spin: no bet, its planned (real) result, the reward's odd cents on its win.
-  if (rewardRun && rewardRun.left > 0) {
-    const run = rewardRun;
-    const spin = run.next()!;
-    if (run.left <= 0) rewardRun = null;
-    const winAmount = Math.round((spin.outcome.winAmount + (spin.outcome.winAmount > 0 ? spin.extraCents / 100 : 0)) * 100) / 100;
-    return {
-      ...spin.outcome,
-      
-      winAmount,
-      balance: Math.round((currentBalance + winAmount) * 100) / 100,
-      rewardId: run.rewardId,
-    };
-  }
-
-  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — one
-  // that would is drawn again.
-  await ensureHold("mega-10x-pay");
-  const result = drawWithinHold("mega-10x-pay", betAmount, () => rollSpin(betAmount, currentBalance), (r) => r.winAmount);
-  // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
-  const reward = rewardWaiting() ? await claimPlayerReward("mega-10x-pay") : null;
-  if (reward) {
-    rewardRun = startRewardFreeSpins<RolledSpin>({
-      reward,
-      bet: betAmount,
-      sample: () => {
-        const r = rollSpin(betAmount, 0);
-        return { outcome: r, winCents: Math.round(r.winAmount * 100) };
-      },
-      keyOf: (r) => r.winAmount > 0 ? r.winTierKey : null,
-    });
-  }
-  return { ...result, rewardId: null };
+/** One spin, decided and paid on the server (backEnd src/games/Mega10XPay/engine.ts). */
+export async function spinRequest(bet: number, _currentBalance = 0): Promise<SpinResponse> {
+  return rounds.paid(bet);
 }
 
 export async function getMega10xPayConfig(): Promise<Mega10xPayConfigResponse> {
@@ -639,16 +478,4 @@ export async function getMega10xPayConfig(): Promise<Mega10xPayConfigResponse> {
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: Mega10xSymbol[][];
-  balanceAfter: number;
-  /** A Player Reward free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/mega-10x-pay/spin-log", { ...params, tier: null });
-}
+

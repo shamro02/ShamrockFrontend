@@ -7,8 +7,6 @@ import { PancncksGoldScene, GRID_WIDTH, GRID_HEIGHT, CELL_WIDTH, COLUMN_GAP, typ
 import {
   getPancncksGoldConfig,
   spinRequest,
-  logSpinResult,
-  rewardFreeSpinsState,
   syncPancncksGoldRtpConfigFromServer,
   PAYLINES,
   PANCNCKS_GOLD_GAME_ID,
@@ -21,8 +19,6 @@ import { MarqueeLights } from "../shared/MarqueeLights";
 import { AnimatedPubBackground, CoinFountain, FrameShine, PubKeyframes, useCountTo } from "./PubDecor";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
-import { watchPlayerReward } from "../shared/playerReward";
-import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { SlotConsole, type SlotConsoleTheme } from "../shared/SlotConsole";
@@ -30,6 +26,7 @@ import { GameMenu, PANCNCKS_GOLD_MENU_THEME } from "../shared/GameMenu";
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/vibehorn-disco-funk-507218.mp3";
@@ -114,7 +111,6 @@ const COIN_FLIGHT_MS = 1100;
 const MAX_RESOLUTION = 1.4;
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const AUTOPLAY_GAP_MS = 700;
-const REWARD_SPIN_GAP_MS = 900;
 const DISPLAY_FONT = "Arial Black, Arial, Helvetica, sans-serif";
 
 const cents = (x: number) => Math.round(x * 100) / 100;
@@ -193,14 +189,10 @@ export function PancncksGoldGame() {
     const scale = c.width / CANVAS_WIDTH || 1;
     return { x: (r.left + r.width / 2 - c.left) / scale, y: (r.top + r.height / 2 - c.top) / scale };
   }, []);
-  /** A Player Reward's free spins still to play (they auto-play, no bet taken). */
-  const [rewardSpins, setRewardSpins] = useState<{ left: number; total: number } | null>(null);
 
   const bet = betLevels[betIndex] ?? betLevels[0];
 
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncPancncksGoldRtpConfigFromServer().then(() => {
@@ -286,9 +278,7 @@ export function PancncksGoldGame() {
 
   const runSpin = useCallback(async () => {
     if (!sceneRef.current || spinning || spinLockRef.current) return;
-    // A Player Reward free spin: no bet taken, played at the bet the reward was claimed at.
-    const rewardFree = rewardFreeSpinsState() !== null;
-    const stake = rewardFree ? 0 : bet;
+    const stake = bet;
     if (!user || user.balance < stake) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -309,7 +299,6 @@ export function PancncksGoldGame() {
     try {
       const result = await spinRequest(bet, balanceBefore);
       spinResolved = true;
-      setRewardSpins(rewardFreeSpinsState());
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.landed, fast, sound.reelStopSounds(5));
       sound.stopReelSpinLoop();
@@ -323,21 +312,13 @@ export function PancncksGoldGame() {
       setWinAmount(result.winAmount);
       setBalance(result.balance);
       if (result.winAmount > 0) sound.playWinChime();
-      const tier = bigWinTier(result.winAmount, rewardFree ? bet : stake);
+      const tier = bigWinTier(result.winAmount, stake);
       if (tier) {
         setBigWin({ id: Date.now(), tier, amount: result.winAmount });
       }
       if (result.winAmount > 0) {
         setFountain({ id: Date.now(), to: winBoxCenter(), count: tier ? 26 : 14 });
       }
-
-      logSpinResult({
-        betAmount: stake,
-        winAmount: result.winAmount,
-        grid: result.grid,
-        balanceAfter: result.balance,
-        rewardId: result.rewardId,
-      }).catch(() => {});
 
       const lines = result.lineWins.map((w) => ({ lineNumber: w.lineNumber, positions: w.positions }));
       if (lines.length > 0) {
@@ -353,7 +334,7 @@ export function PancncksGoldGame() {
         );
       }
     } catch (err) {
-      if (!spinResolved) setBalance(balanceBefore);
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       setError(err instanceof Error ? err.message : "Spin failed");
       setAutoplay(false);
     } finally {
@@ -369,18 +350,11 @@ export function PancncksGoldGame() {
     return () => window.clearTimeout(id);
   }, [fountain]);
 
-  // A Player Reward's free spins play themselves, one after another.
   useEffect(() => {
-    if (!rewardSpins || spinning || !ready || showInfo || bigWin) return;
-    const id = window.setTimeout(() => void runSpin(), REWARD_SPIN_GAP_MS);
-    return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, ready, showInfo, bigWin, runSpin]);
-
-  useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || !ready || showInfo || bigWin) return;
+    if (!autoplay || spinning || !ready || showInfo || bigWin) return;
     const id = window.setTimeout(() => void runSpin(), AUTOPLAY_GAP_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, ready, showInfo, bigWin, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, bigWin, runSpin]);
 
   useEffect(() => {
     if (!ready) return;
@@ -394,7 +368,7 @@ export function PancncksGoldGame() {
     return () => window.clearTimeout(id);
   }, [fitScale, ready]);
 
-  const betLocked = spinning || autoplay || rewardSpins !== null;
+  const betLocked = spinning || autoplay;
   const changeBet = (direction: 1 | -1) => {
     if (betLocked) return;
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -439,7 +413,6 @@ export function PancncksGoldGame() {
             className="pointer-events-none absolute left-1/2 z-[10] -translate-x-1/2 select-none"
             style={{ top: TITLE_TOP, height: TITLE_HEIGHT, width: TITLE_HEIGHT * TITLE_ASPECT, filter: "drop-shadow(0 4px 5px rgba(0,0,0,0.6))" }}
           />
-
 
           {/* The wooden frame: its dark window is the reels' background; the reels draw on top. */}
           {/* Drawn as a background (not an <img>): the art, transparent margins included, is wider than
@@ -599,8 +572,6 @@ export function PancncksGoldGame() {
             />
           )}
 
-          {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
-
           <SlotConsole
             className="absolute bottom-0 z-10"
             theme={CONSOLE_THEME}
@@ -620,15 +591,14 @@ export function PancncksGoldGame() {
             }}
             auto={{
               on: autoplay,
-              disabled: rewardSpins !== null,
               onToggle: () => {
                 sound.resumeAudio();
                 setAutoplay((v) => !v);
               },
             }}
             spinning={spinning}
-            spinDisabled={!ready || spinning || rewardSpins !== null || bigWin !== null}
-            spinLabel={rewardSpins ? "FREE" : "SPIN"}
+            spinDisabled={!ready || spinning || bigWin !== null}
+            spinLabel="SPIN"
             onSpin={() => void runSpin()}
             menuOpen={showMenu}
             onToggleMenu={() => {

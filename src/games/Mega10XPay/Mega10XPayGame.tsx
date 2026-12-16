@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Mega10XPayScene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Mega10XPayScene";
-import { getMega10xPayConfig, spinRequest, rewardFreeSpinsState, logSpinResult, Mega10xPayConfigResponse, syncMega10xRtpConfigFromServer } from "./api";
+import { getMega10xPayConfig, spinRequest, Mega10xPayConfigResponse, syncMega10xRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { useBalanceCountUp, useCountUp } from "../shared/useCountUp";
@@ -13,9 +13,8 @@ import { GameMenu, MEGA10X_MENU_THEME } from "../shared/GameMenu";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
-import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
 /** A win at least this many times the bet gets the coin shower. */
@@ -38,7 +37,6 @@ const LOGO_TOP = -4;
 const LOGO_HEIGHT = 82;
 const CONTROLLER_LEFT = Math.round((131 / BG_ART_WIDTH) * CANVAS_WIDTH);
 const CONTROLLER_WIDTH = Math.round(((902 - 131 + 1) / BG_ART_WIDTH) * CANVAS_WIDTH);
-
 
 export function Mega10XPayGame() {
   const { user, setBalance } = useAuth();
@@ -81,10 +79,6 @@ export function Mega10XPayGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
-  /** A Player Reward's free spins still to play (they auto-play, no bet taken). */
-  const [rewardSpins, setRewardSpins] = useState<{ left: number; total: number } | null>(null);
   useEffect(() => {
     let cancelled = false;
     void syncMega10xRtpConfigFromServer().then(() => {
@@ -221,9 +215,7 @@ export function Mega10XPayGame() {
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning || spinLockRef.current) return;
-    // A Player Reward free spin: no bet taken, played at the bet the reward was claimed at.
-    const rewardFree = rewardFreeSpinsState() !== null;
-    const stake = rewardFree ? 0 : betAmount;
+    const stake = betAmount;
     if (!user || user.balance < stake) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -252,7 +244,6 @@ export function Mega10XPayGame() {
 
     try {
       const result = await spinRequest(betAmount, balanceBefore);
-      setRewardSpins(rewardFreeSpinsState());
       spinResolved = true;
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop());
@@ -283,20 +274,10 @@ export function Mega10XPayGame() {
       setWinAmount(result.winAmount);
       setBalance(result.balance);
 
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding.
-      logSpinResult({
-        betAmount: stake,
-        winAmount: result.winAmount,
-        reelSymbols: result.reels,
-        balanceAfter: result.balance,
-        rewardId: result.rewardId,
-      }).catch(() => {});
-
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
       // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
@@ -310,18 +291,12 @@ export function Mega10XPayGame() {
   // Auto-continues spinning while autoplay is on — same "wait a beat after each landing, then
   // fire the next spin" pattern Buffalo 777's autoplay uses. Stops itself on insufficient
   // balance or a spin error (see runSpin's setAutoplay(false) calls above).
-  // A Player Reward's free spins play themselves, one after another.
-  useEffect(() => {
-    if (!rewardSpins || spinning || !ready) return;
-    const id = window.setTimeout(() => runSpin(), 900);
-    return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, ready, runSpin]);
 
   useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || !ready || showInfo) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const id = window.setTimeout(() => runSpin(), 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, ready, showInfo, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -374,7 +349,6 @@ export function Mega10XPayGame() {
             @keyframes m10LogoShine { 0%, 50% { background-position: 150% 0; } 100% { background-position: -50% 0; } }
             @keyframes m10LogoPulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.04); } }
           `}</style>
-          {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
           <div className="relative">
             <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
@@ -489,7 +463,6 @@ export function Mega10XPayGame() {
     </>
   );
 }
-
 
 /** Square chrome/silver button with a heavy 3D bevel — a raised glossy top-left highlight, a
  * dark ledge along the bottom-right, and a soft rounded-square shape — matching the reference

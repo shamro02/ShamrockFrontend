@@ -28,10 +28,8 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, wholeX } from "../shared/rtpRules";
-import { distinctPays, expectedBonusRoundTopUpX, minimumHighX, minimumWeights, planBonusRound, type MinRange, type MinWeights } from "../shared/bonusRoundMinimum";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
+import { distinctPays, expectedBonusRoundTopUpX, minimumHighX, minimumWeights, type MinRange, type MinWeights } from "../shared/bonusRoundMinimum";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type PayingSymbol =
   | "TRIPLE_7"
@@ -133,8 +131,6 @@ const FREE_SPINS_BASE = 15;
 const FREE_SPINS_RETRIGGER = 10;
 /** Every win pays 3x while a free-spins round is active. */
 const FREE_SPIN_WIN_MULTIPLIER = 3;
-/** Safety cap on one round's planned spins (retriggers included) — never reached at sane weights. */
-const MAX_PLANNED_FREE_SPINS = 500;
 
 /** The exact per-hit values — one flat number per symbol (no 3/4/5-of-a-kind tiers; a single
  * landed cell already pays this in full). */
@@ -402,71 +398,6 @@ function freeRoundTopUpX(weightOf: (symbol: string) => number, payoutOf: (symbol
   return expectedBonusRoundTopUpX(outcomes, freeTopUpPays(payoutOf), [FREE_SPINS_BASE], weights);
 }
 
-/** One planned free spin. `pay` is in x of the bet (free-spin 3x included). */
-interface PlannedFreeSpin {
-  reels: RubberDuckSymbol[];
-  pay: number;
-  triggered: boolean;
-}
-
-function plannedSpin(reels: RubberDuckSymbol[], paytable: Partial<Record<PayingSymbol, number>>): PlannedFreeSpin {
-  const evaluation = evaluateSpin(reels, paytable, 1, true);
-  return { reels, pay: evaluation.finalWin, triggered: evaluation.triggered };
-}
-
-/** The same spin's reels rebuilt to pay exactly `pay`: its paying reels turn to fruit, then one
- * fruit reel shows the symbol worth `pay` (BONUS reels are left alone — it had under 3). */
-function topUpSpin(
-  replaced: PlannedFreeSpin,
-  pay: number,
-  paytable: Partial<Record<PayingSymbol, number>>,
-  only?: PayingSymbol
-): PlannedFreeSpin {
-  const symbol = PAYING_SYMBOLS.find((s) => (!only || s === only) && (paytable[s] ?? 0) * FREE_SPIN_WIN_MULTIPLIER === pay);
-  if (!symbol) return replaced;
-  const randomFruit = () => FRUIT_SYMBOLS[Math.floor(Math.random() * FRUIT_SYMBOLS.length)];
-  const reels = replaced.reels.map((s) => ((PAYING_SYMBOLS as string[]).includes(s) ? randomFruit() : s));
-  const fruitSlots = reels.map((s, i) => (FRUIT_SYMBOLS.includes(s as FruitSymbol) ? i : -1)).filter((i) => i >= 0);
-  const slot = fruitSlots.length > 0 ? fruitSlots[Math.floor(Math.random() * fruitSlots.length)] : 0;
-  reels[slot] = symbol;
-  return plannedSpin(capRepeatedFruits(reels), paytable);
-}
-
-/** Decides a whole free-spins round up front — the base 15 spins plus every retrigger's 10. */
-function planFreeRound(config: RubberDuckRtpConfig, paytable: Partial<Record<PayingSymbol, number>>): PlannedFreeSpin[] {
-  const rolled: PlannedFreeSpin[] = [];
-  let queued = FREE_SPINS_BASE;
-  while (queued > 0 && rolled.length < MAX_PLANNED_FREE_SPINS) {
-    const spin = plannedSpin(drawReels(config.tiers), paytable);
-    rolled.push(spin);
-    queued -= 1;
-    if (spin.triggered) queued += FREE_SPINS_RETRIGGER;
-  }
-  const payoutOf = (s: string) => paytable[s as PayingSymbol] ?? 0;
-  return planBonusRound(
-    rolled,
-    (s) => s.pay,
-    freeTopUpPays(payoutOf),
-    (pay, replaced) => topUpSpin(replaced, pay, paytable),
-    (s) => !s.triggered,
-    undefined,
-    minimumWeights(config.freeSpinMinRange),
-    {
-      // Varied top-ups: any paying symbol, never the same symbol twice; none wins 3 spins in a row.
-      wins: PAYING_SYMBOLS.map((s) => ({ pay: (paytable[s] ?? 0) * FREE_SPIN_WIN_MULTIPLIER, id: s })).filter((w) => w.pay > 0),
-      build: (win, replaced) => topUpSpin(replaced, win.pay, paytable, win.id as PayingSymbol),
-      keyOf: (spin) => {
-        let best: PayingSymbol | null = null;
-        for (const s of spin.reels) {
-          const pay = (PAYING_SYMBOLS as string[]).includes(s) ? paytable[s as PayingSymbol] ?? 0 : 0;
-          if (pay > 0 && (!best || pay > (paytable[best] ?? 0))) best = s as PayingSymbol;
-        }
-        return best;
-      },
-    }
-  );
-}
-
 /** Repeatedly rescales the paying rows until the RTP lands on `target` — the round-minimum term
  * isn't linear in the scale, so one proportional pass can miss slightly. */
 export function fitRubberDuckTiersToTarget(tiers: RubberDuckTierRow[], target: number, freeSpinMinRange?: MinRange): RubberDuckTierRow[] {
@@ -498,267 +429,17 @@ export function rescaleRubberDuckTiers(tiers: RubberDuckTierRow[], scale: number
 
 // --- Win-line logic — ported verbatim from backEnd/src/games/RubberDuck/{engine,winCalc}.ts -
 
-/** Weighted-random symbol pick from the admin-configured tiers table. */
-function weightedSymbol(tiers: RubberDuckTierRow[]): RubberDuckSymbol {
-  const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
-  for (const tier of tiers) {
-    roll -= tier.frequencyPercent;
-    if (roll < 0) return tier.key;
-  }
-  return tiers[tiers.length - 1].key;
-}
-
-/** Each of the 5 reels draws independently from the exact same weighted table — every symbol can
- * land anywhere. */
-function drawReels(tiers: RubberDuckTierRow[]): RubberDuckSymbol[] {
-  const reels: RubberDuckSymbol[] = [];
-  for (let i = 0; i < REEL_COUNT; i++) reels.push(weightedSymbol(tiers));
-  return capRepeatedFruits(reels);
-}
-
-/** The same never-paying fruit may show on at most this many reels in one spin. */
-const MAX_SAME_FRUIT = 2;
-
-/** No fruit (they never pay) shows more than MAX_SAME_FRUIT times on one spin — 3 matching fruits
- * would look like a win that pays nothing. Each extra copy becomes a different fruit that's still
- * under the cap (6 fruits, 5 reels, so there's always one). Fruit only ever swaps for fruit, so
- * what the spin pays, BONUS triggers and the RTP are all unchanged. */
-function capRepeatedFruits(reels: RubberDuckSymbol[]): RubberDuckSymbol[] {
-  const isFruit = (s: RubberDuckSymbol) => FRUIT_SYMBOLS.includes(s as FruitSymbol);
-  const counts = new Map<RubberDuckSymbol, number>();
-  return reels.map((symbol) => {
-    if (!isFruit(symbol)) return symbol;
-    let chosen = symbol;
-    if ((counts.get(symbol) ?? 0) >= MAX_SAME_FRUIT) {
-      const open = FRUIT_SYMBOLS.filter((f) => (counts.get(f) ?? 0) < MAX_SAME_FRUIT);
-      chosen = open[Math.floor(Math.random() * open.length)] ?? symbol;
-    }
-    counts.set(chosen, (counts.get(chosen) ?? 0) + 1);
-    return chosen;
-  });
-}
-
-function paytableFrom(config: RubberDuckRtpConfig): Partial<Record<PayingSymbol, number>> {
-  const table: Partial<Record<PayingSymbol, number>> = { ...DEFAULT_PAYOUTS };
-  for (const tier of config.tiers) {
-    if (tier.payoutMultiplier !== null && (PAYING_SYMBOLS as string[]).includes(tier.key)) {
-      table[tier.key as PayingSymbol] = tier.payoutMultiplier;
-    }
-  }
-  return table;
-}
-
-/** Every reel is evaluated independently — no adjacency/matching requirement at all. BONUS never
- * contributes cash here; its only effect is bonusCount/triggered. */
-function evaluateSpin(
-  reels: RubberDuckSymbol[],
-  paytable: Partial<Record<PayingSymbol, number>>,
-  bet: number,
-  isFreeSpin: boolean
-): SpinEvaluation {
-  const scale = isFreeSpin ? FREE_SPIN_WIN_MULTIPLIER : 1;
-  const positionWins: PositionWin[] = [];
-  const winningPositions: number[] = [];
-  let bonusCount = 0;
-  let finalWin = 0;
-
-  reels.forEach((symbol, reelIndex) => {
-    if (symbol === BONUS_SYMBOL) {
-      bonusCount += 1;
-      return;
-    }
-    const payout = paytable[symbol as PayingSymbol];
-    if (!payout) return; // fruit symbol (or a paying symbol an admin zeroed out) — no win
-    const win = Math.round(payout * bet * scale * 100) / 100;
-    positionWins.push({ reelIndex, symbol: symbol as PayingSymbol, win });
-    winningPositions.push(reelIndex);
-    finalWin += win;
-  });
-
-  return {
-    positionWins,
-    winningPositions,
-    bonusCount,
-    triggered: bonusCount >= FREE_SPIN_TRIGGER_COUNT,
-    finalWin: Math.round(finalWin * 100) / 100,
-  };
-}
-
 // --- Free-spin round + spin resolution -------------------------------------------------------
-
-/** Mirrors the old backend's `FreeSpinRound` Mongo doc — module-level so it survives between
- * spinRequest calls within a round without threading extra state through RubberDuckGame.tsx's own
- * call site. Wiped on a page reload (no localStorage backing) — an abandoned round's remaining
- * free spins are lost on refresh instead of resuming, same category of behavior change as balance
- * no longer persisting across refresh once a game goes fully client-side. */
-let activeRound: {
-  remaining: number;
-  totalWin: number;
-  totalSpins: number;
-  plan: PlannedFreeSpin[];
-  /** A Player Reward round: the reward, and per spin the cents added to its win so the round pays
-   * exactly the reward (see shared/playerReward.ts). Its spins have no BONUS, so no retrigger. */
-  reward?: { rewardId: string; extraCents: number[] };
-} | null = null;
 
 // --- Player Rewards ---------------------------------------------------------------------------
 
-/** A reward round's free spin, for the pool: a free spin without BONUS, or — half the time — one
- * off richer reels (a few paying symbols plus fruit). Pay in x of the bet (free-spin 3x included). */
-function rewardSample(config: RubberDuckRtpConfig, paytable: Partial<Record<PayingSymbol, number>>): (rng: () => number) => RewardSample<PlannedFreeSpin> {
-  const plain = config.tiers.filter((t) => t.key !== BONUS_SYMBOL);
-  return (rng) => {
-    let tiers = plain;
-    if (rng() < 0.5) {
-      const few = [...PAYING_SYMBOLS].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 3));
-      tiers = [
-        ...few.map((key) => ({ key: key as RubberDuckSymbol, frequencyPercent: 1 + rng() * 9, payoutMultiplier: null })),
-        ...FRUIT_SYMBOLS.map((key) => ({ key: key as RubberDuckSymbol, frequencyPercent: 3 + rng() * 6, payoutMultiplier: null })),
-      ];
-    }
-    const spin = plannedSpin(drawReels(tiers), paytable);
-    const payX = Number.isInteger(Math.round(spin.pay * 1e6) / 1e6) ? Math.round(spin.pay) : -1;
-    return { outcome: spin, payX: spin.triggered ? -1 : payX };
-  };
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("rubber-duck");
 
-/** The spin that starts a reward round: exactly 3 BONUS, the other reels fruit (no win). */
-function rewardTrigger(): RubberDuckSymbol[] {
-  const randomFruit = () => FRUIT_SYMBOLS[Math.floor(Math.random() * FRUIT_SYMBOLS.length)];
-  const reels: RubberDuckSymbol[] = Array.from({ length: REEL_COUNT }, randomFruit);
-  [...reels.keys()].sort(() => Math.random() - 0.5).slice(0, FREE_SPIN_TRIGGER_COUNT).forEach((i) => (reels[i] = BONUS_SYMBOL));
-  return capRepeatedFruits(reels);
-}
-
-/** The best-paying symbol of a spin (what it's seen to win with), null if none. */
-function topPayingSymbol(reels: RubberDuckSymbol[], paytable: Partial<Record<PayingSymbol, number>>): PayingSymbol | null {
-  let best: PayingSymbol | null = null;
-  for (const s of reels) {
-    const pay = (PAYING_SYMBOLS as string[]).includes(s) ? paytable[s as PayingSymbol] ?? 0 : 0;
-    if (pay > 0 && (!best || pay > (paytable[best] ?? 0))) best = s as PayingSymbol;
-  }
-  return best;
-}
-
-/** Runs one local, server-equivalent spin. `isFreeSpin` is only a hint — like the old backend
- * ("authoritative, not the client's own claim"), this derives the real answer from its own
- * `activeRound` state so the module's round bookkeeping and the component's React state can never
- * drift apart. `currentBalance` is the player's balance right before this spin — the new balance
- * (bet deducted, win credited) is computed here and returned. Resolves on the same tick (no
- * network involved), kept as an async function purely so call sites can keep using `await
- * spinRequest(...)` unchanged. */
-export async function spinRequest(bet: number, isFreeSpin = false, currentBalance = 0): Promise<SpinResponse> {
-  const actuallyFreeSpin = activeRound !== null && activeRound.remaining > 0;
-  if (isFreeSpin !== actuallyFreeSpin) {
-    console.warn(
-      "RubberDuck spinRequest: isFreeSpin argument disagreed with local round state — using local state as authoritative."
-    );
-  }
-
-  const config = getRubberDuckRtpConfig();
-  const paytable = paytableFrom(config);
-  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
-  const reward = !actuallyFreeSpin && rewardWaiting() ? await claimPlayerReward("rubber-duck") : null;
-  const rewardRound = actuallyFreeSpin && activeRound?.reward ? activeRound.reward : null;
-  const rewardId = rewardRound?.rewardId ?? null;
-  const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
-  // A free spin plays the next spin of its round's plan (decided at the trigger).
-  const planned = actuallyFreeSpin && activeRound ? activeRound.plan.shift() : undefined;
-  let reels = planned?.reels ?? (reward ? rewardTrigger() : drawReels(config.tiers));
-  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spins
-  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
-  // again. The round then plays its plan. Player Rewards aren't limited.
-  let heldPlan: ReturnType<typeof planFreeRound> | null = null;
-  if (!actuallyFreeSpin && !reward) {
-    await ensureHold("rubber-duck");
-    const first = reels;
-    let usedFirst = false;
-    const chosen = drawWithinHold(
-      "rubber-duck",
-      bet,
-      () => {
-        const r = usedFirst ? drawReels(config.tiers) : ((usedFirst = true), first);
-        const ev = evaluateSpin(r, paytable, bet, false);
-        const plan = ev.triggered ? planFreeRound(config, paytable) : null;
-        const roundWin = plan ? plan.reduce((sum, p) => sum + evaluateSpin(p.reels, paytable, bet, true).finalWin, 0) : 0;
-        return { r, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
-      },
-      (c) => c.win,
-      undefined,
-      undefined,
-      // a reward boost with a lot left: free-spins rounds land more often
-      { isBonus: (c) => c.plan !== null }
-    );
-    reels = chosen.r;
-    heldPlan = chosen.plan;
-  }
-  const evaluation = evaluateSpin(reels, paytable, bet, actuallyFreeSpin);
-  // The reward's cents that don't divide by the bet ride on this spin's biggest win.
-  if (extraCents !== 0 && evaluation.positionWins.length > 0) {
-    const top = evaluation.positionWins.reduce((a, b) => (b.win > a.win ? b : a));
-    top.win = Math.round((top.win + extraCents / 100) * 100) / 100;
-    evaluation.finalWin = Math.round((evaluation.finalWin + extraCents / 100) * 100) / 100;
-  }
-
-  let freeSpinsAwarded: number | null = null;
-  let retriggered = false;
-  let freeSpinRoundResult: SpinResponse["freeSpinRoundResult"] = null;
-
-  if (actuallyFreeSpin && activeRound) {
-    activeRound.totalWin += evaluation.finalWin;
-    activeRound.remaining -= 1;
-
-    // 3+ BONUS while already in a free-spins round adds 10 more to what's left, rather than
-    // starting a fresh batch.
-    if (evaluation.triggered) {
-      activeRound.remaining += FREE_SPINS_RETRIGGER;
-      activeRound.totalSpins += FREE_SPINS_RETRIGGER;
-      retriggered = true;
-    }
-
-    if (activeRound.remaining <= 0) {
-      freeSpinRoundResult = { totalWin: activeRound.totalWin, totalSpins: activeRound.totalSpins };
-      activeRound = null;
-    }
-  } else if (evaluation.triggered) {
-    // A base spin's own BONUS trigger starts the round others will play through.
-    freeSpinsAwarded = FREE_SPINS_BASE;
-    if (reward) {
-      // The reward round: its free spins' wins add up to exactly the reward.
-      const plan = planRewardRound({
-        spins: FREE_SPINS_BASE,
-        amountCents: Math.round(reward.amount * 100),
-        betCents: Math.round(bet * 100),
-        sample: rewardSample(config, paytable),
-        keyOf: (s) => topPayingSymbol(s.reels, paytable),
-      });
-      activeRound = {
-        remaining: FREE_SPINS_BASE,
-        totalWin: 0,
-        totalSpins: FREE_SPINS_BASE,
-        plan: plan.map((p) => p.outcome),
-        reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
-      };
-    } else {
-      activeRound = { remaining: FREE_SPINS_BASE, totalWin: 0, totalSpins: FREE_SPINS_BASE, plan: heldPlan ?? planFreeRound(config, paytable) };
-    }
-  }
-
-  const stakedAmount = actuallyFreeSpin ? 0 : bet;
-  const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin) * 100) / 100;
-
-  return {
-    reels,
-    evaluation,
-    winAmount: evaluation.finalWin,
-    freeSpinsAwarded,
-    retriggered,
-    freeSpinRoundResult,
-    balance,
-    meta: { forced: false },
-    rewardId,
-  };
+/** One spin, decided and paid on the server (backEnd src/games/RubberDuck/engine.ts). A paid spin
+ * plays its whole free-spins round there too, paid with it; the round's free spins are then shown one by
+ * one from it (`currentBalance`: the balance shown before the spin). */
+export async function spinRequest(bet: number, _isFreeSpin = false, currentBalance = 0): Promise<SpinResponse> {
+  return rounds.left > 0 ? rounds.free(currentBalance) : rounds.paid(bet);
 }
 
 export async function getRubberDuckConfig(): Promise<RubberDuckConfigResponse> {
@@ -795,16 +476,4 @@ export async function getRubberDuckConfig(): Promise<RubberDuckConfigResponse> {
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: RubberDuckSymbol[][];
-  balanceAfter: number;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/rubber-duck/spin-log", { ...params, tier: null });
-}
+

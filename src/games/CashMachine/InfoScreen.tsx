@@ -11,7 +11,7 @@ import {
   InfoTheme,
   fmtMoney,
 } from "../shared/GameInfoPopup";
-import { CashSymbol } from "./api";
+import { BET_TIERS, boardValue, getBetTier, type CashSymbol } from "./api";
 
 const ASSET_BASE = "/symbols/moneyMachine";
 
@@ -33,28 +33,16 @@ const SYMBOL_FILES: Record<CashSymbol, string> = {
 };
 const img = (s: CashSymbol) => `${ASSET_BASE}/${SYMBOL_FILES[s]}`;
 
-/** Mirrors api.ts's BET_TIERS: each bet plays a number of reels, and pays the printed number
- * scaled by bet / fullBetForReels (or its payShare where set). With 3 reels the "number" shown to
- * the player is (reel 1 + reel 2 x 0.10) x reel 3 — a tenth of api.ts's boardValue — so its share
- * is 10x (`numberScale`). */
-const BET_TIERS: { bet: number; reels: number; fullBet: number; payShare?: number; numberScale?: number }[] = [
-  { bet: 0.1, reels: 1, fullBet: 1 },
-  { bet: 0.5, reels: 2, fullBet: 1 },
-  { bet: 0.9, reels: 3, fullBet: 10, numberScale: 10 },
-  { bet: 1, reels: 3, fullBet: 10, numberScale: 10 },
-  { bet: 5, reels: 3, fullBet: 10, numberScale: 10 },
-  { bet: 10, reels: 3, fullBet: 10, numberScale: 10 },
-];
-
 /** A number each reel count can actually show, for the "at your bet" line (1 reel can't make 25). */
-const EXAMPLE_NUMBER: Record<number, number> = { 1: 5, 2: 25, 3: 5.5 };
+const EXAMPLE_NUMBER: Record<number, number> = { 1: 5, 2: 25, 3: 555 };
 
-/** Mirrors api.ts's boardValue with 3 reels: (reel 1 + reel 2 x 0.10) x reel 3 (blank = 0 / x1). */
-const EXAMPLES: { reels: CashSymbol[]; number: number; how: string }[] = [
-  { reels: ["5", "5", "1"], number: 5.5, how: "5.5 × 1" },
-  { reels: ["1", "null", "2"], number: 2, how: "1.0 × 2" },
-  { reels: ["2", "5", "5"], number: 12.5, how: "2.5 × 5" },
+const EXAMPLES: { reels: CashSymbol[]; bet: number }[] = [
+  { reels: ["5", "5"], bet: 0.5 },
+  { reels: ["5", "5", "5"], bet: 0.9 },
+  { reels: ["5", "null", "5"], bet: 10 },
+  { reels: ["5", "5", "5"], bet: 10 },
 ];
+const payFor = (value: number, bet: number) => value * (getBetTier(bet)?.payShare ?? 1);
 
 function Reels({ symbols, size = 64 }: { symbols: CashSymbol[]; size?: number }) {
   return (
@@ -69,8 +57,7 @@ function Reels({ symbols, size = 64 }: { symbols: CashSymbol[]; size?: number })
 }
 
 export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void }) {
-  const tier = BET_TIERS.find((t) => Math.abs(t.bet - bet) < 1e-9) ?? BET_TIERS[0];
-  const scale = (tier.payShare ?? tier.bet / tier.fullBet) * (tier.numberScale ?? 1);
+  const tier = getBetTier(bet) ?? BET_TIERS[0];
 
   const steps = [
     {
@@ -79,13 +66,10 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       body: (
         <>
           <InfoLead>
-            There are no symbols to match — every reel prints a <InfoAccent>digit</InfoAccent> or a blank. With all 3 reels in play,{" "}
-            <InfoAccent>reel 1 is the number</InfoAccent>, <InfoAccent>reel 2 adds tenths</InfoAccent> (its digit × 0.10) and the{" "}
-            <InfoAccent>third reel is a multiplier</InfoAccent>, all times your bet: (reel 1 + reel 2 × 0.10) × reel 3 × bet — e.g. 5 | 5 | 5
-            at a 0.90 bet pays 5.5 × 5 × 0.90 = 24.75. A blank on reel 1 or 2 counts as 0, a
-            blank third reel means × 1. If the first two reels are blank, the third stays blank too. With fewer reels in play, read them
-            left to right, skip the blanks, and that number times your bet is your prize — e.g. 2 | 5 at a 0.50 bet pays 25 × 0.50 =
-            12.50, and 5 at a 0.10 bet pays 5 × 0.10 = 0.50.
+            There are no symbols to match — every reel prints a <InfoAccent>number</InfoAccent> or a blank. Read the reels in play
+            from left to right, skip the blanks, and <InfoAccent>that number is your win</InfoAccent>: 5 | 5 | 5 is 555. Bets of 1, 5
+            and 10 pay the <InfoAccent>full number</InfoAccent>; bets of 0.10, 0.50 and 0.90 pay the{" "}
+            <InfoAccent>number × 0.1</InfoAccent>.
           </InfoLead>
           <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
             {(["0", "1", "2", "5", "10", "null"] as CashSymbol[]).map((s) => (
@@ -100,9 +84,9 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
               <div key={i} className="flex flex-wrap items-center justify-center gap-4">
                 <Reels symbols={ex.reels} size={46} />
                 <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">→</span>
-                <span className="w-[90px] text-center text-[15px] font-bold text-white/70">{ex.how}</span>
+                <span className="w-[90px] text-center text-[15px] font-bold text-white/70">at {fmtMoney(ex.bet)} bet</span>
                 <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">=</span>
-                <InfoGradient className="w-[90px] text-[21px] sm:text-[30px]">{ex.number}</InfoGradient>
+                <InfoGradient className="w-[110px] text-[21px] sm:text-[30px]">{fmtMoney(payFor(boardValue(ex.reels), ex.bet))}</InfoGradient>
               </div>
             ))}
           </div>
@@ -115,8 +99,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       body: (
         <>
           <InfoLead>
-            Your bet decides how many reels the machine puts to work. Reels not in play are dimmed. The lower bet in each pair plays the
-            same reels at the same odds, for a smaller share of the prize.
+            Your bet decides how many reels the machine puts to work and how much of the number you win. Reels not in play are dimmed.
           </InfoLead>
           <InfoCard className="mx-auto max-w-[760px] !p-0">
             <table className="w-full text-[15px]">
@@ -132,7 +115,6 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                   .sort((a, b) => a.bet - b.bet)
                   .map((t) => {
                     const current = t === tier;
-                    const share = (t.payShare ?? t.bet / t.fullBet) * (t.numberScale ?? 1);
                     return (
                       <tr key={t.bet} className={`border-t border-white/10 ${current ? "bg-emerald-400/15" : ""}`}>
                         <td className="px-2 sm:px-4 py-2 font-bold">
@@ -140,10 +122,10 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
                           {current && <span className="ml-2 rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-black text-black">YOUR BET</span>}
                         </td>
                         <td className="px-2 sm:px-4 py-2">
-                          {t.reels} reel{t.reels > 1 ? "s" : ""}
+                          {t.activeReels} reel{t.activeReels > 1 ? "s" : ""}
                         </td>
                         <td className="px-2 sm:px-4 py-2 text-right">
-                          {share === 1 ? "the full number" : `number × ${Number(share.toFixed(2))}`}
+                          {t.payShare === 1 ? "the full number" : `number × ${t.payShare}`}
                         </td>
                       </tr>
                     );
@@ -153,7 +135,7 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
           </InfoCard>
           <p className="mt-4 text-center">
             At your bet of <InfoMoney>{fmtMoney(bet)}</InfoMoney>, a{" "}
-            <InfoAccent>{EXAMPLE_NUMBER[tier.reels]}</InfoAccent> pays <InfoMoney>{fmtMoney(EXAMPLE_NUMBER[tier.reels] * scale)}</InfoMoney>.
+            <InfoAccent>{EXAMPLE_NUMBER[tier.activeReels]}</InfoAccent> pays <InfoMoney>{fmtMoney(payFor(EXAMPLE_NUMBER[tier.activeReels], tier.bet))}</InfoMoney>.
           </p>
         </>
       ),
@@ -164,18 +146,18 @@ export function InfoScreen({ bet, onClose }: { bet: number; onClose: () => void 
       body: (
         <div className="flex flex-col items-center gap-5">
           <div className="flex flex-wrap items-center justify-center gap-4">
-            <Reels symbols={["null", "0", "null"]} />
+            <Reels symbols={["null", "0"]} />
             <span className="text-[21px] sm:text-[30px] font-black text-emerald-300">→</span>
-            <Reels symbols={["2", "0", "5"]} />
+            <Reels symbols={["2", "0"]} />
             <span className="text-[19px] sm:text-[26px] font-black text-emerald-300">=</span>
-            <InfoGradient className="text-[21px] sm:text-[30px]">20 × 5</InfoGradient>
+            <InfoGradient className="text-[21px] sm:text-[30px]">20</InfoGradient>
           </div>
           <InfoList
             items={[
               <>
-                Land a <InfoAccent>0</InfoAccent> on a number reel and the machine jolts to life (the multiplier reel never shows 0).
+                Land a <InfoAccent>0</InfoAccent> and the machine jolts to life.
               </>,
-              <>Every other blank reel in play gets a free bonus respin, cranking in reverse, hunting for real digits (and a real multiplier on reel 3).</>,
+              <>Every other reel in play gets a free bonus respin, cranking in reverse, hunting for real digits.</>,
               <>The 0 itself stays put and counts as a digit, so it can turn a small number into a much bigger one.</>,
               <>Your win locks in once the respin has finished.</>,
             ]}

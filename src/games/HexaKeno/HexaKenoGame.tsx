@@ -11,7 +11,7 @@ import * as sound from "../shared/sound/soundEngine";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
 import { KenoInfoPopup } from "../shared/KenoInfoPopup";
 import { GameMenu, HEXA_KENO_MENU_THEME } from "../shared/GameMenu";
-import { logKenoDraw, syncKenoRtpConfigFromServer } from "../shared/keno";
+import { syncKenoRtpConfigFromServer } from "../shared/keno";
 import type { InfoTheme } from "../shared/GameInfoPopup";
 import { HexaKenoScene, CANVAS_WIDTH, CANVAS_HEIGHT, type HexaKenoHandlers, type HexaKenoView } from "./pixi/HexaKenoScene";
 
@@ -331,7 +331,6 @@ export function HexaKenoGame() {
 
     try {
       const result = await spinHexaKeno(bet, picks, balance);
-      logKenoDraw("hexa-keno", { betAmount: bet, winAmount: result.winAmount, picks, drawn: result.drawn, matched: result.matched }).catch(() => {});
       // CREDIT drops by the bet the moment PLAY is hit; any win is added after the draw.
       const afterBet = Math.round((balance - bet) * 100) / 100;
       setCreditShown(afterBet);

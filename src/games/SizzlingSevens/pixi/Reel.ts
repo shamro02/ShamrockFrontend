@@ -135,6 +135,8 @@ export class Reel {
   /** Strip index parity that holds a blank (see isBlankIndex) — chosen by showStatic so the first
    * filler cell above the static rows continues the alternation instead of doubling up. */
   private blankParity = 0;
+  /** Extra rows this spin runs before it stops (landOn: to land the server's column shape). */
+  private settleShift = 0;
 
   constructor(
     textures: Record<SizzlingSymbol, Texture>,
@@ -327,6 +329,7 @@ export class Reel {
   startContinuousSpin(): void {
     this.stopAllAnimation();
     this.mode = "spinning";
+    this.settleShift = 0;
 
     const startY = this.strip.y;
     this.ensureFilledTo(Math.ceil(startY / this.step) + BUFFER_STEPS);
@@ -356,7 +359,7 @@ export class Reel {
     const rawTargetY = this.strip.y + ADVANCE_STEPS * this.step;
     // Clean positions for this reel are strip.y = (k + phaseOffsetSteps) * step - ROW_GAP_PX
     // for integer k (see restY) — solve for the k nearest rawTargetY.
-    return Math.round((rawTargetY + ROW_GAP_PX) / this.step - this.phaseOffsetSteps);
+    return Math.round((rawTargetY + ROW_GAP_PX) / this.step - this.phaseOffsetSteps) + this.settleShift;
   }
 
   private symbolsAtK(k: number): Column {
@@ -370,23 +373,13 @@ export class Reel {
     }) as Column;
   }
 
-  /** Testing aid (see SizzlingSevensGame.tsx's FORCE_FREE_GAMES) — swaps the first non-blank
-   * slot this reel is about to land on for `symbol`. Must be called right before
-   * peekStopSymbols()/stopAndSettle() (no animation frame between) so all three agree on k. */
-  forceLandingSymbol(symbol: SizzlingSymbol): void {
+  /** Makes this reel land exactly `column` (the server's result): the strip alternates symbol / blank,
+   * so when its natural stop has the other shape (blank where `column` has a symbol) the reel runs one
+   * row further, then the landing symbols are swapped in. Same timing rule as setLandingSymbols. */
+  landOn(column: readonly (SizzlingSymbol | null)[]): void {
     if (this.mode !== "spinning") return;
-    const k = this.computeSettleK();
-    this.symbolsAtK(k); // makes sure the landing cells exist
-    const row = [0, 1, 2].find((r) => !this.isBlankIndex(k - r - 1));
-    if (row === undefined) return;
-    const entry = this.stripCells.find((s) => s.index === k - row - 1);
-    if (!entry) return;
-    const cell = this.buildCell(symbol);
-    cell.y = entry.cell.y;
-    this.strip.addChildAt(cell, this.strip.getChildIndex(entry.cell));
-    this.strip.removeChild(entry.cell);
-    entry.cell.destroy({ children: true });
-    entry.cell = cell;
+    if ((column[0] === null) !== this.isBlankIndex(this.computeSettleK() - 1)) this.settleShift += 1;
+    this.setLandingSymbols(column);
   }
 
   /** A weighted-random symbol from this reel's strip weights (for re-drawing a landing). */

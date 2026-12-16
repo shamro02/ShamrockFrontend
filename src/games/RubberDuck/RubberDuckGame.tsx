@@ -5,7 +5,7 @@ import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { RubberDuckScene, CANVAS_WIDTH, CANVAS_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT } from "./pixi/RubberDuckScene";
 import { BG_URL, GAME_FRAME_URL, LOGO_URL } from "./pixi/symbols";
-import { getRubberDuckConfig, spinRequest, logSpinResult, RubberDuckConfigResponse, syncRubberDuckRtpConfigFromServer } from "./api";
+import { getRubberDuckConfig, spinRequest, RubberDuckConfigResponse, syncRubberDuckRtpConfigFromServer } from "./api";
 import { FreeSpinCelebration, type CelebrationPalette } from "../ShamrockSpin/FreeSpinCelebration";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
@@ -16,12 +16,12 @@ import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 import { CountUpAmount } from "../shared/CountUpAmount";
+import { PlayFailed } from "../shared/serverPlay";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 /** How long a win stays highlighted on the symbols (autoplay waits it out too). */
 const WIN_GLOW_MIN_DISPLAY_MS = 3500;
@@ -120,8 +120,6 @@ export function RubberDuckGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncRubberDuckRtpConfigFromServer().then(() => {
@@ -299,28 +297,16 @@ export function RubberDuckGame() {
         );
         sound.stopReelSpinLoop();
 
-        let balanceAfter = result.balance;
         if (isFreeSpin) {
           // Free-spin wins add up in the round's counter; the balance is only credited when the round's
           // completion card is closed (see collectRoundWin).
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
           // A spin that starts a free-spin round holds its own win too — it's credited with the
           // round's total when the round's result is tapped away.
           if (!(result.freeSpinsAwarded)) setBalance(result.balance);
         }
-
-        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-        // waits on or depends on this succeeding.
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : stakeBet,
-          winAmount: result.winAmount,
-          reelSymbols: result.reels.map((symbol) => [symbol]),
-          rewardId: result.rewardId,
-          balanceAfter,
-        }).catch(() => {});
 
         if (result.evaluation.positionWins.length > 0) {
           sceneRef.current.setWinPositions(result.evaluation.positionWins);
@@ -378,7 +364,7 @@ export function RubberDuckGame() {
         }
       } catch (err) {
         // The spin request itself failed — give the bet back.
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
@@ -570,7 +556,6 @@ export function RubberDuckGame() {
           )}
         </div>
       </div>
-
 
       {showInfo && config && <InfoScreen config={config} bet={betAmount} onClose={() => setShowInfo(false)} />}
 
