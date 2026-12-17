@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Texture } from "pixi.js";
-import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { RubberDuckSymbol, PositionWin } from "../api";
 import { loadSymbolTextures, loadFrameTexture } from "./symbols";
 import { Reel, FILLER_COUNT } from "./Reel";
@@ -147,10 +147,8 @@ export class RubberDuckScene {
     startSuspenseSound?: (durationMs: number) => () => void
   ): Promise<void> {
     this.clearSuspense();
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until their usual landing; a late one lands them right away
-    await preSpinHold(this.preSpunAt, REEL_COUNT);
-    const land = preSpinLanding(this.preSpunAt, REEL_COUNT);
+    // already scrolling since startSpin: the time it scrolled comes off every landing
+    const cut = preSpinCut(this.preSpunAt, BASE_SPIN_MS);
     this.preSpunAt = null;
     // Which reels build suspense: those that land while exactly 2 BONUS are already showing.
     const suspense: boolean[] = [];
@@ -164,7 +162,7 @@ export class RubberDuckScene {
     const landAt: number[] = [];
     let delayed = false;
     for (let i = 0; i < REEL_COUNT; i++) {
-      const base = land(i);
+      const base = BASE_SPIN_MS + i * REEL_STAGGER_MS - cut;
       if (suspense[i]) delayed = true;
       if (!delayed || i === 0) landAt.push(base);
       else landAt.push(landAt[i - 1] + (suspense[i] ? SUSPENSE_EXTRA_MS : REEL_STAGGER_MS));
@@ -172,7 +170,7 @@ export class RubberDuckScene {
 
     const stopSounds = new Map<number, () => void>();
     const spins = this.reels.map((reel, i) => {
-      const base = land(i);
+      const base = BASE_SPIN_MS + i * REEL_STAGGER_MS - cut;
       const duration = landAt[i];
       // Same scroll speed for the extra time: proportionally more symbols to scroll past.
       const extraFiller = duration > base ? Math.round((FILLER_COUNT * (duration - base)) / base) : 0;

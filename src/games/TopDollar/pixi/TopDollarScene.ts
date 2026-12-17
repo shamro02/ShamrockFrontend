@@ -1,5 +1,5 @@
 import { Application, BlurFilter, Container, FillGradient, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
-import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { ReelResult } from "../api";
 import { X2_ART_ASPECT, X2_ART_WIDTH, loadSymbolTextures, loadNoteBundleTexture, loadX2Texture, preloadBackgrounds } from "./symbols";
 import { Reel, SYMBOL_ICON_SCALE, SYMBOL_PADDING, WIN_PULSE_PEAK } from "./Reel";
@@ -813,13 +813,11 @@ export class TopDollarScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     this.setPaylineWon(false);
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until their usual landing; a late one lands them right away
-    await preSpinHold(this.preSpunAt, REEL_COUNT);
-    const land = preSpinLanding(this.preSpunAt, REEL_COUNT);
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900);
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i].symbols, land(i), i === emptyReelIndex, () => onReelLand?.(i))
+      reel.spinTo(reelsResult[i].symbols, 900 + i * 350 - cut, i === emptyReelIndex, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

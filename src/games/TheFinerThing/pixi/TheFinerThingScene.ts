@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Texture } from "pixi.js";
-import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
 import { TheFinerThingSymbol } from "../api";
@@ -133,13 +133,11 @@ export class TheFinerThingScene {
     this.clearWinHighlights();
     this.setAllPaylinesVisible(false);
     const speed = turbo ? 0.4 : 1;
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until their usual landing; a late one lands them right away
-    await preSpinHold(this.preSpunAt, REEL_COUNT, speed);
-    const land = preSpinLanding(this.preSpunAt, REEL_COUNT, speed);
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900 * speed);
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(grid[i] as [TheFinerThingSymbol, TheFinerThingSymbol, TheFinerThingSymbol], land(i), 0, () => onReelLand?.(i))
+      reel.spinTo(grid[i] as [TheFinerThingSymbol, TheFinerThingSymbol, TheFinerThingSymbol], (900 + i * 300) * speed - cut, 0, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

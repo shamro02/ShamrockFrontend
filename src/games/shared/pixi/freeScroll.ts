@@ -103,68 +103,12 @@ export function startSpeed(cells: number, cellHeight: number, duration: number, 
   return (power * cells * cellHeight) / Math.max(duration, 1);
 }
 
-/** Every spin lasts this long, counted from SPIN to the last reel's stop (turbo: × the game's speed). */
-export const SPIN_TOTAL_MS = 3000;
-/** Between two reels' stops. */
-export const STOP_STAGGER_MS = 300;
-/** A late answer (slow connection or server): the first reel lands this long after it arrives… */
-export const LATE_FIRST_MS = 300;
-/** …and each next reel this much later. */
-export const LATE_STAGGER_MS = 120;
-
 /**
- * When reel `i` (of `reelCount`) stops, in ms from SPIN: the last one at SPIN_TOTAL_MS, the ones before it
- * STOP_STAGGER_MS apart. `speed`: the game's turbo factor.
+ * The time a scene's spin(result) takes off every reel's landing when the reels have already been
+ * scrolling since `startedAt` (startSpin): the spin then ends when it would have if the answer had
+ * come at once. At most `maxShare` of the first reel's time, so a landing never looks rushed.
  */
-export function stopAtMs(i: number, reelCount: number, speed = 1): number {
-  return (SPIN_TOTAL_MS - (reelCount - 1 - i) * STOP_STAGGER_MS) * speed;
-}
-
-/** The quick landing reel `i` gets after an answer that came too late for stopAtMs. */
-export function lateLandingMs(i: number, speed = 1): number {
-  return (LATE_FIRST_MS + i * LATE_STAGGER_MS) * speed;
-}
-
-/**
- * For a game that counts its spin in cells scrolled from SPIN (at `msPerCell` each) before a `decelMs`
- * landing: how many cells reel `i` scrolls so that it stops at stopAtMs. When the answer came late,
- * `earliest` (the first cell count reel 0 can still land on) plus a short stagger instead.
- */
-export function spinCellsFor(i: number, reelCount: number, msPerCell: number, decelMs: number, earliest: number, speed = 1): number {
-  const timed = Math.round((stopAtMs(i, reelCount, speed) - decelMs) / msPerCell);
-  const late = earliest + Math.round((i * LATE_STAGGER_MS * speed) / msPerCell);
-  return Math.max(timed, late);
-}
-
-/** The first reel's landing (its slow-down to a stop); the others STOP_STAGGER_MS each longer. */
-export const FIRST_LANDING_MS = 900;
-
-/**
- * Every spin takes SPIN_TOTAL_MS from SPIN, however quick the answer. A scene's spin(result) first
- * awaits this: when the answer came early, the reels keep scrolling at full speed (FreeScroll) until it's
- * time for their usual landing, so they don't slow down over the whole wait. Resolves at once when the
- * answer is late, or when the reels weren't scrolling (`startedAt` null).
- */
-export function preSpinHold(startedAt: number | null, reelCount: number, speed = 1): Promise<void> {
-  if (startedAt === null) return Promise.resolve();
-  const waited = performance.now() - startedAt;
-  const hold = stopAtMs(0, reelCount, speed) - FIRST_LANDING_MS * speed - waited;
-  return hold > 0 ? new Promise((resolve) => window.setTimeout(resolve, hold)) : Promise.resolve();
-}
-
-/**
- * How long reel `i` lands for in a scene's spin(result) (after preSpinHold). The reels have been
- * scrolling since `startedAt` (startSpin; null: they start now, with the usual landing times).
- *
- * A quick answer lands every reel at its stopAtMs, so the spin ends SPIN_TOTAL_MS after SPIN. An answer
- * later than that can't be shown before it arrives, so the reels then stop right after it
- * (lateLandingMs) with no spin time added. `extraMs` (an anticipation pause on a reel) is kept on top.
- */
-export function preSpinLanding(startedAt: number | null, reelCount: number, speed = 1) {
-  const waited =
-    startedAt === null
-      ? stopAtMs(0, reelCount, speed) - FIRST_LANDING_MS * speed
-      : Math.max(0, performance.now() - startedAt);
-  return (i: number, extraMs = 0): number =>
-    Math.max(stopAtMs(i, reelCount, speed) - waited, lateLandingMs(i, speed)) + extraMs;
+export function preSpinCut(startedAt: number | null, firstReelMs: number, maxShare = 0.55): number {
+  if (startedAt === null) return 0;
+  return Math.max(0, Math.min(performance.now() - startedAt, firstReelMs * maxShare));
 }
