@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, TextStyle, Texture } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { ReelResult } from "../api";
 import { loadSymbolTextures, loadBottomScreenTexture, loadTopScreenTexture, loadGemTexture } from "./symbols";
 import { Reel } from "./Reel";
@@ -699,11 +699,13 @@ export class GemsDeluxeScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     this.setPaylineWon(false);
-    // already scrolling since startSpin: the time it scrolled comes off the landing
-    const cut = preSpinCut(this.preSpunAt, 900);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until their usual landing; a late one lands them right away
+    await preSpinHold(this.preSpunAt, REEL_COUNT);
+    const land = preSpinLanding(this.preSpunAt, REEL_COUNT);
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i].symbols, 900 + i * 350 - cut, i === emptyReelIndex).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i].symbols, land(i), i === emptyReelIndex).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

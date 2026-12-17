@@ -16,6 +16,7 @@ import {
 import { EXPANDING_WILD, REELS, REEL_SETS, ROWS, SCATTER, type Profile, type SpinResult, type WildReel } from "../engine";
 import { RELABEL_TEXT_SCALE, REEL_FRAMES, SYMBOL_ANIMS, TEN_HADES, WIN_FRAMES, WILD_VIDEOS, wildVideoFor, type WildVideoSpec } from "../art";
 import { Reel } from "./Reel";
+import { spinCellsFor } from "../../shared/pixi/freeScroll";
 import { loadArt, type SceneArt, type SymbolTextures } from "./symbols";
 import { easeOutBack, easeOutCubic, tween, wait } from "./tween";
 
@@ -492,13 +493,16 @@ export class ZeusVsHadesScene {
     const strips = REEL_SETS[result.reelSet];
     const scatterOn = (reel: number) => result.landed[reel].includes(SCATTER);
     const anticipate = opts.anticipation && scatterOn(0) && scatterOn(2);
-    // already scrolling since startSpin: the cells it scrolled come off every reel's run (the same
-    // for all, so they still stop left to right)
-    const cut =
-      this.preSpunAt === null
-        ? 0
-        : Math.min(Math.floor((performance.now() - this.preSpunAt) / MS_PER_CELL[speed]), MIN_TRAVEL[speed] - 4);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until then; a late one lands them right away, still left to right. A run here counts
+    // from now, and its last ~(ROWS + 2.7) cells are the slow-down (Reel.spin).
+    const ms = MS_PER_CELL[speed];
+    const scrolled = this.preSpunAt === null ? null : (performance.now() - this.preSpunAt) / ms;
     this.preSpunAt = null;
+    const travelOf = (r: number) =>
+      scrolled === null
+        ? MIN_TRAVEL[speed] + r * STAGGER[speed]
+        : Math.max(3, Math.round(spinCellsFor(r, REELS, ms, (ROWS + 2.7) * ms, scrolled + 3, ms / MS_PER_CELL.normal) - scrolled));
 
     let anticipationGlow: Container | null = null;
     await Promise.all(
@@ -509,7 +513,7 @@ export class ZeusVsHadesScene {
             strip: strips[r],
             stop: result.stops[r],
             landed: result.landed[r],
-            travelCells: MIN_TRAVEL[speed] - Math.max(0, cut) + r * STAGGER[speed] + (anticipate && r === 4 ? Math.round(ANTICIPATION_EXTRA_MS / MS_PER_CELL[speed]) : 0),
+            travelCells: travelOf(r) + (anticipate && r === 4 ? Math.round(ANTICIPATION_EXTRA_MS / MS_PER_CELL[speed]) : 0),
             msPerCell: MS_PER_CELL[speed],
           },
           this.isAlive,

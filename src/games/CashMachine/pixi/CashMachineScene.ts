@@ -1,5 +1,5 @@
 import { Application, Container, Sprite } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { CashSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadForegroundTexture } from "./symbols";
 import { CashReel } from "./CashReel";
@@ -170,8 +170,10 @@ export class CashMachineScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     const respunSet = new Set(respunIndexes);
-    // already scrolling since startSpin: the time it scrolled comes off the landing
-    const cut = preSpinCut(this.preSpunAt, 900);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until their usual landing; a late one lands them right away
+    await preSpinHold(this.preSpunAt, this.reels.length);
+    const land = preSpinLanding(this.preSpunAt, this.reels.length);
     this.preSpunAt = null;
     const firstPass = this.reels.map((reel, i) => {
       if (i >= activeReels) {
@@ -183,7 +185,7 @@ export class CashMachineScene {
       // A respun reel was "null" before the respin (that's the only trigger condition on
       // the backend) — land the first pass on that, and the *final* value in the reverse pass.
       const firstTarget = respunSet.has(i) ? "null" : symbols[i];
-      return reel.spinTo(firstTarget, 900 + i * 350 - cut, i * 150).then(() => onReelLand?.(i));
+      return reel.spinTo(firstTarget, land(i), 0).then(() => onReelLand?.(i));
     });
     await Promise.all(firstPass);
 

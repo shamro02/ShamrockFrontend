@@ -1,5 +1,5 @@
 import { Application, Container, Texture } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { FiveXSymbol } from "../api";
 import { loadSymbolTextures } from "./symbols";
 import { FILLER_COUNT, Reel } from "./Reel";
@@ -122,10 +122,12 @@ export class FiveXRewindScene {
     const speed = turbo ? 0.9 : 1;
     const last = REEL_COUNT - 1;
     const anticipate = shouldAnticipate(reelsResult, halfStopReels);
-    // already scrolling since startSpin: the time it scrolled comes off every landing
-    const cut = preSpinCut(this.preSpunAt, REEL_BASE_MS * speed);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until their usual landing; a late one lands them right away
+    await preSpinHold(this.preSpunAt, REEL_COUNT, speed);
+    const land = preSpinLanding(this.preSpunAt, REEL_COUNT, speed);
     this.preSpunAt = null;
-    const durations = this.reels.map((_, i) => (REEL_BASE_MS + i * REEL_STAGGER_MS) * speed - cut);
+    const durations = this.reels.map((_, i) => land(i));
     let fillers = FILLER_COUNT;
     let stopSuspense: (() => void) | void;
     let suspenseTimer = 0;

@@ -1,5 +1,5 @@
 import { Application, BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { SlotSymbol, isShamrockSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture, loadCharacterTexture } from "./symbols";
 import { Reel } from "./Reel";
@@ -230,12 +230,14 @@ export class SlotMachineScene {
       // started by startSpin: the wind-up already played and the reels are scrolling
       if (pre) await pre;
       else await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
-      // the time they've scrolled comes off the landing
-      const cut = preSpinCut(this.preSpunAt, SPIN_DURATION_MS);
+      // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+      // scrolling until their usual landing; a late one lands them right away
+      await preSpinHold(this.preSpunAt, REEL_COUNT);
+      const land = preSpinLanding(this.preSpunAt, REEL_COUNT);
       this.preSpunAt = null;
       const spins = this.reels.map((reel, i) => {
         const last = i === REEL_COUNT - 1;
-        const duration = SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS + (last && anticipate ? ANTICIPATION_EXTRA_MS : 0) - cut;
+        const duration = land(i, last && anticipate ? ANTICIPATION_EXTRA_MS : 0);
         return reel.spinTo(reelsResult[i], duration, 0, () => {
           onReelLand?.(i);
           this.effects.reelLanded(i);

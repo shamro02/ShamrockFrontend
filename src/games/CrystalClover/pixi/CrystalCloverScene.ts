@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { Reel, nominalRowCenterY } from "./Reel";
 import { loadSymbolTextures, loadFrameTexture } from "./symbols";
 import { makeGlowRingTexture } from "../../shared/pixi/softGlow";
@@ -223,8 +223,10 @@ export class CrystalCloverScene {
     this.clearWinHighlights();
     this.reels.forEach((reel) => reel.clearMultiplierGlow());
     const speed = turbo ? 0.4 : 1;
-    // already scrolling since startSpin: the time it scrolled comes off the landing
-    const cut = preSpinCut(this.preSpunAt, 900 * speed);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until their usual landing; a late one lands them right away
+    await preSpinHold(this.preSpunAt, REEL_COUNT, speed);
+    const land = preSpinLanding(this.preSpunAt, REEL_COUNT, speed);
     this.preSpunAt = null;
 
     const reel1Multiplier = multiplierRows(grid[0]);
@@ -236,7 +238,7 @@ export class CrystalCloverScene {
       return reel
         .spinTo(
           grid[i] as [CrystalCloverSymbol | null, CrystalCloverSymbol | null, CrystalCloverSymbol | null],
-          (anticipating ? MULTIPLIER_ANTICIPATION_DURATION_MS : (900 + i * 350) * speed) - cut,
+          land(i, anticipating ? MULTIPLIER_ANTICIPATION_DURATION_MS - (900 + i * 350) * speed : 0),
           0,
           anticipating ? MULTIPLIER_ANTICIPATION_FILLER_COUNT : undefined
         )
