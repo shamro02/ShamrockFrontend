@@ -3,6 +3,7 @@ import { Coins, Clover, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLoginModal } from "../context/LoginModalContext";
 import { IS_NATIVE } from "../platform";
+import { isStaffPage, vendorBase } from "../admin/vendorPath";
 
 export function Navbar() {
   const { user, logoutWithSpinner } = useAuth();
@@ -10,7 +11,7 @@ export function Navbar() {
   const { pathname } = useLocation();
   // The Super Admin in the admin dashboard: the logo opens the games home page in a new tab, so the
   // dashboard stays open (everyone else / everywhere else: the same tab, as before).
-  const logoInNewTab = user?.role === "admin" && (pathname === "/admin" || pathname.startsWith("/admin/"));
+  const logoInNewTab = user?.role === "admin" && isStaffPage(pathname);
 
   return (
     <nav className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-800 bg-[#163049] px-3 py-2 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-3">
@@ -37,7 +38,7 @@ export function Navbar() {
             */}
             {user.role === "admin" && !IS_NATIVE && (
               <Link
-                to="/admin"
+                to={vendorBase(user)}
                 className="flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 sm:text-sm"
               >
                 <ShieldCheck size={14} />

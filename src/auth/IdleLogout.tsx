@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { IS_NATIVE } from "../platform";
+import { isStaffRole } from "./roles";
 import { useLoginModal } from "../context/LoginModalContext";
 import { apiClient } from "../api/client";
 import { idleLockRequest } from "../api/authApi";
@@ -26,7 +28,8 @@ import {
  *   - 30 seconds before that an "Are you still there?" warning counts down 30 seconds; "Stay logged in" (or any
  *     activity) keeps the player in. At the limit they're logged out and land on the lobby with the
  *     login popup and a short note. Logging in again returns to the page they were on.
- *   - Logged out like that, any tap or click anywhere asks them to log in again (the login popup
+ *   - Staff (Super Admin, distributors, sub-distributors) land on their own login page instead.
+ *   - Players: logged out like that, any tap or click anywhere asks them to log in again (the login popup
  *     comes back if they closed it) — nothing on the page works until they do.
  *   - The last activity time is shared by all tabs and kept across reloads: activity in any tab
  *     keeps every tab in, a logout in one logs out all, and coming back after longer than that
@@ -48,7 +51,7 @@ const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touc
 
 export function IdleLogout() {
   const { user, logout } = useAuth();
-  const { openLogin, isOpen: loginOpen, openRelogin, closeRelogin } = useLoginModal();
+  const { openLogin, openStaffLogin, isOpen: loginOpen, openRelogin, closeRelogin } = useLoginModal();
   /**
    * Vendors are handled differently (no warning, no leaving the page): after 60 minutes without
    * activity the server logs them out (POST /api/auth/idle-lock — every later request is refused),
@@ -59,6 +62,7 @@ export function IdleLogout() {
    */
   const isVendor = user?.role === "vendor";
   /** this account's limit; the ref keeps the last one for the note shown after logging out */
+  const isStaff = isStaffRole(user?.role) && !IS_NATIVE;
   const limitMinutes = user ? IDLE_LIMIT_MINUTES[user.role] : null;
   const noticeMinutes = useRef(IDLE_LIMIT_MINUTES.user);
   if (limitMinutes !== null) noticeMinutes.current = limitMinutes;
@@ -107,11 +111,13 @@ export function IdleLogout() {
       // a game or dashboard page: logging in again returns there (the lobby itself needs no return)
       returnTo.current = pathRef.current === "/" ? undefined : pathRef.current;
       logout();
+      // staff: their own login page (/dashboard), then back to where they were
+      if (isStaff) return openStaffLogin(returnTo.current, idleNotice(noticeMinutes.current));
       setIdleLoggedOut(true);
       navigate("/", { replace: true });
       openLogin(returnTo.current, idleNotice(noticeMinutes.current), true);
     },
-    [logout, navigate, openLogin]
+    [logout, navigate, openLogin, openStaffLogin, isStaff]
   );
 
   // Logged out for being idle: any tap/click anywhere (but inside the login popup) asks them to log

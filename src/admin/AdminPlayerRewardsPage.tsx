@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
 import { Gift, Search } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { useDashboard } from "./dashboardContext";
 import { adminApi, type AdminUser, type PlayerReward, type PlayerRewardStatus, type VendorHoldRow } from "./adminApi";
 import { formatBalance } from "./format";
 import { useLiveRefresh } from "./liveEvents";
@@ -42,6 +43,7 @@ const apiError = (err: unknown, fallback: string) =>
   (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? fallback;
 
 export function AdminPlayerRewardsPage() {
+  const { base } = useDashboard();
   const [players, setPlayers] = useState<AdminUser[]>([]);
   /** Every vendor with its pools (the Game Hold data) — "none" = players without a vendor. */
   const [vendors, setVendors] = useState<VendorHoldRow[]>([]);
@@ -438,7 +440,7 @@ export function AdminPlayerRewardsPage() {
               <tr key={r.id} className="border-t border-slate-200 even:bg-slate-50">
                 <td className="px-3 py-2">
                   {r.userId ? (
-                    <Link to={`/admin/users/${r.userId}`} className="font-medium text-indigo-600 hover:underline">
+                    <Link to={`${base}/users/${r.userId}`} className="font-medium text-indigo-600 hover:underline">
                       {r.username}
                     </Link>
                   ) : (

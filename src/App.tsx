@@ -11,9 +11,9 @@ import { IS_ANDROID_CHROME, IS_IOS, IS_NATIVE, USES_ROTATE_SCREEN } from "./plat
 import { isPortraitGamePath } from "./games/registry";
 import { NativeAppBridge } from "./native/NativeAppBridge";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import { RequireAdmin, RequireVendor } from "./components/RequireAdmin";
+import { RequireVendor } from "./components/RequireAdmin";
 import { KENO_RTP_PAGES } from "./admin/kenoPages";
-import { firstSegment, looksLikeVendorSlug, vendorBase } from "./admin/vendorPath";
+import { STAFF_LOGIN_PATH, firstSegment, isStaffPage, looksLikeVendorSlug, vendorBase } from "./admin/vendorPath";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
@@ -180,6 +180,9 @@ const Home2Page = lazy(() => import("./pages/homepages/Home2/Home2Page").then((m
 //   import("./pages/homepages/NilePlay/NilePlayHome").then((m) => ({ default: m.NilePlayHome }))
 // );
 
+// the staff login (/dashboard): Super Admin, distributors, sub-distributors, vendors
+const StaffLoginPage = lazy(() => import("./pages/StaffLoginPage").then((m) => ({ default: m.StaffLoginPage })));
+
 function AdminFallback() {
   return <div className="p-8 text-center text-slate-500">Loading admin panel...</div>;
 }
@@ -187,15 +190,15 @@ function AdminFallback() {
 function AppShell() {
   const location = useLocation();
   const { user } = useAuth();
-  // a distributor / sub-distributor / vendor (each has its own dashboard at /<name>-<id end>)
+  // a distributor / sub-distributor / vendor
   const isVendor = hasOwnDashboard(user?.role);
   const segment = firstSegment(location.pathname);
   // the lobby pages a Vendor may also open (its sidebar's "Back to lobby"): home page and games
   const lobbyPage = location.pathname === "/" || location.pathname === "/home2" || segment === "games";
-  // a dashboard page — the admin's (/admin) or a Vendor's (/<name>-<id end>)
-  const inAdmin = location.pathname.startsWith("/admin") || (isVendor && looksLikeVendorSlug(segment));
-  // A Vendor works in its own dashboard, at /<name>-<last 4 of its id> (e.g. /jhon-6dd9): logging
-  // in sends it there (LoginModalContext); it can visit the lobby from the sidebar. An old
+  // the staff login or a dashboard page (/<username start>-<id end>): no rotate / full-screen layers
+  const inAdmin = isStaffPage(location.pathname);
+  // A Vendor works in its own dashboard (admin/vendorPath.ts, e.g. /jhon-6dd9): logging in sends it
+  // there (LoginModalContext); it can visit the lobby from the sidebar. An old
   // /vendor/... address keeps its page; any other page goes to the dashboard. (Another
   // vendor-looking address is fixed by RequireVendor.)
   if (isVendor && location.pathname !== "/login") {
@@ -205,7 +208,7 @@ function AppShell() {
     }
     if (!lobbyPage && !looksLikeVendorSlug(segment)) return <Navigate to={vendorBase(user)} replace />;
   }
-  // There is no login page — login is a popup (LoginModalContext). Old /login links and bookmarks
+  // Players have no login page — theirs is on the home page (LoginModalContext). Old /login links and bookmarks
   // open it over the home page.
   if (location.pathname === "/login") return <LoginRedirect />;
   // "/" (HomePage) has its own complete chrome (Sidebar + TopBar, both already mobile-responsive
@@ -215,9 +218,10 @@ function AppShell() {
   const hideNavbar =
     location.pathname === "/" ||
     location.pathname.startsWith("/games/") ||
-    location.pathname === "/home2";
+    location.pathname === "/home2" ||
+    segment === STAFF_LOGIN_PATH.slice(1);
 
-  // The dashboard pages — shared by the admin's dashboard (/admin) and a Vendor's (/vendor).
+  // The dashboard pages — the same for every staff account, each shown only what it may see.
   const dashboardPages = (
     <>
       <Route
@@ -769,20 +773,20 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          {/* the staff login — the link for the Super Admin, distributors, sub-distributors, vendors */}
           <Route
-            path="/admin"
+            path={STAFF_LOGIN_PATH}
             element={
-              <RequireAdmin>
-                <Suspense fallback={<AdminFallback />}>
-                  <AdminLayout />
-                </Suspense>
-              </RequireAdmin>
+              <Suspense fallback={<div className="min-h-[100dvh] bg-[#0d1f30]" />}>
+                <StaffLoginPage />
+              </Suspense>
             }
-          >
-            {dashboardPages}
-          </Route>
-          {/* a Vendor's own dashboard, at /<name>-<last 4 of its id> (e.g. /jhon-6dd9): the same
-              pages, only what the admin gave it (AdminLayout). Fixed routes above always win. */}
+          />
+          {/* the Super Admin's old address: on to the same page of their own dashboard */}
+          <Route path="/admin/*" element={<RequireVendor />} />
+          {/* every staff account's own dashboard, at /<first 4 of its username>-<last 4 of its id> (e.g.
+              /jhon-6dd9): the same pages, only what it may see (AdminLayout). Fixed routes above
+              always win. */}
           <Route
             path="/:vendorSlug"
             element={

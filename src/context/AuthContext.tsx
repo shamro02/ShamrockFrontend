@@ -2,7 +2,7 @@ import { markActivity, resetActivity } from "../auth/activity";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from "react";
 import axios from "axios";
 import { AuthUser, loginRequest, meRequest } from "../api/authApi";
-import type { CaptchaAnswer } from "../api/authApi";
+import type { CaptchaAnswer, LoginPortal } from "../api/authApi";
 import { clearToken, getToken, setToken } from "../api/client";
 import { SERVER_BALANCE_EVENT, type ServerBalanceDetail } from "../api/spinLogQueue";
 
@@ -24,7 +24,7 @@ interface AuthContextValue {
   /** Logs in and resolves with the account (so the caller can send a Vendor to its dashboard). */
   /** captcha: the code typed, when the login asks for one (a Vendor after inactivity). Takes at least
    * SPINNER_MS (the server's answer is part of that time); a refused login fails right away. */
-  login: (identifier: string, password: string, captcha?: CaptchaAnswer) => Promise<AuthUser>;
+  login: (identifier: string, password: string, portal: LoginPortal, captcha?: CaptchaAnswer) => Promise<AuthUser>;
   // (no register: nobody signs up — accounts are created from the dashboard)
   /** a login is on its way (its spinner shows) */
   loggingIn: boolean;
@@ -77,11 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const retryAuthCheck = useCallback(() => setRetryCount((c) => c + 1), []);
 
   const [loggingIn, setLoggingIn] = useState(false);
-  const login = useCallback(async (identifier: string, password: string, captcha?: CaptchaAnswer) => {
+  const login = useCallback(async (identifier: string, password: string, portal: LoginPortal, captcha?: CaptchaAnswer) => {
     const almostDone = wait(SPINNER_MS - SETTLE_MS);
     setLoggingIn(true);
     try {
-      const { token, user: loggedInUser } = await loginRequest(identifier, password, captcha);
+      const { token, user: loggedInUser } = await loginRequest(identifier, password, portal, captcha);
       await almostDone;
       setToken(token);
       // a fresh login starts a fresh idle clock (auth/IdleLogout.tsx)

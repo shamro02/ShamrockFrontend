@@ -3,13 +3,14 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { LoginModal } from "../components/LoginModal";
 import type { AuthUser } from "../api/authApi";
-import { vendorBase } from "../admin/vendorPath";
-import { hasOwnDashboard } from "../auth/roles";
-import { IS_NATIVE } from "../platform";
+import { STAFF_LOGIN_PATH, firstSegment, isStaffPage, vendorBase, vendorSlug } from "../admin/vendorPath";
+import { isStaffRole } from "../auth/roles";
 
 /**
- * The login popup — the site has no separate login page. Anything that needs a signed-in player
- * calls openLogin(); a page that needs one (a game, /admin) is sent through <LoginRedirect next=…>,
+ * The players' login popup. (Staff — Super Admin, distributors, sub-distributors, vendors — log in on
+ * their own page, /dashboard: pages/StaffLoginPage.tsx; its note and "what next" are kept here too.)
+ * Anything that needs a signed-in player
+ * calls openLogin(); a page that needs one (a game) is sent through <LoginRedirect next=…>,
  * which goes to the lobby and, once logged in, continues to that page.
  *
  * On the lobby itself (Home2Page) no popup opens: when a login is asked for, its header, cards and
@@ -29,6 +30,13 @@ interface LoginModalValue {
    * being left, not even while the lobby loads */
   openLogin: (next?: string, notice?: string, toLobby?: boolean) => void;
   closeLogin: () => void;
+  /** Goes to the staff login page. next: the dashboard page to return to; notice: why they have to log
+   * in again. One given before stays (logging out and the page being left both call this). */
+  openStaffLogin: (next?: string, notice?: string) => void;
+  /** what the staff login page shows and does next */
+  staffLogin: { next?: string; notice?: string };
+  /** logged in on the staff page: on to their dashboard */
+  onStaffLoggedIn: (user: AuthUser) => void;
   /**
    * A Vendor logged out for inactivity (auth/IdleLogout.tsx): a black overlay over the page they're
    * on and the login popup — with the code to type, no close button. Logging in again as the same
@@ -63,6 +71,27 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
     if (!loggingInRef.current) setState({ open: false });
   }, []);
 
+  const [staffLogin, setStaffLogin] = useState<{ next?: string; notice?: string }>({});
+  const openStaffLogin = useCallback(
+    (next?: string, notice?: string) => {
+      setStaffLogin((s) => ({ next: next ?? s.next, notice: notice ?? s.notice }));
+      setState({ open: false });
+      navigate(STAFF_LOGIN_PATH, { replace: true });
+    },
+    [navigate]
+  );
+  const onStaffLoggedIn = useCallback(
+    (loggedIn: AuthUser) => {
+      setStaffLogin({});
+      // back to the page they were on — unless it was another account's dashboard
+      const { next } = staffLogin;
+      const page = next ? firstSegment(next.split("?")[0]) : "";
+      const theirs = next && (!isStaffPage(`/${page}`) || page === vendorSlug(loggedIn) || (page === "admin" && loggedIn.role === "admin"));
+      navigate(theirs ? next : vendorBase(loggedIn), { replace: true });
+    },
+    [staffLogin, navigate]
+  );
+
   const [relogin, setRelogin] = useState<{ userId: string; notice: string } | null>(null);
   const reloginDone = useRef<(() => void) | null>(null);
   const openRelogin = useCallback((userId: string, notice: string, onDone: () => void) => {
@@ -80,23 +109,14 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
       reloginDone.current?.();
       reloginDone.current = null;
       if (same) return; // the same Vendor: carry on exactly where they were
-      if (hasOwnDashboard(loggedIn.role)) navigate(vendorBase(loggedIn), { replace: true });
-      else if (loggedIn.role === "admin" && !IS_NATIVE) navigate("/admin", { replace: true });
-      else navigate("/", { replace: true });
+      navigate(isStaffRole(loggedIn.role) ? vendorBase(loggedIn) : "/", { replace: true });
     },
     [relogin, navigate]
   );
 
   const onLoggedIn = useCallback(
-    (loggedIn: AuthUser) => {
-      // a distributor / sub-distributor / vendor starts in its own dashboard (it can still open the
-      // lobby from there afterwards)
-      const to = hasOwnDashboard(loggedIn.role)
-        ? vendorBase(loggedIn)
-        : // the Super Admin starts in the admin dashboard (website only — the Android app hides it)
-          loggedIn.role === "admin" && !IS_NATIVE
-          ? "/admin"
-          : state.next;
+    () => {
+      const to = state.next; // the game they tapped, if any
       if (to) navigate(to, { replace: true });
       setState({ open: false, goingOn: !!to && to !== "/" });
     },
@@ -134,8 +154,8 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
 
   const reloginOpen = relogin !== null;
   const value = useMemo(
-    () => ({ isOpen, homeLogin, openLogin, closeLogin, openRelogin, reloginOpen, closeRelogin }),
-    [isOpen, homeLogin, openLogin, closeLogin, openRelogin, reloginOpen, closeRelogin]
+    () => ({ isOpen, homeLogin, openLogin, closeLogin, openStaffLogin, staffLogin, onStaffLoggedIn, openRelogin, reloginOpen, closeRelogin }),
+    [isOpen, homeLogin, openLogin, closeLogin, openStaffLogin, staffLogin, onStaffLoggedIn, openRelogin, reloginOpen, closeRelogin]
   );
 
   return (
@@ -146,7 +166,7 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
         <>
           {/* black overlay over the page the Vendor was on (still there underneath, untouched) */}
           <div className="fixed inset-0 z-[10040] bg-black/90" aria-hidden />
-          <LoginModal onClose={() => {}} onLoggedIn={onRelogged} notice={relogin.notice} requireCaptcha locked />
+          <LoginModal onClose={() => {}} onLoggedIn={onRelogged} notice={relogin.notice} portal="staff" requireCaptcha locked />
         </>
       )}
     </LoginModalContext.Provider>
@@ -157,6 +177,17 @@ export function useLoginModal(): LoginModalValue {
   const ctx = useContext(LoginModalContext);
   if (!ctx) throw new Error("useLoginModal must be used inside <LoginModalProvider>");
   return ctx;
+}
+
+/** Rendered in place of a dashboard page while signed out: the staff login, then back to that page. */
+export function StaffLoginRedirect({ next }: { next?: string }) {
+  const { openStaffLogin } = useLoginModal();
+  useEffect(() => {
+    openStaffLogin(next);
+    // once, on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }
 
 /**

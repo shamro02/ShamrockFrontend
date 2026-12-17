@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Lock, LockOpen, Scale } from "lucide-react";
 import { apiClient } from "../api/client";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { useDashboard } from "./dashboardContext";
 import { MIN_TARGET_RTP_PERCENT, MAX_TARGET_RTP_PERCENT } from "../games/shared/rtpRules";
 import { GAME_ADAPTERS, defaultTargetOf, retarget, type GameAdapter } from "./generalRtp/gameAdapters";
 
@@ -45,6 +46,7 @@ const pct = (n: number | null | undefined, digits = 2) => (n === null || n === u
 const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function AdminGeneralRtpPage() {
+  const { base } = useDashboard();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [days, setDays] = useState<number | null>(null);
@@ -410,7 +412,7 @@ export function AdminGeneralRtpPage() {
                       {(r.adapter.pages ?? [{ name: r.adapter.name, page: r.adapter.page }]).map((p, i) => (
                         <span key={p.page}>
                           {i > 0 && " + "}
-                          <Link to={p.page} className="font-medium text-slate-800 hover:text-indigo-600">
+                          <Link to={p.page.replace(/^\/admin/, base)} className="font-medium text-slate-800 hover:text-indigo-600">
                             {p.name}
                           </Link>
                         </span>

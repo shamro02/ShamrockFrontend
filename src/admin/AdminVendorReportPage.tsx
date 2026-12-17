@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Coins, Store, TrendingUp, Users } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { useDashboard } from "./dashboardContext";
 import { StatTile } from "./StatTile";
 import { adminApi, AdminUser, VendorReport, VendorReportTotals } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
@@ -36,6 +37,7 @@ function Cells({ t }: { t: VendorReportTotals }) {
 
 /** The players under one Vendor (loaded when its row is opened). */
 function VendorPlayers({ vendorId }: { vendorId: string }) {
+  const { base } = useDashboard();
   const [players, setPlayers] = useState<AdminUser[] | null>(null);
   useEffect(() => {
     adminApi
@@ -67,7 +69,7 @@ function VendorPlayers({ vendorId }: { vendorId: string }) {
         {players.map((p) => (
           <tr key={p._id} className="border-t border-slate-200/70">
             <td className="px-2 py-1">
-              <Link to={`/admin/users/${p._id}`} className="font-medium text-indigo-600 hover:underline">
+              <Link to={`${base}/users/${p._id}`} className="font-medium text-indigo-600 hover:underline">
                 {p.username}
               </Link>
               {p.online && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />}
