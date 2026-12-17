@@ -296,9 +296,11 @@ export function FiveXRewindGame() {
     setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin(turbo);
+      sound.startReelSpinLoop();
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
-      sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop(), turbo, (ms) =>
         sound.startChiptuneRiser(ms)
       );
@@ -314,6 +316,8 @@ export function FiveXRewindGame() {
         void presentWin(result);
       }
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       // The spin request itself failed — give the bet back.
       if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();

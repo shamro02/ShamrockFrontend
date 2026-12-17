@@ -268,9 +268,11 @@ export function Crazy777Game() {
       if (!isRespin) setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(turbo, isRespin);
+        sound.startReelSpinLoop();
         const result = await spinRequest(stake, isRespin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         await sceneRef.current.spin(
           result.reels,
           result.specialReel,
@@ -355,6 +357,8 @@ export function Crazy777Game() {
           setWinAmount(0);
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);

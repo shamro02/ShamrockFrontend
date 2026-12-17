@@ -1,5 +1,6 @@
 import { Container, Sprite, Texture } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { LifeOfLuxurySymbol } from "../api";
 
 const FILLER_COUNT = 78;
@@ -27,6 +28,12 @@ export class Reel {
   /** y-index (in cellHeight units) the *next* prepended cell will take — see Fruity777's
    * Reel.ts's identical field for the full explanation of the top-to-bottom scroll trick. */
   private nextSlotAbove = 0;
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** startFree's stagger + wind-up still running: resolves once the reel scrolls. */
+  private freeReady: Promise<void> | null = null;
+  /** The column on screen (or being landed). */
+  private shown: [LifeOfLuxurySymbol, LifeOfLuxurySymbol, LifeOfLuxurySymbol] | null = null;
 
   constructor(
     textures: Record<LifeOfLuxurySymbol, Texture>,
@@ -81,6 +88,7 @@ export class Reel {
       return cell;
     });
     this.visibleCells = cells;
+    this.shown = target;
   }
 
   showRandomIdle(): void {
@@ -95,12 +103,22 @@ export class Reel {
    * rest. `delay` gates the *whole* nudge+spin sequence, not just the main spin, so each reel's
    * nudge fires at its own staggered moment too, not all at once. */
   spinTo(target: [LifeOfLuxurySymbol, LifeOfLuxurySymbol, LifeOfLuxurySymbol], duration: number, delay: number, onLand?: () => void): Promise<void> {
+    // startFree still in its stagger / wind-up: land once the reel is scrolling
+    const ready = this.freeReady;
+    if (ready) return ready.then(() => this.spinTo(target, duration, 0, onLand));
     if (this.visibleCells.length === 0) {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
+    // carrying on from startFree: no stagger or wind-up again, and the landing starts at the speed
+    // the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
 
     const startY = this.container.y;
-    const filler: LifeOfLuxurySymbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const fillerCount = free ? fillerToMatch(this.scrollable(), free.speed, duration, 3) : FILLER_COUNT;
+    const filler: LifeOfLuxurySymbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     this.prependCells(filler);
     const targetCells = this.prependCells([target[2], target[1], target[0]]).reverse(); // -> [top, middle, bottom]
 
@@ -152,10 +170,63 @@ export class Reel {
       // for this same delay, so reel i's entire sequence begins `delay` ms after spinTo() was
       // called (LifeOfLuxuryScene.spin() calls spinTo() on all 5 reels synchronously, passing a
       // different `delay` per reel).
+      if (free) {
+        runMainSpin();
+        this.pendingFrames.push(() => cancelAnimationFrame(rafId));
+        return;
+      }
       const timeoutId = window.setTimeout(runNudge, delay);
       this.pendingTimeouts.push(timeoutId);
       this.pendingFrames.push(() => cancelAnimationFrame(rafId));
     });
+  }
+
+  /** The strip as FreeScroll moves it. */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.container,
+      cellHeight: this.cellHeight,
+      topY: () => this.nextSlotAbove * this.cellHeight,
+      addAbove: (count) => this.prependCells(Array.from({ length: count }, () => this.randomSymbol())),
+    };
+  }
+
+  /** SPIN was just pressed, the result is still on its way: after `delay` (the same stagger spinTo
+   * uses) and the wind-up nudge, the reel scrolls at the speed a `duration` ms spinTo starts at;
+   * spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number, delay: number): void {
+    if (this.visibleCells.length === 0) this.showRandomIdle();
+    this.free?.stop();
+    this.free = null;
+    const startY = this.container.y;
+    const nudgeY = startY - this.cellHeight * NUDGE_UP_FRACTION;
+    this.freeReady = new Promise<void>((resolve) => {
+      let rafId = 0;
+      const begin = () => {
+        const nudgeStart = performance.now();
+        const nudgeTick = (now: number) => {
+          if (this.container.destroyed) return;
+          const t = Math.min(Math.max((now - nudgeStart) / NUDGE_DURATION_MS, 0), 1);
+          this.container.y = startY + (nudgeY - startY) * (1 - Math.pow(1 - t, 2));
+          if (t < 1) {
+            rafId = requestAnimationFrame(nudgeTick);
+            return;
+          }
+          this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 3, this.cellHeight, duration));
+          this.freeReady = null;
+          resolve();
+        };
+        rafId = requestAnimationFrame(nudgeTick);
+      };
+      this.pendingTimeouts.push(window.setTimeout(begin, delay));
+      this.pendingFrames.push(() => cancelAnimationFrame(rafId));
+    });
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if ((!this.free && !this.freeReady) || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
   }
 
   private keepOnly(keep: Container[]): void {
@@ -178,6 +249,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());
     this.container.destroy({ children: true });

@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { RubberDuckSymbol, PositionWin } from "../api";
 import { loadSymbolTextures, loadFrameTexture } from "./symbols";
 import { Reel, FILLER_COUNT } from "./Reel";
@@ -122,12 +123,33 @@ export class RubberDuckScene {
    * and the free-spins trigger is still open, each remaining reel builds suspense one at a time:
    * it spins on, speeds up as the reel before it lands, glows in a pulsing gold frame and plays a
    * drum roll (`startSuspenseSound`, which returns its stop function) until it lands. */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(): void {
+    this.clearSuspense();
+    this.reels.forEach((reel, i) => reel.startFree(BASE_SPIN_MS + i * REEL_STAGGER_MS));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on what they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(
     reels: RubberDuckSymbol[],
     onReelLand?: (index: number) => void,
     startSuspenseSound?: (durationMs: number) => () => void
   ): Promise<void> {
     this.clearSuspense();
+    // already scrolling since startSpin: the time it scrolled comes off every landing
+    const cut = preSpinCut(this.preSpunAt, BASE_SPIN_MS);
+    this.preSpunAt = null;
     // Which reels build suspense: those that land while exactly 2 BONUS are already showing.
     const suspense: boolean[] = [];
     let bonusSoFar = 0;
@@ -140,7 +162,7 @@ export class RubberDuckScene {
     const landAt: number[] = [];
     let delayed = false;
     for (let i = 0; i < REEL_COUNT; i++) {
-      const base = BASE_SPIN_MS + i * REEL_STAGGER_MS;
+      const base = BASE_SPIN_MS + i * REEL_STAGGER_MS - cut;
       if (suspense[i]) delayed = true;
       if (!delayed || i === 0) landAt.push(base);
       else landAt.push(landAt[i - 1] + (suspense[i] ? SUSPENSE_EXTRA_MS : REEL_STAGGER_MS));
@@ -148,7 +170,7 @@ export class RubberDuckScene {
 
     const stopSounds = new Map<number, () => void>();
     const spins = this.reels.map((reel, i) => {
-      const base = BASE_SPIN_MS + i * REEL_STAGGER_MS;
+      const base = BASE_SPIN_MS + i * REEL_STAGGER_MS - cut;
       const duration = landAt[i];
       // Same scroll speed for the extra time: proportionally more symbols to scroll past.
       const extraFiller = duration > base ? Math.round((FILLER_COUNT * (duration - base)) / base) : 0;

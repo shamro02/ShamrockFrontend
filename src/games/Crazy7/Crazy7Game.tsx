@@ -355,11 +355,13 @@ export function Crazy7Game() {
       stopWinCycle();
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(fast);
+        sound.startReelSpinLoop();
+        setReelsSpinning(Array(REEL_COUNT).fill(true));
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         const playReelStop = sound.reelStopSounds(REEL_COUNT);
-        setReelsSpinning(Array(REEL_COUNT).fill(true));
         await sceneRef.current.spin(result.grid, fast, (index) => {
           playReelStop();
           setReelsSpinning((prev) => prev.map((s, i) => (i === index ? false : s)));
@@ -414,6 +416,8 @@ export function Crazy7Game() {
           setFreeSpins({ remaining: result.freeSpinsAwarded, total: result.freeSpinsAwarded, played: 0, lockedBetIndex: betIndex });
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         setError(err instanceof Error ? err.message : "Spin failed");
         if (isFreeSpin) {

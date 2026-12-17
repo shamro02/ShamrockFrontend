@@ -36,6 +36,8 @@ export class Reel {
   private blurred = false;
   private profile: Profile = "olympus";
   private readonly baseScales = new Map<Sprite, number>();
+  /** The pre-spin scroll (startCruise) — stopped by spin(), which carries on from it. */
+  private cruising: { stop: () => void } | null = null;
 
   constructor(
     private readonly textures: SymbolTextures,
@@ -112,20 +114,82 @@ export class Reel {
     }
   }
 
+  /**
+   * SPIN was just pressed, the result is still on its way (shared/pixi/freeScroll.ts): the same
+   * wind-up spin() starts with, then a steady scroll through `strip` at full speed until spin()
+   * takes over from wherever the tape is — so the reel moves the moment SPIN is pressed.
+   */
+  startCruise(ticker: Ticker, strip: number[], msPerCell: number, isAlive: () => boolean): void {
+    this.stopCruise();
+    const h = this.geo.cellHeight;
+    const speed = h / msPerCell;
+    const ahead = 8;
+    let next = Math.floor(Math.random() * strip.length);
+    const filler = (count: number) => Array.from({ length: count }, () => strip[next++ % strip.length]);
+    // Tape, top to bottom: [fillers...] [above] [current x5] [below] — shifted up so nothing moves yet.
+    let symbols = [...filler(ahead), ...this.tapeSymbols.slice(0, ROWS + 2)];
+    let baseY = -ahead * h;
+    const lay = () => {
+      symbols.forEach((sym, i) => this.place(i, sym));
+      for (let i = symbols.length; i < this.pool.length; i++) this.pool[i].visible = false;
+    };
+    lay();
+    this.tape.y = baseY;
+    const windup = h * 0.18;
+    const windupMs = 110;
+    let elapsed = 0;
+    const step = (t: Ticker) => {
+      if (!isAlive()) {
+        ticker.remove(step);
+        return;
+      }
+      elapsed += t.deltaMS;
+      if (elapsed < windupMs) {
+        this.tape.y = baseY - windup * Math.sin((elapsed / windupMs) * Math.PI);
+        return;
+      }
+      this.setBlurred(true);
+      let y = baseY + (elapsed - windupMs) * speed;
+      // running out of cells above the window: add more on top, drop the ones scrolled far below
+      if (y > -2 * h) {
+        symbols = [...filler(ahead), ...symbols].slice(0, ahead + ROWS + 6);
+        baseY -= ahead * h;
+        y -= ahead * h;
+        lay();
+      }
+      this.tape.y = y;
+    };
+    ticker.add(step);
+    this.cruising = { stop: () => ticker.remove(step) };
+  }
+
+  /** Stops the pre-spin scroll where it is (the tape stays as it is). */
+  stopCruise(): void {
+    this.cruising?.stop();
+    this.cruising = null;
+  }
+
   /** Scrolls to the plan's landing. `onLand` fires at the moment the reel stops (for sounds). */
   spin(ticker: Ticker, plan: ReelSpinPlan, isAlive: () => boolean, onLand?: () => void): Promise<void> {
     const { strip, stop, landed, travelCells, msPerCell } = plan;
     const h = this.geo.cellHeight;
     const at = (i: number) => strip[((i % strip.length) + strip.length) % strip.length];
+    // carrying on from startCruise: its tape stays exactly where it is on screen, with the landing
+    // stacked above it, and the wind-up isn't played again
+    const cruised = this.cruising !== null;
+    this.stopCruise();
+    const below = cruised ? this.tapeSymbols.slice(0, this.pool.filter((s) => s.visible).length) : [...this.visible, at(stop + ROWS + travelCells)];
+    const cruiseY = this.tape.y;
 
     // Tape, top to bottom: [above target] [target x5] [fillers...] [current x5] [below current]
     const tapeSymbols = [at(stop - 1), ...landed];
     for (let i = 0; i < travelCells; i++) tapeSymbols.push(at(stop + ROWS + i));
-    tapeSymbols.push(...this.visible, at(stop + ROWS + travelCells));
+    tapeSymbols.push(...below);
     tapeSymbols.forEach((sym, i) => this.place(i, sym));
     for (let i = tapeSymbols.length; i < this.pool.length; i++) this.pool[i].visible = false;
 
-    const startY = -(ROWS + travelCells) * h; // current window in view
+    // current window in view (after a pre-spin scroll: everything it showed, where it showed it)
+    const startY = cruised ? cruiseY - (1 + ROWS + travelCells) * h : -(ROWS + travelCells) * h;
     const endY = 0; // target window in view
     const distance = endY - startY;
     const windup = h * 0.18;
@@ -138,7 +202,7 @@ export class Reel {
     const bounceMs = 170;
 
     this.tape.y = startY;
-    let elapsed = 0;
+    let elapsed = cruised ? windupMs : 0;
     let landedFired = false;
 
     return new Promise((resolve) => {
@@ -190,6 +254,7 @@ export class Reel {
   }
 
   destroy() {
+    this.stopCruise();
     this.container.destroy({ children: true });
   }
 }

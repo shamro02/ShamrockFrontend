@@ -194,9 +194,11 @@ export function CashMachineGame() {
     setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin(getActiveReelsForBet(betAmount));
+      sound.startReelSpinLoop();
       const result = await spinRequest(betAmount);
       spinResolved = true;
-      sound.startReelSpinLoop();
       await sceneRef.current.spin(result.symbols, result.activeReels, result.respunIndexes, () => sound.playReelStop());
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
@@ -211,6 +213,8 @@ export function CashMachineGame() {
 
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       // The spin didn't happen (or its answer never came: useServerPlay then fetches the real balance).
       if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();

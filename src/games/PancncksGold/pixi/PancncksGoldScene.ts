@@ -1,7 +1,7 @@
 import { Application, BlurFilter, Container, Graphics, Text } from "pixi.js";
-import { Reel } from "./Reel";
+import { FILLER_AHEAD, Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
-import { MULTIPLIER_VALUE, type Grid, type MultiplierSymbol, type ReelSymbol } from "../engine";
+import { MULTIPLIER_VALUE, type Grid, type MultiplierSymbol, type PGSymbol, type ReelSymbol } from "../engine";
 
 export const REEL_COUNT = 5;
 export const ROW_COUNT = 3;
@@ -205,27 +205,64 @@ export class PancncksGoldScene {
 
   /** Spins every reel and lands on `landed[reel][row]` (WILDs as WILD): all reels scroll together
    * and stop left to right. `onReelLand(i)` fires as each reel reaches its stop. */
-  async spin(landed: ReelSymbol[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
+  /** The spin in progress, from startSpin (or spin) until its reels have landed. */
+  private running: {
+    speed: number;
+    startTime: number;
+    /** Each reel's result and phase-1 length — null until the result is known. */
+    plan: ({ target: PGSymbol[]; spinCells: number } | null)[];
+    onReelLand?: (index: number) => void;
+    done: Promise<void>;
+  } | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false): void {
+    if (this.running) return;
     this.clearWinHighlights();
     this.spinning = true;
     const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
     const startTime = performance.now();
     // Motion blur on every reel while it scrolls; each one sharpens as it lands.
     this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
-    try {
-      await Promise.all(
-        this.reels.map((reel, i) =>
-          reel.spinTo(landed[i], MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS, speed, DECEL_CELLS, startTime, () => {
-            this.reelWindows[i].filters = [];
-            onReelLand?.(i);
-          })
-        )
-      );
-    } finally {
-      this.reelWindows.forEach((w) => (w.filters = []));
-      this.spinning = false;
-      this.lastSpinEnd = performance.now();
-    }
+    const run: NonNullable<PancncksGoldScene["running"]> = { speed, startTime, plan: this.reels.map(() => null), done: Promise.resolve() };
+    run.done = Promise.all(
+      this.reels.map((reel, i) =>
+        reel.spinWhenKnown(() => run.plan[i], speed, DECEL_CELLS, startTime, () => {
+          this.reelWindows[i].filters = [];
+          run.onReelLand?.(i);
+        })
+      )
+    )
+      .then(() => undefined)
+      .finally(() => {
+        this.reelWindows.forEach((w) => (w.filters = []));
+        this.spinning = false;
+        this.lastSpinEnd = performance.now();
+      });
+    this.running = run;
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    const run = this.running;
+    if (!run) return;
+    this.running = null;
+    run.plan = this.reels.map((reel) => ({ target: reel.shownSymbols(), spinCells: 0 }));
+    await run.done;
+  }
+
+  async spin(landed: ReelSymbol[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
+    if (!this.running) this.startSpin(turbo);
+    const run = this.running!;
+    this.running = null;
+    // the result came after the first reel's usual stop: every reel scrolls that much longer, so they
+    // still stop left to right
+    const scrolled = ((performance.now() - run.startTime) * run.speed) / CELL_HEIGHT;
+    const late = Math.max(0, Math.ceil(scrolled) + FILLER_AHEAD - MIN_SPIN_CELLS);
+    run.onReelLand = onReelLand;
+    run.plan = this.reels.map((_, i) => ({ target: landed[i], spinCells: MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS + late }));
+    await run.done;
   }
 
   /** A gold flash bursting out from behind the cell at (reel, row) and a big "×N" rising off it. */

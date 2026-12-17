@@ -296,6 +296,8 @@ export function Fruity777Game() {
       try {
         sceneRef.current.setWinEffect(false);
         sound.startReelSpinLoop();
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(fastSpin);
         const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         // Reels 1 and 2 matching on the payline → reel 3 spins on with a drum roll (see FruityScene.spin).
@@ -369,6 +371,8 @@ export function Fruity777Game() {
           });
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);

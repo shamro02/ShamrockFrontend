@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Reel, nominalRowCenterY } from "./Reel";
 import { loadSymbolTextures, loadFrameTexture } from "./symbols";
 import { makeGlowRingTexture } from "../../shared/pixi/softGlow";
@@ -198,10 +199,33 @@ export class CrystalCloverScene {
    * clears reel 1's glow (combo broken), landing with one glows reel 2 too and sends reel 3 into
    * an extended, faster anticipation spin with its border lit up (see startFrameGlow), win or
    * miss on reel 3 — the suspense is the point, not a guarantee. */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false): void {
+    this.clearWinHighlights();
+    this.reels.forEach((reel) => reel.clearMultiplierGlow());
+    const speed = turbo ? 0.4 : 1;
+    this.reels.forEach((reel, i) => reel.startFree((900 + i * 350) * speed));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(grid: Grid, onReelLand?: (index: number) => void, turbo = false): Promise<void> {
     this.clearWinHighlights();
     this.reels.forEach((reel) => reel.clearMultiplierGlow());
     const speed = turbo ? 0.4 : 1;
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900 * speed);
+    this.preSpunAt = null;
 
     const reel1Multiplier = multiplierRows(grid[0]);
     const reel2Multiplier = multiplierRows(grid[1]);
@@ -212,7 +236,7 @@ export class CrystalCloverScene {
       return reel
         .spinTo(
           grid[i] as [CrystalCloverSymbol | null, CrystalCloverSymbol | null, CrystalCloverSymbol | null],
-          anticipating ? MULTIPLIER_ANTICIPATION_DURATION_MS : (900 + i * 350) * speed,
+          (anticipating ? MULTIPLIER_ANTICIPATION_DURATION_MS : (900 + i * 350) * speed) - cut,
           0,
           anticipating ? MULTIPLIER_ANTICIPATION_FILLER_COUNT : undefined
         )

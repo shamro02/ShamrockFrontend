@@ -219,9 +219,11 @@ export function ShamrockSpinGame() {
       if (!freeSpin) setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin();
+        sound.startReelSpinLoop();
         const result = await spinRequest(stake, freeSpin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         await sceneRef.current.spin(result.reels, sound.reelStopSounds(3), (ms) => sound.startDrumRoll(ms));
         sound.stopReelSpinLoop();
         // A base spin that triggers free spins starts the round total with its own win — held,
@@ -274,6 +276,8 @@ export function ShamrockSpinGame() {
         // small wins chime; a win card has its own fanfare (above)
         if (result.winAmount > 0 && !showsBigWin) sound.playWinChime();
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);

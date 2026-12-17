@@ -1,5 +1,6 @@
 import { BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
 import { FiveXSymbol } from "../api";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 
 export const FILLER_COUNT = 20;
 const SYMBOL_PADDING = 50;
@@ -54,6 +55,9 @@ const IDLE_BORDER_GRADIENT_STOPS: Array<[number, string]> = [
   [1, "#3fbf5f"],
 ];
 
+/** easeOutBack's starting speed, in full distances per unit of t (its slope at t = 0). */
+const EASE_OUT_BACK_START = 2.55;
+
 function easeOutBack(t: number): number {
   // Overshoots past 1 then eases back — "spins a little past the stop, then settles" — same
   // landing feel as Crazy777's Reel.
@@ -78,6 +82,12 @@ export class Reel {
   private textures: Record<FiveXSymbol, Texture>;
   private fillerPool: FiveXSymbol[];
   private pendingTimeouts: number[] = [];
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** The symbol on the payline (or being landed) — what cancelFree lands back on. */
+  private shown: FiveXSymbol | null = null;
+  /** Whether the reel rests half-stopped (no symbol on the payline). */
+  private shownHalf = false;
   private pendingFrames: Array<() => void> = [];
   private border: Graphics;
   private glowBackdrop: Graphics;
@@ -263,13 +273,51 @@ export class Reel {
    * `halfStop`: lands half a symbol short, so `target`'s lower half peeks in at the top of the
    * window, the next symbol's upper half at the bottom, and the payline runs through the empty
    * gap between them — how Mega 10X Pay shows a loss. Only ever passed on a losing spin. */
+  /** The strip as FreeScroll moves it. */
+  private scrollable(): FreeScrollReel {
+    const topY = () => Math.min(...this.strip.children.map((c) => c.y));
+    return {
+      container: this.strip,
+      cellHeight: this.cellHeight,
+      topY,
+      addAbove: (count) => {
+        const top = topY();
+        return Array.from({ length: count }, (_, i) => this.buildCellAt(this.randomSymbol(), top - (i + 1) * this.cellHeight));
+      },
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.stopWinGlow();
+    if (this.strip.children.length === 0) this.buildCellAt(this.randomSymbol(), 0);
+    this.free?.stop();
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 1, this.cellHeight, duration, EASE_OUT_BACK_START));
+  }
+
+  /** The spin didn't happen: lands back on what the reel showed before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free) return Promise.resolve();
+    return this.spinTo(this.shown ?? this.randomSymbol(), duration, 0, this.shownHalf);
+  }
+
   spinTo(target: FiveXSymbol, duration: number, delay: number, halfStop = false, fillerCount = FILLER_COUNT): Promise<void> {
     this.stopWinGlow();
     if (this.strip.children.length === 0) {
       this.buildCellAt(this.randomSymbol(), 0);
     }
+    // carrying on from startFree: the landing starts at the speed the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
+    this.shownHalf = halfStop;
+    if (free) fillerCount = fillerToMatch(this.scrollable(), free.speed, duration, 1, EASE_OUT_BACK_START);
 
+    // (a reel at rest sits at y 0 — so did this one when startFree began)
     const startY = this.strip.y;
+    const restY = free ? 0 : startY;
     // Top edge of what's on screen now: 0 after a normal landing, -cellHeight/2 after a
     // half-stop. New cells stack above it, so they never overlap the cells already showing.
     const top = Math.min(...this.strip.children.map((c) => c.y));
@@ -283,7 +331,7 @@ export class Reel {
     // The symbol right below the target — its top half shows under the payline on a half-stop.
     const belowTargetCell = fillerCells[fillerCells.length - 1];
 
-    const finalY = startY - top + (halfStop ? total - 0.5 : total) * this.cellHeight;
+    const finalY = restY - top + (halfStop ? total - 0.5 : total) * this.cellHeight;
 
     return new Promise((resolve) => {
       let rafId = 0;
@@ -474,6 +522,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.stopWinGlow();
     this.stopAnticipation();
     this.effects.forEach((cancel) => cancel());

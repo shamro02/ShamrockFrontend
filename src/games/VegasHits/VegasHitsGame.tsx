@@ -265,9 +265,11 @@ export function VegasHitsGame() {
       if (appRef.current) appRef.current.ticker.maxFPS = 60;
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(turbo);
+        sound.startReelSpinLoop();
         const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, sound.reelStopSounds(3), turbo);
         sound.stopReelSpinLoop();
         if (result.freeGamesAward) sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
@@ -337,6 +339,8 @@ export function VegasHitsGame() {
           });
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         sound.stopReelSpinLoop();
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);

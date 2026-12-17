@@ -1,4 +1,5 @@
 import { Application, Container, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { FiveXSymbol } from "../api";
 import { loadSymbolTextures } from "./symbols";
 import { FILLER_COUNT, Reel } from "./Reel";
@@ -93,6 +94,24 @@ export class FiveXRewindScene {
    * Suspense (see shouldAnticipate): the last reel spins on ANTICIPATION_EXTRA_MS longer at full
    * speed with a gold glow; `onAnticipate(ms)` is called as it starts (for a riser sound) and the
    * function it returns is called when the reel lands. */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false): void {
+    const speed = turbo ? 0.9 : 1;
+    this.reels.forEach((reel, i) => reel.startFree((REEL_BASE_MS + i * REEL_STAGGER_MS) * speed));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on what they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(
     reelsResult: [FiveXSymbol, FiveXSymbol, FiveXSymbol],
     halfStopReels: readonly boolean[],
@@ -103,7 +122,10 @@ export class FiveXRewindScene {
     const speed = turbo ? 0.9 : 1;
     const last = REEL_COUNT - 1;
     const anticipate = shouldAnticipate(reelsResult, halfStopReels);
-    const durations = this.reels.map((_, i) => (REEL_BASE_MS + i * REEL_STAGGER_MS) * speed);
+    // already scrolling since startSpin: the time it scrolled comes off every landing
+    const cut = preSpinCut(this.preSpunAt, REEL_BASE_MS * speed);
+    this.preSpunAt = null;
+    const durations = this.reels.map((_, i) => (REEL_BASE_MS + i * REEL_STAGGER_MS) * speed - cut);
     let fillers = FILLER_COUNT;
     let stopSuspense: (() => void) | void;
     let suspenseTimer = 0;

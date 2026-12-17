@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { drawSoftRect } from "../../shared/pixi/softGlow";
 import { GemsDeluxeSymbol } from "../api";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 
 const FILLER_COUNT = 28;
 const SYMBOL_PADDING = 5;
@@ -35,6 +36,9 @@ function easeOutBack(t: number): number {
  * A loss is represented by landing physically between two symbols (`halfStop`) rather than a
  * blank/filler symbol — see spinTo's doc comment.
  */
+/** easeOutBack's starting speed, in full distances per unit of t (its slope at t = 0). */
+const EASE_OUT_BACK_START = 2.65;
+
 export class Reel {
   public readonly container: Container;
   private textures: Record<GemsDeluxeSymbol, Texture>;
@@ -42,6 +46,12 @@ export class Reel {
   private pendingTimeouts: number[] = [];
   private pendingFrames: Array<() => void> = [];
   private visibleCells: Container[] = [];
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** Cells startFree has added above the resting ones (spinTo's filler goes above them). */
+  private freeCells = 0;
+  /** The column on screen (or being landed). */
+  private shown: [GemsDeluxeSymbol, GemsDeluxeSymbol, GemsDeluxeSymbol] | null = null;
   /** Cancels for any active win-highlight loops (see playWinHighlight) — cleared at the start
    * of every new spin/showStatic, since those are about to destroy and rebuild the very cells
    * the loops reference. */
@@ -167,6 +177,39 @@ export class Reel {
       return cell;
     });
     this.applyRowTilt(this.visibleCells);
+    this.shown = target;
+  }
+
+  /** The strip as FreeScroll moves it — cells stack above the resting ones, one step apart. */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.container,
+      cellHeight: this.step,
+      topY: () => -this.freeCells * this.step - ROW_GAP_PX,
+      addAbove: (count) =>
+        Array.from({ length: count }, () => {
+          this.freeCells += 1;
+          const cell = this.buildCell(this.randomSymbol());
+          cell.y = -this.freeCells * this.step - ROW_GAP_PX;
+          this.container.addChild(cell);
+          return cell;
+        }),
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.stopWinHighlight();
+    this.free?.stop();
+    this.freeCells = 0;
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 3, this.step, duration, EASE_OUT_BACK_START));
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration);
   }
 
   /**
@@ -180,9 +223,20 @@ export class Reel {
    */
   spinTo(target: [GemsDeluxeSymbol, GemsDeluxeSymbol, GemsDeluxeSymbol], duration: number, halfStop = false): Promise<void> {
     this.stopWinHighlight();
+    // carrying on from startFree: the landing starts at the speed the reel already has, its
+    // filler going above the cells startFree added (`base`)
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    const base = free ? this.freeCells : 0;
+    this.freeCells = 0;
+    this.shown = target;
     const startY = this.container.y;
-    const filler: GemsDeluxeSymbol[] = Array.from({ length: FILLER_COUNT }, (_, i) =>
-      i === FILLER_COUNT - 1 ? this.randomRestingFiller() : this.randomSymbol()
+    const fillerCount = free
+      ? Math.max(1, fillerToMatch({ ...this.scrollable(), topY: () => -base * this.step - ROW_GAP_PX }, free.speed, duration, 3, EASE_OUT_BACK_START))
+      : FILLER_COUNT;
+    const filler: GemsDeluxeSymbol[] = Array.from({ length: fillerCount }, (_, i) =>
+      i === fillerCount - 1 ? this.randomRestingFiller() : this.randomSymbol()
     );
     const combined = [...filler, ...target];
     const total = combined.length;
@@ -191,18 +245,19 @@ export class Reel {
     let lastFillerCell: Container | null = null;
     filler.forEach((sym, i) => {
       const cell = this.buildCell(sym);
-      cell.y = -(i + 1) * step - ROW_GAP_PX;
+      cell.y = -(base + i + 1) * step - ROW_GAP_PX;
       this.container.addChild(cell);
       if (i === filler.length - 1) lastFillerCell = cell;
     });
     const targetCells = target.map((sym, i) => {
       const cell = this.buildCell(sym);
-      cell.y = -(total - i) * step - ROW_GAP_PX;
+      cell.y = -(base + total - i) * step - ROW_GAP_PX;
       this.container.addChild(cell);
       return cell;
     });
 
-    const finalY = startY + (halfStop ? total - 0.5 : total) * step;
+    // (the reel rests at y 0, so that's where startFree's scroll began too)
+    const finalY = (free ? 0 : startY) + (base + (halfStop ? total - 0.5 : total)) * step;
 
     return new Promise((resolve) => {
       let rafId = 0;
@@ -266,6 +321,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.stopWinHighlight();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());

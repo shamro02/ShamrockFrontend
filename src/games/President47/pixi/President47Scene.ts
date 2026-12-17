@@ -1,4 +1,5 @@
 import { AnimatedSprite, Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Reel } from "./Reel";
 import { loadFireFrameTextures, loadSymbolTextures } from "./symbols";
 import { President47Symbol } from "../api";
@@ -171,12 +172,35 @@ export class President47Scene {
 
   /** Spins all reels and lands on the server-predetermined grid. `grid[reel][row]`. `turbo`
    * compresses every reel's duration by the same factor (see President47Game.tsx's FAST toggle). */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false): void {
+    this.clearWinHighlights();
+    this.setAllPaylinesVisible(false);
+    const speed = turbo ? 0.4 : 1;
+    this.reels.forEach((reel, i) => reel.startFree((900 + i * 300) * speed));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(grid: President47Symbol[][], turbo = false, onReelLand?: (index: number) => void): Promise<void> {
     this.clearWinHighlights();
     this.setAllPaylinesVisible(false);
     const speed = turbo ? 0.4 : 1;
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900 * speed);
+    this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(grid[i] as [President47Symbol, President47Symbol, President47Symbol], (900 + i * 300) * speed, 0, () => onReelLand?.(i))
+      reel.spinTo(grid[i] as [President47Symbol, President47Symbol, President47Symbol], (900 + i * 300) * speed - cut, 0, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

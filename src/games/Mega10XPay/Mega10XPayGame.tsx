@@ -243,9 +243,11 @@ export function Mega10XPayGame() {
     setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin();
+      sound.startReelSpinLoop();
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
-      sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop());
       sound.stopReelSpinLoop();
 
@@ -276,6 +278,8 @@ export function Mega10XPayGame() {
 
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       // The spin request itself failed — give the bet back.
       if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();

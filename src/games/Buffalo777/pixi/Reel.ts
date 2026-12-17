@@ -16,6 +16,8 @@ const SYMBOL_PADDING = 0;
 /** Fallback cell count consumed while decelerating, if a caller doesn't specify one — see
  * spinTo(). Must be >= 3 (the 3 target cells alone take up that much travel). */
 const DEFAULT_DECEL_CELLS = 3;
+/** While the result isn't known yet (spinWhenKnown), filler cells kept ready above the window. */
+export const FILLER_AHEAD = 4;
 const GLOW_PULSE_PERIOD_MS = 520;
 /** Yellow glow backdrop + pulsing gold border (and the symbol's pulse) around a winning payline
  * symbol. Off for the whole game — wins still show via the dimmed rows and win animations. */
@@ -41,6 +43,8 @@ export class Reel {
    * an ever-larger magnitude across many spins.
    */
   private nextSlotAbove = 0;
+  /** [above, middle, below] on screen (or being landed). */
+  private shown: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol] | null = null;
   /** [above, middle, below] cells currently on screen — middle is the scored payline symbol. */
   private visibleCells: Container[] = [];
   private glowGraphics: Container | null = null;
@@ -219,6 +223,12 @@ export class Reel {
       return cell;
     });
     this.visibleCells = cells;
+    this.shown = target;
+  }
+
+  /** [above, middle, below] on screen (or being landed). */
+  shownSymbols(): [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol] {
+    return this.shown ?? [this.randomSymbol(), this.randomSymbol(), this.randomSymbol()];
   }
 
   /**
@@ -248,6 +258,20 @@ export class Reel {
     decelCells: number = DEFAULT_DECEL_CELLS,
     startTime: number = performance.now()
   ): Promise<void> {
+    return this.spinWhenKnown(() => ({ target, spinCells }), speed, decelCells, startTime);
+  }
+
+  /**
+   * spinTo for a result that may not be known yet (SPIN was just pressed, the server's answer is on
+   * its way — shared/pixi/freeScroll.ts): phase 1 runs at `speed` for as many cells as it takes until
+   * `plan()` gives the result, then for at least its `spinCells`, and the reel lands as spinTo does.
+   */
+  spinWhenKnown(
+    plan: () => { target: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol]; spinCells: number } | null,
+    speed: number,
+    decelCells: number = DEFAULT_DECEL_CELLS,
+    startTime: number = performance.now()
+  ): Promise<void> {
     this.stopWinGlow();
     if (this.visibleCells.length === 0) {
       // Nothing on screen yet (first render) — seed with a static frame to continue from.
@@ -255,16 +279,35 @@ export class Reel {
     }
 
     const startY = this.container.y;
+    let added = 0;
+    const addFiller = (upTo: number) => {
+      if (upTo <= added) return;
+      this.prependCells(Array.from({ length: upTo - added }, () => this.randomSymbol()));
+      added = upTo;
+    };
+    let known: { target: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol]; spinCells: number } | null = null;
     // Exactly `spinCells` cells' worth of travel time — no ceiling/buffer, so the topmost
     // filler cell lands precisely at the window's top edge (never short, never spare) the
     // instant phase 1 ends, keeping phase 2's distance calculation exact.
-    const spinMs = -this.slotY(-spinCells) / speed;
-    this.prependCells(Array.from({ length: spinCells }, () => this.randomSymbol()));
+    let spinMs = 0;
+    const decide = (elapsed: number) => {
+      known = plan();
+      if (!known) return;
+      // never back: at least the cells already scrolled through and already added
+      let spinCells = Math.max(known.spinCells, added);
+      while (-this.slotY(-spinCells) < speed * elapsed) spinCells += 1;
+      addFiller(spinCells);
+      spinMs = -this.slotY(-spinCells) / speed;
+      this.shown = known.target;
+    };
+    decide(0);
+    if (!known) addFiller(FILLER_AHEAD);
 
     return new Promise((resolve) => {
       let rafId = 0;
 
       const runDecelPhase = (decelStartY: number) => {
+        const target = known!.target;
         // Captured before extraFillerCount cells are prepended below — distance must be measured
         // from the slot the reel was actually at when phase 2 began, not from wherever
         // nextSlotAbove ends up after the extra filler shifts it further up.
@@ -336,6 +379,16 @@ export class Reel {
         // Clamped to >=0 — see WinCelebration.tsx for why requestAnimationFrame's
         // timestamp can otherwise come in marginally before `startTime`.
         const elapsed = Math.max(now - startTime, 0);
+        if (!known) decide(elapsed);
+        if (!known) {
+          // the result isn't in yet: keep scrolling at `speed`
+          let ahead = added;
+          while (-this.slotY(-(ahead - FILLER_AHEAD)) < speed * elapsed) ahead += 1;
+          addFiller(ahead);
+          this.container.y = startY + speed * elapsed;
+          rafId = requestAnimationFrame(tickPhase1);
+          return;
+        }
         if (elapsed < spinMs) {
           this.container.y = startY + speed * elapsed;
           rafId = requestAnimationFrame(tickPhase1);

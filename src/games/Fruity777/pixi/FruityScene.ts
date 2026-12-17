@@ -1,4 +1,5 @@
 import gsap from "gsap";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { FruitySymbol, PayoutRow } from "../api";
 import { loadSymbolTextures, loadFairyFrames, loadBellFrames } from "./symbols";
@@ -335,6 +336,23 @@ export class FruityScene {
    * All 3 reels start scrolling at the same instant; the staggered stop (each landing
    * progressively later) comes from the increasing duration per reel index. `fast` (the
    * FAST spin toggle) runs the same animation in well under half the time. */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(fast = false): void {
+    this.reels.forEach((reel, i) => reel.startFree(fast ? 380 + i * 140 : 900 + i * 350));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(
     reelsResult: [FruitySymbol, FruitySymbol, FruitySymbol][],
     onReelLand?: (index: number) => void,
@@ -342,7 +360,10 @@ export class FruityScene {
     /** Starts the suspense sound for the given ms; returns a stop function (see below). */
     startSuspenseSound?: (durationMs: number) => () => void
   ): Promise<void> {
-    const durationOf = (i: number) => (fast ? 380 + i * 140 : 900 + i * 350);
+    // already scrolling since startSpin: the time it scrolled comes off every landing
+    const cut = preSpinCut(this.preSpunAt, fast ? 380 : 900);
+    this.preSpunAt = null;
+    const durationOf = (i: number) => (fast ? 380 + i * 140 : 900 + i * 350) - cut;
     const last = REEL_COUNT - 1;
     // Reels 1 and 2 show the same payline symbol → suspense on the last reel: it spins at a
     // steady speed until reel 2 has visibly stopped, then speeds up — and on that same frame the

@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { ReelResult } from "../api";
 import { loadSymbolTextures, loadBottomScreenTexture, loadTopScreenTexture, loadGemTexture } from "./symbols";
 import { Reel } from "./Reel";
@@ -674,14 +675,35 @@ export class GemsDeluxeScene {
   /** Spins all 3 reels and lands on the given result. Resolves once every reel has stopped.
    * `emptyReelIndex` (0-2, or null) lands that one reel half-stopped instead of cleanly on a
    * symbol — how a loss is represented, no blank symbol needed (see pixi/Reel.ts's spinTo). */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(): void {
+    this.setPaylineWon(false);
+    this.reels.forEach((reel, i) => reel.startFree(900 + i * 350));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(
     reelsResult: [ReelResult, ReelResult, ReelResult],
     emptyReelIndex: number | null,
     onReelLand?: (index: number) => void
   ): Promise<void> {
     this.setPaylineWon(false);
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900);
+    this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i].symbols, 900 + i * 350, i === emptyReelIndex).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i].symbols, 900 + i * 350 - cut, i === emptyReelIndex).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

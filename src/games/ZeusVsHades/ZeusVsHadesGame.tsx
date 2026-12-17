@@ -278,7 +278,8 @@ export function ZeusVsHadesGame() {
   }, []);
 
   const playRoundFlow = useCallback(
-    async (played: PlayedRound, anticipation: boolean) => {
+    /** `preSpun`: the reels (and their sound) already started when SPIN was pressed (startRound). */
+    async (played: PlayedRound, anticipation: boolean, preSpun = false) => {
       const scene = sceneRef.current;
       if (!scene) return;
       const { result, coinValue } = played;
@@ -297,8 +298,10 @@ export function ZeusVsHadesGame() {
       };
 
       let baseWin = 0;
+      // (a round with no base spin to land: the reels started early go back to what they showed)
+      if (!result.base && preSpun) await scene.cancelSpin();
       if (result.base) {
-        sound.startReelSpinLoop();
+        if (!preSpun) sound.startReelSpinLoop();
         await scene.spin(result.base, spinOpts);
         sound.stopReelSpinLoop();
         baseWin = round2(result.base.coins * coinValue);
@@ -355,7 +358,8 @@ export function ZeusVsHadesGame() {
   );
 
   const startRound = useCallback(
-    async (cost: number, play: () => PlayedRound | Promise<PlayedRound>, anticipation: boolean) => {
+    /** `preSpin`: start the reels the moment SPIN is pressed, before the server's answer is in. */
+    async (cost: number, play: () => PlayedRound | Promise<PlayedRound>, anticipation: boolean, preSpin = false) => {
       sound.resumeAudio();
       if (!ready || !profile || busy || !sceneRef.current) return;
       if (!user || balanceRef.current < cost) {
@@ -365,9 +369,20 @@ export function ZeusVsHadesGame() {
       }
       setError(null);
       setBusy(true);
+      /** Set once the server's answer is in. */
+      let answered = false;
       try {
-        await playRoundFlow(await play(), anticipation);
+        if (preSpin) {
+          // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+          sceneRef.current.startSpin(turboRef.current);
+          sound.startReelSpinLoop();
+        }
+        const played = await play();
+        answered = true;
+        await playRoundFlow(played, anticipation, preSpin);
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!answered) await sceneRef.current?.cancelSpin();
         sound.stopReelSpinLoop();
         setError(err instanceof Error ? err.message : "Spin failed");
         setAutoplay(false);
@@ -380,7 +395,7 @@ export function ZeusVsHadesGame() {
 
   const runSpin = useCallback(() => {
     if (!profile) return;
-    return startRound(spinCost(bet, special), () => playSpin(bet, profile, special), special === "none");
+    return startRound(spinCost(bet, special), () => playSpin(bet, profile, special), special === "none", true);
   }, [startRound, bet, profile, special]);
 
   const runBuy = useCallback(
