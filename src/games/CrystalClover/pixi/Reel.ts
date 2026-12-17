@@ -1,4 +1,5 @@
 import { getGlowDotTexture } from "../../shared/pixi/softGlow";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { CrystalCloverSymbol } from "../api";
 
@@ -46,9 +47,9 @@ const FILLER_REAL_CHANCE = 0.7;
  * ends up sitting immediately adjacent to the freshly-landed bottom row once the spin lands,
  * and keepOnly destroys every filler cell the instant the reel stops with no fade-out, so a real
  * symbol left there would visibly pop out of existence right next to the symbol that stays. */
-function buildFiller(count: number, randomSymbol: () => CrystalCloverSymbol): (CrystalCloverSymbol | null)[] {
+function buildFiller(count: number, randomSymbol: () => CrystalCloverSymbol, startAfterReal = false): (CrystalCloverSymbol | null)[] {
   const result: (CrystalCloverSymbol | null)[] = [];
-  let prevReal = false;
+  let prevReal = startAfterReal;
   for (let i = 0; i < count; i++) {
     const isReal: boolean = !prevReal && Math.random() < FILLER_REAL_CHANCE;
     result.push(isReal ? randomSymbol() : null);
@@ -73,6 +74,9 @@ const REST_OFFSET_MAX_FRAC = 0.58;
 
 /** Overshoots slightly past 1 then eases back — "advances a little past the stop, then
  * settles" bounce, same curve Sizzling 7s's reel uses for its landing. */
+/** easeOutBack's starting speed, in full distances per unit of t (its slope at t = 0). */
+const EASE_OUT_BACK_START = 2.65;
+
 function easeOutBack(t: number): number {
   const c1 = 0.25;
   const c3 = c1 + 0.8;
@@ -168,6 +172,12 @@ export class Reel {
    * Added to strip.y at rest and accounted for in getRowCenterY so a payline trace still lines
    * up with wherever the symbols actually ended up on screen. */
   private restOffset = 0;
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** Whether the topmost cell startFree added holds a symbol (the next one must then be empty). */
+  private freeTopReal = false;
+  /** The column on screen (or being landed). */
+  private shown: [CrystalCloverSymbol | null, CrystalCloverSymbol | null, CrystalCloverSymbol | null] | null = null;
 
   constructor(
     textures: Record<CrystalCloverSymbol, Texture>,
@@ -281,6 +291,39 @@ export class Reel {
       this.strip.addChild(cell);
       return cell;
     });
+    this.shown = target;
+  }
+
+  /** The strip as FreeScroll moves it (symbols and empty slots mixed, as in buildFiller). */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.strip,
+      cellHeight: this.cellHeight * ROW_PITCH_SCALE,
+      topY: () => this.cellY(this.nextIndex),
+      addAbove: (count) => {
+        const symbols = buildFiller(count + 1, () => this.randomSymbol(), this.freeTopReal).slice(0, count);
+        this.freeTopReal = symbols[symbols.length - 1] !== null;
+        return this.prependCells(symbols);
+      },
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.clearGlow();
+    this.clearPaylineSegments();
+    this.clearMultiplierGlow();
+    if (this.strip.children.length === 0) this.showRandomIdle();
+    this.free?.stop();
+    this.freeTopReal = true; // the resting top cell may hold a symbol
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 3, this.cellHeight * ROW_PITCH_SCALE, duration, EASE_OUT_BACK_START));
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
   }
 
   /** Spins and lands exactly on `target` (server-predetermined — see engine.ts), scrolling
@@ -302,8 +345,15 @@ export class Reel {
       this.showRandomIdle();
     }
 
+    // carrying on from startFree: the landing starts at the speed the reel already has (the
+    // anticipation reel, given more filler, speeds up from it instead)
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
     const startY = this.strip.y;
-    const filler = buildFiller(fillerCount, () => this.randomSymbol());
+    if (free && fillerCount === FILLER_COUNT) fillerCount = fillerToMatch(this.scrollable(), free.speed, duration, 3, EASE_OUT_BACK_START);
+    const filler = buildFiller(fillerCount, () => this.randomSymbol(), free ? this.freeTopReal : false);
     // prependCells assigns a *more negative* index to each successive symbol it's given — so
     // to end up with target[0] (top row) furthest above target[2] (bottom row) once landed
     // (top must sit above middle must sit above bottom), bottom needs to be prepended first
@@ -476,6 +526,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.clearGlow();
     this.clearMultiplierGlow();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));

@@ -253,9 +253,11 @@ export function FortuneLuckGame() {
     setHighlight(null);
     let resolved = false;
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      reelsRef.current.startSpin(fast);
+      sound.startReelSpinLoop();
       const result = await spinRequest(bet, balanceBefore);
       resolved = true;
-      sound.startReelSpinLoop();
       const reelStop = sound.reelStopSounds(5);
       await reelsRef.current.spin(result.grid, { fast, onReelLand: () => reelStop() });
       sound.stopReelSpinLoop();
@@ -287,6 +289,8 @@ export function FortuneLuckGame() {
         startTrigger(result.trigger);
       }
     } catch (err) {
+      // the spin didn't happen: the reels go back to what they showed
+      if (!resolved) reelsRef.current?.cancelSpin();
       if (!resolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       setError(err instanceof Error ? err.message : "Spin failed");
       setAutoplay(false);

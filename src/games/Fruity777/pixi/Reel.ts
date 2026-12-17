@@ -1,5 +1,6 @@
 import gsap from "gsap";
 import { reelLanding } from "../../shared/pixi/reelLanding";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { Container, Sprite, Texture } from "pixi.js";
 import { Flipbook } from "./flipbook";
 import { FruitySymbol } from "../api";
@@ -9,6 +10,17 @@ export const FILLER_COUNT = 18;
 /** Fraction (0..1) of the scroll done `elapsed` ms into a boosted spin (see spinTo's `boost`):
  * constant speed v until atMs, a linear ramp up to factor*v over rampMs, then a cubic ease-out
  * from that speed to a stop at `duration`. v is solved so the whole distance is covered exactly. */
+/** The starting speed of a spinTo landing, as a power for fillerToMatch (slope at its start × duration):
+ * 3 for the plain cubic ease-out, a steady 1 / total of the distance per ms for a suspense boost. */
+function landingPower(duration: number, boost?: { atMs: number; rampMs: number; factor: number }): number {
+  if (!boost) return 3;
+  const T1 = Math.min(boost.atMs, duration);
+  const R = Math.min(boost.rampMs, Math.max(0, duration - T1));
+  const Td = Math.max(1, duration - T1 - R);
+  const total = T1 + ((1 + boost.factor) / 2) * R + (boost.factor * Td) / 3;
+  return duration / total;
+}
+
 function boostedProgress(elapsed: number, duration: number, boost: { atMs: number; rampMs: number; factor: number }): number {
   const T1 = Math.min(boost.atMs, duration);
   const R = Math.min(boost.rampMs, Math.max(0, duration - T1));
@@ -149,6 +161,10 @@ export class Reel {
    * an ever-larger magnitude across many spins.
    */
   private nextSlotAbove = 0;
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** The column on screen (or being landed). */
+  private shown: [FruitySymbol, FruitySymbol, FruitySymbol] | null = null;
   private glowGraphics: Sprite | null = null;
   private glowRafId: number | null = null;
   /** Built once, lazily, and reused for every win after the first — a static texture, not
@@ -226,6 +242,32 @@ export class Reel {
       return cell;
     });
     this.visibleCells = cells;
+    this.shown = target;
+  }
+
+  /** The strip as FreeScroll moves it. */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.container,
+      cellHeight: this.cellHeight,
+      topY: () => this.nextSlotAbove * this.cellHeight,
+      addAbove: (count) => this.prependCells(Array.from({ length: count }, () => this.randomSymbol())),
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.stopWinEffect();
+    if (this.visibleCells.length === 0) this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
+    this.free?.stop();
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 3, this.cellHeight, duration));
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
   }
 
   /**
@@ -255,8 +297,16 @@ export class Reel {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
 
+    // carrying on from startFree: the landing starts at the speed the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
     const startY = this.container.y;
-    const filler: FruitySymbol[] = Array.from({ length: FILLER_COUNT + extraFiller }, () => this.randomSymbol());
+    const fillerCount = free
+      ? fillerToMatch(this.scrollable(), free.speed, duration, 3, landingPower(duration, boost))
+      : FILLER_COUNT + extraFiller;
+    const filler: FruitySymbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     // Prepend order matters: filler first (ends up *below* the target, closer to the old
     // stack — passes through the window first), then target BELOW->MIDDLE->ABOVE last, so
     // "above" ends up the most-negative (topmost) of the three, per prependCells' contract.
@@ -678,6 +728,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.stopWinEffect();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());

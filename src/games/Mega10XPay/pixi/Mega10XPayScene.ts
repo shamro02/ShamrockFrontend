@@ -1,4 +1,5 @@
 import { Application, BlurFilter, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Mega10xSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundImage } from "./symbols";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
@@ -297,13 +298,33 @@ export class Mega10XPayScene {
   /** Spins all reels and lands on the given result. Reels flagged in `halfStopReels` stop
    * between two symbols, leaving their payline spot empty (only ever on a loss — see the api's
    * buildLoss); every other reel lands its symbol squarely on the payline. */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(): void {
+    this.reels.forEach((reel, i) => reel.startFree(900 + i * 350));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(
     reelsResult: [Mega10xSymbol, Mega10xSymbol, Mega10xSymbol][],
     halfStopReels: readonly boolean[],
     onReelLand?: (index: number) => void
   ): Promise<void> {
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900);
+    this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], 900 + i * 350, 0, halfStopReels[i]).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], 900 + i * 350 - cut, 0, halfStopReels[i]).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

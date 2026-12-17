@@ -1,4 +1,5 @@
 import { Application, BlurFilter, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { SlotSymbol, isShamrockSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadFreeSpinBackgroundTexture, loadCharacterTexture } from "./symbols";
 import { Reel } from "./Reel";
@@ -188,6 +189,33 @@ export class SlotMachineScene {
    * the suspense: a glowing frame round it, and `onSuspense(ms)` (e.g. a drum roll) from the moment
    * reel 2 lands until the last reel lands; its returned stop function is called then.
    */
+  /** startSpin's wind-up, then every reel scrolling — resolves once they scroll (null: not started). */
+  private preSpin: Promise<void> | null = null;
+  /** When the reels started scrolling ahead of the result. */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: the reels wind up and start scrolling now, while the result is on its way;
+   * spin() then lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(): void {
+    if (this.preSpin) return;
+    this.effects.setSpinning(true);
+    this.preSpin = Promise.all(this.reels.map((reel) => reel.nudgeUp())).then(() => {
+      this.reels.forEach((reel, i) => reel.startFree(SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS));
+      this.preSpunAt = performance.now();
+    });
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    const pre = this.preSpin;
+    if (!pre) return;
+    this.preSpin = null;
+    this.preSpunAt = null;
+    await pre;
+    await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+    this.effects.setSpinning(false);
+  }
+
   async spin(
     reelsResult: [SlotSymbol, SlotSymbol, SlotSymbol][],
     onReelLand?: (index: number) => void,
@@ -196,11 +224,18 @@ export class SlotMachineScene {
     this.effects.setSpinning(true);
     const anticipate = sameFamily(reelsResult[0][1], reelsResult[1][1]);
     let stopSuspense: (() => void) | null = null;
+    const pre = this.preSpin;
+    this.preSpin = null;
     try {
-      await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
+      // started by startSpin: the wind-up already played and the reels are scrolling
+      if (pre) await pre;
+      else await Promise.all(this.reels.map((reel) => reel.nudgeUp()));
+      // the time they've scrolled comes off the landing
+      const cut = preSpinCut(this.preSpunAt, SPIN_DURATION_MS);
+      this.preSpunAt = null;
       const spins = this.reels.map((reel, i) => {
         const last = i === REEL_COUNT - 1;
-        const duration = SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS + (last && anticipate ? ANTICIPATION_EXTRA_MS : 0);
+        const duration = SPIN_DURATION_MS + i * REEL_STOP_STAGGER_MS + (last && anticipate ? ANTICIPATION_EXTRA_MS : 0) - cut;
         return reel.spinTo(reelsResult[i], duration, 0, () => {
           onReelLand?.(i);
           this.effects.reelLanded(i);

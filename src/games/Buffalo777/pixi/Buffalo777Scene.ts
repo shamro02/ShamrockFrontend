@@ -8,7 +8,7 @@ import {
   loadWinFrameAnimations,
   pauseFrameLoading,
 } from "./symbols";
-import { Reel } from "./Reel";
+import { FILLER_AHEAD, Reel } from "./Reel";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
 
 const REEL_COUNT = 3;
@@ -247,24 +247,59 @@ export class Buffalo777Scene {
    * cascading stop. onReelLand fires as each individual reel stops (for a per-reel landing
    * sound). `turbo` scrolls faster (same cell counts, so the same spin "shape" compressed
    * into less time) for a much snappier round. */
+  /** The spin in progress, from startSpin (or spin) until its reels have landed. */
+  private running: {
+    speed: number;
+    startTime: number;
+    /** Each reel's result and phase-1 length — null until the result is known. */
+    plan: ({ target: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol]; spinCells: number } | null)[];
+    onReelLand?: (index: number) => void;
+    done: Promise<void>;
+  } | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false): void {
+    if (this.running) return;
+    const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
+    const startTime = performance.now();
+    // the win animations still loading in the background wait, so the reels get every frame
+    pauseFrameLoading(true);
+    const run: NonNullable<Buffalo777Scene["running"]> = { speed, startTime, plan: this.reels.map(() => null), done: Promise.resolve() };
+    run.done = Promise.all(
+      this.reels.map((reel, i) =>
+        reel.spinWhenKnown(() => run.plan[i], speed, DECEL_CELLS, startTime).then(() => run.onReelLand?.(i))
+      )
+    )
+      .then(() => undefined)
+      .finally(() => pauseFrameLoading(false));
+    this.running = run;
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    const run = this.running;
+    if (!run) return;
+    this.running = null;
+    run.plan = this.reels.map((reel) => ({ target: reel.shownSymbols(), spinCells: 0 }));
+    await run.done;
+  }
+
   async spin(
     reelsResult: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol][],
     onReelLand?: (index: number) => void,
     turbo = false
   ): Promise<void> {
-    const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
-    const startTime = performance.now();
-    // the win animations still loading in the background wait, so the reels get every frame
-    pauseFrameLoading(true);
-    try {
-      const spins = this.reels.map((reel, i) => {
-        const spinCells = MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS;
-        return reel.spinTo(reelsResult[i], spinCells, speed, DECEL_CELLS, startTime).then(() => onReelLand?.(i));
-      });
-      await Promise.all(spins);
-    } finally {
-      pauseFrameLoading(false);
-    }
+    if (!this.running) this.startSpin(turbo);
+    const run = this.running!;
+    this.running = null;
+    // the result came after the first reel's usual stop: every reel scrolls that much longer, so they
+    // still stop left to right (a cell here is about one window third)
+    const scrolled = ((performance.now() - run.startTime) * run.speed) / (CELL_HEIGHT + ROW_GAP);
+    const late = Math.max(0, Math.ceil(scrolled) + FILLER_AHEAD + 1 - MIN_SPIN_CELLS);
+    run.onReelLand = onReelLand;
+    run.plan = this.reels.map((_, i) => ({ target: reelsResult[i], spinCells: MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS + late }));
+    await run.done;
   }
 
   /** Glow + pulse on the payline symbols (any win) — call with false to stop, e.g. when the next spin starts. */

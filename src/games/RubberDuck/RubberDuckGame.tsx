@@ -271,6 +271,8 @@ export function RubberDuckGame() {
       try {
         sceneRef.current.setWinPositions([]);
         sound.startReelSpinLoop();
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin();
         const result = await spinRequest(stakeBet, isFreeSpin, balanceBefore);
         spinResolved = true;
         // A "ding" as each reel stops on a paytable symbol (each pays on its own reel), climbing
@@ -363,6 +365,8 @@ export function RubberDuckGame() {
           if (lockLeft > 0) await new Promise((r) => window.setTimeout(r, lockLeft));
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         // The spin request itself failed — give the bet back.
         if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         sound.stopReelSpinLoop();

@@ -490,9 +490,11 @@ export function TheFinerThingGame() {
       }
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(false);
+        sound.startReelSpinLoop();
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, false, sound.reelStopSounds(5));
         sound.stopReelSpinLoop();
         if (result.freeSpinsAwarded) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
@@ -567,6 +569,8 @@ export function TheFinerThingGame() {
           });
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         // The spin request itself failed — give the bet back.
         if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         const message = err instanceof Error ? err.message : "Spin failed";

@@ -1,5 +1,6 @@
 import { Container, Sprite, Texture } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { President47Symbol } from "../api";
 
 const FILLER_COUNT = 78;
@@ -23,6 +24,10 @@ export class Reel {
   /** y-index (in cellHeight units) the *next* prepended cell will take — see Fruity777's
    * Reel.ts's identical field for the full explanation of the top-to-bottom scroll trick. */
   private nextSlotAbove = 0;
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** The column on screen (or being landed). */
+  private shown: [President47Symbol, President47Symbol, President47Symbol] | null = null;
 
   constructor(
     textures: Record<President47Symbol, Texture>,
@@ -77,6 +82,7 @@ export class Reel {
       return cell;
     });
     this.visibleCells = cells;
+    this.shown = target;
   }
 
   showRandomIdle(): void {
@@ -90,8 +96,14 @@ export class Reel {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
 
+    // carrying on from startFree: the landing starts at the speed the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
     const startY = this.container.y;
-    const filler: President47Symbol[] = Array.from({ length: FILLER_COUNT }, () => this.randomSymbol());
+    const fillerCount = free ? fillerToMatch(this.scrollable(), free.speed, duration, 3) : FILLER_COUNT;
+    const filler: President47Symbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     this.prependCells(filler);
     const targetCells = this.prependCells([target[2], target[1], target[0]]).reverse(); // -> [top, middle, bottom]
 
@@ -124,6 +136,30 @@ export class Reel {
     });
   }
 
+  /** The strip as FreeScroll moves it. */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.container,
+      cellHeight: this.cellHeight,
+      topY: () => this.nextSlotAbove * this.cellHeight,
+      addAbove: (count) => this.prependCells(Array.from({ length: count }, () => this.randomSymbol())),
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    if (this.visibleCells.length === 0) this.showRandomIdle();
+    this.free?.stop();
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 3, this.cellHeight, duration));
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
+  }
+
   private keepOnly(keep: Container[]): void {
     const toRemove = this.container.children.filter((c) => !keep.includes(c));
     toRemove.forEach((c) => {
@@ -144,6 +180,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());
     this.container.destroy({ children: true });

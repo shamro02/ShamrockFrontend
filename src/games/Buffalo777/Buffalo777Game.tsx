@@ -434,9 +434,11 @@ export function Buffalo777Game() {
     const jackpotHit = takeJackpotHit();
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin(turbo);
+      sound.startReelSpinLoop();
       const result = await spinRequest(betAmount, jackpotHit?.hitId ?? null);
       spinResolved = true;
-      sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
@@ -466,6 +468,8 @@ export function Buffalo777Game() {
         sound.playWinChime();
       }
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       sound.stopReelSpinLoop();
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);

@@ -297,9 +297,11 @@ export function PancncksGoldGame() {
     setWildsLanded(0);
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin(fast);
+      sound.startReelSpinLoop();
       const result = await spinRequest(bet, balanceBefore);
       spinResolved = true;
-      sound.startReelSpinLoop();
       await sceneRef.current.spin(result.landed, fast, sound.reelStopSounds(5));
       sound.stopReelSpinLoop();
       if (!sceneRef.current) return;
@@ -334,6 +336,8 @@ export function PancncksGoldGame() {
         );
       }
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       setError(err instanceof Error ? err.message : "Spin failed");
       setAutoplay(false);

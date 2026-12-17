@@ -9,6 +9,7 @@ import {
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../shared/SplashScreen";
+import { LOADING_IMAGE } from "../../../games/shared/LoadingScreen";
 import { tryDesktopFullscreen } from "../../../components/DesktopFullscreen";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
@@ -717,6 +718,16 @@ export function Home2Page() {
     // only when the games themselves change; the splash ending must not call it off
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstCards]);
+
+  // the games' loading picture: fetched once the page and its cards are in, so opening a game shows it
+  // at once (as a quiet extra, never before the page's own pictures)
+  useEffect(() => {
+    if (!entered) return;
+    const id = window.setTimeout(() => {
+      new Image().src = LOADING_IMAGE;
+    }, 2000);
+    return () => window.clearTimeout(id);
+  }, [entered]);
 
   // The daily bonus never opens by itself — the player opens it from the footer's "Daily Bonus" or
   // the header's reward icon. While today's bonus is NOT collected yet (ready to open, or a won

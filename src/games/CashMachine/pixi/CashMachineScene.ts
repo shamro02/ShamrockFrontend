@@ -1,4 +1,5 @@
 import { Application, Container, Sprite } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { CashSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundTexture, loadForegroundTexture } from "./symbols";
 import { CashReel } from "./CashReel";
@@ -112,6 +113,36 @@ export class CashMachineScene {
    * lands (the bonus-respin visual cue). Resolves once every reel (including any
    * respins) has finished.
    */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: the reels in play start scrolling now, while the result is on its way;
+   * spin() then lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(activeReels: number): void {
+    if (this.preSpunAt !== null) return;
+    this.activeReelCount = activeReels;
+    this.spinsInFlight++;
+    this.updateTicker();
+    this.reels.forEach((reel, i) => {
+      if (i >= activeReels) return;
+      reel.setDimmed(false);
+      reel.startFree(900 + i * 350, i * 150);
+    });
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on what they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    try {
+      await Promise.all(this.reels.map((reel) => reel.cancelFree(500)));
+    } finally {
+      this.spinsInFlight--;
+      this.updateTicker();
+    }
+  }
+
   async spin(
     symbols: CashSymbol[],
     activeReels: number,
@@ -119,8 +150,11 @@ export class CashMachineScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     this.activeReelCount = activeReels;
-    this.spinsInFlight++;
-    this.updateTicker();
+    // startSpin already counted this spin (the render loop is running)
+    if (this.preSpunAt === null) {
+      this.spinsInFlight++;
+      this.updateTicker();
+    }
     try {
       await this.runSpin(symbols, activeReels, respunIndexes, onReelLand);
     } finally {
@@ -136,6 +170,9 @@ export class CashMachineScene {
     onReelLand?: (index: number) => void
   ): Promise<void> {
     const respunSet = new Set(respunIndexes);
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900);
+    this.preSpunAt = null;
     const firstPass = this.reels.map((reel, i) => {
       if (i >= activeReels) {
         reel.setDimmed(true);
@@ -146,7 +183,7 @@ export class CashMachineScene {
       // A respun reel was "null" before the respin (that's the only trigger condition on
       // the backend) — land the first pass on that, and the *final* value in the reverse pass.
       const firstTarget = respunSet.has(i) ? "null" : symbols[i];
-      return reel.spinTo(firstTarget, 900 + i * 350, i * 150).then(() => onReelLand?.(i));
+      return reel.spinTo(firstTarget, 900 + i * 350 - cut, i * 150).then(() => onReelLand?.(i));
     });
     await Promise.all(firstPass);
 

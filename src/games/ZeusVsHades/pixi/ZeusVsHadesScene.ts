@@ -453,6 +453,35 @@ export class ZeusVsHadesScene {
   // Spinning
   // ------------------------------------------------------------------------------------
 
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: every reel winds up and scrolls now, while the result is on its way; spin()
+   * then lands them on it (shared/pixi/freeScroll.ts). A new paid round: nothing carries over. */
+  startSpin(turbo = false): void {
+    this.clearWins();
+    for (const reel of [...this.wildColumns.keys()]) this.removeWildColumn(reel);
+    const speed = turbo ? "turbo" : "normal";
+    // what scrolls past while waiting is just the look of the reels (the base game's strips)
+    const strips = REEL_SETS[this.profile === "hades" ? "hadesBase" : "olympusBase"];
+    this.reels.forEach((reel, r) => reel.startCruise(this.ticker, strips[r], MS_PER_CELL[speed], this.isAlive));
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on what they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all(
+      this.reels.map((reel) => {
+        const shown = reel.symbols;
+        // a made-up strip that holds exactly what was showing, so the landing brings it back
+        const strip = [shown[0], ...shown, shown[shown.length - 1]];
+        return reel.spin(this.ticker, { strip, stop: 1, landed: shown, travelCells: 3, msPerCell: MS_PER_CELL.normal }, this.isAlive);
+      })
+    );
+  }
+
   async spin(result: SpinResult, opts: SpinOptions): Promise<void> {
     this.clearWins();
     // Wild columns not carried into this spin (base game, or a new round) go away.
@@ -463,6 +492,13 @@ export class ZeusVsHadesScene {
     const strips = REEL_SETS[result.reelSet];
     const scatterOn = (reel: number) => result.landed[reel].includes(SCATTER);
     const anticipate = opts.anticipation && scatterOn(0) && scatterOn(2);
+    // already scrolling since startSpin: the cells it scrolled come off every reel's run (the same
+    // for all, so they still stop left to right)
+    const cut =
+      this.preSpunAt === null
+        ? 0
+        : Math.min(Math.floor((performance.now() - this.preSpunAt) / MS_PER_CELL[speed]), MIN_TRAVEL[speed] - 4);
+    this.preSpunAt = null;
 
     let anticipationGlow: Container | null = null;
     await Promise.all(
@@ -473,7 +509,7 @@ export class ZeusVsHadesScene {
             strip: strips[r],
             stop: result.stops[r],
             landed: result.landed[r],
-            travelCells: MIN_TRAVEL[speed] + r * STAGGER[speed] + (anticipate && r === 4 ? Math.round(ANTICIPATION_EXTRA_MS / MS_PER_CELL[speed]) : 0),
+            travelCells: MIN_TRAVEL[speed] - Math.max(0, cut) + r * STAGGER[speed] + (anticipate && r === 4 ? Math.round(ANTICIPATION_EXTRA_MS / MS_PER_CELL[speed]) : 0),
             msPerCell: MS_PER_CELL[speed],
           },
           this.isAlive,

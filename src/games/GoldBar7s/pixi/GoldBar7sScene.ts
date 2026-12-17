@@ -1,5 +1,5 @@
 import { Application, BlurFilter, Container, Graphics } from "pixi.js";
-import { Reel } from "./Reel";
+import { FILLER_AHEAD, Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
 import { BRICK_TRIGGER_COUNT, type Cell } from "../engine";
 
@@ -165,14 +165,61 @@ export class GoldBar7sScene {
    * stop left to right. Gold Bricks pop as they land; once 3 have landed (and 5 can still be
    * reached) the reels still spinning glow and spin longer. Timing and looks only — the result is
    * `grid`, decided before the spin. */
-  async spin(grid: Cell[][], turbo = false, effects: SpinEffects = {}): Promise<void> {
+  /** The spin in progress, from startSpin (or spin) until its reels have landed. */
+  private running: {
+    speed: number;
+    startTime: number;
+    /** Each reel's result and phase-1 length — null until the result is known. */
+    plan: ({ target: Cell[]; spinCells: number } | null)[];
+    onLand: (i: number) => void;
+    done: Promise<void>;
+  } | null = null;
+
+  /** SPIN was pressed: every reel starts scrolling now, while the result is on its way; spin() then
+   * lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false): void {
+    if (this.running) return;
     this.clearWinHighlights();
     this.stopSuspense();
     const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
     const startTime = performance.now();
+    // Motion blur on every reel while it scrolls; each one sharpens as it lands.
+    if (SPIN_BLUR_ON) this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
+    const run: NonNullable<GoldBar7sScene["running"]> = {
+      speed,
+      startTime,
+      plan: this.reels.map(() => null),
+      onLand: (i) => (this.reelWindows[i].filters = []),
+      done: Promise.resolve(),
+    };
+    run.done = Promise.all(
+      this.reels.map((reel, i) => reel.spinWhenKnown(() => run.plan[i], speed, DECEL_CELLS, startTime, () => run.onLand(i)))
+    )
+      .then(() => undefined)
+      .finally(() => this.reelWindows.forEach((w) => (w.filters = [])));
+    this.running = run;
+  }
+
+  /** The spin didn't happen: the reels land back on the board they showed before. */
+  async cancelSpin(): Promise<void> {
+    const run = this.running;
+    if (!run) return;
+    this.running = null;
+    run.plan = this.reels.map((reel) => ({ target: reel.shownCells(), spinCells: 0 }));
+    await run.done;
+  }
+
+  async spin(grid: Cell[][], turbo = false, effects: SpinEffects = {}): Promise<void> {
+    if (!this.running) this.startSpin(turbo);
+    const run = this.running!;
+    this.running = null;
+    const { speed } = run;
 
     const suspense = suspenseReels(grid);
-    let extra = 0;
+    // the result came after the first reel's usual stop: every reel scrolls that much longer, so they
+    // still stop left to right
+    const scrolled = ((performance.now() - run.startTime) * speed) / CELL_HEIGHT;
+    let extra = Math.max(0, Math.ceil(scrolled) + FILLER_AHEAD - MIN_SPIN_CELLS);
     const spinCells = this.reels.map((_, i) => {
       if (suspense[i]) extra += SUSPENSE_EXTRA_CELLS;
       return MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS + extra;
@@ -180,11 +227,8 @@ export class GoldBar7sScene {
     const firstSuspense = suspense.indexOf(true);
     const lastSuspense = suspense.lastIndexOf(true);
 
-    // Motion blur on every reel while it scrolls; each one sharpens as it lands.
-    if (SPIN_BLUR_ON) this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
-
     let bricks = 0;
-    const onLand = (i: number) => {
+    run.onLand = (i: number) => {
       this.reelWindows[i].filters = [];
       effects.onReelLand?.(i);
       this.suspenseGlows[i].visible = false;
@@ -208,11 +252,8 @@ export class GoldBar7sScene {
       }
     };
 
-    try {
-      await Promise.all(this.reels.map((reel, i) => reel.spinTo(grid[i], spinCells[i], speed, DECEL_CELLS, startTime, () => onLand(i))));
-    } finally {
-      this.reelWindows.forEach((w) => (w.filters = []));
-    }
+    run.plan = this.reels.map((_, i) => ({ target: grid[i], spinCells: spinCells[i] }));
+    await run.done;
   }
 
   private startSuspense(suspense: boolean[]): void {

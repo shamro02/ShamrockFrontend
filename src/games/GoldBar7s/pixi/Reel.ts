@@ -17,6 +17,8 @@ const GLOW_MS = 700;
 const LABEL_MS = 1300;
 const LABEL_RISE_PX = 46;
 const isBlank = (c: Cell) => c.symbol === "BLANK";
+/** While the result isn't known yet (spinWhenKnown), filler cells kept ready above the window. */
+export const FILLER_AHEAD = 4;
 
 /** A built cell: `content` is centred in the cell so it can be scaled (pulsed) about its centre. */
 export interface ReelCell {
@@ -58,6 +60,8 @@ export class Reel {
   /** Whether the topmost cell on the strip at rest (the peek above row 0) is a blank. */
   private topBlank = true;
   private nextSlotAbove = 0;
+  /** [top, middle, bottom] of the stop on screen (or being landed). */
+  private shown: Cell[] = [];
   private fillerPool: GB7Symbol[] = ["GOLD_SEVEN", "SILVER_SEVEN", "BAR3", "BAR2", "BAR2", "BAR1", "BAR1", "BAR1", "WILD", "BRICK"];
 
   constructor(
@@ -122,6 +126,12 @@ export class Reel {
       return built;
     });
     this.settle(cells, isBlank(above));
+    this.shown = target;
+  }
+
+  /** [top, middle, bottom] of the stop on screen (or being landed). */
+  shownCells(): Cell[] {
+    return this.shown;
   }
 
   showRandomIdle(): void {
@@ -139,6 +149,21 @@ export class Reel {
    * (before the bounce settles) — for the reel-stop sound.
    */
   spinTo(target: Cell[], spinCells: number, speed: number, decelCells: number, startTime: number, onLand?: () => void): Promise<void> {
+    return this.spinWhenKnown(() => ({ target, spinCells }), speed, decelCells, startTime, onLand);
+  }
+
+  /**
+   * spinTo for a result that may not be known yet (SPIN was just pressed, the server's answer is on
+   * its way — shared/pixi/freeScroll.ts): phase 1 runs at `speed` for as many cells as it takes until
+   * `plan()` gives the result, then for at least its `spinCells`, and the reel lands as spinTo does.
+   */
+  spinWhenKnown(
+    plan: () => { target: Cell[]; spinCells: number } | null,
+    speed: number,
+    decelCells: number,
+    startTime: number,
+    onLand?: () => void
+  ): Promise<void> {
     if (this.kept.length === 0) this.showRandomIdle();
     this.resetWinLook();
 
@@ -146,13 +171,29 @@ export class Reel {
     // The filler starts just above the peek cell, as its opposite kind, and alternates from there.
     const firstBlank = !this.topBlank;
     const kindOf = (k: number) => (k % 2 === 0) === firstBlank; // filler index k: true = blank
-    const spinMs = (spinCells * this.cellHeight) / speed;
-    const spinFiller = this.prependCells(this.filler(spinCells, firstBlank));
+    const spinFiller: ReelCell[] = [];
+    const addFiller = (upTo: number) => {
+      if (upTo > spinFiller.length) spinFiller.push(...this.prependCells(this.filler(upTo - spinFiller.length, kindOf(spinFiller.length))));
+    };
+    let known: { target: Cell[]; spinCells: number } | null = null;
+    /** Phase 1's length in cells, once the result is known. */
+    let spinCells = 0;
+    const decide = (elapsed: number) => {
+      known = plan();
+      if (!known) return;
+      // never back: at least the cells already scrolled through and already added
+      spinCells = Math.max(known.spinCells, spinFiller.length, Math.ceil((speed * elapsed) / this.cellHeight));
+      addFiller(spinCells);
+      this.shown = known.target;
+    };
+    decide(0);
+    if (!known) addFiller(FILLER_AHEAD);
 
     return new Promise((resolve) => {
       let rafId = 0;
 
       const runDecelPhase = (decelStartY: number) => {
+        const target = known!.target;
         let extra = Math.max(decelCells, 3) - 3;
         // The last filler cell (it ends up as the peek below row 2) must be the opposite kind of target[2].
         if (kindOf(spinCells + extra - 1) === isBlank(target[2])) extra += 1;
@@ -196,6 +237,15 @@ export class Reel {
 
       const tickPhase1 = (now: number) => {
         const elapsed = Math.max(now - startTime, 0);
+        if (!known) decide(elapsed);
+        if (!known) {
+          // the result isn't in yet: keep scrolling at `speed`
+          addFiller(Math.floor((speed * elapsed) / this.cellHeight) + FILLER_AHEAD);
+          this.container.y = startY + speed * elapsed;
+          rafId = requestAnimationFrame(tickPhase1);
+          return;
+        }
+        const spinMs = (spinCells * this.cellHeight) / speed;
         if (elapsed < spinMs) {
           this.container.y = startY + speed * elapsed;
           rafId = requestAnimationFrame(tickPhase1);

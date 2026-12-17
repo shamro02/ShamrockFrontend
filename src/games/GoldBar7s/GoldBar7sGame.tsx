@@ -274,9 +274,11 @@ export function GoldBar7sGame() {
       stopWinCycle();
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(fast);
+        sound.startReelSpinLoop();
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         const reelStop = sound.reelStopSounds(5);
         // Gold Bricks never show an amount on the reels (client request, 2026-12-09). In the base game
         // they land plain, even when 5+ start the bonus, so nothing gives the bonus away before the reels
@@ -361,6 +363,8 @@ export function GoldBar7sGame() {
           });
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         setError(err instanceof Error ? err.message : "Spin failed");
         if (isFreeSpin) {

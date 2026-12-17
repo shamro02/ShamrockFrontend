@@ -17,6 +17,11 @@ export interface SpinOptions {
 }
 
 export interface ReelsHandle {
+  /** SPIN was pressed: every reel scrolls now, while the result is on its way; spin() then lands
+   * them on it (see shared/pixi/freeScroll.ts — the same idea, for these DOM reels). */
+  startSpin(fast: boolean): void;
+  /** The spin didn't happen: the reels show what they showed before. */
+  cancelSpin(): void;
   spin(grid: Grid, opts: SpinOptions): Promise<void>;
   /** Vault Lock: a small golden ball flies from each coin to the one collecting it, whose number goes
    * up as each ball hits. Ends showing `after`. */
@@ -55,6 +60,10 @@ const FAST_BASE_CELLS = 5;
 const FAST_STAGGER_CELLS = 2;
 
 const FILLER_SYMBOLS: CVSymbol[] = [...PAY_SYMBOLS, ...PAY_SYMBOLS, "RED"];
+/** startSpin's looping strip, in cells (shown twice in a row, so the loop has no seam). */
+const LOOP_CELLS = 8;
+/** spin() after startSpin: each reel still scrolls at least this many cells before it lands. */
+const MIN_CELLS_AFTER_PRESPIN = 3;
 
 function randomCell(reel: number): Cell {
   const pool = WILD_REELS.includes(reel) ? [...FILLER_SYMBOLS, "WILD" as const] : FILLER_SYMBOLS;
@@ -158,6 +167,10 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
     setGridState(g);
   }, []);
   const [anim, setAnim] = useState<Anim | null>(null);
+  /** startSpin's scrolling: each cell's looping strip, and the time per cell. */
+  const [preSpin, setPreSpin] = useState<{ strips: Cell[][][]; per: number; at: number } | null>(null);
+  const preSpinRef = useRef(preSpin);
+  preSpinRef.current = preSpin;
   const timers = useRef<number[]>([]);
   const [balls, setBalls] = useState<{ list: Ball[]; ms: number } | null>(null);
   /** Per cell: how many balls have hit it (replays its bump) and the "+total" shown on it. */
@@ -172,13 +185,29 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
     []
   );
 
+  const startSpin = useCallback((fast: boolean) => {
+    // each strip starts on the symbol the cell shows now, so nothing jumps when it starts moving
+    const strips = Array.from({ length: REEL_COUNT }, (_, r) =>
+      Array.from({ length: ROW_COUNT }, (_, row) => [gridRef.current[r][row], ...Array.from({ length: LOOP_CELLS - 1 }, () => randomCell(r))])
+    );
+    setPreSpin({ strips, per: fast ? FAST_MS_PER_CELL : MS_PER_CELL, at: performance.now() });
+  }, []);
+
+  const cancelSpin = useCallback(() => setPreSpin(null), []);
+
   const spin = useCallback(
     (result: Grid, opts: SpinOptions) =>
       new Promise<void>((resolve) => {
         const to = withBackdrop(result);
         const held = opts.held ?? to.map((reel) => reel.map(() => false));
         const per = opts.fast ? FAST_MS_PER_CELL : MS_PER_CELL;
-        const counts = Array.from({ length: REEL_COUNT }, (_, r) => (opts.fast ? FAST_BASE_CELLS + r * FAST_STAGGER_CELLS : BASE_CELLS + r * STAGGER_CELLS));
+        // already scrolling since startSpin: the cells it scrolled come off every reel (the same
+        // for all, so they still stop left to right)
+        const pre = preSpinRef.current;
+        const first = opts.fast ? FAST_BASE_CELLS : BASE_CELLS;
+        const cut = pre ? Math.max(0, Math.min(Math.floor((performance.now() - pre.at) / per), first - MIN_CELLS_AFTER_PRESPIN)) : 0;
+        setPreSpin(null);
+        const counts = Array.from({ length: REEL_COUNT }, (_, r) => (opts.fast ? FAST_BASE_CELLS + r * FAST_STAGGER_CELLS : BASE_CELLS + r * STAGGER_CELLS) - cut);
         const fillers = counts.map((n, r) => Array.from({ length: ROW_COUNT }, () => Array.from({ length: n }, () => randomCell(r))));
         const ms = counts.map((n) => (n + 1) * per);
         setAnim({ from: gridRef.current, to, held, fillers, ms, go: false });
@@ -242,7 +271,7 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
     [bet, setGrid]
   );
 
-  useImperativeHandle(ref, () => ({ spin, collect }), [spin, collect]);
+  useImperativeHandle(ref, () => ({ startSpin, cancelSpin, spin, collect }), [startSpin, cancelSpin, spin, collect]);
 
   const size = { w: cellW, h: cellH };
   /** Vault Lock is playing: only the coins are in focus. */
@@ -269,7 +298,19 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
                   style={{ background: "radial-gradient(circle, rgba(255,214,90,0.35) 0%, rgba(255,160,20,0.12) 60%, rgba(0,0,0,0) 75%)", boxShadow: "inset 0 0 0 3px rgba(255,214,90,0.55)" }}
                 />
               )}
-              {spinning && anim ? (
+              {preSpin && !anim ? (
+                // startSpin: the cell's strip loops downward, blurred, until spin() takes over
+                <div
+                  className="absolute left-0 top-0"
+                  style={{ animation: `flLoop ${LOOP_CELLS * preSpin.per}ms linear infinite`, ["--loop" as string]: `${-LOOP_CELLS * cellH}px`, willChange: "transform" }}
+                >
+                  {[...preSpin.strips[r][row], ...preSpin.strips[r][row]].map((c, i) => (
+                    <div key={i} style={{ height: cellH, opacity: coinsOnly && isBackdrop(c) ? BACKDROP_OPACITY : 1, filter: "blur(1.2px)" }}>
+                      <SymbolView cell={c} bet={bet} size={size} />
+                    </div>
+                  ))}
+                </div>
+              ) : spinning && anim ? (
                 <div
                   className="absolute left-0 top-0"
                   style={{
@@ -340,6 +381,7 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
 });
 
 const REEL_KEYFRAMES = `
+  @keyframes flLoop { from { transform: translateY(var(--loop)) } to { transform: translateY(0) } }
   @keyframes cvPulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.1) } }
   @keyframes cvCollect { 0% { transform: scale(1); filter: brightness(1) } 35% { transform: scale(1.22); filter: brightness(1.9) } 100% { transform: scale(1); filter: brightness(1) } }
   @keyframes flBall { 0% { opacity: 0; transform: translate(0, 0) scale(0.3) } 18% { opacity: 1; transform: translate(0, 0) scale(1.15) } 97% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(0.85) } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.5) } }

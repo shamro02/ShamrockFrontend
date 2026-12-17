@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { CrazySymbol, SpecialSymbol, PayoutRow, SpecialPayoutRow } from "../api";
 import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage, loadFreeSpinBackgroundImage } from "./symbols";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
@@ -341,6 +342,25 @@ export class Crazy777Scene {
    * — how a loss is represented. `specialIsHalfStop` does the same for the special reel when
    * no bonus applies this round. During a respin round (`isRespin`) the special reel is held
    * completely frozen — it doesn't spin or move at all, only reels 1-3 do. */
+  /** When startSpin started the reels (null: not scrolling ahead of a result). */
+  private preSpunAt: number | null = null;
+
+  /** SPIN was pressed: the reels start scrolling now (the special reel too, unless it's a respin),
+   * while the result is on its way; spin() then lands them on it (shared/pixi/freeScroll.ts). */
+  startSpin(turbo = false, isRespin = false): void {
+    const speed = turbo ? 0.4 : 1;
+    this.reels.forEach((reel, i) => reel.startFree((900 + i * 350) * speed));
+    if (!isRespin) this.specialReel.startFree((900 + REEL_COUNT * 350) * speed);
+    this.preSpunAt = performance.now();
+  }
+
+  /** The spin didn't happen: the reels land back on what they showed before. */
+  async cancelSpin(): Promise<void> {
+    if (this.preSpunAt === null) return;
+    this.preSpunAt = null;
+    await Promise.all([...this.reels, this.specialReel].map((reel) => reel.cancelFree(500)));
+  }
+
   async spin(
     reelsResult: [CrazySymbol, CrazySymbol, CrazySymbol][],
     specialResult: [SpecialSymbol, SpecialSymbol, SpecialSymbol],
@@ -354,8 +374,11 @@ export class Crazy777Scene {
     suspense = false
   ): Promise<void> {
     const speed = turbo ? 0.4 : 1;
+    // already scrolling since startSpin: the time it scrolled comes off every landing
+    const cut = preSpinCut(this.preSpunAt, 900 * speed);
+    this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], (900 + i * 350) * speed, 0, i === emptyReelIndex, 0, () => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], (900 + i * 350) * speed - cut, 0, i === emptyReelIndex, 0, () => onReelLand?.(i))
     );
     if (isRespin) {
       await Promise.all(spins);
@@ -366,7 +389,7 @@ export class Crazy777Scene {
     // Same scroll speed for the extra time: proportionally more symbols to scroll past.
     const extraFiller = suspense ? Math.round((FILLER_COUNT * SUSPENSE_EXTRA_MS) / baseMs) : 0;
     const specialSpin = this.specialReel
-      .spinTo(specialResult, (baseMs + extraMs) * speed, 0, specialIsHalfStop, extraFiller, () => onReelLand?.(REEL_COUNT));
+      .spinTo(specialResult, (baseMs + extraMs) * speed - cut, 0, specialIsHalfStop, extraFiller, () => onReelLand?.(REEL_COUNT));
     // The same background glow a reel-4 hit gets, while it keeps everyone waiting.
     if (suspense) void spins[REEL_COUNT - 1].then(() => this.startSpecialAreaGlow());
     await Promise.all([...spins, specialSpin]);

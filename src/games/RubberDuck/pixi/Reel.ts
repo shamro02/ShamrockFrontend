@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { RubberDuckSymbol } from "../api";
 
 /** How many filler cells scroll past on every spin — a flat count, same approach VegasHits'
@@ -66,6 +67,20 @@ function boostedProgress(elapsed: number, duration: number, boost: { atMs: numbe
   return Math.min(1, x / total);
 }
 
+/** easeOutBack's starting speed, in full distances per unit of t (its slope at t = 0). */
+const EASE_OUT_BACK_START = 2.65;
+
+/** The starting speed of a spinTo landing, as a power for fillerToMatch (slope at its start × duration). */
+function landingPower(duration: number, boost?: { atMs: number; rampMs: number; factor: number }): number {
+  if (!boost) return EASE_OUT_BACK_START;
+  // boostedProgress starts at a steady 1 / total of the distance per ms
+  const T1 = Math.min(boost.atMs, duration);
+  const R = Math.min(boost.rampMs, Math.max(0, duration - T1));
+  const Td = Math.max(1, duration - T1 - R);
+  const total = T1 + ((1 + boost.factor) / 2) * R + (boost.factor * Td) / 3;
+  return duration / total;
+}
+
 function easeOutBack(t: number): number {
   const c1 = 0.25;
   const c3 = c1 + 0.8;
@@ -95,6 +110,10 @@ export class Reel {
   private pendingFrames: Array<() => void> = [];
   private visibleCell: Container | null = null;
   private nextSlotAbove = 0;
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** The symbol on screen (or being landed). */
+  private shown: RubberDuckSymbol | null = null;
 
   private borderGraphics: Graphics | null = null;
   private winScrim: Graphics | null = null;
@@ -163,6 +182,33 @@ export class Reel {
     this.stripContainer.addChild(cell);
     this.visibleCell = cell;
     this.updateBonusFrame(symbol);
+    this.shown = symbol;
+  }
+
+  /** The strip as FreeScroll moves it. */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.stripContainer,
+      cellHeight: this.cellHeight,
+      topY: () => this.nextSlotAbove * this.cellHeight,
+      addAbove: (count) => this.prependCells(Array.from({ length: count }, () => this.randomSymbol())),
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.setWin(false);
+    this.clearBonusFrame();
+    if (!this.visibleCell) this.showStatic(this.randomSymbol());
+    this.free?.stop();
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 1, this.cellHeight, duration, EASE_OUT_BACK_START));
+  }
+
+  /** The spin didn't happen: lands back on the symbol shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
   }
 
   /** Shows frame.png wrapped around the settled symbol whenever it's BONUS — even a single one,
@@ -239,8 +285,16 @@ export class Reel {
     this.clearBonusFrame();
     if (!this.visibleCell) this.showStatic(this.randomSymbol());
 
+    // carrying on from startFree: the landing starts at the speed the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = symbol;
     const startY = this.stripContainer.y;
-    const filler: RubberDuckSymbol[] = Array.from({ length: FILLER_COUNT + extraFiller }, () => this.randomSymbol());
+    const fillerCount = free
+      ? fillerToMatch(this.scrollable(), free.speed, duration, 1, landingPower(duration, boost))
+      : FILLER_COUNT + extraFiller;
+    const filler: RubberDuckSymbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     this.prependCells(filler);
     const [targetCell] = this.prependCells([symbol]);
     const finalY = -this.nextSlotAbove * this.cellHeight;
@@ -338,6 +392,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.setWin(false);
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());

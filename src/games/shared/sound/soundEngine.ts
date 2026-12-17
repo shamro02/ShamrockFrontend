@@ -64,7 +64,7 @@ const masterLevel = () => (settings.masterMuted ? 0 : settings.masterVolume * MA
 const musicLevel = () => (settings.musicMuted ? 0 : settings.musicVolume);
 const soundLevel = () => (settings.soundMuted ? 0 : settings.soundVolume);
 /** Effects can't be heard at all — skip building them (and the spoken voice) entirely. */
-const effectsSilent = () => masterLevel() === 0 || soundLevel() === 0;
+const effectsSilent = () => masterLevel() === 0 || soundLevel() === 0 || !soundCanStart();
 
 /** Current sound settings (a stable object until the next change — safe for useSyncExternalStore). */
 export function getSoundSettings(): SoundSettings {
@@ -108,6 +108,47 @@ function applyLevels(): void {
 }
 
 let audioCtx: AudioContext | null = null;
+
+/**
+ * Browsers only let sound start once the player has tapped / clicked / pressed a key on the page;
+ * starting it earlier is refused (and Chrome logs "The AudioContext was not allowed to start" each
+ * time) — except where the browser allows sound on its own: the Android app, and Chrome on a site the
+ * person visits often. So:
+ *   - when the page opens, a silent test sound checks quietly (no console message) whether sound may
+ *     start now; if so, music asked for starts right away, by itself;
+ *   - otherwise nothing starts the sound engine before the first tap: music waits and starts with
+ *     that tap (unlockAudio), sounds asked for meanwhile are silent (no browser would play them), and
+ *     sound files are still prepared ahead of time (decodeContext).
+ * (Browsers that can't tell either way: as before.)
+ */
+let autoplayAllowed = false;
+function soundCanStart(): boolean {
+  if (audioCtx || autoplayAllowed) return true;
+  const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+  return activation ? activation.hasBeenActive : true;
+}
+if (typeof Audio !== "undefined") {
+  const probe = new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=");
+  probe
+    .play()
+    .then(() => {
+      autoplayAllowed = true;
+      startWaitingMusic();
+    })
+    .catch(() => {
+      /* not allowed yet: the first tap starts the sound (unlockAudio) */
+    });
+}
+
+/** Turns sound files into playable audio before the sound engine may start: an offline decoder,
+ * which browsers allow at any time. (Decoded audio plays in any context.) */
+let offlineDecoder: OfflineAudioContext | null = null;
+function decodeContext(): BaseAudioContext {
+  if (audioCtx || soundCanStart()) return getContext();
+  return (offlineDecoder ??= new OfflineAudioContext(2, 1, 48000));
+}
+/** Music asked for before the first tap: started by it (unlockAudio). */
+let musicWaiting = false;
 let masterGain: GainNode | null = null;
 /** Every effect (reels included) goes through here — the "Sound" group's volume. */
 let soundGain: GainNode | null = null;
@@ -129,7 +170,7 @@ function getContext(): AudioContext {
   }
   // Stays paused while the tab is in the background (see the visibilitychange handler below),
   // even if something tries to play a sound meanwhile.
-  if (audioCtx.state === "suspended" && !document.hidden) audioCtx.resume();
+  if (audioCtx.state === "suspended" && !document.hidden && soundCanStart()) audioCtx.resume();
   return audioCtx;
 }
 
@@ -164,6 +205,8 @@ export function resumeAudio(): void {
  * loaded, with no extra tap. Safe to call any number of times.
  */
 export function unlockAudio(): void {
+  // not a tap yet (e.g. a game page opened straight from a link) — the first one does this
+  if (!soundCanStart()) return;
   const ctx = getContext();
   ctx.resume().catch(() => {});
   try {
@@ -175,6 +218,8 @@ export function unlockAudio(): void {
   } catch {
     /* nothing to unlock with — effects still try on their own */
   }
+  // music asked for before this first tap: now it can start (from the tap itself)
+  startWaitingMusic();
   if (streamingMusic) {
     // a track already waiting for a tap
     if (streamingMusic.paused) streamingMusic.play().catch(() => {});
@@ -189,6 +234,15 @@ export function unlockAudio(): void {
       })
       .catch(() => {});
   }
+}
+
+/** Starts the music that was waiting until sound was allowed (see soundCanStart). */
+function startWaitingMusic(): void {
+  if (!musicWaiting) return;
+  musicWaiting = false;
+  if (freeGamesMusicOn) playStreamingMusic(FREE_GAMES_MUSIC_URL);
+  else if (gameMusic?.streaming) playStreamingMusic(gameMusic.url);
+  else if (gameMusic) playBufferMusic(gameMusic.url, gameMusic.trimEndSeconds);
 }
 
 /** True once sound is unlocked (the AudioContext is running). */
@@ -285,7 +339,7 @@ const reelSpinBufferPromiseCache = new Map<string, Promise<AudioBuffer>>();
 
 /** Copies just the first `endSeconds` of `buffer` into a new, shorter AudioBuffer — used to
  * loop only a lead-in slice of a longer recording instead of the whole file. */
-function trimBuffer(ctx: AudioContext, buffer: AudioBuffer, endSeconds: number): AudioBuffer {
+function trimBuffer(ctx: BaseAudioContext, buffer: AudioBuffer, endSeconds: number): AudioBuffer {
   const frameCount = Math.max(1, Math.min(buffer.length, Math.round(endSeconds * buffer.sampleRate)));
   const trimmed = ctx.createBuffer(buffer.numberOfChannels, frameCount, buffer.sampleRate);
   for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
@@ -296,7 +350,7 @@ function trimBuffer(ctx: AudioContext, buffer: AudioBuffer, endSeconds: number):
 
 /** Makes `buffer` loop seamlessly: its last `fadeSeconds` are blended into its first, and that
  * tail is dropped — so the end of each pass flows into the start of the next with no click. */
-function crossfadeLoop(ctx: AudioContext, buffer: AudioBuffer, fadeSeconds: number): AudioBuffer {
+function crossfadeLoop(ctx: BaseAudioContext, buffer: AudioBuffer, fadeSeconds: number): AudioBuffer {
   const fade = Math.min(Math.floor(fadeSeconds * buffer.sampleRate), Math.floor(buffer.length / 2));
   if (fade < 2) return buffer;
   const length = buffer.length - fade;
@@ -314,7 +368,7 @@ function crossfadeLoop(ctx: AudioContext, buffer: AudioBuffer, fadeSeconds: numb
 }
 
 /** `cut` is either a trim (loop the first N seconds) or a [start, end] slice. */
-function loadReelSpinBuffer(ctx: AudioContext, url: string, cut?: number | [number, number]): Promise<AudioBuffer> {
+function loadReelSpinBuffer(ctx: BaseAudioContext, url: string, cut?: number | [number, number]): Promise<AudioBuffer> {
   const cacheKey = cut === undefined ? url : `${url}#${Array.isArray(cut) ? cut.join("-") : cut}`;
   const cached = reelSpinBufferCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
@@ -356,7 +410,7 @@ let spinLoopToken = 0;
 /** Fetch + decode the default spin sound, so a game's very first spin doesn't start silent. Called as
  * a game opens (GamePage) — not on the home page, where it would hold up the cards. */
 export function preloadReelSpinSound(): void {
-  loadReelSpinBuffer(getContext(), DEFAULT_REEL_SPIN_SOUND_URL, DEFAULT_REEL_SPIN_SLICE).catch(() => {});
+  loadReelSpinBuffer(decodeContext(), DEFAULT_REEL_SPIN_SOUND_URL, DEFAULT_REEL_SPIN_SLICE).catch(() => {});
 }
 
 /** Starts the looping spin sound — by default the recorded spinning reel above. A game can pass
@@ -446,7 +500,7 @@ const bonusAlarmBufferPromiseCache = new Map<string, Promise<AudioBuffer>>();
 /** Copies the `[startSeconds, endSeconds)` slice of `buffer` into a new, shorter AudioBuffer —
  * unlike trimBuffer above (which always starts at 0), this can skip a source recording's own
  * lead-in and loop just its clearest-sounding middle portion. */
-function sliceBuffer(ctx: AudioContext, buffer: AudioBuffer, startSeconds: number, endSeconds: number): AudioBuffer {
+function sliceBuffer(ctx: BaseAudioContext, buffer: AudioBuffer, startSeconds: number, endSeconds: number): AudioBuffer {
   const startFrame = Math.max(0, Math.min(buffer.length, Math.round(startSeconds * buffer.sampleRate)));
   const endFrame = Math.max(startFrame + 1, Math.min(buffer.length, Math.round(endSeconds * buffer.sampleRate)));
   const sliced = ctx.createBuffer(buffer.numberOfChannels, endFrame - startFrame, buffer.sampleRate);
@@ -456,7 +510,7 @@ function sliceBuffer(ctx: AudioContext, buffer: AudioBuffer, startSeconds: numbe
   return sliced;
 }
 
-function loadBonusAlarmBuffer(ctx: AudioContext): Promise<AudioBuffer> {
+function loadBonusAlarmBuffer(ctx: BaseAudioContext): Promise<AudioBuffer> {
   const cached = bonusAlarmBufferCache.get(BONUS_ALARM_SOUND_URL);
   if (cached) return Promise.resolve(cached);
   let promise = bonusAlarmBufferPromiseCache.get(BONUS_ALARM_SOUND_URL);
@@ -557,7 +611,7 @@ let freeGamesMusicOn = false;
 /** Every game's free games / free spins round plays this track, then goes back to its own. */
 export const FREE_GAMES_MUSIC_URL = "/Sound/bgfreegamemusic.mp3";
 
-function loadMusicBuffer(ctx: AudioContext, url: string, trimEndSeconds?: number): Promise<AudioBuffer> {
+function loadMusicBuffer(ctx: BaseAudioContext, url: string, trimEndSeconds?: number): Promise<AudioBuffer> {
   const cacheKey = trimEndSeconds ? `${url}#${trimEndSeconds}` : url;
   const cached = musicBufferCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
@@ -584,7 +638,7 @@ function loadMusicBuffer(ctx: AudioContext, url: string, trimEndSeconds?: number
  * confirmed with user: that first-time decode was landing mid-scroll and reading as a jerk/
  * hitch). loadMusicBuffer's own cache makes the later real call an instant hit either way. */
 export function preloadBackgroundMusic(url: string, trimEndSeconds?: number): void {
-  const ctx = getContext();
+  const ctx = decodeContext();
   loadMusicBuffer(ctx, url, trimEndSeconds).catch(() => {
     /* ignore — startBackgroundMusic will just retry the fetch/decode later */
   });
@@ -609,6 +663,10 @@ export function startBackgroundMusic(url: string, trimEndSeconds?: number): void
 
 function playBufferMusic(url: string, trimEndSeconds?: number): void {
   stopMusicPlayback();
+  if (!soundCanStart()) {
+    musicWaiting = true; // the first tap starts it (unlockAudio)
+    return;
+  }
   const token = ++musicToken;
   const ctx = getContext();
 
@@ -644,6 +702,10 @@ export function startStreamingMusic(url: string): void {
 
 function playStreamingMusic(url: string): void {
   stopMusicPlayback();
+  if (!soundCanStart()) {
+    musicWaiting = true; // the first tap starts it (unlockAudio)
+    return;
+  }
   const ctx = getContext();
 
   if (!musicGain) {
@@ -689,6 +751,7 @@ export function setFreeGamesMusic(on: boolean): void {
 
 function stopMusicPlayback(): void {
   musicToken++;
+  musicWaiting = false;
   if (streamingMusic) {
     streamingMusic.pause();
     // Drops the element's buffered audio so it can be freed.
@@ -1311,7 +1374,7 @@ const WIN_HORN_GAIN = 0.9;
 
 /** Fetches + decodes the horn ahead of time, so it plays the instant the symbols land. */
 export function preloadWinHorn(): void {
-  loadWinSoundBuffer(getContext(), WIN_HORN_URL).catch(() => {});
+  loadWinSoundBuffer(decodeContext(), WIN_HORN_URL).catch(() => {});
 }
 
 /** Free spins / free games / bonus symbols landed: plays winHorn.mp3 (music dips to `musicLevel` under it). */
@@ -1376,7 +1439,7 @@ export type WinSound =
   | { url: string; gain?: number; slice?: [number, number] };
 
 const winSoundBufferCache = new Map<string, Promise<AudioBuffer>>();
-function loadWinSoundBuffer(ctx: AudioContext, url: string, slice?: [number, number]): Promise<AudioBuffer> {
+function loadWinSoundBuffer(ctx: BaseAudioContext, url: string, slice?: [number, number]): Promise<AudioBuffer> {
   const key = slice ? `${url}#${slice[0]}-${slice[1]}` : url;
   let promise = winSoundBufferCache.get(key);
   if (!promise) {
@@ -1393,7 +1456,7 @@ function loadWinSoundBuffer(ctx: AudioContext, url: string, slice?: [number, num
 /** Fetches + decodes a file win sound ahead of time, so the first win isn't late. No-op for synth styles. */
 export function preloadWinSound(style: WinSound): void {
   if (typeof style === "string") return;
-  loadWinSoundBuffer(getContext(), style.url, style.slice).catch(() => {});
+  loadWinSoundBuffer(decodeContext(), style.url, style.slice).catch(() => {});
 }
 
 /** How many "rings" a win gets from its size: 1 for a small win up to 4 for a big one. */

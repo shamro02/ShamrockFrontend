@@ -354,9 +354,11 @@ export function President47Game() {
       stopWinCycle();
 
       try {
+        // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+        sceneRef.current.startSpin(fast);
+        sound.startReelSpinLoop();
         const result = await spinRequest(spinBet, isFreeSpin, balanceBefore);
         spinResolved = true;
-        sound.startReelSpinLoop();
         await sceneRef.current.spin(result.grid, fast, sound.reelStopSounds(5));
         sound.stopReelSpinLoop();
         if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
@@ -408,6 +410,8 @@ export function President47Game() {
           setFreeSpins({ remaining: result.freeSpinsAwarded, total: result.freeSpinsAwarded, played: 0, lockedBetIndex: betIndex });
         }
       } catch (err) {
+        // the spin didn't happen: the reels land back where they were
+        if (!spinResolved) await sceneRef.current?.cancelSpin();
         if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         setError(err instanceof Error ? err.message : "Spin failed");
         if (isFreeSpin) {

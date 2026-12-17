@@ -259,9 +259,11 @@ export function CrystalCloverGame() {
     setBalance(Math.round((balanceBefore - stake) * 100) / 100);
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin(turbo);
+      sound.startReelSpinLoop(REEL_SPIN_SOUND_URL, REEL_SPIN_SOUND_TRIM_SECONDS);
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
-      sound.startReelSpinLoop(REEL_SPIN_SOUND_URL, REEL_SPIN_SOUND_TRIM_SECONDS);
       await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
@@ -275,6 +277,8 @@ export function CrystalCloverGame() {
 
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       // The spin request itself failed — give the bet back.
       if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();

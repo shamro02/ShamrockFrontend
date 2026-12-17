@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { VegasHitsSymbol } from "../api";
 
 const ROW_COUNT = 3;
@@ -42,6 +43,9 @@ const ROW_PITCH_SCALE = 0.8;
 
 /** Overshoots slightly past 1 then eases back — "advances a little past the stop, then settles"
  * bounce, same curve 7 Crystal Clover's/Sizzling 7s' reels use for their landing. */
+/** easeOutBack's starting speed, in full distances per unit of t (its slope at t = 0). */
+const EASE_OUT_BACK_START = 2.65;
+
 function easeOutBack(t: number): number {
   const c1 = 0.25;
   const c3 = c1 + 0.8;
@@ -55,9 +59,9 @@ function easeOutBack(t: number): number {
  * keepOnly destroys every filler cell the instant the reel stops with no fade-out, so a real
  * symbol left there would visibly pop out of existence right next to the symbol that stays.
  * Mirrors 7 Crystal Clover's Reel.ts buildFiller exactly. */
-function buildFiller(count: number, randomSymbol: () => VegasHitsSymbol): (VegasHitsSymbol | null)[] {
+function buildFiller(count: number, randomSymbol: () => VegasHitsSymbol, startAfterReal = false): (VegasHitsSymbol | null)[] {
   const result: (VegasHitsSymbol | null)[] = [];
-  let prevReal = false;
+  let prevReal = startAfterReal;
   for (let i = 0; i < count; i++) {
     const isReal: boolean = !prevReal && Math.random() < FILLER_REAL_CHANCE;
     result.push(isReal ? randomSymbol() : null);
@@ -115,6 +119,12 @@ export class Reel {
    * can fade them along with every other non-winning symbol on a win, and so a fresh
    * showStatic/keepOnly call knows to stop tracking whichever ones it just replaced. */
   private peekCells: Container[] = [];
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** Whether the topmost cell startFree added holds a symbol (the next one must then be empty). */
+  private freeTopReal = false;
+  /** The column on screen (or being landed). */
+  private shown: [VegasHitsSymbol | null, VegasHitsSymbol | null, VegasHitsSymbol | null] | null = null;
 
   constructor(
     textures: Record<VegasHitsSymbol, Texture>,
@@ -236,6 +246,37 @@ export class Reel {
     });
     this.peekCells = [];
     if (target[0] === null) this.addEdgePeekCells();
+    this.shown = target;
+  }
+
+  /** The strip as FreeScroll moves it (symbols and empty slots alternating, as in buildFiller). */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.strip,
+      cellHeight: this.cellHeight * ROW_PITCH_SCALE,
+      topY: () => this.cellY(this.nextIndex),
+      addAbove: (count) => {
+        const symbols = buildFiller(count + 1, () => this.randomFillerSymbol(), this.freeTopReal).slice(0, count);
+        this.freeTopReal = symbols[symbols.length - 1] !== null;
+        return this.prependCells(symbols);
+      },
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.clearGlow();
+    if (this.strip.children.length === 0) this.showRandomIdle();
+    this.free?.stop();
+    this.freeTopReal = true; // the resting top cell may hold a symbol
+    this.free = new FreeScroll(this.scrollable(), startSpeed(FILLER_COUNT + 3, this.cellHeight * ROW_PITCH_SCALE, duration, EASE_OUT_BACK_START));
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
   }
 
   /** Idle pre-spin display (game just loaded, before the first real spin resolves) — rolls the
@@ -269,8 +310,14 @@ export class Reel {
     this.clearGlow();
     if (this.strip.children.length === 0) this.showStatic(target);
 
+    // carrying on from startFree: the landing starts at the speed the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
     const startY = this.strip.y;
-    const filler = buildFiller(FILLER_COUNT, () => this.randomFillerSymbol());
+    const fillerCount = free ? fillerToMatch(this.scrollable(), free.speed, duration, 3, EASE_OUT_BACK_START) : FILLER_COUNT;
+    const filler = buildFiller(fillerCount, () => this.randomFillerSymbol(), free ? this.freeTopReal : false);
     const showPeeks = target[0] === null;
 
     // prependCells assigns a more-negative index to each successive symbol, so later-pushed
@@ -412,6 +459,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.clearGlow();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());

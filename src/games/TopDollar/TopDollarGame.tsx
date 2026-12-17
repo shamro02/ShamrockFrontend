@@ -345,9 +345,11 @@ export function TopDollarGame() {
     setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
 
     try {
+      // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
+      sceneRef.current.startSpin();
+      sound.startReelSpinLoop();
       const result = await spinRequest(betAmount);
       spinResolved = true;
-      sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
       await sceneRef.current.spin(result.reels, emptyReelIndex, sound.reelStopSounds(3));
       sound.stopReelSpinLoop();
@@ -397,6 +399,8 @@ export function TopDollarGame() {
         }
       }
     } catch (err) {
+      // the spin didn't happen: the reels land back where they were
+      if (!spinResolved) await sceneRef.current?.cancelSpin();
       // The spin didn't happen (or its answer never came: useServerPlay then fetches the real balance).
       if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       const message = err instanceof Error ? err.message : "Spin failed";

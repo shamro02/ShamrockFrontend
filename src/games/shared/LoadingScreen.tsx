@@ -73,6 +73,10 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
   return <LoadingView title={title} progress={progress} tip={TIPS[tipIndex]} error={error} onRetry={onRetry} />;
 }
 
+/** The picture of the loading screen. The home page fetches it ahead of time, once it has finished
+ * loading itself (Home2Page), so a game opened from there shows it at once. */
+export const LOADING_IMAGE = "/images/loadingPage.webp";
+
 /** The loading screen's look (your loadingPage.webp + title, tip and bar) — shared by the game's own
  * LoadingScreen and GameLoadingFallback, so the two hand over with no visible change. */
 function LoadingView({
@@ -91,7 +95,7 @@ function LoadingView({
   return (
     <div className="loading-screen-root fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden bg-slate-950">
       <img
-        src="/images/loadingPage.webp"
+        src={LOADING_IMAGE}
         alt=""
         loading="eager"
         decoding="sync"

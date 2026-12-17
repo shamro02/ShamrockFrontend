@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { reelLanding } from "../../shared/pixi/reelLanding";
+import { FreeScroll, fillerToMatch, startSpeed, type FreeScrollReel } from "../../shared/pixi/freeScroll";
 import { SlotSymbol } from "../api";
 
 const FILLER_COUNT = 12;
@@ -17,6 +18,12 @@ const MOTION_STRETCH_PER_SPEED = 0.05; // per px/ms
 /** Scale pop on the symbols as a reel lands. */
 const LAND_POP_SCALE = 0.1;
 const LAND_POP_MS = 240;
+
+/** Filler cells a `duration` ms spin scrolls through: a longer spin (the suspense reel) scrolls
+ * through more, so it keeps the same speed instead of crawling. */
+function fillerFor(duration: number): number {
+  return Math.max(FILLER_COUNT, Math.round((FILLER_COUNT * duration) / FILLER_BASE_MS));
+}
 
 export class Reel {
   public readonly container: Container;
@@ -36,6 +43,10 @@ export class Reel {
   private glowGraphics: Container | null = null;
   private glowRafId: number | null = null;
   private popRafId: number | null = null;
+  /** Scrolling while the spin's result is on its way (startFree). */
+  private free: FreeScroll | null = null;
+  /** The column on screen (or being landed). */
+  private shown: [SlotSymbol, SlotSymbol, SlotSymbol] | null = null;
 
   constructor(
     textures: Record<SlotSymbol, Texture>,
@@ -98,6 +109,7 @@ export class Reel {
       return cell;
     });
     this.visibleCells = cells;
+    this.shown = target;
   }
 
   /**
@@ -146,10 +158,15 @@ export class Reel {
       this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
     }
 
+    // carrying on from startFree: the landing starts at the speed the reel already has
+    const free = this.free;
+    this.free = null;
+    free?.stop();
+    this.shown = target;
     const startY = this.container.y;
     // A longer spin (the suspense reel) scrolls through more symbols, so it keeps the same speed
     // instead of crawling; normal spins (up to FILLER_BASE_MS) keep FILLER_COUNT.
-    const fillerCount = Math.max(FILLER_COUNT, Math.round((FILLER_COUNT * duration) / FILLER_BASE_MS));
+    const fillerCount = free ? fillerToMatch(this.scrollable(), free.speed, duration, 3) : fillerFor(duration);
     const filler: SlotSymbol[] = Array.from({ length: fillerCount }, () => this.randomSymbol());
     // Prepend order matters: filler first (ends up *below* the target, closer to the old
     // stack — passes through the window first), then target BELOW->MIDDLE->ABOVE last, so
@@ -193,6 +210,32 @@ export class Reel {
       this.pendingTimeouts.push(timeoutId);
       this.pendingFrames.push(() => cancelAnimationFrame(rafId));
     });
+  }
+
+  /** The strip as FreeScroll moves it. */
+  private scrollable(): FreeScrollReel {
+    return {
+      container: this.container,
+      cellHeight: this.cellHeight,
+      topY: () => this.nextSlotAbove * this.cellHeight,
+      addAbove: (count) => this.prependCells(Array.from({ length: count }, () => this.randomSymbol())),
+      onSpeed: (speed) => this.stretchCells(speed),
+    };
+  }
+
+  /** Starts scrolling right away, before the result is known (SPIN was just pressed) — at the speed
+   * a `duration` ms spinTo starts at; spinTo then lands from there (shared/pixi/freeScroll.ts). */
+  startFree(duration: number): void {
+    this.stopWinGlow();
+    if (this.visibleCells.length === 0) this.showStatic([this.randomSymbol(), this.randomSymbol(), this.randomSymbol()]);
+    this.free?.stop();
+    this.free = new FreeScroll(this.scrollable(), startSpeed(fillerFor(duration) + 3, this.cellHeight, duration));
+  }
+
+  /** The spin didn't happen: lands back on the column shown before startFree. */
+  cancelFree(duration: number): Promise<void> {
+    if (!this.free || !this.shown) return Promise.resolve();
+    return this.spinTo(this.shown, duration, 0);
   }
 
   private stretchCells(speed: number): void {
@@ -294,6 +337,7 @@ export class Reel {
   }
 
   destroy(): void {
+    this.free?.stop();
     this.stopWinGlow();
     this.pendingTimeouts.forEach((id) => window.clearTimeout(id));
     this.pendingFrames.forEach((cancel) => cancel());
