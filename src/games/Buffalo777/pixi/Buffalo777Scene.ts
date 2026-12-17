@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Sprite, Texture } from "pixi.js";
+import { spinCellsFor } from "../../shared/pixi/freeScroll";
 import { BuffaloSymbol, PayoutRow } from "../api";
 import {
   loadSymbolTextures,
@@ -79,11 +80,6 @@ const MS_PER_CELL = 85;
 /** Constant scroll speed (px/ms) shared by every reel while spinning — this is what keeps
  * all 3 reels visually in lockstep for the whole spin, not just at the start. */
 const SCROLL_SPEED = (CELL_HEIGHT + ROW_GAP) / MS_PER_CELL;
-/** How many cells reel 0 scrolls through before it starts decelerating into its landing. */
-const MIN_SPIN_CELLS = 10;
-/** Extra cells each subsequent reel scrolls through before it starts decelerating — this is
- * what creates the cascading reel-1-then-2-then-3 stop, independent of spin speed. */
-const STOP_STAGGER_CELLS = 4;
 /** Cells consumed while decelerating into the landing (>= 3 — the target itself is 3
  * cells); raise it for a longer, more gradual stop. */
 const DECEL_CELLS = 3;
@@ -293,12 +289,16 @@ export class Buffalo777Scene {
     if (!this.running) this.startSpin(turbo);
     const run = this.running!;
     this.running = null;
-    // the result came after the first reel's usual stop: every reel scrolls that much longer, so they
-    // still stop left to right (a cell here is about one window third)
-    const scrolled = ((performance.now() - run.startTime) * run.speed) / (CELL_HEIGHT + ROW_GAP);
-    const late = Math.max(0, Math.ceil(scrolled) + FILLER_AHEAD + 1 - MIN_SPIN_CELLS);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until then; a late one lands them right away, still left to right
+    const msPerCell = (CELL_HEIGHT + ROW_GAP) / run.speed;
+    const earliest = Math.ceil((performance.now() - run.startTime) / msPerCell) + FILLER_AHEAD + 1;
+    const pace = SCROLL_SPEED / run.speed;
     run.onReelLand = onReelLand;
-    run.plan = this.reels.map((_, i) => ({ target: reelsResult[i], spinCells: MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS + late }));
+    run.plan = this.reels.map((_, i) => ({
+      target: reelsResult[i],
+      spinCells: spinCellsFor(i, REEL_COUNT, msPerCell, 3 * DECEL_CELLS * msPerCell, earliest, pace),
+    }));
     await run.done;
   }
 

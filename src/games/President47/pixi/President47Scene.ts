@@ -1,5 +1,5 @@
 import { AnimatedSprite, Application, Container, Graphics, Sprite, Texture } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { Reel } from "./Reel";
 import { loadFireFrameTextures, loadSymbolTextures } from "./symbols";
 import { President47Symbol } from "../api";
@@ -196,11 +196,13 @@ export class President47Scene {
     this.clearWinHighlights();
     this.setAllPaylinesVisible(false);
     const speed = turbo ? 0.4 : 1;
-    // already scrolling since startSpin: the time it scrolled comes off the landing
-    const cut = preSpinCut(this.preSpunAt, 900 * speed);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until their usual landing; a late one lands them right away
+    await preSpinHold(this.preSpunAt, REEL_COUNT, speed);
+    const land = preSpinLanding(this.preSpunAt, REEL_COUNT, speed);
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(grid[i] as [President47Symbol, President47Symbol, President47Symbol], (900 + i * 300) * speed - cut, 0, () => onReelLand?.(i))
+      reel.spinTo(grid[i] as [President47Symbol, President47Symbol, President47Symbol], land(i), 0, () => onReelLand?.(i))
     );
     await Promise.all(spins);
   }

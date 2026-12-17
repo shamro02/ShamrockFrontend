@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
-import { preSpinCut } from "../../shared/pixi/freeScroll";
+import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
 import { CrazySymbol, SpecialSymbol, PayoutRow, SpecialPayoutRow } from "../api";
 import { loadSymbolTextures, loadSpecialSymbolTextures, loadBackgroundImage, loadFreeSpinBackgroundImage } from "./symbols";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
@@ -374,11 +374,13 @@ export class Crazy777Scene {
     suspense = false
   ): Promise<void> {
     const speed = turbo ? 0.4 : 1;
-    // already scrolling since startSpin: the time it scrolled comes off every landing
-    const cut = preSpinCut(this.preSpunAt, 900 * speed);
+    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+    // scrolling until their usual landing; a late one lands them right away
+    await preSpinHold(this.preSpunAt, REEL_COUNT + 1, speed);
+    const land = preSpinLanding(this.preSpunAt, REEL_COUNT + 1, speed); // + the special reel
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], (900 + i * 350) * speed - cut, 0, i === emptyReelIndex, 0, () => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], land(i), 0, i === emptyReelIndex, 0, () => onReelLand?.(i))
     );
     if (isRespin) {
       await Promise.all(spins);
@@ -389,7 +391,7 @@ export class Crazy777Scene {
     // Same scroll speed for the extra time: proportionally more symbols to scroll past.
     const extraFiller = suspense ? Math.round((FILLER_COUNT * SUSPENSE_EXTRA_MS) / baseMs) : 0;
     const specialSpin = this.specialReel
-      .spinTo(specialResult, (baseMs + extraMs) * speed - cut, 0, specialIsHalfStop, extraFiller, () => onReelLand?.(REEL_COUNT));
+      .spinTo(specialResult, land(REEL_COUNT, extraMs * speed), 0, specialIsHalfStop, extraFiller, () => onReelLand?.(REEL_COUNT));
     // The same background glow a reel-4 hit gets, while it keeps everyone waiting.
     if (suspense) void spins[REEL_COUNT - 1].then(() => this.startSpecialAreaGlow());
     await Promise.all([...spins, specialSpin]);

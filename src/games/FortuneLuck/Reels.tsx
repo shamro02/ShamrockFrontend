@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { PAY_SYMBOLS, REEL_COUNT, ROW_COUNT, WILD_REELS, isCoin, type Cell, type Collection, type Grid, type CVSymbol } from "./engine";
 import { symbolUrl } from "./symbols";
 import * as sound from "../shared/sound/soundEngine";
+import { spinCellsFor } from "../shared/pixi/freeScroll";
 
 /**
  * The 5x3 reels, drawn with plain DOM + CSS (every cell is its own short strip that scrolls down and
@@ -201,13 +202,17 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
         const to = withBackdrop(result);
         const held = opts.held ?? to.map((reel) => reel.map(() => false));
         const per = opts.fast ? FAST_MS_PER_CELL : MS_PER_CELL;
-        // already scrolling since startSpin: the cells it scrolled come off every reel (the same
-        // for all, so they still stop left to right)
+        // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
+        // scrolling until then; a late one lands them right away, still left to right. A reel's run
+        // here counts from now and takes (cells + 1) × per ms.
         const pre = preSpinRef.current;
-        const first = opts.fast ? FAST_BASE_CELLS : BASE_CELLS;
-        const cut = pre ? Math.max(0, Math.min(Math.floor((performance.now() - pre.at) / per), first - MIN_CELLS_AFTER_PRESPIN)) : 0;
+        const scrolled = pre ? (performance.now() - pre.at) / per : null;
         setPreSpin(null);
-        const counts = Array.from({ length: REEL_COUNT }, (_, r) => (opts.fast ? FAST_BASE_CELLS + r * FAST_STAGGER_CELLS : BASE_CELLS + r * STAGGER_CELLS) - cut);
+        const counts = Array.from({ length: REEL_COUNT }, (_, r) =>
+          scrolled === null
+            ? opts.fast ? FAST_BASE_CELLS + r * FAST_STAGGER_CELLS : BASE_CELLS + r * STAGGER_CELLS
+            : Math.max(MIN_CELLS_AFTER_PRESPIN, Math.round(spinCellsFor(r, REEL_COUNT, per, per, scrolled + MIN_CELLS_AFTER_PRESPIN, per / MS_PER_CELL) - scrolled))
+        );
         const fillers = counts.map((n, r) => Array.from({ length: ROW_COUNT }, () => Array.from({ length: n }, () => randomCell(r))));
         const ms = counts.map((n) => (n + 1) * per);
         setAnim({ from: gridRef.current, to, held, fillers, ms, go: false });
