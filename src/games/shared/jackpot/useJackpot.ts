@@ -5,20 +5,18 @@ import {
   JackpotPending,
   clearJackpotContribution,
   jackpotClaimRequest,
-  jackpotStreamTicketRequest,
-  jackpotStreamUrl,
   setJackpotContribution,
 } from "./jackpotApi";
+import { liveRegister, onLive } from "../../../api/liveSocket";
 
-const RECONNECT_DELAY_MS = 3_000;
 /** Claim tries when the request never reaches the server (network drop). A rejection from the
  * server is never retried here — it lands in the admin's payout report for a manual Retry. */
 const CLAIM_TRIES = 4;
 const CLAIM_RETRY_MS = 2_000;
 
 /**
- * Connects an open game to the shared jackpot pool over one SSE stream — no polling. While the
- * stream is open the backend counts this player as playing this game; it pushes the four tiers'
+ * Connects an open game to the shared jackpot pool over the page's live connection — no polling.
+ * While it watches, the backend counts this player as playing this game; it pushes the four tiers'
  * collected amounts whenever they change (at most once a second), the contribution % the spin
  * logic reads via getJackpotRtpScale, and any hit that's ready for this player.
  *
@@ -36,48 +34,35 @@ export function useJackpot(gameId: string, { canDeliver = false }: { canDeliver?
    * repeats are ignored instead of forcing a second feature. */
   const takenHitIdRef = useRef<string | null>(null);
 
-  // Stream tickets are single-use, so the browser's own EventSource retry (same URL) can never
-  // succeed — on any error, close it and reconnect with a fresh ticket.
+  // Over the page's live connection (api/liveSocket.ts): watching is sent again after every
+  // reconnect, and the server answers it with the current state, so a break catches up by itself.
   useEffect(() => {
-    let cancelled = false;
-    let source: EventSource | null = null;
-    let reconnectId: number | null = null;
-
-    const connect = () => {
-      if (cancelled) return;
-      jackpotStreamTicketRequest()
-        .then((ticket) => {
-          if (cancelled) return;
-          source = new EventSource(jackpotStreamUrl(ticket, gameId, canDeliver));
-          source.addEventListener("state", (event) => {
-            const next = JSON.parse((event as MessageEvent).data) as JackpotInfo;
-            setInfo(next);
-            setJackpotContribution(gameId, next.inPool ? next.contributionPercent : 0);
-          });
-          source.addEventListener("pending", (event) => {
-            const hit = JSON.parse((event as MessageEvent).data) as JackpotPending;
-            if (hit.hitId !== takenHitIdRef.current) {
-              pendingRef.current = hit;
-              setPending((p) => (p?.hitId === hit.hitId ? p : hit));
-            }
-          });
-          source.onerror = () => {
-            source?.close();
-            source = null;
-            if (!cancelled) reconnectId = window.setTimeout(connect, RECONNECT_DELAY_MS);
-          };
-        })
-        .catch(() => {
-          if (!cancelled) reconnectId = window.setTimeout(connect, RECONNECT_DELAY_MS);
-        });
-    };
-
-    connect();
+    type Frame = { gameId: string; data: string };
+    const mine = (frame: Frame) => frame && frame.gameId === gameId;
+    const offState = onLive<Frame>("jackpot:state", (frame) => {
+      if (!mine(frame)) return;
+      const next = JSON.parse(frame.data) as JackpotInfo;
+      setInfo(next);
+      setJackpotContribution(gameId, next.inPool ? next.contributionPercent : 0);
+    });
+    const offPending = onLive<Frame>("jackpot:pending", (frame) => {
+      if (!mine(frame)) return;
+      const hit = JSON.parse(frame.data) as JackpotPending;
+      if (hit.hitId !== takenHitIdRef.current) {
+        pendingRef.current = hit;
+        setPending((p) => (p?.hitId === hit.hitId ? p : hit));
+      }
+    });
+    const unregister = liveRegister(
+      `jackpot:${gameId}`,
+      (s) => s.emit("jackpot:watch", { gameId, canDeliver }),
+      (s) => s.emit("jackpot:unwatch", { gameId })
+    );
 
     return () => {
-      cancelled = true;
-      if (reconnectId !== null) window.clearTimeout(reconnectId);
-      source?.close();
+      unregister();
+      offState();
+      offPending();
       clearJackpotContribution(gameId);
       pendingRef.current = null;
     };

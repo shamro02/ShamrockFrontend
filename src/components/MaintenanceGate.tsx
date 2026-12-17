@@ -4,22 +4,26 @@ import { apiClient } from "../api/client";
 import { MAINTENANCE_EVENT } from "../auth/activity";
 import { useAuth } from "../context/AuthContext";
 import { isStaffRole } from "../auth/roles";
+import { liveSiteSwitches, useLiveState, type SiteSwitches } from "../api/liveSocket";
 // import { useLoginModal } from "../context/LoginModalContext";
 
 /** Shown when the Super Admin leaves the message empty (admin/MaintenancePanel.tsx shows it too). */
 export const DEFAULT_MAINTENANCE_MESSAGE = "We're making some improvements. Please check back soon!";
-
-/** How often the page re-checks whether maintenance is still on (it lifts by itself when it's off). */
-const RECHECK_MS = 20_000;
 
 interface MaintenanceState {
   on: boolean;
   message: string;
 }
 
-/** Whether the Super Admin has switched maintenance mode on (Overview → Maintenance mode). */
+/** Whether the Super Admin has switched maintenance mode on (Overview → Maintenance mode). The
+ * server pushes every change over the page's live connection (api/liveSocket.ts) — the page lifts
+ * by itself when it's switched off; it's read once on opening too. */
 function useMaintenance(): MaintenanceState {
   const [state, setState] = useState<MaintenanceState>({ on: false, message: "" });
+  const site = useLiveState<SiteSwitches>("site");
+  useEffect(() => {
+    if (site) setState({ on: !!site.maintenance, message: site.maintenanceMessage ?? "" });
+  }, [site]);
   useEffect(() => {
     let cancelled = false;
     const read = () => {
@@ -32,18 +36,11 @@ function useMaintenance(): MaintenanceState {
           /* can't reach the server: keep the last known value */
         });
     };
-    read();
-    const id = window.setInterval(read, RECHECK_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") read();
-    };
-    document.addEventListener("visibilitychange", onVisible);
+    if (!liveSiteSwitches()) read();
     // the server refused a player's request because of maintenance: check now, not in 20 seconds
     window.addEventListener(MAINTENANCE_EVENT, read);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(MAINTENANCE_EVENT, read);
     };
   }, []);

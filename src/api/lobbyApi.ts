@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { apiClient, resolveApiBaseUrl } from "./client";
+import { apiClient } from "./client";
+import { useLiveState } from "./liveSocket";
 import { gameRegistry, type GameRegistryEntry, type GameTag } from "../games/registry";
 import { useAuth } from "../context/AuthContext";
 
@@ -64,28 +65,16 @@ export function useBlockedGames(): string[] | null {
   return blocked && blocked.userId === userId ? blocked.games : null;
 }
 
+const NO_OVERRIDES: LobbyGameOverride[] = [];
+
 /**
- * Lobby games as the admin has configured them, kept live over SSE — the server sends the full
- * override list on connect and after every admin change. Until it arrives (or if the backend is
- * unreachable) the registry defaults are shown, so the lobby never renders empty.
+ * Lobby games as the admin has configured them, kept live over the page's live connection
+ * (api/liveSocket.ts) — the server sends the full override list on every (re)connect and after
+ * every admin change. Until it arrives (or if the backend is unreachable) the registry defaults
+ * are shown, so the lobby never renders empty.
  */
 export function useLobbyGames(): LobbyGameState[] {
-  const [overrides, setOverrides] = useState<LobbyGameOverride[]>([]);
-
-  useEffect(() => {
-    // No ticket in the URL, so the browser's built-in EventSource retry can reconnect on its own;
-    // each reconnect gets a fresh snapshot.
-    const source = new EventSource(`${resolveApiBaseUrl()}/api/lobby/stream`);
-    source.addEventListener("lobby", (e) => {
-      try {
-        setOverrides((JSON.parse((e as MessageEvent).data) as { games: LobbyGameOverride[] }).games);
-      } catch {
-        /* malformed frame — keep the last good state */
-      }
-    });
-    return () => source.close();
-  }, []);
-
+  const overrides = useLiveState<{ games?: LobbyGameOverride[] }>("lobby")?.games ?? NO_OVERRIDES;
   const blocked = useBlockedGames();
   return useMemo(() => mergeLobbyOverrides(overrides, blocked ?? []), [overrides, blocked]);
 }
