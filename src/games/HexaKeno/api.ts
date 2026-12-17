@@ -1,11 +1,8 @@
 /**
- * Hexa Keno runs fully client-side: draws are resolved in the browser by games/shared/keno.ts
- * with the admin's saved settings (admin/AdminKenoRtpPage.tsx), and the balance is updated
- * through AuthContext. Same function names as the old network calls, so HexaKenoGame.tsx
- * barely changed.
+ * Hexa Keno: draws are decided and paid on the server (backEnd src/games/shared/kenoEngine.ts) with the
+ * admin's saved settings (admin/AdminKenoRtpPage.tsx), within the Vendor's house hold.
  */
-import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoDraw } from "../shared/keno";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
+import { DRAWN_COUNT, MAX_PICKS, MIN_PICKS, POOL_SIZE, getKenoRtpConfig, playKenoOnServer } from "../shared/keno";
 import { hexaKenoMeta } from "./meta";
 
 
@@ -47,11 +44,9 @@ export async function getHexaKenoConfig(): Promise<HexaKenoConfigResponse> {
   };
 }
 
-export async function spinHexaKeno(betAmount: number, picks: number[], balance: number): Promise<HexaKenoSpinResponse> {
-  // The Vendor's house hold (shared/houseHold.ts): a draw may never pay more than the hold — one
-  // that would is drawn again.
-  await ensureHold("hexa-keno");
-  const r = drawWithinHold("hexa-keno", betAmount, () => playKenoDraw("hexa-keno", betAmount, picks, balance), (d) => d.winAmount);
+/** One draw, decided and paid on the server. */
+export async function spinHexaKeno(betAmount: number, picks: number[], _balance: number): Promise<HexaKenoSpinResponse> {
+  const r = await playKenoOnServer("hexa-keno", betAmount, picks);
   return {
     picks: r.picks,
     drawn: r.drawn,

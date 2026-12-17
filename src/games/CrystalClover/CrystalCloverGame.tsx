@@ -4,7 +4,7 @@ import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CrystalCloverScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CrystalCloverScene";
-import { getCrystalCloverConfig, spinRequest, logSpinResult, rewardFreeSpinsState, CrystalCloverConfigResponse, syncCrystalCloverRtpConfigFromServer } from "./api";
+import { getCrystalCloverConfig, spinRequest, CrystalCloverConfigResponse, syncCrystalCloverRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { InfoScreen } from "./InfoScreen";
@@ -13,9 +13,8 @@ import { GameMenu, CRYSTAL_CLOVER_MENU_THEME } from "../shared/GameMenu";
 import { SlotConsole, SlotConsoleTheme } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
-import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_HIGHLIGHT_MIN_DISPLAY_MS = 2000;
 const BG_MUSIC_URL = "/Sound/kulakovka-casino-291450.mp3";
@@ -117,10 +116,6 @@ export function CrystalCloverGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
-  /** A Player Reward's free spins still to play (they auto-play, no bet taken). */
-  const [rewardSpins, setRewardSpins] = useState<{ left: number; total: number } | null>(null);
   useEffect(() => {
     let cancelled = false;
     void syncCrystalCloverRtpConfigFromServer().then(() => {
@@ -234,9 +229,7 @@ export function CrystalCloverGame() {
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning || spinLockRef.current) return;
-    // A Player Reward free spin: no bet taken, played at the bet the reward was claimed at.
-    const rewardFree = rewardFreeSpinsState() !== null;
-    const stake = rewardFree ? 0 : betAmount;
+    const stake = betAmount;
     if (!user || user.balance < stake) {
       setError("Insufficient balance");
       setAutoplay(false);
@@ -267,23 +260,12 @@ export function CrystalCloverGame() {
 
     try {
       const result = await spinRequest(betAmount, balanceBefore);
-      setRewardSpins(rewardFreeSpinsState());
       spinResolved = true;
       sound.startReelSpinLoop(REEL_SPIN_SOUND_URL, REEL_SPIN_SOUND_TRIM_SECONDS);
       await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);
-
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding.
-      logSpinResult({
-        betAmount: stake,
-        winAmount: result.winAmount,
-        reelSymbols: result.grid,
-        balanceAfter: result.balance,
-        rewardId: result.rewardId,
-      }).catch(() => {});
 
       if (result.evaluation.lineWins.length > 0) {
         sceneRef.current.showWinHighlights(result.evaluation.lineWins);
@@ -294,7 +276,7 @@ export function CrystalCloverGame() {
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
       // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
@@ -305,20 +287,13 @@ export function CrystalCloverGame() {
     }
   }, [betAmount, spinning, user, setBalance, turbo]);
 
-  // A Player Reward's free spins play themselves, one after another.
   useEffect(() => {
-    if (!rewardSpins || spinning || !ready || showInfo) return;
-    const id = window.setTimeout(() => runSpin(), 900);
-    return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, ready, showInfo, runSpin]);
-
-  useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || !ready || showInfo) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const id = window.setTimeout(() => {
       runSpin();
     }, 700);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, ready, showInfo, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -359,7 +334,6 @@ export function CrystalCloverGame() {
 
           {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
           <GameJackpotBar gameId="crystal-clover" show="slot" busy={spinning} wideNotch />
-          {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
           {/* Row 0: the game's name, centred above the reels */}
           <div className="pointer-events-none relative z-[10] flex shrink-0 items-center justify-center" style={{ height: TITLE_ROW_HEIGHT }}>
@@ -436,7 +410,6 @@ export function CrystalCloverGame() {
       </div>
 
       {showInfo && config && <InfoScreen config={config} bet={betAmount} onClose={() => setShowInfo(false)} />}
-
 
       {showLoadingScreen && (
         <LoadingScreen

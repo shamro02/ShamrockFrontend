@@ -11,7 +11,6 @@ import { STAR_SWEEP_SECONDS, WIN_GLOW_START_OVERLAP_SECONDS } from "./pixi/Reel"
 import { getFruityRtpConfig,
   getFruity777Config,
   spinRequest,
-  logSpinResult,
   Fruity777ConfigResponse,
   FruitySymbol,
   PayoutRow,
@@ -25,11 +24,11 @@ import { GameMenu, FRUITY_MENU_THEME } from "../shared/GameMenu";
 import { SlotConsole } from "../shared/SlotConsole";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
 import { minRangeLabel } from "../shared/bonusRoundMinimum";
 import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 // How long a win's slash/glow + sidebar pulse stays visible before the next spin can clear
 // it — matches FruityScene.ts's PULSE_TOTAL_SECONDS (3.5s, per user request: "keep it for
@@ -65,7 +64,6 @@ const FAST_AUTOPLAY_GAP_MS = 250;
 const RENDER_QUALITY = 0.75;
 
 const BG_MUSIC_URL = "/Sound/mfcc-gambling-lottery-casino-gambling-music-120447.mp3";
-
 
 export function Fruity777Game() {
   const { user, setBalance } = useAuth();
@@ -136,8 +134,6 @@ export function Fruity777Game() {
   /** True once the admin-saved RTP config has been fetched from the server and stored locally —
    * the loading screen stays up until then, so the very first spin already uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -306,14 +302,12 @@ export function Fruity777Game() {
         await sceneRef.current.spin(result.reels, sound.reelStopSounds(3), fastSpin, (ms) => sound.startDrumRoll(ms));
         sound.stopReelSpinLoop();
 
-        let balanceAfter = result.balance;
         let isBigWin = false;
         if (isFreeSpin) {
           // Free-spin wins pile up in the WIN box; the balance is only credited when the round's
           // Big Win screen is collected (see collectFreeGamesTotal).
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
           setWinAmount(roundWinRef.current);
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
           // A 10x+ win is held for the Big Win screen (credited when it's collected — see
@@ -322,16 +316,6 @@ export function Fruity777Game() {
           // result.balance = balanceBefore - stake + win, i.e. the already-deducted balance plus the win.
           if (result.winAmount > 0 && !(result.freeSpinsAwarded > 0) && !isBigWin) setBalance(result.balance);
         }
-
-        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-        // waits on or depends on this succeeding.
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : stakeBet,
-          winAmount: result.winAmount,
-          reelSymbols: result.reels,
-          rewardId: result.rewardId,
-          balanceAfter,
-        }).catch(() => {});
 
         if (result.winAmount > 0) {
           const winningSymbol = result.lineSymbols[1];
@@ -389,7 +373,7 @@ export function Fruity777Game() {
         const message = err instanceof Error ? err.message : "Spin failed";
         setError(message);
         // The spin request itself failed — give the bet back.
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         if (isFreeSpin) {
           // The round can't continue — still show (and credit) what it had won so far.
           setFreeGames(null);
@@ -623,8 +607,6 @@ export function Fruity777Game() {
           )}
         </div>
       </div>
-
-
 
       {showLoadingScreen && (
         <LoadingScreen

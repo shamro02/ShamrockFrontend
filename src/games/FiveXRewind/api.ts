@@ -24,9 +24,7 @@
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, makeConfigLoader, wholeX, capLossPercent } from "../shared/rtpRules";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type FiveXSymbol =
   | "WHITE_BAR"
@@ -595,184 +593,15 @@ export function rescaleFiveXTiers(tiers: LineTierRow[], scale: number): LineTier
 
 // --- Win-line logic — ported verbatim from backEnd/src/games/FiveXRewind/engine.ts ----------
 
-function randomNonCoinSymbol(): FiveXSymbol {
-  return NON_COIN_SYMBOLS[Math.floor(Math.random() * NON_COIN_SYMBOLS.length)];
-}
-
-const MAX_SAMPLE_ATTEMPTS = 500;
-
-/** Rejection-samples 3 symbols from the non-coin alphabet until `predicate` holds — used for
- * "loss" and the 3 "mixed" line tiers, whose base symbols aren't a single fixed combo. */
-function sampleMatching(
-  predicate: (s1: FiveXSymbol, s2: FiveXSymbol, s3: FiveXSymbol) => boolean
-): [FiveXSymbol, FiveXSymbol, FiveXSymbol] {
-  for (let attempt = 0; attempt < MAX_SAMPLE_ATTEMPTS; attempt++) {
-    const s1 = randomNonCoinSymbol();
-    const s2 = randomNonCoinSymbol();
-    const s3 = randomNonCoinSymbol();
-    if (predicate(s1, s2, s3)) return [s1, s2, s3];
-  }
-  // Astronomically unlikely given each category's real acceptance rate — last-resort fallback.
-  return [randomNonCoinSymbol(), randomNonCoinSymbol(), randomNonCoinSymbol()];
-}
-
-/** Weighted-random pick of one tier by frequencyPercent. */
-function rollTier<T extends { frequencyPercent: number }>(tiers: T[]): T {
-  const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
-  for (const tier of tiers) {
-    roll -= tier.frequencyPercent;
-    if (roll < 0) return tier;
-  }
-  return tiers[tiers.length - 1];
-}
-
-/** Constructs this line tier's base (pre-coin-overlay) 3 symbols. */
-function buildLineSymbols(tierKey: LineTierKey): [FiveXSymbol, FiveXSymbol, FiveXSymbol] {
-  const exactSymbol = EXACT_TIER_TO_SYMBOL[tierKey];
-  if (exactSymbol) return [exactSymbol, exactSymbol, exactSymbol];
-
-  switch (tierKey) {
-    case "any3BarOnly":
-      return sampleMatching(isAny3BarOnly);
-    case "any3BarWithSevenBar":
-      return sampleMatching(isAny3BarWithSevenBar);
-    case "any3Sevens":
-      return sampleMatching(isAny3Sevens);
-    default:
-      return sampleMatching(isGenuineLoss);
-  }
-}
-
-/** How a loss can show on the reels, like Mega 10X Pay: how many reels stop between two
- * symbols (their payline spot left empty), as a percent of losing spins. A loss here never has a
- * coin on the line (any coin pays — see calculateWin's multiplier-only win), so an empty spot next
- * to the other plain symbols can never look like a win. Count 0 = all three land squarely. */
-const LOSS_HALF_STOP_ODDS: { count: number; percent: number }[] = [
-  { count: 0, percent: 40 },
-  { count: 1, percent: 35 },
-  { count: 2, percent: 18 },
-  { count: 3, percent: 7 },
-];
-
-/** Picks which reels half-stop on a losing spin (see LOSS_HALF_STOP_ODDS). */
-function pickLossHalfStops(): [boolean, boolean, boolean] {
-  let roll = Math.random() * 100;
-  let count = 0;
-  for (const o of LOSS_HALF_STOP_ODDS) {
-    roll -= o.percent;
-    if (roll < 0) {
-      count = o.count;
-      break;
-    }
-  }
-  const order = [0, 1, 2].sort(() => Math.random() - 0.5);
-  return [0, 1, 2].map((i) => order.indexOf(i) < count) as [boolean, boolean, boolean];
-}
-
-/** Rolls the coin-overlay table once for a single reel — null means "no coin, keep the line
- * symbol"; a coin symbol means it replaces that reel's line symbol entirely. */
-function rollCoinForReel(coinTiers: CoinTierRow[]): FiveXSymbol | null {
-  if (coinTiers.length === 0) return null;
-  const tier = rollTier(coinTiers);
-  return COIN_TIER_TO_SYMBOL[tier.key];
-}
-
-/** Runs one local spin: the line tier is decided first (by frequency), giving 3 base symbols,
- * then the coin-overlay table is independently rolled for each of the 3 reels — a coin can
- * replace any reel's line symbol regardless of what the line tier rolled, which is what makes
- * the position-sensitive special jackpots and coin substitution/stacking possible. `betAmount` is
- * the total bet. `currentBalance` is the player's balance right before this spin — the new
- * balance (bet deducted, win credited) is computed here and returned. Resolves on the same tick
- * (no network involved), kept as an async function purely so call sites can keep using
- * `await spinRequest(...)` unchanged. */
-/** One normal paid spin (bet taken). */
-function rollSpin(betAmount: number, currentBalance = 0): Omit<SpinResponse, "rewardId"> {
-  const config = getFiveXRtpConfig();
-  const lineTier = rollTier(config.tiers);
-  const lineSymbols = buildLineSymbols(lineTier.key);
-  const reels: [FiveXSymbol, FiveXSymbol, FiveXSymbol] = [
-    rollCoinForReel(config.coinTiers) ?? lineSymbols[0],
-    rollCoinForReel(config.coinTiers) ?? lineSymbols[1],
-    rollCoinForReel(config.coinTiers) ?? lineSymbols[2],
-  ];
-
-  const baseTiers: Partial<Record<FiveXSymbol, number>> = { ...DEFAULT_BASE_TIERS };
-  for (const tier of config.tiers) {
-    const symbol = EXACT_TIER_TO_SYMBOL[tier.key];
-    if (symbol && tier.payoutMultiplier !== null) baseTiers[symbol] = tier.payoutMultiplier;
-  }
-  const find = (key: LineTierKey) => config.tiers.find((t) => t.key === key)?.payoutMultiplier;
-  const comboMultipliers: ComboMultipliers = {
-    anyBarOnly: find("any3BarOnly") ?? DEFAULT_COMBO_MULTIPLIERS.anyBarOnly,
-    anyBarWithSevenBar: find("any3BarWithSevenBar") ?? DEFAULT_COMBO_MULTIPLIERS.anyBarWithSevenBar,
-    anySevens: find("any3Sevens") ?? DEFAULT_COMBO_MULTIPLIERS.anySevens,
-  };
-
-  const winResult = calculateWin(reels, betAmount, baseTiers, comboMultipliers);
-  const halfStopReels: [boolean, boolean, boolean] = winResult.isWin ? [false, false, false] : pickLossHalfStops();
-
-  const balance = Math.round((currentBalance - betAmount + winResult.payout) * 100) / 100;
-
-  return {
-    reels,
-    halfStopReels,
-    winResult,
-    winAmount: winResult.payout,
-    balance,
-    meta: { forced: false },
-  };
-}
-
 // --- Player Rewards ---------------------------------------------------------------------------
 
-type RolledSpin = ReturnType<typeof rollSpin>;
 
-/** A Player Reward being paid as free spins (this game has no free spins feature of its own): the
- * paid spin that claims it plays as normal, then REWARD_FREE_SPINS free spins whose wins add up to
- * exactly the reward. Lost on a page reload (the server keeps the unpaid part for later). */
-let rewardRun: RewardFreeSpins<RolledSpin> | null = null;
 
-/** The reward free spins still to play ({ left, total }), or null when none. While some are left,
- * the next spin is one of them: free, at the bet the reward was claimed at. */
-export function rewardFreeSpinsState(): { left: number; total: number } | null {
-  return rewardRun && rewardRun.left > 0 ? { left: rewardRun.left, total: rewardRun.total } : null;
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("5x-rewind");
 
-export async function spinRequest(betAmount: number, currentBalance = 0): Promise<SpinResponse> {
-  // A reward free spin: no bet, its planned (real) result, the reward's odd cents on its win.
-  if (rewardRun && rewardRun.left > 0) {
-    const run = rewardRun;
-    const spin = run.next()!;
-    if (run.left <= 0) rewardRun = null;
-    const winAmount = Math.round((spin.outcome.winAmount + (spin.outcome.winAmount > 0 ? spin.extraCents / 100 : 0)) * 100) / 100;
-    return {
-      ...spin.outcome,
-      winResult: { ...spin.outcome.winResult, payout: winAmount },
-      winAmount,
-      balance: Math.round((currentBalance + winAmount) * 100) / 100,
-      rewardId: run.rewardId,
-    };
-  }
-
-  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — one
-  // that would is drawn again.
-  await ensureHold("5x-rewind");
-  const result = drawWithinHold("5x-rewind", betAmount, () => rollSpin(betAmount, currentBalance), (r) => r.winAmount);
-  // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
-  const reward = rewardWaiting() ? await claimPlayerReward("5x-rewind") : null;
-  if (reward) {
-    rewardRun = startRewardFreeSpins<RolledSpin>({
-      reward,
-      bet: betAmount,
-      sample: () => {
-        const r = rollSpin(betAmount, 0);
-        return { outcome: r, winCents: Math.round(r.winAmount * 100) };
-      },
-      keyOf: (r) => r.winAmount > 0 ? r.reels.join(",") : null,
-    });
-  }
-  return { ...result, rewardId: null };
+/** One spin, decided and paid on the server (backEnd src/games/FiveXRewind/engine.ts). */
+export async function spinRequest(bet: number, _currentBalance = 0): Promise<SpinResponse> {
+  return rounds.paid(bet);
 }
 
 export async function getFiveXRewindConfig(): Promise<FiveXRewindConfigResponse> {
@@ -822,16 +651,4 @@ export function getFiveXPaytable(): FiveXPaytable {
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: FiveXSymbol[][];
-  balanceAfter: number;
-  /** A Player Reward free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/5x-rewind/spin-log", { ...params, tier: null });
-}
+

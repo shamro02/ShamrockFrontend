@@ -1,29 +1,18 @@
 /**
- * Fortune Luck — RNG, paytable, features and balance are all computed in the browser, the same
- * way as Gold Bar 7s (see GoldBar7s/api.ts). The game math lives in engine.ts; this file adds the
- * admin's saved config (synced from the server before the game finishes loading), the feature state
- * between spins, the Buy Feature and the fire-and-forget spin log for the admin dashboard.
+ * Fortune Luck — every spin is decided and paid on the server (backEnd src/games/FortuneLuck/engine.ts,
+ * which plays this game's maths, engine.ts). This file adds the admin's saved config (synced from the
+ * server before the game finishes loading, for the info screen and the Buy Feature price), the feature
+ * state between spins (played back from the server's plan) and the admin's RTP measurement.
  */
 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { solveByKnob } from "../shared/rtpSolve";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
 import {
-  baseSpin,
   cloneConfig,
   computeStats,
   defaultConfig,
-  drawFreeGrid,
   isValidConfig,
-  planBonusGame,
-  planFreeGame,
-  planVaultLock,
-  triggerBoard,
-  withNoWayWin,
-  type BaseSpin,
   type BonusGamePlan,
   type FeatureKind,
   type FreeGamePlan,
@@ -35,19 +24,12 @@ import {
   type VaultSpinPlan,
   type WayWin,
 } from "./engine";
+import { roundPlayer, takeBonusOffer, type ServerSpin } from "../shared/serverPlay";
 
 export * from "./engine";
 
 export const FORTUNE_LUCK_GAME_ID = "fortune-luck";
 export const DEFAULT_CV_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
-
-/**
- * TESTING SWITCHES — only change what's played; the admin RTP numbers ignore them. Keep false live.
- *  - TEST_FORCE_FEATURE: every paid spin lands the red coins that start the Bonus Choice.
- *  - TEST_FORCE_BONUS_GAME: every paid spin starts the Vault Pick (jackpot pick).
- */
-export const TEST_FORCE_FEATURE = false;
-export const TEST_FORCE_BONUS_GAME = false;
 
 /** Bet list (money). Configurable here until the final list is agreed. */
 export const BET_LEVELS = [0.2, 0.5, 1, 2, 5, 10];
@@ -96,21 +78,11 @@ export function saveFortuneLuckRtpConfigToServer(config: FortuneLuckRtpConfig): 
 
 const cents = (x: number) => Math.round(x * 100) / 100;
 
-interface RewardRound {
-  rewardId: string;
-  /** Per free spin: cents added so the round pays exactly the reward. */
-  extraCents: number[];
-}
+/** A Bonus Choice waiting for the player's pick: the server planned both features with the spin. */
+let pending: { bonusId: string; bet: number } | null = null;
 
-/** A Bonus Choice waiting for the player's pick (both features already planned). */
-let pending: {
-  bet: number;
-  plans: { free: FreeGamePlan; vault: VaultLockPlan };
-  /** A Player Reward round: only the Free Spins, planned to pay the reward. */
-  reward?: RewardRound;
-} | null = null;
-
-/** The feature in play — module-level so it survives between calls (lost on a page reload). */
+/** The feature in play — module-level so it survives between calls (lost on a page reload; the server
+ * paid it whole when it was picked). */
 let active: {
   kind: FeatureKind;
   plan: FreeGamePlan | VaultLockPlan;
@@ -119,7 +91,6 @@ let active: {
   totalWin: number;
   /** Spins shown so far: the award plus every extra spin that has landed. */
   shownSpins: number;
-  reward?: RewardRound;
 } | null = null;
 
 /** Clears any feature state (the game unmounting mid-round). */
@@ -128,47 +99,11 @@ export function resetFortuneLuckRound(): void {
   active = null;
 }
 
-// --- Player Rewards ---------------------------------------------------------------------------
-
-/** A reward Free Spins spin for the pool: gold coins only (no ways win, no extra spins); its pay is
- * the gold coins' points, in whole x of the bet. */
-function rewardSample(config: FortuneLuckRtpConfig): (rng: () => number) => RewardSample<FreeSpinPlan> {
-  return (rng) => {
-    const chance = rng() < 0.5 ? config.freeGame.goldChancePercent : config.freeGame.goldChancePercent * (1.5 + rng() * 2);
-    const grid = withNoWayWin(drawFreeGrid(config, rng, chance), config, rng);
-    if (!grid) return { outcome: null as unknown as FreeSpinPlan, payX: -1 };
-    let golds = 0;
-    let goldX = 0;
-    grid.forEach((reel) => reel.forEach((c) => c.symbol === "GOLD" && (golds++, (goldX += c.value))));
-    const spin: FreeSpinPlan = { grid, wayWins: [], waysX: 0, goldX, fullReelX: 0, winX: 0, addedSpins: 0, potAfterX: 0 };
-    const payX = golds >= config.freeGame.retriggerCount ? -1 : Number.isInteger(Math.round(goldX * 1e6) / 1e6) ? Math.round(goldX) : -1;
-    return { outcome: spin, payX };
-  };
-}
-
-function planRewardFreeGame(config: FortuneLuckRtpConfig, bet: number, amount: number): { plan: FreeGamePlan; extraCents: number[] } {
-  const planned = planRewardRound({
-    spins: config.freeGame.spins,
-    amountCents: Math.max(0, Math.round(amount * 100)),
-    betCents: Math.round(bet * 100),
-    sample: rewardSample(config),
-    keyOf: (s) => (s.goldX > 0 ? "GOLD" : null),
-  });
-  let pot = 0;
-  const spins = planned.map((p) => {
-    pot += p.outcome.goldX;
-    return { ...p.outcome, potAfterX: pot };
-  });
-  return { plan: { kind: "free", spins, potX: pot, totalX: pot }, extraCents: planned.map((p) => p.extraCents) };
-}
-
 // --- Base spin --------------------------------------------------------------------------------
 
 export interface FeatureTrigger {
   /** The red coins' total (money), paid with the trigger. */
   redTotal: number;
-  /** A Player Reward: only the Free Spins is offered. */
-  forced: FeatureKind | null;
 }
 
 export interface BonusGameResult extends BonusGamePlan {
@@ -189,78 +124,37 @@ export interface SpinResponse {
   balance: number;
 }
 
-const featureWorst = (plans: { free: FreeGamePlan; vault: VaultLockPlan }) => Math.max(plans.free.totalX, plans.vault.totalX);
-
-/** TEST_FORCE_FEATURE / reward: a board that starts the Bonus Choice. */
-function forcedTrigger(config: FortuneLuckRtpConfig, bet: number): BaseSpin {
-  return baseSpin(config, bet, Math.random, triggerBoard(config, Math.random));
+/** What the server sends for a paid or bought spin (backEnd src/games/FortuneLuck/engine.ts). */
+interface ServerSpinView extends ServerSpin {
+  grid: Grid;
+  wayWins: WayWin[];
+  waysWin: number;
+  bonusGame: BonusGameResult | null;
+  trigger: FeatureTrigger | null;
+  cost: number;
 }
 
-/** One paid spin, decided locally. */
-export async function spinRequest(bet: number, currentBalance: number): Promise<SpinResponse> {
+const rounds = roundPlayer<ServerSpinView>(FORTUNE_LUCK_GAME_ID);
+
+/** A spin decided and paid on the server; red coins that start the Bonus Choice leave it waiting. */
+async function playOne(bet: number, extra?: Record<string, unknown>) {
   if (pending || active) throw new Error("Finish the feature first");
-  const config = getFortuneLuckRtpConfig();
+  const spin = await rounds.paid(bet, extra);
+  if (spin.trigger && spin.bonusId) pending = { bonusId: spin.bonusId, bet };
+  return spin;
+}
 
-  // A Player Reward waiting: this spin lands the red coins that start its Free Spins.
-  const reward = rewardWaiting() ? await claimPlayerReward(FORTUNE_LUCK_GAME_ID) : null;
-
-  let spin: BaseSpin;
-  let plans: { free: FreeGamePlan; vault: VaultLockPlan } | null = null;
-  if (reward || TEST_FORCE_FEATURE) {
-    spin = forcedTrigger(config, bet);
-    spin = { ...spin, bonusGame: null };
-  } else {
-    // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the Vault Pick and
-    // either feature it starts, planned right here — may never pay more than the hold; otherwise
-    // it's drawn again.
-    await ensureHold(FORTUNE_LUCK_GAME_ID);
-    const chosen = drawWithinHold(
-      FORTUNE_LUCK_GAME_ID,
-      bet,
-      () => {
-        const s = baseSpin(config, bet, Math.random);
-        const p = s.triggers ? { free: planFreeGame(config, Math.random), vault: planVaultLock(config, Math.random) } : null;
-        const x = s.waysX + (s.bonusGame?.winX ?? 0) + s.triggerX + (p ? featureWorst(p) : 0);
-        return { s, p, win: cents(x * bet) };
-      },
-      (c) => c.win,
-      undefined,
-      undefined,
-      { isBonus: (c) => c.p !== null }
-    );
-    spin = chosen.s;
-    plans = chosen.p;
-  }
-  if (TEST_FORCE_BONUS_GAME && !spin.bonusGame && !reward) {
-    spin = { ...spin, bonusGame: planBonusGame(config, bet, Math.random) };
-  }
-
-  const waysWin = cents(spin.waysX * bet);
-  const bonusGame: BonusGameResult | null = spin.bonusGame ? { ...spin.bonusGame, amount: cents(spin.bonusGame.winX * bet) } : null;
-  let trigger: FeatureTrigger | null = null;
-  if (spin.triggers) {
-    const redTotal = cents(spin.triggerX * bet);
-    if (reward) {
-      const rewardPlan = planRewardFreeGame(config, bet, reward.amount - redTotal);
-      pending = {
-        bet,
-        plans: { free: rewardPlan.plan, vault: planVaultLock(config, Math.random) },
-        reward: { rewardId: reward.rewardId, extraCents: rewardPlan.extraCents },
-      };
-    } else {
-      pending = { bet, plans: plans ?? { free: planFreeGame(config, Math.random), vault: planVaultLock(config, Math.random) } };
-    }
-    trigger = { redTotal, forced: reward ? "free" : null };
-  }
-  const winAmount = cents(waysWin + (bonusGame?.amount ?? 0) + (trigger?.redTotal ?? 0));
+/** One paid spin. */
+export async function spinRequest(bet: number, _currentBalance = 0): Promise<SpinResponse> {
+  const spin = await playOne(bet);
   return {
     grid: spin.grid,
-    wayWins: spin.ev.wayWins,
-    waysWin,
-    bonusGame,
-    trigger,
-    winAmount,
-    balance: cents(currentBalance - bet + winAmount),
+    wayWins: spin.wayWins,
+    waysWin: spin.waysWin,
+    bonusGame: spin.bonusGame,
+    trigger: spin.trigger,
+    winAmount: spin.paid,
+    balance: spin.balance,
   };
 }
 
@@ -270,21 +164,23 @@ export interface FeatureStart {
   kind: FeatureKind;
   spins: number;
   bet: number;
-  /** A Player Reward round's id (sent with every spin log). */
-  rewardId: string | null;
 }
 
-/** The player picked a feature after the trigger. */
-export function chooseFeature(kind: FeatureKind): FeatureStart {
+/** What the server sends for the feature picked: its whole plan (already paid). */
+interface PickedFeature {
+  kind: FeatureKind;
+  plan: FreeGamePlan | VaultLockPlan;
+  spins: number;
+}
+
+/** The player picked a feature after the trigger: the server pays that one and sends its spins. */
+export async function chooseFeature(kind: FeatureKind): Promise<FeatureStart> {
   if (!pending) throw new Error("No feature to choose");
-  const p = pending;
+  const { bonusId, bet } = pending;
+  const picked = await takeBonusOffer<PickedFeature>(FORTUNE_LUCK_GAME_ID, bonusId, kind === "free" ? 0 : 1);
   pending = null;
-  const pick: FeatureKind = p.reward ? "free" : kind;
-  const plan = pick === "free" ? p.plans.free : p.plans.vault;
-  const config = getFortuneLuckRtpConfig();
-  const spins = p.reward ? plan.spins.length : pick === "free" ? config.freeGame.spins : config.vaultLock.spins;
-  active = { kind: pick, plan, next: 0, bet: p.bet, totalWin: 0, shownSpins: spins, ...(p.reward ? { reward: p.reward } : {}) };
-  return { kind: pick, spins, bet: p.bet, rewardId: p.reward?.rewardId ?? null };
+  active = { kind: picked.kind, plan: picked.plan, next: 0, bet, totalWin: 0, shownSpins: picked.spins };
+  return { kind: picked.kind, spins: picked.spins, bet };
 }
 
 export interface BuyResponse {
@@ -297,24 +193,16 @@ export interface BuyResponse {
 }
 
 /** Special Feature (bought for buyFeatureX x the bet): the next spin lands the red coins, which pay
- * and start the Bonus Choice (chooseFeature). Both bonuses are planned here, within the house hold. */
+ * and start the Bonus Choice (chooseFeature). The server plans both bonuses. The price on the player's
+ * screen goes with it: refused if the admin changed it since. */
 export async function buyFeature(bet: number, currentBalance: number): Promise<BuyResponse> {
-  if (pending || active) throw new Error("Finish the feature first");
   const config = getFortuneLuckRtpConfig();
   if (!(config.buyFeatureX > 0)) throw new Error("Special Feature is off");
   const cost = cents(bet * config.buyFeatureX);
   if (currentBalance < cost) throw new Error("Insufficient balance");
-  await ensureHold(FORTUNE_LUCK_GAME_ID);
-  const spin = forcedTrigger(config, bet);
-  const redTotal = cents(spin.triggerX * bet);
-  const plans = drawWithinHold(
-    FORTUNE_LUCK_GAME_ID,
-    cost,
-    () => ({ free: planFreeGame(config, Math.random), vault: planVaultLock(config, Math.random) }),
-    (p) => cents(redTotal + featureWorst(p) * bet)
-  );
-  pending = { bet, plans };
-  return { grid: spin.grid, trigger: { redTotal, forced: null }, cost, balance: cents(currentBalance - cost + redTotal) };
+  const spin = await playOne(bet, { buy: true, cost });
+  if (!spin.trigger) throw new Error("Special Feature failed");
+  return { grid: spin.grid, trigger: spin.trigger, cost: spin.cost, balance: spin.balance };
 }
 
 export interface FreeSpinResult {
@@ -349,10 +237,9 @@ export type FeatureSpinResult = (FreeSpinResult | VaultSpinResult) & {
   /** The feature's whole pay so far (money). */
   featureWin: number;
   done: boolean;
-  rewardId: string | null;
 };
 
-/** Plays the feature's next spin. */
+/** Plays the feature's next spin (the server already paid the whole feature when it was picked). */
 export function featureSpin(): FeatureSpinResult {
   if (!active || active.next >= active.plan.spins.length) throw new Error("No feature in play");
   const round = active;
@@ -365,10 +252,8 @@ export function featureSpin(): FeatureSpinResult {
     const spinWin = cents(spin.winX * round.bet);
     round.shownSpins += spin.addedSpins;
     const pot = cents(spin.potAfterX * round.bet);
-    // A reward's extra cents ride on the pot (its whole pay), counted up across the round.
-    const extraSoFar = round.reward ? round.reward.extraCents.slice(0, index + 1).reduce((s, c) => s + c, 0) / 100 : 0;
-    const potPaid = last ? cents(pot + extraSoFar) : 0;
-    base = { kind: "free", spin, spinWin, pot: cents(pot + extraSoFar), potPaid };
+    const potPaid = last ? pot : 0;
+    base = { kind: "free", spin, spinWin, pot, potPaid };
     winAmount = cents(spinWin + potPaid);
   } else {
     const spin = round.plan.spins[index];
@@ -387,13 +272,12 @@ export function featureSpin(): FeatureSpinResult {
     totalSpins: round.shownSpins,
     featureWin: round.totalWin,
     done: last,
-    rewardId: round.reward?.rewardId ?? null,
   };
   if (last) active = null;
   return result;
 }
 
-// --- Config / log -----------------------------------------------------------------------------
+// --- Config -----------------------------------------------------------------------------
 
 export interface FortuneLuckConfigResponse {
   betLevels: number[];
@@ -410,24 +294,7 @@ export function gridForLog(grid: Grid): string[][] {
   return grid.map((reel) => reel.map((c) => (c.value > 0 ? `${c.symbol}:${c.value}` : c.symbol)));
 }
 
-/** Fire-and-forget: records a finished spin for the admin dashboard (and the stored balance). */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  grid: Grid | string[][];
-  balanceAfter: number;
-  rewardId?: string | null;
-}): Promise<void> {
-  const reelSymbols = params.grid.length > 0 && typeof params.grid[0][0] === "string" ? (params.grid as string[][]) : gridForLog(params.grid as Grid);
-  await apiClient.post(`/api/games/${FORTUNE_LUCK_GAME_ID}/spin-log`, {
-    betAmount: params.betAmount,
-    winAmount: params.winAmount,
-    reelSymbols,
-    balanceAfter: params.balanceAfter,
-    tier: null,
-    rewardId: params.rewardId ?? null,
-  });
-}
+
 
 // --- RTP measurement + solve (admin) ----------------------------------------------------------
 

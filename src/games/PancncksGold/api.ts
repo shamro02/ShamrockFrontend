@@ -8,9 +8,6 @@
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { solveByKnob } from "../shared/rtpSolve";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { RewardFreeSpins, claimPlayerReward, rewardWaiting, startRewardFreeSpins } from "../shared/playerReward";
 import {
   LINE_COUNT,
   PAYLINES,
@@ -18,14 +15,13 @@ import {
   computeStats,
   defaultConfig,
   isValidConfig,
-  playSpin,
-  type Board,
   type Grid,
   type LineWin,
   type PancncksGoldRtpConfig,
   type PancncksGoldStats,
   type ReelSymbol,
 } from "./engine";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export * from "./engine";
 
@@ -35,8 +31,6 @@ export const DEFAULT_PG_TARGET_RTP_PERCENT = DEFAULT_SLOT_TARGET_RTP_PERCENT;
 /** Total bets. Most don't split into whole cents over 30 lines, so a spin's win is worked out from
  * its total pay and rounded to the cent once (see resultOf). */
 const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
-
-const cents = (x: number) => Math.round(x * 100) / 100;
 
 // --- Saved config -----------------------------------------------------------------------------
 
@@ -94,23 +88,6 @@ export interface SpinResponse {
   rewardId: string | null;
 }
 
-/** A spin's result at `bet` (money), the reward's odd cents (if any) on its biggest line. */
-/** A spin's result at `bet` (money). The win is the spin's total pay x the line bet, rounded to the
- * cent once (rounding each line would add up the rounding on small bets); the per-line amounts are
- * for display. The reward's odd cents (if any) ride on the biggest line. */
-function resultOf(board: Board, bet: number, lineWins: LineWin[], extraCents = 0): Omit<SpinResponse, "balance" | "rewardId"> {
-  const lineBet = bet / LINE_COUNT;
-  const totalX = lineWins.reduce((s, w) => s + w.winX, 0);
-  const extra = lineWins.length > 0 ? extraCents / 100 : 0;
-  const winAmount = cents(totalX * lineBet + extra);
-  const lineWinAmounts = lineWins.map((w) => cents(w.winX * lineBet));
-  if (extra !== 0) {
-    const top = lineWinAmounts.indexOf(Math.max(...lineWinAmounts));
-    lineWinAmounts[top] = cents(lineWinAmounts[top] + extra);
-  }
-  return { landed: board.landed, grid: board.grid, lineWins, lineWinAmounts, winAmount };
-}
-
 /**
  * TESTING ONLY — set to true to make every paid spin a real board paying at least 10x the bet, so
  * the BIG / MEGA / EPIC WIN card can be checked quickly. Changes the odds completely: must be false
@@ -118,69 +95,13 @@ function resultOf(board: Board, bet: number, lineWins: LineWin[], extraCents = 0
  */
 export const TEST_FORCE_BIG_WIN = false;
 
-type RewardOutcome = { board: Board; lineWins: LineWin[] };
 
-/** A Player Reward being paid as free spins (this game has no free spins feature of its own): the
- * paid spin that claims it plays as normal, then REWARD_FREE_SPINS free spins whose wins add up to
- * exactly the reward. Lost on a page reload (the server keeps the unpaid part for later). */
-let rewardRun: RewardFreeSpins<RewardOutcome> | null = null;
 
-/** The reward free spins still to play ({ left, total }), or null when none. While some are left,
- * the next spin is one of them: free, at the bet the reward was claimed at. */
-export function rewardFreeSpinsState(): { left: number; total: number } | null {
-  return rewardRun && rewardRun.left > 0 ? { left: rewardRun.left, total: rewardRun.total } : null;
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("pancncks-gold");
 
-/** One spin, decided locally. Returns the balance after the spin (bet taken unless it's a reward
- * free spin, this spin's win added). */
-export async function spinRequest(bet: number, currentBalance: number): Promise<SpinResponse> {
-  // A reward free spin: no bet, its planned (real) result, the reward's odd cents on its win.
-  if (rewardRun && rewardRun.left > 0) {
-    const run = rewardRun;
-    const spin = run.next()!;
-    if (run.left <= 0) rewardRun = null;
-    const result = resultOf(spin.outcome.board, run.bet, spin.outcome.lineWins, spin.outcome.lineWins.length > 0 ? spin.extraCents : 0);
-    return { ...result, balance: cents(currentBalance + result.winAmount), rewardId: run.rewardId };
-  }
-
-  const config = getPancncksGoldRtpConfig();
-  // The Vendor's house hold (shared/houseHold.ts): a spin may never pay more than the hold — one
-  // that would is drawn again.
-  await ensureHold(PANCNCKS_GOLD_GAME_ID);
-  const result = drawWithinHold(
-    PANCNCKS_GOLD_GAME_ID,
-    bet,
-    () => {
-      const { board, ev } = playSpin(config, Math.random);
-      if (TEST_FORCE_BIG_WIN) {
-        // first real board that pays 10x the bet or more (see TEST_FORCE_BIG_WIN)
-        for (let i = 0; i < 200_000; i++) {
-          const s = playSpin({ ...config, forcedLossPercent: 0 }, Math.random);
-          const r = resultOf(s.board, bet, s.ev.lineWins);
-          if (r.winAmount >= bet * 10) return r;
-        }
-      }
-      return resultOf(board, bet, ev.lineWins);
-    },
-    (r) => r.winAmount
-  );
-
-  // A Player Reward waiting: claimed now, paid by the free spins that follow this one.
-  const reward = rewardWaiting() ? await claimPlayerReward(PANCNCKS_GOLD_GAME_ID) : null;
-  if (reward) {
-    const natural = { ...config, forcedLossPercent: 0 };
-    rewardRun = startRewardFreeSpins<RewardOutcome>({
-      reward,
-      bet,
-      sample: (rng) => {
-        const s = playSpin(natural, rng);
-        return { outcome: { board: s.board, lineWins: s.ev.lineWins }, winCents: Math.round(resultOf(s.board, bet, s.ev.lineWins).winAmount * 100) };
-      },
-      keyOf: (o) => (o.lineWins.length > 0 ? o.lineWins.reduce((a, b) => (b.winX > a.winX ? b : a)).payKey : null),
-    });
-  }
-
-  return { ...result, balance: cents(currentBalance - bet + result.winAmount), rewardId: null };
+/** One spin, decided and paid on the server (backEnd src/games/PancncksGold/engine.ts). */
+export async function spinRequest(bet: number, _currentBalance = 0): Promise<SpinResponse> {
+  return rounds.paid(bet);
 }
 
 export interface PancncksGoldConfigResponse {
@@ -201,24 +122,7 @@ export async function getPancncksGoldConfig(): Promise<PancncksGoldConfigRespons
   };
 }
 
-/** Fire-and-forget: records a finished spin for the admin dashboard (and the stored balance). */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  grid: Grid;
-  balanceAfter: number;
-  /** A Player Reward free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  await apiClient.post(`/api/games/${PANCNCKS_GOLD_GAME_ID}/spin-log`, {
-    betAmount: params.betAmount,
-    winAmount: params.winAmount,
-    reelSymbols: params.grid,
-    balanceAfter: params.balanceAfter,
-    tier: null,
-    rewardId: params.rewardId ?? null,
-  });
-}
+
 
 // --- RTP measurement + solve (admin) ----------------------------------------------------------
 

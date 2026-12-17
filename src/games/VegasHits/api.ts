@@ -33,9 +33,7 @@ import { minimumWeights, planBonusRound, type MinRange } from "../shared/bonusRo
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type VegasHitsSymbol = "GREEN_7" | "DOUBLE_GREEN_7" | "TRIPLE_GREEN_7" | "RED_7" | "BLUE_7" | "WILD" | "BONUS";
 
@@ -110,7 +108,6 @@ export interface VegasHitsConfigResponse {
 // --- Game shape — ported verbatim from backEnd/src/games/VegasHits/config.ts ----------------
 
 const REEL_COUNT = 3;
-const ROW_COUNT = 3;
 
 const LINE_COST = 30;
 const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
@@ -662,313 +659,17 @@ function planFreeGames(config: VegasHitsRtpConfig, rng: () => number): PlannedFr
   );
 }
 
-/** The current free-games round's planned spins, decided at the trigger. */
-let freeGamesPlan: PlannedFreeSpin[] = [];
-
 // --- Player Rewards ---------------------------------------------------------------------------
-
-/** A Player Reward round in play: the reward, and per planned spin the cents added to its win so
- * the round pays exactly the reward (see shared/playerReward.ts). Its spins never land a Bonus, so
- * the round is exactly FREE_SPINS_PER_TRIGGER spins (no retrigger). */
-let rewardRound: { rewardId: string; extraCents: number[] } | null = null;
-
-/** A reward round's free spin, for the pool: a free spin without Bonuses (its own Chili), or — half
- * the time — one off richer reels (few symbols, so the lines win more). Pay in x of the total bet. */
-function rewardSample(config: VegasHitsRtpConfig): (rng: () => number) => RewardSample<PlannedFreeSpin> {
-  const paytable = paytableFrom(config.tiers);
-  const plain = config.tiers.filter((t) => t.key !== BONUS_SYMBOL);
-  return (rng) => {
-    let tiers = plain;
-    if (rng() < 0.5) {
-      const few = [...WILD_SUBSTITUTES_FOR].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 3));
-      tiers = few.map((key) => ({ key, frequencyPercent: 1 + rng() * 9, payoutMultiplier: null }));
-    }
-    const grid = simDrawGrid(tiers, config.reelStateConfig.centerRowChancePercent, rng);
-    const chili = CHILI_MULTIPLIER_POOL[Math.floor(rng() * CHILI_MULTIPLIER_POOL.length)];
-    const pay = calculateSpinWin(grid, paytable, config.wildRules, 1, LINE_COST, chili).finalWin / LINE_COST;
-    const payX = Number.isInteger(Math.round(pay * 1e6) / 1e6) ? Math.round(pay) : -1;
-    return { outcome: { grid, chili, pay: payX, triggered: false }, payX };
-  };
-}
-
-/** The spin that starts a reward round: a Bonus on every reel and no other win. */
-function rewardTrigger(config: VegasHitsRtpConfig): Grid {
-  const paytable = paytableFrom(config.tiers);
-  const sample = rewardSample(config);
-  for (let attempt = 0; attempt < 300; attempt++) {
-    const grid = cloneGrid(sample(Math.random).outcome.grid);
-    for (const col of grid) {
-      const filled = col.map((s, row) => (s !== null ? row : -1)).filter((row) => row >= 0);
-      col[filled[Math.floor(Math.random() * filled.length)]] = BONUS_SYMBOL;
-    }
-    const ev = calculateSpinWin(grid, paytable, config.wildRules, 1, LINE_COST, 1);
-    if (ev.triggeredFreeGames && ev.finalWin === ev.scatterWin) return grid;
-  }
-  return [0, 1, 2].map(() => [null, BONUS_SYMBOL, null]);
-}
 
 // --- Win-line logic (real gameplay) — ported verbatim from backEnd/src/games/VegasHits/{engine,winCalc}.ts
 
-function weightedSymbol(tiers: VegasHitsTierRow[]): VegasHitsSymbol {
-  const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
-  for (const t of tiers) {
-    roll -= t.frequencyPercent;
-    if (roll < 0) return t.key;
-  }
-  return tiers[tiers.length - 1].key;
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("vegas-hits");
 
-function rollReelState(centerRowChancePercent: number): "CENTER" | "TOP_BOTTOM" {
-  return Math.random() * 100 < centerRowChancePercent ? "CENTER" : "TOP_BOTTOM";
-}
-
-/** Draws a full grid — each reel independently rolls its 2-state shape and fills only the row(s)
- * that state calls for, each from the same shared weighted symbol table. */
-function drawGrid(tiers: VegasHitsTierRow[], centerRowChancePercent: number): Grid {
-  const grid: Grid = [];
-  for (let reel = 0; reel < REEL_COUNT; reel++) {
-    const column: (VegasHitsSymbol | null)[] = new Array(ROW_COUNT).fill(null);
-    if (rollReelState(centerRowChancePercent) === "CENTER") {
-      column[1] = weightedSymbol(tiers);
-    } else {
-      column[0] = weightedSymbol(tiers);
-      column[2] = weightedSymbol(tiers);
-    }
-    grid.push(column);
-  }
-  return grid;
-}
-
-function symbolsOnLine(grid: Grid, line: readonly [number, number, number]): (VegasHitsSymbol | null)[] {
-  return line.map((row, reel) => grid[reel][row]);
-}
-
-/** Evaluates a single payline — mirrors simEvaluateLine's candidate logic exactly, but returns
- * the full LineWin detail the real UI needs (symbol/positions/etc.), not just [win, involvesWild]. */
-function evaluatePayline(
-  grid: Grid,
-  line: readonly [number, number, number],
-  lineNumber: number,
-  paytable: Paytable,
-  wildRules: WildRules,
-  betMultiplier: number
-): LineWin | null {
-  const rawSymbols = symbolsOnLine(grid, line);
-  if (rawSymbols.some((s) => s === null || s === BONUS_SYMBOL)) return null;
-  const symbols = rawSymbols as VegasHitsSymbol[];
-
-  const nonWild = symbols.filter((s) => s !== WILD_SYMBOL);
-  const wildCount = symbols.length - nonWild.length;
-
-  let candidateSymbol: VegasHitsSymbol | null = null;
-  let candidateA: number | null = null;
-  if (nonWild.length > 0 && nonWild.every((s) => s === nonWild[0]) && isPayingSymbol(nonWild[0])) {
-    candidateSymbol = nonWild[0];
-    const mult = wildCount === 0 ? 1 : wildCount === 1 ? wildRules.oneCompleteMultiplier : wildRules.twoCompleteMultiplier;
-    candidateA = paytable[nonWild[0] as PayingSymbol] * mult;
-  }
-
-  const candidateC: number | null = wildCount === 0 && nonWild.length > 0 && !nonWild.every((s) => s === nonWild[0]) ? wildRules.anyMixBet : null;
-
-  const candidates = [candidateA, candidateC].filter((c): c is number => c !== null);
-  if (candidates.length === 0) return null;
-
-  const basePayout = Math.max(...candidates);
-  const symbol: VegasHitsSymbol = basePayout === candidateA && candidateSymbol ? candidateSymbol : nonWild[0];
-  const finalWin = basePayout * betMultiplier;
-  const positions: [number, number][] = line.map((row, reel) => [reel, row]);
-
-  return { lineNumber, symbol, wildCount, basePayout, betMultiplier, finalWin, involvesWild: wildCount > 0, positions };
-}
-
-function evaluateAllPaylines(grid: Grid, paytable: Paytable, wildRules: WildRules, betMultiplier: number): LineWin[] {
-  return PAYLINES.map((line, i) => evaluatePayline(grid, line, i + 1, paytable, wildRules, betMultiplier)).filter(
-    (w): w is LineWin => w !== null
-  );
-}
-
-function calculateScatterWin(grid: Grid, totalBet: number): { scatterCount: number; scatterWin: number } {
-  let scatterCount = 0;
-  for (const reel of grid) for (const s of reel) if (s === BONUS_SYMBOL) scatterCount++;
-  if (scatterCount < BONUS_TRIGGER_COUNT) return { scatterCount, scatterWin: 0 };
-  return { scatterCount, scatterWin: SCATTER_PAYOUT_MULTIPLE_OF_BET * totalBet };
-}
-
-/** Per the spec, the Chili Multiplier scales every win *except* one a wild substituted into —
- * those keep only their own 3X/9X boost. */
-function calculateSpinWin(
-  grid: Grid,
-  paytable: Paytable,
-  wildRules: WildRules,
-  betMultiplier: number,
-  totalBet: number,
-  chiliMultiplier = 1
-): SpinEvaluation {
-  const lineWins = evaluateAllPaylines(grid, paytable, wildRules, betMultiplier);
-  const { scatterCount, scatterWin } = calculateScatterWin(grid, totalBet);
-
-  const chiliEligibleLineWin = lineWins.filter((w) => !w.involvesWild).reduce((sum, w) => sum + w.finalWin, 0);
-  const wildCount = countOnGrid(grid, WILD_SYMBOL);
-  const wildScatterWin = wildScatterPayout(wildCount, wildRules) * betMultiplier;
-  const wildWin = lineWins.filter((w) => w.involvesWild).reduce((sum, w) => sum + w.finalWin, 0) + wildScatterWin;
-  const chiliEligibleWin = chiliEligibleLineWin + scatterWin;
-
-  const finalWin = chiliEligibleWin * chiliMultiplier + wildWin;
-
-  const winningPositions: [number, number][] = [];
-  for (const w of lineWins) winningPositions.push(...w.positions);
-  if (wildScatterWin > 0) {
-    grid.forEach((col, reel) =>
-      col.forEach((s, row) => {
-        if (s === WILD_SYMBOL && !winningPositions.some(([r, w]) => r === reel && w === row)) winningPositions.push([reel, row]);
-      })
-    );
-  }
-
-  return {
-    lineWins,
-    scatterCount,
-    scatterWin,
-    chiliEligibleWin,
-    wildWin,
-    wildCount,
-    wildScatterWin,
-    chiliMultiplier,
-    finalWin,
-    winningPositions,
-    triggeredFreeGames: scatterCount >= BONUS_TRIGGER_COUNT,
-  };
-}
-
-/** A Bonus trigger (initial or retrigger) always awards a flat FREE_SPINS_PER_TRIGGER — no
- * variable award pool. The 700-spin lifetime cap is enforced by the caller (VegasHitsGame.tsx's
- * own React state), same as the old backend left it to routes.ts to enforce. */
-function triggerFreeGames(): FreeGamesAward {
-  return { freeSpins: FREE_SPINS_PER_TRIGGER };
-}
-
-/** Draws this free spin's Chili Multiplier — fresh every spin, uniform over the fixed 2X-7X pool. */
-function pickChiliMultiplier(): number {
-  return CHILI_MULTIPLIER_POOL[Math.floor(Math.random() * CHILI_MULTIPLIER_POOL.length)];
-}
-
-function celebrationTier(finalWin: number, totalBet: number, thresholds: VegasHitsRtpConfig["amountThresholds"]): WinTierName | null {
-  const multiple = totalBet > 0 ? finalWin / totalBet : 0;
-  if (multiple >= thresholds.jackpotMin) return "JACKPOT";
-  if (multiple >= thresholds.megaWinMin) return "MEGA WIN";
-  if (multiple >= thresholds.bigWinMin) return "BIG WIN";
-  return null;
-}
-
-/** Runs one local, server-equivalent spin: the grid is drawn fresh, then scored — same algorithm
- * as the old backend's engine.ts. `betLevel` is the real total bet (0.10-30); the paytable's own
- * numbers are expressed relative to the fixed LINE_COST reference, so the scale factor actually
- * fed into the win-calc functions is betLevel/LINE_COST. `isFreeSpin` true draws a fresh Chili
- * Multiplier and applies it per the spec's exception. `currentBalance` is the player's balance
- * right before this spin — the new balance (bet deducted, win credited) is computed here and
- * returned. Resolves on the same tick (no network involved), kept as an async function purely so
- * call sites can keep using `await spinRequest(...)` unchanged. */
-export async function spinRequest(betLevel: number, isFreeSpin: boolean, currentBalance = 0, forceBonus = false): Promise<SpinResponse> {
-  const config = getVegasHitsRtpConfig();
-  const totalBet = betLevel;
-  const betMultiplier = totalBet / LINE_COST;
-
-  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
-  const reward = !isFreeSpin && rewardWaiting() ? await claimPlayerReward("vegas-hits") : null;
-  if (!isFreeSpin) rewardRound = null;
-  // A free spin plays the next spin of its round's plan while one is left (see planFreeGames).
-  const planned = isFreeSpin ? freeGamesPlan.shift() : undefined;
-  const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
-  const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
-  if (rewardRound && freeGamesPlan.length === 0) rewardRound = null;
-  let grid = planned
-    ? cloneGrid(planned.grid)
-    : reward
-      ? rewardTrigger(config)
-      : drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent);
-  // A paid spin may be forced to lose (see forcedLossPercent): it lands on an ordinary losing board.
-  if (!isFreeSpin && !forceBonus && !reward && Math.random() < forcedLossChance(config)) {
-    const paytableForLoss = paytableFrom(config.tiers);
-    grid = forceLosingGrid(
-      () => drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent),
-      (g) => {
-        const e = calculateSpinWin(g, paytableForLoss, config.wildRules, betMultiplier, totalBet, 1);
-        return e.finalWin === 0 && !e.triggeredFreeGames;
-      },
-      grid
-    );
-  }
-  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-games
-  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
-  // again. The round then plays its plan. Player Rewards aren't limited.
-  let heldPlan: PlannedFreeSpin[] | null = null;
-  if (!isFreeSpin && !forceBonus && !reward) {
-    await ensureHold("vegas-hits");
-    const holdPaytable = paytableFrom(config.tiers);
-    const first = grid;
-    let usedFirst = false;
-    const chosen = drawWithinHold(
-      "vegas-hits",
-      totalBet,
-      () => {
-        const g = usedFirst ? drawGrid(config.tiers, config.reelStateConfig.centerRowChancePercent) : ((usedFirst = true), first);
-        const ev = calculateSpinWin(g, holdPaytable, config.wildRules, betMultiplier, totalBet, 1);
-        const plan = ev.triggeredFreeGames ? planFreeGames(config, Math.random) : null;
-        const roundWin = plan ? plan.reduce((s, p) => s + p.pay, 0) * totalBet : 0;
-        return { g, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
-      },
-      (c) => c.win,
-      undefined,
-      undefined,
-      // a reward boost with a lot left: free-spins rounds land more often
-      { isBonus: (c) => c.plan !== null }
-    );
-    grid = chosen.g;
-    heldPlan = chosen.plan;
-  }
-  // Testing aid (see VegasHitsGame.tsx's FORCE_FREE_GAMES): a BONUS on every reel's first filled
-  // row, so 3 BONUS always land and Free Games trigger.
-  if (forceBonus && !reward) {
-    for (const col of grid) {
-      const row = col.findIndex((s) => s !== null);
-      if (row >= 0) col[row] = BONUS_SYMBOL;
-    }
-  }
-  const chiliMultiplier = isFreeSpin ? planned?.chili ?? pickChiliMultiplier() : 1;
-  const paytable = paytableFrom(config.tiers);
-  const evaluation = calculateSpinWin(grid, paytable, config.wildRules, betMultiplier, totalBet, chiliMultiplier);
-  // The reward's cents that don't divide by the bet ride on this spin's win (its biggest line, if any).
-  if (extraCents !== 0 && evaluation.finalWin > 0) {
-    if (evaluation.lineWins.length > 0) {
-      const top = evaluation.lineWins.reduce((a, b) => (b.finalWin > a.finalWin ? b : a));
-      top.finalWin = Math.round((top.finalWin + extraCents / 100) * 100) / 100;
-    }
-    evaluation.finalWin = Math.round((evaluation.finalWin + extraCents / 100) * 100) / 100;
-  }
-  const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
-  if (!isFreeSpin && freeGamesAward) {
-    if (reward) {
-      // The reward round: its free spins' wins add up to exactly the reward.
-      const plan = planRewardRound({
-        spins: FREE_SPINS_PER_TRIGGER,
-        amountCents: Math.round(reward.amount * 100),
-        betCents: Math.round(totalBet * 100),
-        sample: rewardSample(config),
-        keyOf: (s) => (s.pay > 0 ? lineKey(s.grid) : null),
-      });
-      freeGamesPlan = plan.map((p) => p.outcome);
-      rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
-    } else {
-      freeGamesPlan = heldPlan ?? planFreeGames(config, Math.random);
-    }
-  }
-  const tier = celebrationTier(evaluation.finalWin, totalBet, config.amountThresholds);
-
-  const stakedAmount = isFreeSpin ? 0 : totalBet;
-  const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin) * 100) / 100;
-
-  return { grid, evaluation, winAmount: evaluation.finalWin, tier, freeGamesAward, balance, meta: { forced: false }, rewardId };
+/** One spin, decided and paid on the server (backEnd src/games/VegasHits/engine.ts). A paid spin plays its
+ * whole Free Games round there too (retriggers included), paid with it; the round's free spins are then
+ * shown one by one from it (`currentBalance`: the balance shown before the spin). */
+export async function spinRequest(betLevel: number, _isFreeSpin = false, currentBalance = 0): Promise<SpinResponse> {
+  return rounds.left > 0 ? rounds.free(currentBalance) : rounds.paid(betLevel);
 }
 
 export async function getVegasHitsConfig(): Promise<VegasHitsConfigResponse> {
@@ -1002,19 +703,7 @@ export async function getVegasHitsConfig(): Promise<VegasHitsConfigResponse> {
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: Grid;
-  balanceAfter: number;
-  tier: WinTierName | null;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  await apiClient.post("/api/games/vegas-hits/spin-log", params);
-}
+
 
 /**
  * Keeps the target RTP by changing only the losing share (forcedLossPercent) — symbol weights,

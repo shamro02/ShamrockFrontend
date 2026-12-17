@@ -4,7 +4,7 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Crazy777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY } from "./pixi/Crazy777Scene";
-import { getCrazy777Config, spinRequest, logSpinResult, Crazy777ConfigResponse, syncCrazy777RtpConfigFromServer } from "./api";
+import { getCrazy777Config, spinRequest, Crazy777ConfigResponse, syncCrazy777RtpConfigFromServer } from "./api";
 import { RespinIntro, RespinOutro } from "./RespinIntro";
 import { InfoScreen } from "./InfoScreen";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -16,10 +16,10 @@ import GameController from "../shared/GameController"; // ported from E:\Office 
 import { GameMenu, CRAZY777_MENU_THEME } from "../shared/GameMenu";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
 import { waitWinReveal } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 const WIN_GLOW_MIN_DISPLAY_MS = 1000;
@@ -117,8 +117,6 @@ export function Crazy777Game() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncCrazy777RtpConfigFromServer().then(() => {
@@ -304,17 +302,6 @@ export function Crazy777Game() {
             setBalance(result.balance);
           }
         }
-        const balanceAfter = holdsCredit ? Math.round((balanceRef.current + roundWinRef.current) * 100) / 100 : result.balance;
-
-        // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-        // waits on or depends on this succeeding.
-        logSpinResult({
-          betAmount: isRespin ? 0 : stake,
-          winAmount: result.winAmount,
-          reelSymbols: [...result.reels, result.specialReel],
-          rewardId: result.rewardId,
-          balanceAfter,
-        }).catch(() => {});
 
         // Reels 1-3 never get the backdrop/border treatment — pulse only, always. The bg-wash +
         // border ("line") glow is reserved for reel 4 landing 5X, 10X or $$+.
@@ -373,7 +360,7 @@ export function Crazy777Game() {
         setError(message);
         setAutoplay(false);
         // The spin request itself failed — give the bet back.
-        if (!spinResolved && !isRespin) setBalance(balanceBefore);
+        if (!spinResolved && !isRespin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       } finally {
         spinLockRef.current = false;
         setSpinning(false);
@@ -632,7 +619,6 @@ export function Crazy777Game() {
     </div>
 
     {showPaytable && config && <InfoScreen bet={inRespins ? lockedBetRef.current : betAmount} onClose={() => setShowPaytable(false)} />}
-
 
     {showLoadingScreen && (
       <LoadingScreen

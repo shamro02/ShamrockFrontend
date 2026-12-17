@@ -4,7 +4,7 @@ import { budgetResolution, gameRendererOptions } from "../shared/pixi/appOptions
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { CashMachineScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/CashMachineScene";
-import { getCashMachineConfig, spinRequest, rewardFreeSpinsState, logSpinResult, CashMachineConfigResponse, syncCashRtpConfigFromServer } from "./api";
+import { getBetTier, getCashMachineConfig, spinRequest, CashMachineConfigResponse, syncCashRtpConfigFromServer } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import * as sound from "../shared/sound/soundEngine";
@@ -14,8 +14,7 @@ import { InfoScreen } from "./InfoScreen";
 import { GameMenu, CASH_MACHINE_MENU_THEME } from "../shared/GameMenu";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
-import { RewardFreeSpinsBadge } from "../shared/RewardFreeSpinsBadge";
+import { PlayFailed, showPlayNotice } from "../shared/serverPlay";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 
 // Control bar, loaded on demand (code-split into its own chunk) — see the <Suspense> footer below.
@@ -30,13 +29,9 @@ const BG_MUSIC_URL = "/Sound/mondamusic-retro-arcade-game-music-512837.mp3";
  * screens the canvas renders even fewer pixels (just what's visible). Raise for sharper output. */
 const MAX_BACKING_PIXELS = 800_000;
 
-/** Mirrors the backend's BET_TIERS mapping (bet -> reels in play) — used purely to dim
- * the not-in-play reels immediately when the bet changes, before the next spin. */
-function getActiveReelsForBet(bet: number): number {
-  if (bet === 0.1) return 1;
-  if (bet === 0.5) return 2;
-  return 3; // 0.90, 1, 5 and 10
-}
+/** Reels in play at a bet — used purely to dim the others immediately when the bet changes, before
+ * the next spin. */
+const getActiveReelsForBet = (bet: number): number => getBetTier(bet)?.activeReels ?? 3;
 
 export function CashMachineGame() {
   const { user, setBalance } = useAuth();
@@ -77,10 +72,6 @@ export function CashMachineGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
-  /** A Player Reward's free spins still to play (they auto-play, no bet taken). */
-  const [rewardSpins, setRewardSpins] = useState<{ left: number; total: number } | null>(null);
   useEffect(() => {
     let cancelled = false;
     void syncCashRtpConfigFromServer().then(() => {
@@ -176,10 +167,7 @@ export function CashMachineGame() {
   const runSpin = useCallback(async () => {
     sound.resumeAudio();
     if (!sceneRef.current || spinning || spinLockRef.current) return;
-    // A Player Reward free spin: no bet taken, played at the bet the reward was claimed at.
-    const rewardFree = rewardFreeSpinsState() !== null;
-    const stake = rewardFree ? 0 : betAmount;
-    if (!user || user.balance < stake) {
+    if (!user || user.balance < betAmount) {
       setError("Insufficient balance");
       setAutoplay(false);
       return;
@@ -203,27 +191,17 @@ export function CashMachineGame() {
     const balanceBefore = balanceRef.current;
     /** Set once the spin result is in — after that a failure must not refund the bet. */
     let spinResolved = false;
-    setBalance(Math.round((balanceBefore - stake) * 100) / 100);
+    setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
 
     try {
-      const result = await spinRequest(betAmount, balanceBefore);
-      setRewardSpins(rewardFreeSpinsState());
+      const result = await spinRequest(betAmount);
       spinResolved = true;
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.symbols, result.activeReels, result.respunIndexes, () => sound.playReelStop());
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);
-
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding.
-      logSpinResult({
-        betAmount: stake,
-        winAmount: result.winAmount,
-        reelSymbols: [result.symbols],
-        balanceAfter: result.balance,
-        rewardId: result.rewardId,
-      }).catch(() => {});
+      if (result.rewardPaid > 0) showPlayNotice(`Player reward: +$${result.rewardPaid.toFixed(2)}`);
 
       if (result.winAmount > 0) {
         sceneRef.current.setWinGlow(true);
@@ -233,8 +211,8 @@ export function CashMachineGame() {
 
       if (result.winAmount > 0) sound.playWinChime();
     } catch (err) {
-      // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      // The spin didn't happen (or its answer never came: useServerPlay then fetches the real balance).
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       sound.stopReelSpinLoop();
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
@@ -251,15 +229,8 @@ export function CashMachineGame() {
   useEffect(() => {
     if (!autoplay) autoFirstSpinRef.current = true;
   }, [autoplay]);
-  // A Player Reward's free spins play themselves, one after another.
   useEffect(() => {
-    if (!rewardSpins || spinning || !ready) return;
-    const id = window.setTimeout(() => runSpin(), 900);
-    return () => window.clearTimeout(id);
-  }, [rewardSpins, spinning, ready, runSpin]);
-
-  useEffect(() => {
-    if (!autoplay || rewardSpins || spinning || !ready || showInfo) return;
+    if (!autoplay || spinning || !ready || showInfo) return;
     const glowRemaining = winGlowActiveRef.current ? WIN_GLOW_MIN_DISPLAY_MS - (Date.now() - winGlowStartRef.current) : 0;
     const delay = autoFirstSpinRef.current ? 0 : Math.max(700, glowRemaining);
     const id = window.setTimeout(() => {
@@ -267,7 +238,7 @@ export function CashMachineGame() {
       runSpin();
     }, delay);
     return () => window.clearTimeout(id);
-  }, [autoplay, rewardSpins, spinning, ready, showInfo, runSpin]);
+  }, [autoplay, spinning, ready, showInfo, runSpin]);
 
   // Dim the not-in-play reels the instant the bet changes, rather than waiting for the
   // next spin to resolve and only then reflecting the new reel count.
@@ -317,7 +288,6 @@ export function CashMachineGame() {
     >
       {/* Shared jackpot bar (tap a tier for the Jackpot Record screen). */}
       <GameJackpotBar gameId="cash-machine" show="slot" busy={spinning} />
-      {rewardSpins && <RewardFreeSpinsBadge left={rewardSpins.left} total={rewardSpins.total} />}
 
       <div className="relative mt-1 overflow-hidden rounded-lg">
         <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />

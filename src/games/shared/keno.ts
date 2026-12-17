@@ -16,7 +16,7 @@
  */
 
 import { updateRtpConfigOnServer, syncRtpConfigFromServer } from "./serverRtpConfig";
-import { apiClient } from "../../api/client";
+import { roundPlayer, type ServerSpin } from "./serverPlay";
 
 export const POOL_SIZE = 80;
 export const DRAWN_COUNT = 20;
@@ -133,7 +133,6 @@ export function rowRtpPercent(settings: KenoGameSettings, picks: number): number
   return ev * 100;
 }
 
-const round2 = (x: number) => Math.round(x * 100) / 100;
 /** Pays are whole numbers (e.g. 4x) — no decimal rewards. */
 export const roundPay = (x: number) => Math.round(x);
 
@@ -321,27 +320,6 @@ export async function saveKenoGameToServer(id: KenoGameId, settings: KenoGameSet
 
 // --- Draw ------------------------------------------------------------------------------------
 
-/** Uniform integer in [0, max) from the crypto RNG, rejection-sampled to avoid modulo bias. */
-function secureRandomInt(max: number): number {
-  const limit = Math.floor(0x100000000 / max) * max;
-  const buf = new Uint32Array(1);
-  for (;;) {
-    crypto.getRandomValues(buf);
-    if (buf[0] < limit) return buf[0] % max;
-  }
-}
-
-/** Draws DRAWN_COUNT unique numbers from 1..POOL_SIZE (partial Fisher-Yates — the last one
- * drawn is uniform over all drawn numbers, which the bonus-ball math relies on). */
-function drawNumbers(): number[] {
-  const pool = Array.from({ length: POOL_SIZE }, (_, i) => i + 1);
-  for (let i = 0; i < DRAWN_COUNT; i++) {
-    const j = i + secureRandomInt(pool.length - i);
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  return pool.slice(0, DRAWN_COUNT);
-}
-
 /** Returns an error message if `picks` is malformed, otherwise null. */
 export function validatePicks(picks: number[]): string | null {
   if (picks.length < MIN_PICKS || picks.length > MAX_PICKS) return `Pick between ${MIN_PICKS} and ${MAX_PICKS} numbers`;
@@ -364,54 +342,12 @@ export interface KenoDrawResult {
   balance: number;
 }
 
-/** Plays one draw with the saved settings, charging `betAmount` against `balance`. Throws a
- * user-facing Error for an invalid bet, picks or insufficient balance. */
-export function playKenoDraw(gameId: KenoGameId, betAmount: number, picks: number[], balance: number): KenoDrawResult {
-  const settings = getKenoRtpConfig()[gameId];
-  const minBet = Math.min(...settings.betLevels);
-  const maxBet = Math.max(...settings.betLevels);
-  if (!Number.isFinite(betAmount) || betAmount < minBet || betAmount > maxBet) {
-    throw new Error(`Bet must be between ${minBet} and ${maxBet}`);
-  }
+/** Plays one draw on the server (backEnd src/games/shared/kenoEngine.ts), which takes the bet, draws and
+ * pays it with the saved settings, then answers. Throws a user-facing Error (bad bet, picks or balance). */
+export async function playKenoOnServer(gameId: KenoGameId, betAmount: number, picks: number[]): Promise<KenoDrawResult> {
   const picksError = validatePicks(picks);
   if (picksError) throw new Error(picksError);
-  if (balance < betAmount) throw new Error("Insufficient balance");
-
-  const drawn = drawNumbers();
-  const drawnSet = new Set(drawn);
-  const matched = picks.filter((p) => drawnSet.has(p));
-  const bonusBall = settings.bonusMultiplier ? drawn[drawn.length - 1] : null;
-  const bonusHit = bonusBall !== null && matched.includes(bonusBall);
-  const base = settings.paytable[picks.length]?.[matched.length] ?? 0;
-  const multiplier = bonusHit ? base * settings.bonusMultiplier! : base;
-  const winAmount = round2(multiplier * betAmount);
-
-  return {
-    picks,
-    drawn,
-    matched,
-    bonusBall,
-    bonusHit,
-    multiplier,
-    winAmount,
-    balance: round2(balance - betAmount + winAmount),
-  };
+  return roundPlayer<KenoDrawResult & ServerSpin>(gameId).paid(betAmount, { picks });
 }
 
-/** Fire-and-forget: reports a draw that already happened (in the browser) to the game's backend
- * spin-log, which records it and applies it (-bet +win) to the player's stored balance so the
- * balance survives a refresh. Gameplay never waits on it. */
-export async function logKenoDraw(
-  gameId: KenoGameId,
-  params: {
-    betAmount: number;
-    winAmount: number;
-    picks: number[];
-    drawn: number[];
-    matched: number[];
-    /** The balance shown after the draw, so the server's answer can correct it (api/spinLogQueue.ts). */
-    balanceAfter?: number;
-  }
-): Promise<void> {
-  await apiClient.post(`/api/games/${gameId}/spin-log`, params);
-}
+

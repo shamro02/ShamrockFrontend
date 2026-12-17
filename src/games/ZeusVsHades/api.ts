@@ -1,7 +1,7 @@
 /**
- * Zeus vs Hades runs fully client-side, like Buffalo777: every round is resolved locally by
- * engine.ts (the same code the RTP simulator in scripts/zeusVsHades-sim.ts measures) and the
- * balance is updated through AuthContext. There's no backend route for this game.
+ * Zeus vs Hades: every round is decided and paid on the server (backEnd src/games/ZeusVsHades/engine.ts,
+ * a copy of engine.ts — the same code the RTP simulator in scripts/zeusVsHades-sim.ts measures); the
+ * browser plays it back.
  *
  * Amounts: the engine works in coins, with one bet = 10 coins. This module converts to money
  * with coinValue = bet / 10.
@@ -12,18 +12,10 @@
  */
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, rewardWaiting } from "../shared/playerReward";
 import {
   COINS_PER_BET,
-  playBuyRound,
-  playFreeSpins,
-  playRound,
   SPECIAL_BET_COINS,
-  triggerSpin,
   type BuyBand,
-  type FreeSpinsRound,
   type BuyOption,
   type SpecialBet,
   type Profile,
@@ -31,6 +23,7 @@ import {
 } from "./engine";
 import { applyBuyBands, applyMinRange, applyTuning, readTuning, type ZeusMeasured, type ZeusTuning } from "./rtpSolver";
 import type { MinRange } from "../shared/bonusRoundMinimum";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 // Zeus vs Hades only (agreed 2026-12-09): 0.50 up to 10.
 export const BET_LEVELS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10];
@@ -43,8 +36,8 @@ export interface PlayedRound {
   coinValue: number;
   cost: number;
   win: number;
-  /** A Player Reward round (sent with the spin log). */
-  rewardId?: string | null;
+  /** The balance after the round, as the server paid it. */
+  balance: number;
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
@@ -177,113 +170,22 @@ export function saveZeusRtpConfigToServer(config: ZeusRtpConfig): Promise<void> 
 // values, so apply the saved config as soon as the game loads, not only on the first spin.
 applyConfig(getZeusRtpConfig());
 
-export function playSpin(bet: number, profile: Profile, special: SpecialBet): PlayedRound {
-  applyConfig(getZeusRtpConfig());
-  const result = playRound(profile, special);
-  const coinValue = coinValueFor(bet);
-  return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(result.coins * coinValue) };
+const rounds = roundPlayer<PlayedRound & ServerSpin>("zeus-vs-hades");
+
+/** A spin (special bets included), decided and paid on the server — its free spins too. The price on the
+ * player's screen goes with it: the server refuses the spin if the admin changed it since. */
+export function playSpin(bet: number, profile: Profile, special: SpecialBet): Promise<PlayedRound> {
+  return rounds.paid(bet, { profile, special, cost: spinCost(bet, special) });
 }
 
-// --- Player Rewards ---------------------------------------------------------------------------
 
-/** Real free spins rounds tried for a reward round. */
-const REWARD_ROUND_TRIES = 2500;
 
-/**
- * A Player Reward round: a trigger spin (3 Scatters, no win) and a real free spins round whose
- * wins add up to exactly the reward - the closest of many real rounds that doesn't go over, with
- * the small difference added to its biggest line win.
- */
-function rewardRound(bet: number, profile: Profile, amount: number): RoundResult {
-  const coinValue = coinValueFor(bet);
-  const targetCoins = amount / coinValue;
-  let best: FreeSpinsRound | null = null;
-  for (let i = 0; i < REWARD_ROUND_TRIES; i++) {
-    const fs = playFreeSpins(profile, "standard", 0, Math.random);
-    if (fs.capped || fs.coins > targetCoins) continue;
-    if (!best || fs.coins > best.coins) best = fs;
-    if (best.coins === targetCoins) break;
-  }
-  const freeSpins: FreeSpinsRound = best ?? { spins: [], coins: 0, capped: false };
-  if (!best) {
-    // Nothing fit (a tiny reward): the round's losing spins, the reward on the last one.
-    for (let i = 0; i < 200 && freeSpins.spins.length === 0; i++) {
-      const fs = playFreeSpins(profile, "standard", 0, Math.random);
-      if (fs.coins === 0) freeSpins.spins = fs.spins;
-    }
-  }
-  // The rest of the reward (under one real round's step) rides on the round's biggest line win.
-  const missing = targetCoins - freeSpins.coins;
-  if (missing > 1e-9 && freeSpins.spins.length > 0) {
-    let host = freeSpins.spins[freeSpins.spins.length - 1];
-    let top: { coins: number } | null = null;
-    for (const spin of freeSpins.spins) {
-      for (const w of spin.lineWins) {
-        if (!top || w.coins > top.coins) {
-          top = w;
-          host = spin;
-        }
-      }
-    }
-    if (top) top.coins += missing;
-    host.coins += missing;
-  }
-  freeSpins.coins = targetCoins;
-  return {
-    profile,
-    costCoins: SPECIAL_BET_COINS.none,
-    base: triggerSpin(profile, Math.random),
-    freeSpins,
-    coins: targetCoins,
-    capped: false,
-  };
+
+
+
+/** Bought free spins, decided and paid on the server. */
+export function playBuy(bet: number, profile: Profile, option: BuyOption): Promise<PlayedRound> {
+  return rounds.paid(bet, { profile, buy: option, cost: buyCost(bet, profile, option) });
 }
 
-/** A normal spin - or, when a Player Reward is waiting, the round that pays it (claimed on the
- * server first). Only a normal bet (no special bet) starts a reward round. */
-export async function playSpinOrReward(bet: number, profile: Profile, special: SpecialBet): Promise<PlayedRound> {
-  const reward = special === "none" && rewardWaiting() ? await claimPlayerReward("zeus-vs-hades") : null;
-  if (!reward) {
-    // The Vendor's house hold (shared/houseHold.ts): a round (its free spins included) may never pay
-    // more than the hold — one that would is played again.
-    await ensureHold("zeus-vs-hades");
-    return drawWithinHold("zeus-vs-hades", spinCost(bet, special), () => playSpin(bet, profile, special), (r) => r.win);
-  }
-  applyConfig(getZeusRtpConfig());
-  const result = rewardRound(bet, profile, reward.amount);
-  const coinValue = coinValueFor(bet);
-  return { result, bet, coinValue, cost: spinCost(bet, special), win: round2(reward.amount), rewardId: reward.rewardId };
-}
 
-export async function playBuy(bet: number, profile: Profile, option: BuyOption): Promise<PlayedRound> {
-  applyConfig(getZeusRtpConfig());
-  const coinValue = coinValueFor(bet);
-  const cost = buyCost(bet, profile, option);
-  // The Vendor's house hold (shared/houseHold.ts): a bought round may never pay more than the hold.
-  await ensureHold("zeus-vs-hades");
-  return drawWithinHold(
-    "zeus-vs-hades",
-    cost,
-    () => {
-      const result = playBuyRound(profile, option);
-      return { result, bet, coinValue, cost, win: round2(result.coins * coinValue) };
-    },
-    (r) => r.win
-  );
-}
-
-/** Fire-and-forget: reports a round that was already decided in the browser to the backend's
- * spin-log, which records it and applies it (-cost +win) to the player's stored balance, so the
- * balance survives a refresh. Sent when the round starts — its whole outcome (free spins
- * included) is known then — so leaving mid-animation can't lose it. */
-export async function logSpinResult(played: PlayedRound, balanceAfter: number): Promise<void> {
-  const r = played.result;
-  await apiClient.post("/api/games/zeus-vs-hades/spin-log", {
-    betAmount: played.cost,
-    winAmount: played.win,
-    reelSymbols: [[r.profile, r.base ? "spin" : "buy", `${r.costCoins} coins`, r.freeSpins ? "free spins" : "no free spins"]],
-    balanceAfter: Math.max(0, balanceAfter),
-    tier: null,
-    rewardId: played.rewardId ?? null,
-  });
-}

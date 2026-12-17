@@ -20,17 +20,13 @@ import {
   distinctPays,
   expectedBonusRoundTotalX,
   minimumWeights,
-  planBonusRound,
   rollBonusRoundMinimum,
   type MinRange,
   type MinWeights,
 } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, capTargetRtp, fitFrequencies, wholeX, capLossPercent } from "../shared/rtpRules";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { planRewardRound } from "../shared/playerReward";
-import { getJackpotRtpScale } from "../shared/jackpot/jackpotApi";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type BuffaloSymbol =
   | "TEN"
@@ -103,26 +99,9 @@ export interface Buffalo777RtpConfig {
   freeSpinMinRange?: MinRange;
 }
 
-const DISPLAY_SYMBOLS: BuffaloSymbol[] = [
-  "TEN",
-  "JACK",
-  "QUEEN",
-  "KING",
-  "ACE",
-  "BULL",
-  "SINGLE_BAR",
-  "DOUBLE_BAR",
-  "TRIPLE_BAR",
-  "MONEY_BAG",
-  "COIN",
-];
-
-const BAR_SYMBOLS: ReadonlySet<BuffaloSymbol> = new Set(["SINGLE_BAR", "DOUBLE_BAR", "TRIPLE_BAR"]);
-
 // Same bet levels as Shamrock Spin: 5 cents to $10.
 const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
-type TierKey = Buffalo777TierKey;
 type TierRow = Buffalo777TierRow;
 
 /** Default free games frequency (3x Gold Coin): 1 normal spin in 20 starts the bonus. */
@@ -306,26 +285,6 @@ export function saveBuffaloRtpConfigToServer(config: Buffalo777RtpConfig): Promi
   return saveRtpConfigToServer("buffalo-777", config);
 }
 
-/** Every win tier maps 1:1 to a single symbol/combo — anyBar has no fixed symbol (it's a
- * mixed combination, handled separately in buildLineForTier/evaluateLine). */
-const TIER_SYMBOL: Partial<Record<TierKey, BuffaloSymbol>> = {
-  ten: "TEN",
-  jack: "JACK",
-  queen: "QUEEN",
-  king: "KING",
-  ace: "ACE",
-  bull: "BULL",
-  singleBar: "SINGLE_BAR",
-  doubleBar: "DOUBLE_BAR",
-  tripleBar: "TRIPLE_BAR",
-  moneyBag: "MONEY_BAG",
-  coin: "COIN",
-};
-
-const SYMBOL_TIER: Partial<Record<BuffaloSymbol, TierKey>> = Object.fromEntries(
-  (Object.entries(TIER_SYMBOL) as [TierKey, BuffaloSymbol][]).map(([tier, symbol]) => [symbol, tier])
-);
-
 /** Cosmetic/display paytable for the paytable modal — payout amounts here already match each
  * tier's payoutMultiplier above, so this stays valid as pure display data. */
 const REFERENCE_PAYTABLE: PayoutRow[] = [
@@ -344,52 +303,6 @@ const REFERENCE_PAYTABLE: PayoutRow[] = [
   { symbol: "TEN", payout: 1 },
 ];
 
-function randomSymbol(): BuffaloSymbol {
-  return DISPLAY_SYMBOLS[Math.floor(Math.random() * DISPLAY_SYMBOLS.length)];
-}
-
-function randomBar(): BuffaloSymbol {
-  const bars = [...BAR_SYMBOLS];
-  return bars[Math.floor(Math.random() * bars.length)];
-}
-
-/** Classifies a 3-symbol line into the tier it satisfies, if any — used only as a
- * rejection-sampling guard for synthesizing a genuine "loss" line. */
-function evaluateLine(line: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol]): TierKey | null {
-  if (line[0] === line[1] && line[1] === line[2]) {
-    return SYMBOL_TIER[line[0]] ?? null;
-  }
-  if (line.every((s) => BAR_SYMBOLS.has(s))) {
-    return "anyBar";
-  }
-  return null;
-}
-
-/** A line that genuinely matches nothing — rejection-sampled, converges in 1-2 tries. */
-function buildLossLine(): [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol] {
-  let line: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol];
-  do {
-    line = [randomSymbol(), randomSymbol(), randomSymbol()];
-  } while (evaluateLine(line) !== null);
-  return line;
-}
-
-/** Constructs the exact 3-symbol line for a given tier. */
-function buildLineForTier(tierKey: TierKey): [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol] {
-  const symbol = TIER_SYMBOL[tierKey];
-  if (symbol) return [symbol, symbol, symbol];
-
-  if (tierKey === "anyBar") {
-    let line: [BuffaloSymbol, BuffaloSymbol, BuffaloSymbol];
-    do {
-      line = [randomBar(), randomBar(), randomBar()];
-    } while (line[0] === line[1] && line[1] === line[2]);
-    return line;
-  }
-
-  return buildLossLine();
-}
-
 /** TESTING ONLY — set to true to force every spin to land 3x Bull on the payline (so the bull
  * win animation can be checked); set back to false for normal random play. */
 export const FORCE_BULL_WIN = false;
@@ -398,108 +311,18 @@ export const FORCE_BULL_WIN = false;
  * free spins bonus; set back to false for normal random play. */
 export const FORCE_COIN_BONUS = false;
 
-/** Weighted-random pick of one tier by frequencyPercent — reads the admin's saved tier table
- * fresh on every call, so a change saved from the "Buffalo RTP" admin tab takes effect on the
- * very next spin. */
-function rollTier(freeSpin: boolean, minMultiplier = 0, forceBonus = false): TierRow {
-  const liveConfig = getBuffaloRtpConfig();
-  const configTiers = liveConfig.tiers;
-  if (forceBonus && !freeSpin) {
-    const coin = configTiers.find((t) => t.key === "coin");
-    if (coin) return coin;
-  }
-  // While this game is in the jackpot pool, the base game gives up the pool's contribution %.
-  const jackpotScale = getJackpotRtpScale("buffalo-777", computeBuffaloRtpPercent(configTiers, liveConfig.freeSpinMinRange));
-  const liveTiers = jackpotScale < 1 ? rescaleBuffaloTiers(configTiers, jackpotScale) : configTiers;
-  // Coins can't retrigger the bonus during free spins — the coin tier is left out of the draw.
-  let tiers = liveTiers.filter((t) => !freeSpin || t.key !== "coin");
-  if (minMultiplier > 0) {
-    // Guaranteed win: only winning tiers paying at least minMultiplier stay in the draw (still
-    // weighted by frequency, so the smallest qualifying win is by far the most likely).
-    const qualifying = tiers.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) >= minMultiplier);
-    if (qualifying.length > 0) {
-      tiers = qualifying;
-    } else {
-      const best = tiers.reduce((a, b) => ((b.payoutMultiplier ?? 0) > (a.payoutMultiplier ?? 0) ? b : a));
-      return best;
-    }
-  }
-  if (FORCE_COIN_BONUS && !freeSpin) {
-    const coin = tiers.find((t) => t.key === "coin");
-    if (coin) return coin;
-  }
-  if (FORCE_BULL_WIN) {
-    const bull = tiers.find((t) => t.key === "bull");
-    if (bull) return bull;
-  }
-  const total = tiers.reduce((sum, t) => sum + t.frequencyPercent, 0);
-  let roll = Math.random() * total;
-  for (const tier of tiers) {
-    roll -= tier.frequencyPercent;
-    if (roll < 0) return tier;
-  }
-  return tiers[tiers.length - 1];
+const rounds = roundPlayer<SpinResponse & ServerSpin>("buffalo-777");
+
+/** A paid spin, decided and paid on the server (backEnd src/games/Buffalo777/engine.ts) — the free spins
+ * of a bonus it starts too (`bonusFreeSpins`). `jackpotHitId`: a jackpot hit waiting for this player;
+ * the server checks it and lands the Gold Coins (that trigger line pays nothing: the jackpot is the prize). */
+export async function spinRequest(betAmount: number, jackpotHitId: string | null = null): Promise<SpinResponse & { balance: number }> {
+  return rounds.paid(betAmount, jackpotHitId ? { jackpotHitId } : undefined);
 }
 
-/** Runs one local, outcome-first spin: the tier is decided first (by frequency), then the
- * payline and each reel's cosmetic above/below filler are built to match it exactly — same
- * algorithm as the old backend's engine.ts. Resolves on the same tick (no network involved),
- * kept as an async function purely so call sites can keep using `await spinRequest(...)`
- * unchanged. */
-/** `minWinAmount` > 0 guarantees this spin wins at least that much (used to make sure the free
- * spins bonus pays out its minimum). `forceBonus` lands 3x Gold Coin to start the free spins for a
- * jackpot hit — that trigger line pays nothing itself, since the jackpot is the prize. */
-export async function spinRequest(
-  betAmount: number,
-  freeSpin = false,
-  minWinAmount = 0,
-  forceBonus = false,
-  /** A free spin's row decided up front (see planBuffaloFreeSpins). */
-  plannedTier?: TierRow
-): Promise<SpinResponse> {
-  const minMultiplier = minWinAmount > 0 && betAmount > 0 ? minWinAmount / betAmount : 0;
-  let tier = plannedTier ?? rollTier(freeSpin, minMultiplier, forceBonus);
-  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the free-spins
-  // bonus it triggers, planned right here (planBuffaloFreeSpins hands that plan to the game) — may
-  // never pay more than the hold; otherwise it's drawn again. Forced bonuses (jackpot, Player
-  // Reward) aren't limited.
-  if (!freeSpin && !forceBonus && !plannedTier && minMultiplier === 0) {
-    await ensureHold("buffalo-777");
-    const first = tier;
-    let usedFirst = false;
-    const payOf = (t: TierRow) => (t.key === "loss" || t.key === "coin" ? 0 : t.payoutMultiplier ?? 0);
-    const chosen = drawWithinHold(
-      "buffalo-777",
-      betAmount,
-      () => {
-        const t = usedFirst ? rollTier(false) : ((usedFirst = true), first);
-        const plan = t.key === "coin" ? planBuffaloFreeSpinsFresh() : null;
-        const base = t.key === "loss" ? 0 : (t.payoutMultiplier ?? 0) * betAmount;
-        const round = plan ? plan.reduce((sum, pt) => sum + payOf(pt), 0) * betAmount : 0;
-        return { t, plan, win: Math.round((base + round) * 100) / 100 };
-      },
-      (c) => c.win
-    );
-    tier = chosen.t;
-    heldFreeSpins = chosen.plan;
-  }
-  const lineSymbols = tier.key === "loss" ? buildLossLine() : buildLineForTier(tier.key);
-  const multiplier = tier.key === "loss" || (forceBonus && !freeSpin) ? 0 : (tier.payoutMultiplier ?? 0);
-  const winAmount = Math.round(multiplier * betAmount * 100) / 100;
-  const reels = lineSymbols.map((mid) => [randomSymbol(), mid, randomSymbol()]) as [
-    BuffaloSymbol,
-    BuffaloSymbol,
-    BuffaloSymbol,
-  ][];
-
-  return {
-    reels,
-    lineSymbols,
-    winTierKey: tier.key === "loss" ? null : tier.key,
-    multiplier,
-    winAmount,
-    bonusTriggered: !freeSpin && tier.key === "coin",
-  };
+/** The bonus's free spins, in play order (already paid with the spin that started it). */
+export function bonusFreeSpins(): SpinResponse[] {
+  return rounds.takeAll();
 }
 
 export async function getBuffalo777Config(): Promise<Buffalo777ConfigResponse> {
@@ -516,99 +339,11 @@ export async function getBuffalo777Config(): Promise<Buffalo777ConfigResponse> {
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: BuffaloSymbol[][];
-  balanceAfter: number;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/buffalo-777/spin-log", { ...params, tier: null });
-}
 
-/**
- * Decides a whole free spins round up front — BONUS_FREE_SPINS rows, in play order. A round short
- * of its random minimum (the config's range, default 4x-10x) gets real wins on random losing spins,
- * as 1-3 different symbols, and the round is re-ordered so no symbol wins 3 spins in a row (see
- * planBonusRound). Buffalo777Game.tsx plays them one by one through spinRequest.
- */
-/** The free-spins plan the house hold checked with the triggering spin (see spinRequest). */
-let heldFreeSpins: TierRow[] | null = null;
 
-/** The bonus round's free spins: the plan already checked against the house hold at the trigger,
- * or a fresh one. */
-export function planBuffaloFreeSpins(): TierRow[] {
-  const held = heldFreeSpins;
-  heldFreeSpins = null;
-  return held ?? planBuffaloFreeSpinsFresh();
-}
 
-function planBuffaloFreeSpinsFresh(): TierRow[] {
-  const config = getBuffaloRtpConfig();
-  const rolled = Array.from({ length: BONUS_FREE_SPINS }, () => rollTier(true));
-  const wins = freeSpinWinRows(config.tiers);
-  const payOf = (t: TierRow) => (t.key === "loss" || t.key === "coin" ? 0 : t.payoutMultiplier ?? 0);
-  return planBonusRound(
-    rolled,
-    payOf,
-    wins.map((t) => t.payoutMultiplier ?? 0),
-    (pay) => {
-      const matches = wins.filter((t) => t.payoutMultiplier === pay);
-      return matches[Math.floor(Math.random() * matches.length)];
-    },
-    () => true,
-    Math.random,
-    minimumWeights(config.freeSpinMinRange),
-    {
-      wins: wins.map((t) => ({ pay: t.payoutMultiplier ?? 0, id: t.key })),
-      build: (win) => wins.find((t) => t.key === win.id)!,
-      keyOf: (t) => (payOf(t) > 0 ? t.key : null),
-    }
-  );
-}
 
-/**
- * A Player Reward's free spins round (BONUS_FREE_SPINS rows, in play order) whose wins add up to
- * exactly `amount` at `bet`: real rows of the game's own pay ladder, plus per spin the cents added to
- * its win (`extraCents`) — the part of the reward that doesn't divide by the bet (see
- * shared/playerReward.ts).
- */
-export function planBuffaloRewardSpins(bet: number, amount: number): { tiers: TierRow[]; extraCents: number[] } {
-  const config = getBuffaloRtpConfig();
-  const rows = config.tiers.filter((t) => t.key !== "coin");
-  const winning = rows.filter((t) => t.key !== "loss" && (t.payoutMultiplier ?? 0) > 0);
-  const payOf = (t: TierRow) => (t.key === "loss" ? 0 : t.payoutMultiplier ?? 0);
-  const plan = planRewardRound<TierRow>({
-    spins: BONUS_FREE_SPINS,
-    amountCents: Math.round(amount * 100),
-    betCents: Math.round(bet * 100),
-    sample: (rng) => {
-      // A normal free spin's row (by frequency), or — for bigger rewards — any winning row.
-      let row: TierRow;
-      if (rng() < 0.6) {
-        const total = rows.reduce((s, t) => s + t.frequencyPercent, 0);
-        let roll = rng() * total;
-        row = rows[rows.length - 1];
-        for (const t of rows) {
-          roll -= t.frequencyPercent;
-          if (roll < 0) {
-            row = t;
-            break;
-          }
-        }
-      } else {
-        row = winning[Math.floor(rng() * winning.length)];
-      }
-      return { outcome: row, payX: payOf(row) };
-    },
-    keyOf: (t) => (payOf(t) > 0 ? t.key : null),
-  });
-  return { tiers: plan.map((p) => p.outcome), extraCents: plan.map((p) => p.extraCents) };
-}
+
 
 /** A free spins round's minimum (x of the bet), drawn when the round starts from the config's
  * range (default 4x-10x, lower amounts more often). */

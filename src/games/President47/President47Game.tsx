@@ -17,7 +17,6 @@ import { symbolUrl } from "./pixi/symbols";
 import {
   getPresident47Config,
   spinRequest,
-  logSpinResult,
   syncPresident47RtpConfigFromServer,
   PAYLINES,
   PRESIDENT47_GAME_ID,
@@ -27,7 +26,6 @@ import { InfoScreen } from "./InfoScreen";
 import { FreeSpinIntro, type FreeGamesTrigger } from "./FreeSpinIntro";
 import { FreeSpinOutro } from "./FreeSpinOutro";
 import * as sound from "../shared/sound/soundEngine";
-import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import GameController3rd from "../shared/GameController3rd";
@@ -38,6 +36,7 @@ import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 
 /** This game's background music (public/Sound — each game its own track where there are enough). */
 const BG_MUSIC_URL = "/Sound/what-s-next-nick-petrov-main-version-48836-02-22.mp3";
@@ -171,8 +170,6 @@ export function President47Game() {
   useFreeGamesMusic(inFreeSpins);
 
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncPresident47RtpConfigFromServer().then(() => {
@@ -365,23 +362,13 @@ export function President47Game() {
         if (result.freeSpinsAwarded || result.extraFreeSpins > 0) sound.playWinHorn(); // free spins symbols landed (winHorn.mp3)
         else if (result.winAmount > 0) sound.playWinChime();
 
-        let balanceAfter = result.balance;
         if (isFreeSpin) {
           roundWinRef.current = Math.round((roundWinRef.current + result.winAmount) * 100) / 100;
-          balanceAfter = Math.round((balanceRef.current + roundWinRef.current) * 100) / 100;
         } else {
           setWinAmount(result.winAmount);
           // A spin that starts free games holds its own win — credited with the round's total.
           if (!result.freeSpinsAwarded) setBalance(result.balance);
         }
-
-        logSpinResult({
-          betAmount: isFreeSpin ? 0 : spinBet,
-          winAmount: result.winAmount,
-          reelSymbols: result.grid,
-          balanceAfter,
-          rewardId: result.rewardId,
-        }).catch(() => {});
 
         if (result.evaluation.winningPositions.length > 0) {
           // Fire frames on every winning symbol (they keep burning), then each winning line shown once.
@@ -421,7 +408,7 @@ export function President47Game() {
           setFreeSpins({ remaining: result.freeSpinsAwarded, total: result.freeSpinsAwarded, played: 0, lockedBetIndex: betIndex });
         }
       } catch (err) {
-        if (!spinResolved && !isFreeSpin) setBalance(balanceBefore);
+        if (!spinResolved && !isFreeSpin) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
         setError(err instanceof Error ? err.message : "Spin failed");
         if (isFreeSpin) {
           setFreeSpins(null);
@@ -546,7 +533,6 @@ export function President47Game() {
 
           {/* Lit ring over the active winning line's badge. */}
           {activeLine !== null && <BadgeHighlight lineNumber={activeLine} />}
-
 
           {/* Status strip — free games counter during a round, the line count otherwise. */}
           <div

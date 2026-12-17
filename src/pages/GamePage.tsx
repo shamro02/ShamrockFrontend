@@ -4,6 +4,8 @@ import { useParams, Navigate } from "react-router-dom";
 import { gameIdFromUrlSlug, gamePath, getGameBySlug } from "../games/registry";
 import { preloadReelSpinSound, preloadWinHorn, resumeAudio } from "../games/shared/sound/soundEngine";
 import { ensureHold } from "../games/shared/houseHold";
+import { SERVER_PLAY_GAMES, useServerPlay } from "../games/shared/serverPlay";
+import { PlayNotice } from "../games/shared/PlayNotice";
 import { useAuth } from "../context/AuthContext";
 import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
 
@@ -13,8 +15,10 @@ export function GamePage() {
   const slug = urlSlug ? gameIdFromUrlSlug(urlSlug) : undefined;
   const game = slug ? getGameBySlug(slug) : undefined;
   const pageRef = useRef<HTMLDivElement>(null);
-  const { user } = useAuth();
+  const { user, setBalance } = useAuth();
   const signedIn = !!user;
+  // a game whose results the server decides: what was left open is settled as it opens
+  const playNotice = useServerPlay(slug && signedIn && SERVER_PLAY_GAMES.has(slug) ? slug : null, setBalance);
   const portrait = game?.portrait === true;
 
   /* A game played upright: index.css then leaves this page (and popups over it) unrotated on a phone. */
@@ -32,7 +36,7 @@ export function GamePage() {
    */
   useEffect(() => {
     if (!slug || !signedIn || slug === "fish-game") return;
-    void ensureHold(slug).catch(() => {});
+    if (!SERVER_PLAY_GAMES.has(slug)) void ensureHold(slug).catch(() => {});
   }, [slug, signedIn]);
 
   /**
@@ -102,6 +106,7 @@ export function GamePage() {
       </Suspense>
       {/* the phone dropping the game's WebGL context: "Restoring graphics…", then a reload offer */}
       <GraphicsRecovery />
+      <PlayNotice text={playNotice} />
     </div>
   );
 }

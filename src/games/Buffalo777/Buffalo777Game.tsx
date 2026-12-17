@@ -4,10 +4,10 @@ import { fitResolution, gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { Buffalo777Scene, CANVAS_WIDTH, CANVAS_HEIGHT, RENDER_QUALITY, LADDER_POSITIONS } from "./pixi/Buffalo777Scene";
-import { planBuffaloRewardSpins, planBuffaloFreeSpins,
+import {
+  bonusFreeSpins,
   getBuffalo777Config,
   spinRequest,
-  logSpinResult,
   Buffalo777ConfigResponse,
   PayoutRow,
   BONUS_FREE_SPINS,
@@ -19,7 +19,6 @@ import { BullsStampede, preloadBullsRunFrames } from "./BullsStampede";
 import { InfoScreen } from "./InfoScreen";
 import { GameMenu, BUFFALO_MENU_THEME } from "../shared/GameMenu";
 import * as sound from "../shared/sound/soundEngine";
-import { claimPlayerReward, rewardWaiting, watchPlayerReward } from "../shared/playerReward";
 import { useJackpot } from "../shared/jackpot/useJackpot";
 import { keepRendering } from "../shared/pixi/keepRendering";
 import { JackpotBar } from "../shared/jackpot/JackpotBar";
@@ -27,6 +26,7 @@ import { JackpotPending } from "../shared/jackpot/jackpotApi";
 import { WIN_REVEAL_DELAY_MS } from "../shared/winReveal";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
+import { PlayFailed } from "../shared/serverPlay";
 
 const DEFAULT_BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const WIN_GLOW_MIN_DISPLAY_MS = 2000;
@@ -144,8 +144,6 @@ export function Buffalo777Game() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncBuffaloRtpConfigFromServer().then(() => {
@@ -295,9 +293,7 @@ export function Buffalo777Game() {
   const runFreeSpinsBonus = async (
     balanceAtStart: number,
     jackpotHit: JackpotPending | null,
-    triggerWin: number,
-    /** A Player Reward this round pays (its wins add up to exactly the amount). */
-    reward: { rewardId: string; amount: number } | null = null
+    triggerWin: number
   ) => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -334,19 +330,14 @@ export function Buffalo777Game() {
     let balance = balanceAtStart;
     // Starts from the trigger spin's held win.
     let bonusTotal = triggerWin;
-    // The whole round, decided now: its random minimum (the admin's range, default 4x-10x) is already
-    // in it, as varied real wins on random spins (see planBuffaloFreeSpins).
-    // A Player Reward's round: its wins add up to exactly the reward (cents included).
-    const rewardPlan = reward ? planBuffaloRewardSpins(betAmount, reward.amount) : null;
-    const plan = rewardPlan ? rewardPlan.tiers : planBuffaloFreeSpins();
-    for (let i = 0; i < BONUS_FREE_SPINS; i++) {
+    // The whole round, decided (and paid) by the server with the spin that started it.
+    const plan = bonusFreeSpins();
+    for (let i = 0; i < plan.length; i++) {
       if (!sceneRef.current) return;
       await clearWinGlow();
       setFreeSpinsLeft(BONUS_FREE_SPINS - i);
 
-      const r = await spinRequest(betAmount, true, 0, false, plan[i]);
-      const extraCents = rewardPlan?.extraCents[i] ?? 0;
-      if (extraCents !== 0 && r.winAmount > 0) r.winAmount = Math.round((r.winAmount + extraCents / 100) * 100) / 100;
+      const r = plan[i];
       sound.startReelSpinLoop();
       await sceneRef.current?.spin(r.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
@@ -357,13 +348,6 @@ export function Buffalo777Game() {
       bonusTotal = Math.round((bonusTotal + r.winAmount) * 100) / 100;
       balance = Math.round((balance + r.winAmount) * 100) / 100;
       setWinAmount(bonusTotal);
-      logSpinResult({
-        betAmount: 0,
-        winAmount: r.winAmount,
-        reelSymbols: r.reels,
-        balanceAfter: balance,
-        rewardId: reward?.rewardId ?? null,
-      }).catch(() => {});
 
       if (r.winAmount > 0) {
         sceneRef.current.setWinGlow(true);
@@ -448,31 +432,17 @@ export function Buffalo777Game() {
 
     // A jackpot hit that's ready for this player forces the free spins bonus on this spin.
     const jackpotHit = takeJackpotHit();
-    // A Player Reward waiting (and no jackpot this spin): this spin lands the Gold Coins and its
-    // free spins pay exactly the reward.
-    const reward = !jackpotHit && rewardWaiting() ? await claimPlayerReward("buffalo-777") : null;
 
     try {
-      const result = await spinRequest(betAmount, false, 0, jackpotHit !== null || reward !== null);
+      const result = await spinRequest(betAmount, jackpotHit?.hitId ?? null);
       spinResolved = true;
       sound.startReelSpinLoop();
       await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
-      // Buffalo777 is a fully offline test game — there's no server balance to read back, so
-      // this mirrors the same deduct-bet-then-credit-win math the backend used to do.
-      const newBalance = Math.round((balanceBefore - betAmount + result.winAmount) * 100) / 100;
+      const newBalance = result.balance;
       // A spin that starts the bonus holds its own win too — it's paid with the bonus total.
       setBalance(result.bonusTriggered ? Math.round((balanceBefore - betAmount) * 100) / 100 : newBalance);
-
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding.
-      logSpinResult({
-        betAmount,
-        winAmount: result.winAmount,
-        reelSymbols: result.reels,
-        balanceAfter: newBalance,
-      }).catch(() => {});
 
       // The glow is what plays the payline symbol's win animation — including the 3x Gold Coin
       // animation before the bonus, which also runs when a jackpot forces the bonus (that
@@ -489,7 +459,8 @@ export function Buffalo777Game() {
 
       if (result.bonusTriggered) {
         sound.playWinChime();
-        await runFreeSpinsBonus(newBalance, jackpotHit, result.winAmount, reward);
+        // a jackpot is only claimed when the server landed its bonus
+        await runFreeSpinsBonus(newBalance, jackpotHit, result.winAmount);
       } else if (result.winAmount > 0) {
         // Every win gets the plain chime — no Big/Mega/Jackpot celebration in this game.
         sound.playWinChime();
@@ -500,7 +471,7 @@ export function Buffalo777Game() {
       setError(message);
       setAutoplay(false);
       // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
     } finally {
       spinLockRef.current = false;
       setSpinning(false);
@@ -514,7 +485,6 @@ export function Buffalo777Game() {
     }, 700);
     return () => window.clearTimeout(id);
   }, [autoplay, spinning, ready, showInfo, recordsOpen, runSpin]);
-
 
   const changeBet = (direction: 1 | -1) => {
     setBetIndex((i) => Math.min(Math.max(i + direction, 0), betLevels.length - 1));
@@ -798,7 +768,6 @@ export function Buffalo777Game() {
     </div>
 
     {showInfo && <InfoScreen bet={betAmount} onClose={() => setShowInfo(false)} />}
-
 
     {showLoadingScreen && (
       <LoadingScreen

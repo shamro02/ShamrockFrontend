@@ -10,11 +10,9 @@ import {
   spinRequest,
   bonusAdvanceRequest,
   bonusResolveRequest,
-  logSpinResult,
   TopDollarConfigResponse,
   SpinResponseBonus,
   ReelResult,
-  TopDollarSymbol,
   syncTopDollarRtpConfigFromServer,
 } from "./api";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -25,7 +23,7 @@ import { SoundSettingsPopup, isSilent, useSoundSettings } from "../shared/SoundS
 import { InfoScreen } from "./InfoScreen";
 
 import { GameJackpotBar } from "../shared/jackpot/JackpotBar";
-import { watchPlayerReward } from "../shared/playerReward";
+import { PlayFailed, showPlayNotice } from "../shared/serverPlay";
 import { warmGameTextures } from "../shared/pixi/warmTextures";
 /** DOLLAR only ever lands on reel index 2 (confirmed: backend's DOLLAR_REEL_INDEX), at the
  * payline/middle row — used to target the same win-highlight glow/scale effect at it on a
@@ -114,7 +112,6 @@ interface BonusUiState {
   offerNumber: number;
   offerCount: number;
   isLastOffer: boolean;
-  reelSymbols: TopDollarSymbol[][];
   /** The round's x2 lit: every offer (currentOffer already includes it) pays double. */
   doubled: boolean;
 }
@@ -179,8 +176,6 @@ export function TopDollarGame() {
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
    * shared/serverRtpConfig.ts) — the loading screen waits for it, so the very first spin uses it. */
   const [rtpReady, setRtpReady] = useState(false);
-  // Player Rewards: know about a waiting reward before the next spin.
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => {
     let cancelled = false;
     void syncTopDollarRtpConfigFromServer().then(() => {
@@ -350,24 +345,14 @@ export function TopDollarGame() {
     setBalance(Math.round((balanceBefore - betAmount) * 100) / 100);
 
     try {
-      const result = await spinRequest(betAmount, balanceBefore);
+      const result = await spinRequest(betAmount);
       spinResolved = true;
       sound.startReelSpinLoop();
       const emptyReelIndex = result.bonusTriggered ? null : result.emptyReelIndex;
       await sceneRef.current.spin(result.reels, emptyReelIndex, sound.reelStopSounds(3));
       sound.stopReelSpinLoop();
       setBalance(result.balance);
-
-      // Fire-and-forget — purely for the admin dashboard's record-keeping, gameplay never
-      // waits on or depends on this succeeding. A bonus trigger logs the stake now (win 0) and
-      // the credited offer separately once resolved (see handleTakeIt below) — same two-rows-
-      // per-round pattern Crazy 777/Gems Deluxe's bonus rounds already use.
-      logSpinResult({
-        betAmount,
-        winAmount: result.winAmount,
-        reelSymbols: result.reels.map((r) => r.symbols),
-        balanceAfter: result.balance,
-      }).catch(() => {});
+      if (result.rewardPaid > 0) showPlayNotice(`Player reward: +$${result.rewardPaid.toFixed(2)}`);
 
       if (result.bonusTriggered) {
         const bonusResult = result as SpinResponseBonus;
@@ -398,7 +383,6 @@ export function TopDollarGame() {
           offerNumber: bonusResult.offerNumber,
           offerCount: bonusResult.offerCount,
           isLastOffer: bonusResult.isLastOffer,
-          reelSymbols: result.reels.map((r) => r.symbols),
           doubled: bonusResult.doubled,
         });
         // Fire-and-forget — the buttons are usable immediately, not gated on the line finishing.
@@ -413,8 +397,8 @@ export function TopDollarGame() {
         }
       }
     } catch (err) {
-      // The spin request itself failed — give the bet back.
-      if (!spinResolved) setBalance(balanceBefore);
+      // The spin didn't happen (or its answer never came: useServerPlay then fetches the real balance).
+      if (!spinResolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       const message = err instanceof Error ? err.message : "Spin failed";
       setError(message);
     } finally {
@@ -432,18 +416,9 @@ export function TopDollarGame() {
       // The offer line may still be talking — stop it rather than let it run over the scroll.
       sound.cancelSpeech();
       const creditBefore = balanceRef.current;
-      const res = await bonusResolveRequest(state.bonusId, creditBefore);
+      const res = await bonusResolveRequest(state.bonusId);
       setBalance(res.balance);
       setCreditDisplay(creditBefore);
-      // Fire-and-forget — the other half of this round's two-rows pattern (see runSpin above):
-      // stake was already logged at trigger time, this logs the credited offer, bet 0.
-      logSpinResult({
-        betAmount: 0,
-        winAmount: res.winAmount,
-        reelSymbols: state.reelSymbols,
-        balanceAfter: res.balance,
-        rewardId: res.rewardId,
-      }).catch(() => {});
       // Hide the offer panel immediately, before the scroll even starts — otherwise it stays
       // mounted (fixed on screen) for the whole scroll while the bonus board slides away
       // underneath it, which reads as the panel itself sliding down with it.
@@ -494,7 +469,7 @@ export function TopDollarGame() {
     sound.cancelSpeech();
     setBonusBusy(true);
     try {
-      const res = await bonusAdvanceRequest(bonus.bonusId);
+      const res = await bonusAdvanceRequest(bonus.bonusId, bonus.offerNumber);
       await sceneRef.current?.playBundleSelection(res.currentOfferX);
       const next = { ...bonus, ...res };
       setBonus(next);

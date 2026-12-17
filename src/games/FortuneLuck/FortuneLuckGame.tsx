@@ -10,7 +10,6 @@ import {
   getFortuneLuckConfig,
   getFortuneLuckRtpConfig,
   isCoin,
-  logSpinResult,
   resetFortuneLuckRound,
   spinRequest,
   syncFortuneLuckRtpConfigFromServer,
@@ -18,7 +17,6 @@ import {
   type FeatureKind,
   type FeatureStart,
   type FeatureTrigger,
-  type Grid,
   type JackpotTier,
 } from "./api";
 import { Reels, keyOf, type ReelsHandle } from "./Reels";
@@ -28,7 +26,6 @@ import { BonusDoors } from "./BonusDoors";
 import { InfoScreen } from "./InfoScreen";
 import { TieredBigWin, bigWinTier, type BigWinTier, type BigWinTheme } from "../shared/TieredBigWin";
 import * as sound from "../shared/sound/soundEngine";
-import { watchPlayerReward } from "../shared/playerReward";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useFitScale } from "../shared/useFitScale";
 import { BalanceReadout, CONTROLS_HEIGHT, CONTROLS_WIDTH, PortraitControls, Readout, WinReadout } from "./PortraitControls";
@@ -40,6 +37,7 @@ import { waitWinReveal } from "../shared/winReveal";
 import { useCollectRoundWin } from "../shared/useCollectRoundWin";
 import { useFreeGamesMusic } from "../shared/sound/useFreeGamesMusic";
 import { useGameMusic } from "../shared/sound/useGameMusic";
+import { PlayFailed } from "../shared/serverPlay";
 
 /** This game's background music (public/Sound). */
 const BG_MUSIC_URL = "/Sound/chinese-theme.mp3";
@@ -152,7 +150,6 @@ interface FeatureState {
   total: number;
   /** Free Spins: the gold pot (money). Vault Lock: the sticky coins' points (money). */
   meter: number;
-  rewardId: string | null;
 }
 
 export function FortuneLuckGame() {
@@ -202,7 +199,6 @@ export function FortuneLuckGame() {
   const inFeature = phase !== "base";
   useFreeGamesMusic(phase === "feature" || phase === "intro");
 
-  useEffect(() => watchPlayerReward(), []);
   useEffect(() => () => resetFortuneLuckRound(), []);
   useEffect(() => {
     let cancelled = false;
@@ -264,7 +260,6 @@ export function FortuneLuckGame() {
       await reelsRef.current.spin(result.grid, { fast, onReelLand: () => reelStop() });
       sound.stopReelSpinLoop();
 
-      logSpinResult({ betAmount: bet, winAmount: result.winAmount, grid: result.grid, balanceAfter: result.balance }).catch(() => {});
 
       const lit = new Set<string>();
       result.wayWins.forEach((w) => w.positions.forEach(([r, row]) => lit.add(keyOf(r, row))));
@@ -292,7 +287,7 @@ export function FortuneLuckGame() {
         startTrigger(result.trigger);
       }
     } catch (err) {
-      if (!resolved) setBalance(balanceBefore);
+      if (!resolved) setBalance((err instanceof PlayFailed ? err.balance : null) ?? balanceBefore);
       setError(err instanceof Error ? err.message : "Spin failed");
       setAutoplay(false);
     } finally {
@@ -320,20 +315,27 @@ export function FortuneLuckGame() {
   // --- Features ----------------------------------------------------------------------------------
 
   const beginFeature = useCallback((start: FeatureStart) => {
-    setFeature({ kind: start.kind, bet: start.bet, played: 0, total: start.spins, meter: 0, rewardId: start.rewardId });
+    setFeature({ kind: start.kind, bet: start.bet, played: 0, total: start.spins, meter: 0 });
     setSticky(start.kind === "vault" ? Array.from({ length: 5 }, () => [false, false, false]) : null);
     setHighlight(null);
     setPhase("intro");
   }, []);
 
+  /** The pick is on its way to the server (a second tap does nothing). */
+  const choosingRef = useRef(false);
   const onChooseFeature = useCallback(
-    (kind: FeatureKind) => {
+    async (kind: FeatureKind) => {
+      if (choosingRef.current) return;
+      choosingRef.current = true;
       try {
-        beginFeature(chooseFeature(kind));
+        beginFeature(await chooseFeature(kind));
       } catch (err) {
+        // never reached the server: it pays the Free Spins by itself, shown when the game opens again
         setTrigger(null);
         setError(err instanceof Error ? err.message : "Feature failed");
         setPhase("base");
+      } finally {
+        choosingRef.current = false;
       }
     },
     [beginFeature]
@@ -348,11 +350,9 @@ export function FortuneLuckGame() {
       const r = featureSpin();
       sound.startReelSpinLoop();
       const reelStop = sound.reelStopSounds(5);
-      let shownGrid: Grid;
       if (r.kind === "free") {
         await reelsRef.current.spin(r.spin.grid, { fast, onReelLand: () => reelStop() });
         sound.stopReelSpinLoop();
-        shownGrid = r.spin.grid;
         const lit = new Set<string>();
         r.spin.wayWins.forEach((w) => w.positions.forEach(([reel, row]) => lit.add(keyOf(reel, row))));
         r.spin.grid.forEach((reel, ri) => reel.forEach((c, row) => c.symbol === "GOLD" && lit.add(keyOf(ri, row))));
@@ -368,7 +368,6 @@ export function FortuneLuckGame() {
       } else {
         await reelsRef.current.spin(r.spin.grid, { fast, held: r.spin.held, onReelLand: () => reelStop() });
         sound.stopReelSpinLoop();
-        shownGrid = r.spin.after;
         // every coin is stuck from now on; the collecting ones are hit by the others' balls
         setSticky(r.spin.after.map((reel) => reel.map((c) => isCoin(c.symbol))));
         if (r.spin.collections.length > 0) {
@@ -380,13 +379,6 @@ export function FortuneLuckGame() {
         addRoundWin(r.winAmount);
         setFeature((f) => (f ? { ...f, played: f.played + 1, total: r.totalSpins, meter: r.sticky } : f));
       }
-      logSpinResult({
-        betAmount: 0,
-        winAmount: r.winAmount,
-        grid: shownGrid,
-        balanceAfter: cents(balanceRef.current + roundWinRef.current),
-        rewardId: r.rewardId,
-      }).catch(() => {});
       if (r.done) {
         await waitWinReveal();
         setOutro({ kind: r.kind, total: roundWinRef.current, spins: r.totalSpins });
@@ -430,7 +422,6 @@ export function FortuneLuckGame() {
       setBalance(cents(balanceBefore - r.cost));
       setWinAmount(0);
       setHighlight(null);
-      logSpinResult({ betAmount: r.cost, winAmount: r.trigger.redTotal, grid: r.grid, balanceAfter: r.balance }).catch(() => {});
       sound.startReelSpinLoop();
       const reelStop = sound.reelStopSounds(5);
       await reelsRef.current.spin(r.grid, { fast, onReelLand: () => reelStop() });
@@ -639,7 +630,6 @@ export function FortuneLuckGame() {
               freeSpins={getFortuneLuckRtpConfig().freeGame.spins}
               fortuneSpins={getFortuneLuckRtpConfig().vaultLock.spins}
               redTotal={trigger.redTotal}
-              forced={trigger.forced}
               onChoose={onChooseFeature}
               onOpened={() => {
                 setTrigger(null);

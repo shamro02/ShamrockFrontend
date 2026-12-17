@@ -33,13 +33,10 @@ import {
   expectedTopUpAtRoundEndX,
   minimumHighX,
   minimumWeights,
-  planBonusRound,
   type MinRange,
   type MinWeights,
 } from "../shared/bonusRoundMinimum";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type SlotSymbol =
   | "SHAMROCK_WILD"
@@ -132,9 +129,6 @@ const WILD_SYMBOLS: ReadonlySet<SlotSymbol> = new Set([
   "SHAMROCK_3",
   "SHAMROCK_4",
 ]);
-
-const SEVEN_SYMBOLS: ReadonlySet<SlotSymbol> = new Set(["GREEN_SEVEN", "ORANGE_SEVEN", "YELLOW_SEVEN"]);
-const BAR_SYMBOLS: ReadonlySet<SlotSymbol> = new Set(["TRIPLE_BAR", "DOUBLE_BAR", "SINGLE_BAR"]);
 
 const BET_LEVELS = [0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const MAX_TOTAL_FREE_SPINS = 29;
@@ -580,38 +574,6 @@ export function fitShamrockOutcomesToTarget(
 
 // --- Win-line and Shamrock Free Spin logic ----------------------------------
 
-const REGULAR_SYMBOLS: SlotSymbol[] = [
-  "GREEN_SEVEN",
-  "ORANGE_SEVEN",
-  "YELLOW_SEVEN",
-  "TRIPLE_BAR",
-  "DOUBLE_BAR",
-  "SINGLE_BAR",
-];
-
-function randomRegularSymbol(): SlotSymbol {
-  return REGULAR_SYMBOLS[Math.floor(Math.random() * REGULAR_SYMBOLS.length)];
-}
-
-function randomWild(): SlotSymbol {
-  let roll = Math.random();
-  for (const w of WILD_WEIGHTS) {
-    roll -= w.weight;
-    if (roll < 0) return w.symbol;
-  }
-  return WILD_WEIGHTS[WILD_WEIGHTS.length - 1].symbol;
-}
-
-function randomSeven(exclude?: SlotSymbol): SlotSymbol {
-  const sevens = [...SEVEN_SYMBOLS].filter((s) => s !== exclude);
-  return sevens[Math.floor(Math.random() * sevens.length)];
-}
-
-function randomBar(exclude?: SlotSymbol): SlotSymbol {
-  const bars = [...BAR_SYMBOLS].filter((s) => s !== exclude);
-  return bars[Math.floor(Math.random() * bars.length)];
-}
-
 export function isShamrockSymbol(symbol: SlotSymbol): boolean {
   return WILD_SYMBOLS.has(symbol);
 }
@@ -686,368 +648,21 @@ export function evaluateFreeSpins(
   };
 }
 
-/** 3 wilds and 2 wilds + anything pay their own rules; a single wild substitutes for a Seven- or
- * Bar-family symbol (never bridging the two families), otherwise it pays ONE_WILD. */
-function evaluateLine(line: [SlotSymbol, SlotSymbol, SlotSymbol]): WinRuleId | null {
-  const wildCount = line.filter((s) => WILD_SYMBOLS.has(s)).length;
-  if (wildCount === 3) return "WILD_JACKPOT";
-  if (wildCount === 2) return "TWO_WILDS";
-
-  const nonWild = line.filter((s) => !WILD_SYMBOLS.has(s));
-  const allSevenFamily = nonWild.every((s) => SEVEN_SYMBOLS.has(s));
-  if (allSevenFamily && nonWild.length > 0) {
-    const distinctColors = new Set(nonWild);
-    if (distinctColors.size === 1) {
-      const color = nonWild[0];
-      if (color === "GREEN_SEVEN") return "GREEN_SEVEN";
-      if (color === "ORANGE_SEVEN") return "ORANGE_SEVEN";
-      if (color === "YELLOW_SEVEN") return "YELLOW_SEVEN";
-    }
-    return "ANY_SEVENS";
-  }
-
-  const allBarFamily = nonWild.every((s) => BAR_SYMBOLS.has(s));
-  if (allBarFamily && nonWild.length > 0) {
-    const distinctBars = new Set(nonWild);
-    if (distinctBars.size === 1) {
-      const bar = nonWild[0];
-      if (bar === "TRIPLE_BAR") return "TRIPLE_BAR";
-      if (bar === "DOUBLE_BAR") return "DOUBLE_BAR";
-      if (bar === "SINGLE_BAR") return "SINGLE_BAR";
-    }
-    return "ANY_BARS";
-  }
-
-  if (wildCount === 1) return "ONE_WILD";
-  return null;
-}
-
-/** A line that genuinely matches nothing on the payline, with no wild symbols. */
-function buildLossLine(): [SlotSymbol, SlotSymbol, SlotSymbol] {
-  let line: [SlotSymbol, SlotSymbol, SlotSymbol];
-  do {
-    line = [randomRegularSymbol(), randomRegularSymbol(), randomRegularSymbol()];
-  } while (evaluateLine(line) !== null);
-  return line;
-}
-
-/** A complete 3x3 grid with no line win and zero Shamrocks anywhere. */
-function buildLossGrid(): [SlotSymbol, SlotSymbol, SlotSymbol][] {
-  const line = buildLossLine();
-  return [
-    [randomRegularSymbol(), line[0], randomRegularSymbol()],
-    [randomRegularSymbol(), line[1], randomRegularSymbol()],
-    [randomRegularSymbol(), line[2], randomRegularSymbol()],
-  ];
-}
-
-/** Constructs the exact 3-symbol line for a given payline rule. */
-function buildLineForRule(ruleId: WinRuleId): [SlotSymbol, SlotSymbol, SlotSymbol] {
-  switch (ruleId) {
-    case "WILD_JACKPOT":
-      return [randomWild(), randomWild(), randomWild()];
-    case "GREEN_SEVEN":
-      return ["GREEN_SEVEN", "GREEN_SEVEN", "GREEN_SEVEN"];
-    case "ORANGE_SEVEN":
-      return ["ORANGE_SEVEN", "ORANGE_SEVEN", "ORANGE_SEVEN"];
-    case "YELLOW_SEVEN":
-      return ["YELLOW_SEVEN", "YELLOW_SEVEN", "YELLOW_SEVEN"];
-    case "TRIPLE_BAR":
-      return ["TRIPLE_BAR", "TRIPLE_BAR", "TRIPLE_BAR"];
-    case "DOUBLE_BAR":
-      return ["DOUBLE_BAR", "DOUBLE_BAR", "DOUBLE_BAR"];
-    case "SINGLE_BAR":
-      return ["SINGLE_BAR", "SINGLE_BAR", "SINGLE_BAR"];
-    case "ANY_SEVENS": {
-      const a = randomSeven();
-      const b = randomSeven(a);
-      return [a, b, a];
-    }
-    case "ANY_BARS": {
-      const a = randomBar();
-      const b = randomBar(a);
-      return [a, b, a];
-    }
-    case "TWO_WILDS":
-      return [randomWild(), randomWild(), Math.random() < 0.5 ? randomSeven() : randomBar()];
-    case "ONE_WILD": {
-      const positions: SlotSymbol[] = [randomWild(), randomSeven(), randomBar()];
-      for (let i = positions.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [positions[i], positions[j]] = [positions[j], positions[i]];
-      }
-      return positions as [SlotSymbol, SlotSymbol, SlotSymbol];
-    }
-  }
-}
-
-const NUMBERED_SHAMROCK: Record<number, SlotSymbol> = { 1: "SHAMROCK_1", 2: "SHAMROCK_2", 3: "SHAMROCK_3", 4: "SHAMROCK_4" };
-
-/**
- * Builds a 3x3 reel grid for the Free Spin trigger: numbered Shamrocks whose face values add up to
- * the admin's free-spins-granted land on the payline (free spins only ever count there). Shamrocks
- * are wild, so the line also pays — with a single Shamrock the other two payline symbols are one
- * Seven and one BAR, so it pays ONE_WILD rather than substituting into a bigger win.
- */
-function buildFreeSpinGrid(adminGranted = 3): [SlotSymbol, SlotSymbol, SlotSymbol][] {
-  const grid = buildLossGrid();
-  const combos = freeSpinTriggerCombos(adminGranted);
-  let roll = Math.random();
-  const combo = combos.find((c) => (roll -= c.weight) < 0) ?? combos[combos.length - 1];
-
-  const cols = [0, 1, 2].sort(() => Math.random() - 0.5);
-  const shamrockCols = cols.slice(0, combo.values.length);
-  const otherCols = cols.slice(combo.values.length);
-  shamrockCols.forEach((col, i) => (grid[col][1] = NUMBERED_SHAMROCK[combo.values[i]]));
-  if (otherCols.length === 2) {
-    grid[otherCols[0]][1] = randomSeven();
-    grid[otherCols[1]][1] = randomBar();
-  }
-  return grid;
-}
-
 /** TESTING ONLY — true = every paid spin triggers free spins; the first TEST_RETRIGGERS_PER_ROUND
  * free spins of each round each retrigger free spins (+3), then the rest follow a repeating win,
  * loss, loss pattern (wins land a Seven or BAR line — wild lines are left out so they can't add
  * extra retriggers). MUST be false before going live. */
 export const TEST_FREE_SPINS_MODE = false;
-const TEST_RETRIGGERS_PER_ROUND = 3;
-let testRetriggersLeft = 0;
-let testFreeSpinIndex = 0;
-
-/** The forced outcome for TEST_FREE_SPINS_MODE (see above). */
-function testModeOutcome(outcomes: ShamrockOutcomeRow[], freeSpin: boolean): ShamrockOutcomeRow {
-  const trigger = outcomes.find((o) => o.key === "freeSpin")!;
-  if (!freeSpin) {
-    testRetriggersLeft = TEST_RETRIGGERS_PER_ROUND;
-    testFreeSpinIndex = 0;
-    return trigger;
-  }
-  if (testRetriggersLeft > 0) {
-    testRetriggersLeft--;
-    return trigger;
-  }
-  // After the retriggers: win, loss, loss, win, loss, loss, ...
-  const isWinSlot = testFreeSpinIndex++ % 3 === 0;
-  if (!isWinSlot) return outcomes.find((o) => o.key === "loss")!;
-  const wins = outcomes.filter(
-    (o) => o.key !== "loss" && o.key !== "freeSpin" && !RULE_WILD_COUNT[o.key] && (o.freeSpinPayoutMultiplier ?? 0) > 0
-  );
-  return wins.length > 0 ? rollOutcome(wins, true) : rollOutcome(outcomes, true);
-}
-
-/** Weighted-random pick of one outcome row by frequencyPercent. */
-function rollOutcome(outcomes: ShamrockOutcomeRow[], isFreeSpinRound: boolean): ShamrockOutcomeRow {
-  let pool: ShamrockOutcomeRow[];
-  if (isFreeSpinRound) {
-    // During free spin bonus rounds, allow retriggers at reduced weight
-    pool = outcomes.map((o) => (o.key === "freeSpin" ? { ...o, frequencyPercent: o.frequencyPercent * 0.5 } : o));
-  } else {
-    pool = outcomes;
-  }
-  const total = pool.reduce((sum, o) => sum + o.frequencyPercent, 0);
-  let roll = Math.random() * total;
-  for (const outcome of pool) {
-    roll -= outcome.frequencyPercent;
-    if (roll < 0) return outcome;
-  }
-  return pool[pool.length - 1];
-}
-
-/** A top-up free-spin win for `ruleId`, built only from the plain Shamrock Spin wild (which
- * awards no free spins) so a top-up spin can't also retrigger. "1 Wild" pairs it with one Seven
- * and one BAR so it can't substitute into more. */
-function buildGuaranteedGrid(ruleId: WinRuleId): [SlotSymbol, SlotSymbol, SlotSymbol][] {
-  let line: SlotSymbol[];
-  if (ruleId === "ONE_WILD") line = ["SHAMROCK_WILD", randomSeven(), randomBar()];
-  else if (ruleId === "TWO_WILDS") line = ["SHAMROCK_WILD", "SHAMROCK_WILD", Math.random() < 0.5 ? randomSeven() : randomBar()];
-  else if (ruleId === "WILD_JACKPOT") line = ["SHAMROCK_WILD", "SHAMROCK_WILD", "SHAMROCK_WILD"];
-  else line = buildLineForRule(ruleId);
-  line.sort(() => Math.random() - 0.5);
-  return line.map((s) => [randomRegularSymbol(), s, randomRegularSymbol()] as [SlotSymbol, SlotSymbol, SlotSymbol]);
-}
-
-/** The reel grid for a rolled outcome row. */
-function buildReelsFor(outcome: ShamrockOutcomeRow, config: ShamrockRtpConfig): [SlotSymbol, SlotSymbol, SlotSymbol][] {
-  if (outcome.key === "loss") return buildLossGrid();
-  if (outcome.key === "freeSpin") return buildFreeSpinGrid(config.freeSpinsGranted);
-  const lineSymbols = buildLineForRule(outcome.key);
-  return [
-    [randomRegularSymbol(), lineSymbols[0], randomRegularSymbol()],
-    [randomRegularSymbol(), lineSymbols[1], randomRegularSymbol()],
-    [randomRegularSymbol(), lineSymbols[2], randomRegularSymbol()],
-  ];
-}
-
-/** One planned free spin: its grid, what it pays (x of the bet) and the free spins it awards. */
-interface PlannedFreeSpin {
-  reels: [SlotSymbol, SlotSymbol, SlotSymbol][];
-  pay: number;
-  spinsAwarded: number;
-}
-
-function plannedSpin(reels: [SlotSymbol, SlotSymbol, SlotSymbol][], config: ShamrockRtpConfig): PlannedFreeSpin {
-  const ruleId = evaluateLine([reels[0][1], reels[1][1], reels[2][1]]);
-  return {
-    reels,
-    pay: ruleId !== null ? getRulePayout(config, ruleId, true) : 0,
-    spinsAwarded: evaluateFreeSpins(reels).totalFreeSpins,
-  };
-}
-
-/** Decides a whole free-spin round up front — its `count` starting spins plus every spin they
- * retrigger, under the same MAX_TOTAL_FREE_SPINS cap ShamrockSpinGame applies — random minimum
- * included: a short round turns one or two random blank spins into real lines (never a spin that
- * awards free spins, so the round's length never changes). */
-function planFreeRound(config: ShamrockRtpConfig, count: number): PlannedFreeSpin[] {
-  const rolled: PlannedFreeSpin[] = [];
-  let awarded = Math.min(count, MAX_TOTAL_FREE_SPINS);
-  let queued = awarded;
-  while (queued > 0) {
-    const spin = plannedSpin(buildReelsFor(rollOutcome(config.outcomes, true), config), config);
-    rolled.push(spin);
-    queued -= 1;
-    const add = Math.min(spin.spinsAwarded, Math.max(MAX_TOTAL_FREE_SPINS - awarded, 0));
-    awarded += add;
-    queued += add;
-  }
-  const rules = WIN_RULE_IDS.map((id) => ({ id, pay: rulePayX(config.outcomes, id, true) })).filter((r) => r.pay > 0);
-  return planBonusRound(
-    rolled,
-    (s) => s.pay,
-    freeTopUpPays(config.outcomes),
-    (pay) => {
-      const matches = rules.filter((r) => r.pay === pay);
-      const rule = matches[Math.floor(Math.random() * matches.length)];
-      return plannedSpin(buildGuaranteedGrid(rule.id), config);
-    },
-    (s) => s.spinsAwarded === 0,
-    undefined,
-    minimumWeights(config.freeSpinMinRange),
-    {
-      // Varied top-ups: any winning rule (Wild Jackpot, sevens, bars, wilds), never the same rule
-      // twice in one top-up; no rule wins 3 spins in a row.
-      wins: rules.map((r) => ({ pay: r.pay, id: r.id })),
-      build: (win) => plannedSpin(buildGuaranteedGrid(win.id as WinRuleId), config),
-      keyOf: (spin) => (spin.pay > 0 ? evaluateLine([spin.reels[0][1], spin.reels[1][1], spin.reels[2][1]]) : null),
-    }
-  );
-}
-
-/** The current round's planned spins, decided when it was triggered. */
-let freeRoundPlan: PlannedFreeSpin[] = [];
 
 // --- Player Rewards ---------------------------------------------------------------------------
 
-/** A Player Reward round in play: the reward, and per planned spin the cents added to its win so
- * the round pays exactly the reward (see shared/playerReward.ts). Its spins never award free spins
- * (wins use the plain Shamrock wild only), so the round's length is exactly the trigger's award. */
-let rewardRound: { rewardId: string; extraCents: number[] } | null = null;
+const rounds = roundPlayer<SpinResponse & ServerSpin>("shamrock-spin");
 
-/** A reward round's free spin, for the pool: a losing line or any free-spin win (built like the
- * round minimum's top-ups, so it can't retrigger). Pay in x of the bet. */
-function rewardSample(config: ShamrockRtpConfig): (rng: () => number) => RewardSample<PlannedFreeSpin> {
-  const rules = WIN_RULE_IDS.filter((id) => getRulePayout(config, id, true) > 0);
-  return (rng) => {
-    const spin =
-      rules.length === 0 || rng() < 0.45
-        ? plannedSpin(buildLossGrid(), config)
-        : plannedSpin(buildGuaranteedGrid(rules[Math.floor(rng() * rules.length)]), config);
-    const payX = Number.isInteger(Math.round(spin.pay * 1e6) / 1e6) ? Math.round(spin.pay) : -1;
-    return { outcome: spin, payX: spin.spinsAwarded > 0 ? -1 : payX };
-  };
-}
-
-/** Runs one local, outcome-first spin. The reel grid is generated and evaluated directly so that
- * visible Shamrock symbols on the payline always govern free spins awarded. */
-export async function spinRequest(
-  betAmount: number,
-  freeSpin = false,
-  currentBalance = 0
-): Promise<SpinResponse> {
-  const config = getShamrockRtpConfig();
-  // A Player Reward waiting: this paid spin lands the Shamrocks that start its round (claimed on
-  // the server first).
-  const reward = !freeSpin && rewardWaiting() ? await claimPlayerReward("shamrock-spin") : null;
-  if (!freeSpin) rewardRound = null;
-  // A free spin plays the next spin of its round's plan while one is left (see planFreeRound).
-  const planned = freeSpin && (!TEST_FREE_SPINS_MODE || rewardRound) ? freeRoundPlan.shift() : undefined;
-  const rewardId = planned && rewardRound ? rewardRound.rewardId : null;
-  const extraCents = planned && rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
-  if (rewardRound && freeRoundPlan.length === 0) rewardRound = null;
-  const freshReels = () =>
-    buildReelsFor(TEST_FREE_SPINS_MODE ? testModeOutcome(config.outcomes, freeSpin) : rollOutcome(config.outcomes, freeSpin), config);
-  let reels = planned?.reels ?? (reward ? buildFreeSpinGrid(config.freeSpinsGranted) : freshReels());
-  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spin
-  // round it triggers, which is planned right here — may never pay more than the hold; otherwise
-  // it's drawn again (a losing grid in the end). The round's free spins then play their plan.
-  // Player Reward spins are the admin's gift and aren't limited.
-  let heldPlan: PlannedFreeSpin[] | null = null;
-  if (!reward && !freeSpin) {
-    await ensureHold("shamrock-spin");
-    const first = reels;
-    let usedFirst = false;
-    const payOf = (grid: [SlotSymbol, SlotSymbol, SlotSymbol][]) => {
-      const rule = evaluateLine([grid[0][1], grid[1][1], grid[2][1]]);
-      return rule !== null ? getRulePayout(config, rule, false) * betAmount : 0;
-    };
-    const chosen = drawWithinHold(
-      "shamrock-spin",
-      betAmount,
-      () => {
-        const grid = usedFirst ? freshReels() : ((usedFirst = true), first);
-        const awarded = TEST_FREE_SPINS_MODE ? 0 : evaluateFreeSpins(grid).totalFreeSpins;
-        return { grid, plan: awarded > 0 ? planFreeRound(config, Math.min(awarded, MAX_TOTAL_FREE_SPINS)) : null };
-      },
-      ({ grid, plan }) => Math.round((payOf(grid) + (plan ? plan.reduce((s, p) => s + p.pay, 0) * betAmount : 0)) * 100) / 100,
-      () => ({ grid: buildLossGrid(), plan: null }),
-      undefined,
-      // a reward boost with a lot left: free-spins rounds land more often
-      { isBonus: (c) => c.plan !== null }
-    );
-    reels = chosen.grid;
-    heldPlan = chosen.plan;
-  }
-
-  // --- Strict Single-Source-of-Truth Evaluation from the actual 3x3 reel grid ---
-  const lineSymbols: [SlotSymbol, SlotSymbol, SlotSymbol] = [reels[0][1], reels[1][1], reels[2][1]];
-  const winRuleId = evaluateLine(lineSymbols);
-  const { totalFreeSpins } = evaluateFreeSpins(reels);
-  const freeSpinsAwarded = totalFreeSpins;
-  if (!freeSpin && freeSpinsAwarded > 0 && reward) {
-    // The reward round: its free spins' wins add up to exactly the reward.
-    const plan = planRewardRound({
-      spins: Math.min(freeSpinsAwarded, MAX_TOTAL_FREE_SPINS),
-      amountCents: Math.round(reward.amount * 100),
-      betCents: Math.round(betAmount * 100),
-      sample: rewardSample(config),
-      keyOf: (s) => (s.pay > 0 ? evaluateLine([s.reels[0][1], s.reels[1][1], s.reels[2][1]]) : null),
-    });
-    freeRoundPlan = plan.map((p) => p.outcome);
-    rewardRound = { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) };
-  } else if (!freeSpin && freeSpinsAwarded > 0 && !TEST_FREE_SPINS_MODE) {
-    freeRoundPlan = heldPlan ?? planFreeRound(config, Math.min(freeSpinsAwarded, MAX_TOTAL_FREE_SPINS));
-  }
-
-  // Pays the x value of the rule the visible line actually forms.
-  const multiplier = winRuleId !== null ? getRulePayout(config, winRuleId, freeSpin) : 0;
-
-  // The reward's cents that don't divide by the bet ride on this spin's win.
-  const winAmount = Math.round((multiplier * betAmount + (multiplier > 0 ? extraCents / 100 : 0)) * 100) / 100;
-  const stakedAmount = freeSpin ? 0 : betAmount;
-  const balance = Math.round((currentBalance - stakedAmount + winAmount) * 100) / 100;
-
-  return {
-    reels,
-    lineSymbols,
-    winRuleId,
-    multiplier,
-    winAmount,
-    freeSpinsAwarded,
-    balance,
-    meta: { forced: false },
-    rewardId,
-  };
+/** One spin, decided and paid on the server (backEnd src/games/ShamrockSpin/engine.ts). A paid spin
+ * plays its whole free-spins round there too, paid with it; the round's free spins are then shown one by
+ * one from it (`currentBalance`: the balance shown before the spin). */
+export async function spinRequest(bet: number, _isFreeSpin = false, currentBalance = 0): Promise<SpinResponse> {
+  return rounds.left > 0 ? rounds.free(currentBalance) : rounds.paid(bet);
 }
 
 export async function getShamrockConfig(): Promise<ShamrockConfigResponse> {
@@ -1070,16 +685,4 @@ export async function getShamrockConfig(): Promise<ShamrockConfigResponse> {
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: SlotSymbol[][];
-  balanceAfter: number;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/shamrock-spin/spin-log", { ...params, tier: null });
-}
+

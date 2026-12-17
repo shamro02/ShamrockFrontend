@@ -689,38 +689,15 @@ export class TopDollarScene {
     return weights.map((w) => (w / sum) * totalDurationMs);
   }
 
-  /** Finds which 1-3 of the board's own fixed, never-changing bundle values (see BUNDLE_SPOTS'
-   * doc comment — the jackpot spot is excluded, it can never be a real pick) sum to exactly
-   * `offerX`, so the chase-light can land on bundles that already display the right numbers
-   * without ever rewriting any text. Brute-forces every combination of 1-3 of the 9 non-jackpot
-   * spots (at most 129 — trivial) and returns the first exact match. Real offers are always a
-   * sum of 1-3 draws from the same denominations this board uses, so an exact match exists for
-   * the large majority of offers; the rare one that doesn't (e.g. an offer built from two or
-   * three 100x draws, when the board only has one 100x bundle) falls back to whichever
-   * combination gets closest — cosmetic only, never affects the amount actually credited. */
+  /** The bundles to light for an offer: the fewest that add up to exactly `offerX`. The server only
+   * ever offers amounts the board can make (backEnd src/games/TopDollar/engine.ts BOARD_BUNDLES — keep
+   * the same values as BUNDLE_SPOTS), so what lights up is always the money offered. */
   private findBoardSubsetForOffer(offerX: number): number[] {
-    const nonJackpot = BUNDLE_SPOTS.map((_, i) => i).filter((i) => !BUNDLE_SPOTS[i].jackpot);
-    let best: number[] = [nonJackpot[0]];
-    let bestDiff = Math.abs(BUNDLE_SPOTS[nonJackpot[0]].value - offerX);
-
-    const consider = (idxs: number[]): boolean => {
-      const sum = idxs.reduce((s, i) => s + BUNDLE_SPOTS[i].value, 0);
-      const diff = Math.abs(sum - offerX);
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        best = idxs;
-      }
-      return bestDiff === 0;
-    };
-
-    for (let a = 0; a < nonJackpot.length; a++) {
-      if (consider([nonJackpot[a]])) return best;
-      for (let b = a + 1; b < nonJackpot.length; b++) {
-        if (consider([nonJackpot[a], nonJackpot[b]])) return best;
-        for (let c = b + 1; c < nonJackpot.length; c++) {
-          if (consider([nonJackpot[a], nonJackpot[b], nonJackpot[c]])) return best;
-        }
-      }
+    let best: number[] = [];
+    for (let mask = 1; mask < 1 << BUNDLE_SPOTS.length; mask++) {
+      const picked = BUNDLE_SPOTS.map((_, i) => i).filter((i) => mask & (1 << i));
+      if (best.length > 0 && picked.length >= best.length) continue;
+      if (Math.abs(picked.reduce((sum, i) => sum + BUNDLE_SPOTS[i].value, 0) - offerX) < 1e-6) best = picked;
     }
     return best;
   }
@@ -745,8 +722,7 @@ export class TopDollarScene {
   }
 
   /** Plays a decelerating "chase light" sweeping across all 10 bundles (including the 1000x
-   * jackpot spot, which the light can pass over but can never land on and win — flashing it on
-   * an ordinary offer would be a promise this game doesn't keep), landing on whichever 1-3 of
+   * jackpot spot, which the light only lands on when the offer really includes it), landing on whichever of
    * the board's fixed bundle values (see findBoardSubsetForOffer) sum to exactly `offerX` (the
    * offer as an x of the bet) —
    * so "the system selected these bundles" and "here's your offer" always tell one consistent
@@ -758,6 +734,7 @@ export class TopDollarScene {
   async playBundleSelection(offerX: number): Promise<void> {
     this.stopAllWobbles();
     const winners = this.findBoardSubsetForOffer(offerX);
+    if (winners.length === 0) return; // never light a wrong amount
 
     const totalBudgetMs = 2600; // "2 or 3 sec" total, split across however many picks land
     const perPickMs = totalBudgetMs / winners.length;

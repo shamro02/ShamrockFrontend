@@ -23,9 +23,7 @@ import { BONUS_ROUND_MIN_LOW_X, minimumWeights, planBonusRound, type MinRange } 
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export const CRAZY7_GAME_ID = "crazy-7";
 
@@ -572,192 +570,15 @@ function topWinSymbol(lineWins: LineWin[]): string | null {
 
 // --- Spin -------------------------------------------------------------------------------------
 
-/** TEST_FORCE_3_BONUSES: `grid` with exactly 3 Good Lucks, one on each of reels 2-4 (any other
- * Bonus becomes a paying symbol). */
-function withThreeBonuses(grid: Grid, config: Crazy7RtpConfig): Grid {
-  const next: Grid = grid.map((reel, r) => reel.map((s): Crazy7Symbol => (s === "BONUS" ? weightedSymbol(reelTiers(config, r), Math.random) : s)));
-  const reels = SCATTER_REELS;
-  for (const r of reels) next[r][Math.floor(Math.random() * ROW_COUNT)] = "BONUS";
-  return next;
-}
-
 // --- Player Rewards -------------------------------------------------------------------------------
 
-/** A reward round's free spin, for the pool: a normal free spin (no Good Luck, so the round's length
- * is exactly the award) or — half the time — one off richer reels (few symbols, so several lines
- * win at once), which is what lets big rewards fit in the round. */
-function rewardSample(config: Crazy7RtpConfig): (rng: () => number) => RewardSample<Grid> {
-  const quiet: Crazy7RtpConfig = { ...config, scatterRules: { ...config.scatterRules, bonusChancePercent: 0, sevenChancePercent: 0 } };
-  return (rng) => {
-    let source = quiet;
-    if (rng() < 0.5) {
-      const few = [...REGULAR_SYMBOLS].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 4));
-      source = {
-        ...quiet,
-        tiers: [...few.map((key) => ({ key: key as TierKey, frequencyPercent: 1 + rng() * 9 })), { key: "WILD" as TierKey, frequencyPercent: rng() * 2 }],
-      };
-    }
-    const grid = drawGrid(source, rng, true);
-    return { outcome: grid, payX: Math.round(calculateSpinWin(grid, config, 1, true).finalWin) };
-  };
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("crazy-7");
 
-/** The spin that starts a reward round: no line win, and exactly the free games symbols needed — 3
- * Good Lucks (bonusFreeGames), or 3 / 4 / 5 sevens when a big reward needs a longer round. */
-function rewardTrigger(config: Crazy7RtpConfig, targetX: number): { grid: Grid; games: number } {
-  const r = config.scatterRules;
-  // Roughly what a richer reward spin can pay; a longer round when the reward needs it.
-  const needed = Math.ceil(targetX / 120);
-  const options = [
-    { games: r.bonusFreeGames, symbol: "BONUS" as const, count: 3 },
-    { games: r.sevenFreeGames.x3, symbol: "SEVEN" as const, count: 3 },
-    { games: r.sevenFreeGames.x4, symbol: "SEVEN" as const, count: 4 },
-    { games: r.sevenFreeGames.x5, symbol: "SEVEN" as const, count: 5 },
-  ].filter((o) => o.games > 0);
-  const pick = options.find((o) => o.games >= needed) ?? options.reduce((a, b) => (b.games > a.games ? b : a));
-  const sample = rewardSample(config);
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const grid = sample(Math.random).outcome.map((reel) => [...reel]);
-    const reels = [...SCATTER_REELS].sort(() => Math.random() - 0.5);
-    const cells = reels.flatMap((reel) => [0, 1, 2].map((row): [number, number] => [reel, row])).sort(() => Math.random() - 0.5);
-    // One per reel first (random reels), then the rest anywhere on those reels.
-    const chosen: [number, number][] = [];
-    for (const reel of reels) chosen.push(cells.find(([rr]) => rr === reel)!);
-    for (const c of cells) if (chosen.length < pick.count && !chosen.includes(c)) chosen.push(c);
-    for (const [reel, row] of chosen.slice(0, pick.count)) grid[reel][row] = pick.symbol;
-    const ev = calculateSpinWin(grid, config, 1, false);
-    if (ev.lineWins.length === 0 && ev.scatter.freeGamesAwarded === pick.games) return { grid, games: pick.games };
-  }
-  // Practically unreachable: plain 3 Good Lucks.
-  const grid = withThreeBonuses(drawGrid({ ...config, scatterRules: { ...r, sevenChancePercent: 0 } }), config);
-  return { grid, games: calculateSpinWin(grid, config, 1, false).scatter.freeGamesAwarded };
-}
-
-/** The current free games round — module-level so it survives between spinRequest calls (lost on
- * a page reload, like Life of Luxury's). */
-let activeRound: {
-  plan: Grid[];
-  /** A Player Reward round: the reward, and per spin the cents added to its win so the round pays
-   * exactly the reward (see shared/playerReward.ts). */
-  reward?: { rewardId: string; extraCents: number[] };
-  totalWin: number;
-  gamesPlayed: number;
-  /** Free games the player has been shown so far: the award plus every extra that has LANDED.
-   * (The plan already holds the whole round, extras still to come included — the counter must
-   * only grow as they land, +1 per symbol, never jump ahead.) */
-  shownGames: number;
-} | null = null;
-
-const cents = (x: number) => Math.round(x * 100) / 100;
-
-/** One spin, decided locally. `isFreeSpin` is a hint only — the module's own round state decides.
- * Returns the balance after the spin (bet taken, this spin's win added). */
-export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalance: number): Promise<SpinResponse> {
-  const actuallyFree = activeRound !== null && activeRound.plan.length > 0;
-  if (isFreeSpin !== actuallyFree) {
-    console.warn("Crazy7 spinRequest: isFreeSpin disagreed with the round state — using the round state.");
-  }
-  const config = getCrazy7RtpConfig();
-  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
-  const reward = !actuallyFree && rewardWaiting() ? await claimPlayerReward(CRAZY7_GAME_ID) : null;
-  const betCents = Math.round(bet * 100);
-  const trigger = reward ? rewardTrigger(config, Math.floor(Math.round(reward.amount * 100) / betCents)) : null;
-  const rewardRound = actuallyFree && activeRound?.reward ? activeRound.reward : null;
-  const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
-  let grid =
-    actuallyFree && activeRound
-      ? activeRound.plan.shift()!
-      : trigger
-        ? trigger.grid
-        : TEST_FORCE_3_BONUSES
-          ? withThreeBonuses(drawGrid(config), config)
-          : withForcedLoss(drawGrid(config), config);
-  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-games
-  // round it triggers, planned right here — may never pay more than the hold; otherwise it's drawn
-  // again. The round's free games then play their plan. Player Rewards aren't limited.
-  let heldPlan: Grid[] | null = null;
-  if (!actuallyFree && !trigger && !TEST_FORCE_3_BONUSES) {
-    await ensureHold(CRAZY7_GAME_ID);
-    const lineTotal = (g: Grid, free: boolean) => calculateSpinWin(g, config, bet, free).lineWins.reduce((s, w) => s + w.finalWin, 0);
-    const first = grid;
-    let usedFirst = false;
-    const chosen = drawWithinHold(
-      CRAZY7_GAME_ID,
-      bet,
-      () => {
-        const g = usedFirst ? withForcedLoss(drawGrid(config), config) : ((usedFirst = true), first);
-        const awarded = calculateSpinWin(g, config, bet, false).scatter.freeGamesAwarded;
-        const plan = awarded > 0 ? planFreeRound(config, awarded) : null;
-        const win = lineTotal(g, false) + (plan ? plan.reduce((s, pg) => s + lineTotal(pg, true), 0) : 0);
-        return { g, plan, win: cents(win) };
-      },
-      (c) => c.win,
-      undefined,
-      undefined,
-      // a reward boost with a lot left: free-spins rounds land more often
-      { isBonus: (c) => c.plan !== null }
-    );
-    grid = chosen.g;
-    heldPlan = chosen.plan;
-  }
-  const evaluation = calculateSpinWin(grid, config, bet, actuallyFree);
-  evaluation.lineWins.forEach((w) => (w.finalWin = cents(w.finalWin)));
-  // The reward's cents that don't divide by the bet ride on this spin's biggest line.
-  if (extraCents !== 0 && evaluation.lineWins.length > 0) {
-    const top = evaluation.lineWins.reduce((a, b) => (b.finalWin > a.finalWin ? b : a));
-    top.finalWin = cents(Math.max(0, top.finalWin + extraCents / 100));
-  }
-  const winAmount = cents(evaluation.lineWins.reduce((s, w) => s + w.finalWin, 0));
-  evaluation.finalWin = winAmount;
-
-  let freeSpinsAwarded: number | null = null;
-  let extraFreeSpins = 0;
-  let freeSpinRoundResult: FreeRoundResult | null = null;
-
-  const rewardId = rewardRound && activeRound?.reward ? activeRound.reward.rewardId : null;
-  if (actuallyFree && activeRound) {
-    extraFreeSpins = evaluation.scatter.bonusCount * config.scatterRules.bonusExtraFreeGames;
-    activeRound.totalWin = cents(activeRound.totalWin + winAmount);
-    activeRound.gamesPlayed += 1;
-    activeRound.shownGames += extraFreeSpins;
-    if (activeRound.plan.length === 0) {
-      freeSpinRoundResult = { totalWin: activeRound.totalWin, gamesPlayed: activeRound.gamesPlayed };
-      activeRound = null;
-    }
-  } else if (reward && trigger && evaluation.scatter.freeGamesAwarded > 0) {
-    // The reward round: its free spins' wins add up to exactly the reward.
-    const plan = planRewardRound({
-      spins: evaluation.scatter.freeGamesAwarded,
-      amountCents: Math.round(reward.amount * 100),
-      betCents,
-      sample: rewardSample(config),
-      keyOf: (g) => topWinSymbol(calculateSpinWin(g, config, 1, true).lineWins),
-    });
-    activeRound = {
-      plan: plan.map((p) => p.outcome),
-      reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
-      totalWin: 0,
-      gamesPlayed: 0,
-      shownGames: plan.length,
-    };
-    freeSpinsAwarded = plan.length;
-  } else if (evaluation.scatter.freeGamesAwarded > 0) {
-    freeSpinsAwarded = evaluation.scatter.freeGamesAwarded;
-    activeRound = { plan: heldPlan ?? planFreeRound(config, freeSpinsAwarded), totalWin: 0, gamesPlayed: 0, shownGames: freeSpinsAwarded };
-  }
-
-  const staked = actuallyFree ? 0 : bet;
-  return {
-    grid,
-    evaluation,
-    winAmount,
-    freeSpinsAwarded,
-    extraFreeSpins,
-    freeSpinRoundResult,
-    freeSpinsRemaining: activeRound ? activeRound.shownGames - activeRound.gamesPlayed : 0,
-    rewardId,
-    balance: cents(currentBalance - staked + winAmount),
-  };
+/** One spin, decided and paid on the server (backEnd src/games/Crazy7/engine.ts). A paid spin
+ * plays its whole free-spins round there too, paid with it; the round's free spins are then shown one by
+ * one from it (`currentBalance`: the balance shown before the spin). */
+export async function spinRequest(bet: number, _isFreeSpin = false, currentBalance = 0): Promise<SpinResponse> {
+  return rounds.left > 0 ? rounds.free(currentBalance) : rounds.paid(bet);
 }
 
 export async function getCrazy7Config(): Promise<Crazy7ConfigResponse> {
@@ -773,17 +594,7 @@ export async function getCrazy7Config(): Promise<Crazy7ConfigResponse> {
   };
 }
 
-/** Fire-and-forget: records a finished spin for the admin dashboard (and the stored balance). */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: Crazy7Symbol[][];
-  balanceAfter: number;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  await apiClient.post(`/api/games/${CRAZY7_GAME_ID}/spin-log`, { ...params, tier: null });
-}
+
 
 // --- RTP measurement + solve (admin) ----------------------------------------------------------
 

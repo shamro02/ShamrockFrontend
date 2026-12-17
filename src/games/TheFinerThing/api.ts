@@ -32,9 +32,7 @@ import {
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand, wholeX } from "../shared/rtpRules";
 import { blendFrequencies, solveByBlend, solveByKnob } from "../shared/rtpSolve";
-import { apiClient } from "../../api/client";
-import { drawWithinHold, ensureHold } from "../shared/houseHold";
-import { claimPlayerReward, planRewardRound, rewardWaiting, type RewardSample } from "../shared/playerReward";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type TheFinerThingSymbol =
   | "AEROPLANE"
@@ -742,200 +740,15 @@ function topUpGreedy(config: TheFinerThingRtpConfig, grids: Grid[], target: numb
 
 // --- Free-spin round + spin resolution -------------------------------------------------------
 
-/** Mirrors the old backend's `FreeSpinRound` Mongo doc — module-level so it survives between
- * spinRequest calls within a round without threading extra state through TheFinerThingGame.tsx's
- * own call site. Wiped on a page reload (no localStorage backing) — an abandoned round's
- * remaining free spins are lost on refresh instead of resuming, the same category of behavior
- * change as balance no longer persisting across refresh once a game goes fully client-side. */
-let activeRound: {
-  remaining: number;
-  wildCount: number;
-  totalWin: number;
-  plan: Grid[];
-  /** A Player Reward round: the reward, and per spin the cents added to its win so the round pays
-   * exactly the reward (see shared/playerReward.ts). Its spins have no Wild and no Coin, so the
-   * round-end wild bonus is 0 and nothing else pays. */
-  reward?: { rewardId: string; extraCents: number[] };
-} | null = null;
-
 // --- Player Rewards ---------------------------------------------------------------------------
 
-/** A reward round's free spin, for the pool: a normal free spin without Wilds or Coins, or — half
- * the time — one off richer reels (few symbols, so several lines win at once). */
-function rewardSample(config: TheFinerThingRtpConfig): (rng: () => number) => RewardSample<Grid> {
-  const plain = config.tiers.filter((t) => t.key !== WILD_SYMBOL);
-  return (rng) => {
-    let tiers = plain;
-    if (rng() < 0.5) {
-      const few = [...REGULAR_SYMBOLS].sort(() => rng() - 0.5).slice(0, 1 + Math.floor(rng() * 4));
-      tiers = few.map((key) => ({ key: key as TheFinerThingSymbol, frequencyPercent: 1 + rng() * 9 }));
-    }
-    const grid = drawGrid(tiers, 0, rng);
-    const payX = calculateSpinWin(grid, config.symbolPayouts, 1, config.scatterRules).finalWin;
-    return { outcome: grid, payX: Number.isInteger(Math.round(payX * 1e6) / 1e6) ? Math.round(payX) : -1 };
-  };
-}
+const rounds = roundPlayer<SpinResponse & ServerSpin>("the-finer-thing");
 
-/** The spin that starts a reward round: exactly 3 Coins and no line win. */
-function rewardTrigger(config: TheFinerThingRtpConfig): Grid {
-  const sample = rewardSample(config);
-  for (let attempt = 0; attempt < 300; attempt++) {
-    const s = sample(Math.random);
-    if (s.payX !== 0) continue;
-    const grid = s.outcome.map((reel) => [...reel]);
-    const reels = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, SCATTER_TRIGGER_COUNT);
-    for (const reel of reels) grid[reel][Math.floor(Math.random() * ROW_COUNT)] = SCATTER_SYMBOL;
-    const ev = calculateSpinWin(grid, config.symbolPayouts, 1, config.scatterRules);
-    if (ev.scatter.triggered && ev.lineWins.length === 0) return grid;
-  }
-  const grid = drawGrid(config.tiers.filter((t) => t.key !== WILD_SYMBOL), 0);
-  for (const reel of [0, 2, 4]) grid[reel][1] = SCATTER_SYMBOL;
-  return grid;
-}
-
-/** Runs one local, server-equivalent spin. `isFreeSpin` is only a hint — like the old backend
- * ("authoritative, not the client's own isFreeSpin flag"), this derives the real answer from its
- * own `activeRound` state so the module's round bookkeeping and the component's React state can
- * never drift apart (e.g. if a previous call threw mid-round). `currentBalance` is the player's
- * balance right before this spin — the new balance (bet deducted, wins/bonus credited) is
- * computed here and returned. */
-/** Testing aid: true = every base spin lands 3 Coins (middle row of reels 1, 3 and 5), so it always
- * triggers free spins. Leave false for real play. */
-const FORCE_FREE_SPINS = false;
-
-export async function spinRequest(bet: number, isFreeSpin: boolean, currentBalance: number): Promise<SpinResponse> {
-  const actuallyFreeSpin = activeRound !== null && activeRound.remaining > 0;
-  if (isFreeSpin !== actuallyFreeSpin) {
-    console.warn(
-      "TheFinerThing spinRequest: isFreeSpin argument disagreed with local round state — using local state as authoritative."
-    );
-  }
-
-  const config = getTheFinerThingRtpConfig();
-  // A Player Reward waiting: this paid spin starts its round (claimed on the server first).
-  const reward = !actuallyFreeSpin && rewardWaiting() ? await claimPlayerReward("the-finer-thing") : null;
-  const rewardRound = actuallyFreeSpin && activeRound?.reward ? activeRound.reward : null;
-  const rewardId = rewardRound?.rewardId ?? null;
-  const extraCents = rewardRound ? rewardRound.extraCents.shift() ?? 0 : 0;
-  // A free spin plays the next grid of its round's plan (decided at the trigger, see planFreeRound).
-  const planned = actuallyFreeSpin && activeRound ? activeRound.plan.shift() : undefined;
-  let grid = planned ?? (reward ? rewardTrigger(config) : withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config));
-  // The Vendor's house hold (shared/houseHold.ts): a paid spin — together with the whole free-spins
-  // round it triggers (planned right here, its wild bonus included) — may never pay more than the
-  // hold; otherwise it's drawn again. The round then plays its plan. Player Rewards aren't limited.
-  let heldPlan: ReturnType<typeof planFreeRound> | null = null;
-  if (!actuallyFreeSpin && !reward && !FORCE_FREE_SPINS) {
-    await ensureHold("the-finer-thing");
-    const first = grid;
-    let usedFirst = false;
-    const chosen = drawWithinHold(
-      "the-finer-thing",
-      bet,
-      () => {
-        const g = usedFirst ? withForcedLoss(drawGrid(config.tiers, config.scatterRules.chancePercent), config) : ((usedFirst = true), first);
-        const ev = calculateSpinWin(g, config.symbolPayouts, bet, config.scatterRules);
-        const plan = ev.scatter.triggered ? planFreeRound(config, config.scatterRules.freeSpinsAwarded) : null;
-        let roundWin = 0;
-        if (plan) {
-          let total = 0;
-          let wilds = 0;
-          for (const pg of plan) {
-            total += calculateSpinWin(pg, config.symbolPayouts, bet, config.scatterRules).finalWin;
-            wilds += countWilds(pg);
-          }
-          roundWin = total * (wilds + 1);
-        }
-        return { g, plan, win: Math.round((ev.finalWin + roundWin) * 100) / 100 };
-      },
-      (c) => c.win,
-      undefined,
-      undefined,
-      // a reward boost with a lot left: free-spins rounds land more often
-      { isBonus: (c) => c.plan !== null }
-    );
-    grid = chosen.g;
-    heldPlan = chosen.plan;
-  }
-  if (FORCE_FREE_SPINS && !actuallyFreeSpin && !reward) {
-    for (const reel of [0, 2, 4]) grid[reel][1] = SCATTER_SYMBOL;
-  }
-  const evaluation = calculateSpinWin(grid, config.symbolPayouts, bet, config.scatterRules);
-  // The reward's cents that don't divide by the bet ride on this spin's biggest line.
-  if (extraCents !== 0 && evaluation.lineWins.length > 0) {
-    const top = evaluation.lineWins.reduce((a, b) => (b.finalWin > a.finalWin ? b : a));
-    top.finalWin = Math.round((top.finalWin + extraCents / 100) * 100) / 100;
-    evaluation.finalWin = Math.round((evaluation.finalWin + extraCents / 100) * 100) / 100;
-  }
-  // No retriggering: a coin scatter during an already-active free-spins round still pays its
-  // cash prize (already folded into evaluation.finalWin) but never awards more free spins.
-  // FORCE_FREE_SPINS also covers an admin-saved config whose free-spin count is 0 / missing, which
-  // would otherwise land the 3 Coins (and pay them) but award nothing.
-  const awardCount =
-    FORCE_FREE_SPINS && !(config.scatterRules.freeSpinsAwarded > 0) ? DEFAULT_SCATTER_RULES.freeSpinsAwarded : config.scatterRules.freeSpinsAwarded;
-  const freeSpinsAwarded = evaluation.scatter.triggered && !actuallyFreeSpin ? awardCount : null;
-
-  // End-of-round wild bonus: total free-spin win × (wilds seen across the round + 1). Only wilds
-  // landing *during* the round count, never the triggering base spin's own grid. bonusWin is
-  // credited on top of this spin's own winAmount, which (like every other free spin in the
-  // round) is still paid out immediately below.
-  let bonusWin = 0;
-  let freeSpinRoundResult: SpinResponse["freeSpinRoundResult"] = null;
-
-  if (actuallyFreeSpin && activeRound) {
-    activeRound.wildCount += countWilds(grid);
-    activeRound.totalWin += evaluation.finalWin;
-    activeRound.remaining -= 1;
-
-    if (activeRound.remaining <= 0) {
-      const multiplier = activeRound.wildCount + 1;
-      bonusWin = Math.round(activeRound.totalWin * activeRound.wildCount * 100) / 100;
-      freeSpinRoundResult = {
-        totalWin: activeRound.totalWin,
-        wildCount: activeRound.wildCount,
-        multiplier,
-        bonusWin,
-        finalWin: Math.round((activeRound.totalWin + bonusWin) * 100) / 100,
-      };
-      activeRound = null;
-    }
-  }
-
-  const stakedAmount = actuallyFreeSpin ? 0 : bet;
-  const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin + bonusWin) * 100) / 100;
-
-  // A base spin's own Coin trigger starts the round others will play through.
-  if (!actuallyFreeSpin && freeSpinsAwarded) {
-    if (reward) {
-      // The reward round: its free spins' wins add up to exactly the reward.
-      const plan = planRewardRound({
-        spins: freeSpinsAwarded,
-        amountCents: Math.round(reward.amount * 100),
-        betCents: Math.round(bet * 100),
-        sample: rewardSample(config),
-        keyOf: (g) => topWinSymbol(g, config),
-      });
-      activeRound = {
-        remaining: freeSpinsAwarded,
-        wildCount: 0,
-        totalWin: 0,
-        plan: plan.map((p) => p.outcome),
-        reward: { rewardId: reward.rewardId, extraCents: plan.map((p) => p.extraCents) },
-      };
-    } else {
-      activeRound = { remaining: freeSpinsAwarded, wildCount: 0, totalWin: 0, plan: heldPlan ?? planFreeRound(config, freeSpinsAwarded) };
-    }
-  }
-
-  return {
-    grid,
-    evaluation,
-    winAmount: evaluation.finalWin,
-    freeSpinsAwarded,
-    freeSpinRoundResult,
-    balance,
-    meta: { forced: false },
-    rewardId,
-  };
+/** One spin, decided and paid on the server (backEnd src/games/TheFinerThing/engine.ts). A paid spin
+ * plays its whole free-spins round there too, paid with it; the round's free spins are then shown one by
+ * one from it (`currentBalance`: the balance shown before the spin). */
+export async function spinRequest(bet: number, _isFreeSpin = false, currentBalance = 0): Promise<SpinResponse> {
+  return rounds.left > 0 ? rounds.free(currentBalance) : rounds.paid(bet);
 }
 
 export async function getTheFinerThingConfig(): Promise<TheFinerThingConfigResponse> {
@@ -967,19 +780,7 @@ export async function getTheFinerThingConfig(): Promise<TheFinerThingConfigRespo
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: TheFinerThingSymbol[][];
-  balanceAfter: number;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/the-finer-thing/spin-log", { ...params, tier: null });
-}
+
 
 /**
  * Keeps the target RTP by changing only the losing share (forcedLossPercent) — symbol weights,

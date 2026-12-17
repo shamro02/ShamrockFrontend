@@ -247,7 +247,7 @@ export function AdminCashMachineRtpPage() {
           <div className="text-sm font-semibold text-slate-800">Amount thresholds</div>
           <p className="mt-1 text-xs text-slate-500">
             The value range for each tier — this is the real payout control: whatever number the reels land on
-            within a tier's range is exactly what gets paid (scaled by bet). The payout estimate column above is
+            within a tier's range is exactly what gets paid (× 0.1 at the 0.10, 0.50 and 0.90 bets). The payout estimate column above is
             only for the RTP preview.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">

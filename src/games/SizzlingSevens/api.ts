@@ -1,30 +1,14 @@
 /**
- * Sizzling 7s' RNG, paytable, Wild/Bonus/Free-Games math, and balance are all computed
- * entirely in the browser — same "fully offline, client-side test game" architecture as
- * Buffalo777 (see games/Buffalo777/api.ts). The reel's own continuous scroll already decided
- * the grid client-side before this file existed (it freezes wherever the player clicks Stop —
- * see pixi/Reel.ts); what moved here is the *scoring* of that grid (27-payline evaluation,
- * Wild substitution/multiplier, Bonus scatter, the whole Free Games/Mystery-Pick system) and
- * the admin-editable paytable, both of which used to round-trip to the backend on every spin.
- * config.ts/winCalc.ts are faithful ports of what used to live in
- * `backEnd/src/games/SizzlingSevens/{config,winCalc}.ts`, using the exact same weights/payouts
- * that previously came from `backEnd/src/services/paytableConfig.ts`'s
- * `DEFAULT_CONFIGS["sizzling-7s"]` (the live odds). Kept as the same exported function
- * names/signatures as the old network calls (`spinRequest`, `getSizzlingSevensConfig`) so
- * SizzlingSevensGame.tsx and the pixi/ files didn't need to change how they call them.
- *
- * The one exception is `logSpinResult`: a write-only, fire-and-forget call to a minimal backend
- * endpoint (`backEnd/src/games/SizzlingSevens/routes.ts`) that just records the already-decided
- * result into the same `SpinHistory` collection every other game uses, so Sizzling 7s spins
- * show up in the admin dashboard (Earnings, Player Detail, Live Feed) like every other game's.
- * It never influences gameplay — the spin itself is fully decided above before this is called.
+ * Sizzling 7s: every spin is decided and paid on the server (backEnd src/games/SizzlingSevens/engine.ts,
+ * which plays this game's maths — config.ts / winCalc.ts and the Free Games round minimum below). This
+ * file keeps the admin-editable paytable and weights (synced from the server, also for the reels'
+ * look), the admin's RTP measurement, and the calls that ask the server for a spin.
  */
 
 import { minimumWeights, rollBonusRoundMinimum, type MinRange } from "../shared/bonusRoundMinimum";
 import { saveRtpConfigToServer, syncRtpConfigFromServer } from "../shared/serverRtpConfig";
 import { DEFAULT_SLOT_TARGET_RTP_PERCENT, isTargetRtpInBand, wholeXInUnits } from "../shared/rtpRules";
 import { solveByKnob } from "../shared/rtpSolve";
-import { apiClient } from "../../api/client";
 import {
   SizzlingSymbol,
   PAYLINES,
@@ -42,6 +26,7 @@ import {
   ANY_SEVEN_PAYOUT,
 } from "./config";
 import { Cell, Grid, Paytable, PureWildPayout, calculateSpinWin, triggerFreeGames, pickFreeSpinMultiplier } from "./winCalc";
+import { roundPlayer, type ServerSpin } from "../shared/serverPlay";
 
 export type { SizzlingSymbol, Cell, Grid };
 
@@ -83,7 +68,6 @@ export interface SpinResponse {
   winAmount: number;
   freeGamesAward: FreeGamesAward | null;
   balance: number;
-  meta: { forced: boolean };
 }
 
 export interface PaytableRow {
@@ -293,49 +277,18 @@ function symbolWeightsFrom(tiers: SizzlingTierRow[]): Partial<Record<SizzlingSym
   return Object.fromEntries(tiers.map((t) => [t.key, t.frequencyPercent]));
 }
 
-/** Scores a client-supplied grid — the reel's own continuous scroll (using the same
- * admin-configured weights, replicated client-side, see pixi/Reel.ts) determines what's
- * showing when the player clicks Stop, and that's what's passed in here to be evaluated/paid.
- * `currentBalance` is the player's balance right before this spin — the new balance (bet
- * deducted, win credited; free spins never deduct) is computed here and returned, mirroring
- * what the old backend endpoint used to do with the DB's own user record. */
-export async function spinRequest(
-  betLevel: number,
-  grid: Grid,
-  isFreeSpin: boolean,
-  freeGameMultiplierPool: number[] | null,
-  currentBalance: number,
-  /** A free spin's multiplier, when the caller already drew it (a round's guaranteed last spin
-   * picks its landing with this multiplier in hand — see makeFreeSpinWinOf). */
-  forcedMultiplier?: number
-): Promise<SpinResponse> {
-  const rtpConfig = getSizzlingRtpConfig();
-  const paytable = paytableFrom(rtpConfig);
-  const pureWildPayout = pureWildPayoutFrom(rtpConfig.tiers);
+const rounds = roundPlayer<SpinResponse & ServerSpin>("sizzling-7s");
 
-  const totalBet = betLevel;
-  const betMultiplier = totalBet / LINE_COST;
-  const freeGameMultiplier =
-    isFreeSpin && forcedMultiplier !== undefined
-      ? forcedMultiplier
-      : isFreeSpin && freeGameMultiplierPool
-        ? pickFreeSpinMultiplier(freeGameMultiplierPool)
-        : 1;
+/** A paid spin, decided and paid on the server (backEnd src/games/SizzlingSevens/engine.ts) — a Free
+ * Games round it starts too, whole (its spins: `freeSpinRequest`). Asked for when SPIN is pressed; its
+ * board lands when the player presses Stop. */
+export function spinRequest(betLevel: number): Promise<SpinResponse> {
+  return rounds.paid(betLevel);
+}
 
-  const evaluation = calculateSpinWin(grid, paytable, betMultiplier, freeGameMultiplier, pureWildPayout);
-  const freeGamesAward = evaluation.triggeredFreeGames ? triggerFreeGames() : null;
-
-  const stakedAmount = isFreeSpin ? 0 : totalBet;
-  const balance = Math.round((currentBalance - stakedAmount + evaluation.finalWin) * 100) / 100;
-
-  return {
-    grid,
-    evaluation,
-    winAmount: evaluation.finalWin,
-    freeGamesAward: freeGamesAward ? { ...freeGamesAward } : null,
-    balance,
-    meta: { forced: false },
-  };
+/** The Free Games round's next spin (already paid; `currentBalance`: the balance shown before it). */
+export function freeSpinRequest(currentBalance: number): SpinResponse {
+  return rounds.free(currentBalance);
 }
 
 // --- Free Games round minimum -------------------------------------------------------------
@@ -754,21 +707,7 @@ export async function getSizzlingSevensConfig(): Promise<SizzlingSevensConfigRes
   };
 }
 
-/** Fire-and-forget: records a spin that already happened (locally) into the backend's
- * SpinHistory, purely for admin record-keeping — see the module doc comment above. */
-export async function logSpinResult(params: {
-  betAmount: number;
-  winAmount: number;
-  reelSymbols: Cell[][];
-  balanceAfter: number;
-  /** A Player Reward round's free spin. */
-  rewardId?: string | null;
-}): Promise<void> {
-  // The backend's validator only accepts symbol strings, so blank slots are logged as "EMPTY".
-  const reelSymbols = params.reelSymbols.map((reel) => reel.map((s) => s ?? "EMPTY"));
-  // No Big/Mega/Jackpot celebration tiers in this game — always logged as a plain win.
-  await apiClient.post("/api/games/sizzling-7s/spin-log", { ...params, reelSymbols, tier: null });
-}
+
 
 /**
  * Keeps the target RTP by changing only the losing share (Loss %) — the reel weights, pays and
