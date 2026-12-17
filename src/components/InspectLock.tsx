@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { apiClient } from "../api/client";
+import { liveSiteSwitches, useLiveState, type SiteSwitches } from "../api/liveSocket";
 
 /**
  * "Inspect lock" for the home page and every game — switched on / off by the Super Admin
@@ -11,11 +12,9 @@ import { apiClient } from "../api/client";
  * Only those exact combinations are blocked; every other key (e.g. Space to spin) works as before.
  *
  * It deters casual visitors only: the browser's own menu can still open the developer tools. The
- * dashboards are never locked. The switch is re-read every minute and when the tab comes back into
- * view, so a change reaches visitors who are already on the site.
+ * dashboards are never locked. The server pushes every change of the switch over the page's live
+ * connection (api/liveSocket.ts), so it reaches visitors who are already on the site.
  */
-
-const RECHECK_MS = 60_000;
 
 /** The pages the lock covers: the home page(s) and the games. */
 export function isLockablePage(pathname: string): boolean {
@@ -34,10 +33,15 @@ function isBlockedShortcut(e: KeyboardEvent): boolean {
   return false;
 }
 
-/** Whether the Super Admin has switched the lock on (re-read every minute / when the tab is shown). */
+/** Whether the Super Admin has switched the lock on (read once on opening, then pushed live). */
 function useInspectLockSetting(): boolean {
   const [locked, setLocked] = useState(false);
+  const site = useLiveState<SiteSwitches>("site");
   useEffect(() => {
+    if (site) setLocked(!!site.inspectLock);
+  }, [site]);
+  useEffect(() => {
+    if (liveSiteSwitches()) return;
     let cancelled = false;
     const read = () => {
       apiClient
@@ -50,15 +54,8 @@ function useInspectLockSetting(): boolean {
         });
     };
     read();
-    const id = window.setInterval(read, RECHECK_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") read();
-    };
-    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   return locked;

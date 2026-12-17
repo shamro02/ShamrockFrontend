@@ -3,39 +3,22 @@ import { GameLoadingFallback } from "../games/shared/LoadingScreen";
 import { Link, useParams } from "react-router-dom";
 import { gameIdFromUrlSlug } from "../games/registry";
 import { useBlockedGames } from "../api/lobbyApi";
-import { apiClient, getToken, resolveApiBaseUrl } from "../api/client";
+import { liveRegister } from "../api/liveSocket";
 import { useAuth } from "../context/AuthContext";
 
-const IN_GAME_HEARTBEAT_MS = 15_000;
-
-/** Tells the server the player is in this game while it's open (heartbeat), and when they leave —
- * while they're in a game the dashboard can't change their balance (backEnd realtime/inGame.ts). */
+/** Tells the server the player is in this game while it's open, over the page's live connection
+ * (api/liveSocket.ts — sent again after a reconnect; a closed tab or lost connection counts as
+ * leaving). While they're in a game the dashboard can't change their balance (backEnd realtime/inGame.ts). */
 function useInGamePresence(gameId: string | undefined, active: boolean) {
   const { user } = useAuth();
   const userId = user?.role === "user" ? user.id : null;
   useEffect(() => {
     if (!active || !gameId || !userId) return;
-    const beat = () => void apiClient.post("/api/users/in-game", { gameId }).catch(() => {});
-    const leave = () => {
-      const token = getToken();
-      if (!token) return;
-      // keepalive: still delivered while the tab is closing
-      void fetch(`${resolveApiBaseUrl()}/api/users/in-game/leave`, {
-        method: "POST",
-        keepalive: true,
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {});
-    };
-    // first beat a moment later, so a quick remount's "leave" can't arrive after it
-    const first = window.setTimeout(beat, 500);
-    const id = window.setInterval(beat, IN_GAME_HEARTBEAT_MS);
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(id);
-      window.removeEventListener("pagehide", leave);
-      leave();
-    };
+    return liveRegister(
+      "in-game",
+      (s) => s.emit("game:enter", gameId),
+      (s) => s.emit("game:leave")
+    );
   }, [gameId, active, userId]);
 }
 

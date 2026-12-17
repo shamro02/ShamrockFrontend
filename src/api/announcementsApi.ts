@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "./client";
+import { liveConnected, onLive, onLiveConnect } from "./liveSocket";
 
 /**
  * Announcements for the signed-in player — only from THEIR OWN Vendor (the server decides; a player
@@ -32,12 +33,10 @@ export async function markAnnouncementsRead(ids: string[]): Promise<void> {
   await apiClient.post("/api/users/announcements/read", { ids });
 }
 
-/** How often the home page checks for new announcements (also on returning to the tab). */
-const CHECK_MS = 60_000;
-
 /**
- * The player's announcements + unread count, kept fresh: loaded on sign-in, re-checked every minute
- * and whenever the tab comes back into view, so a newly posted one shows its badge without a reload.
+ * The player's announcements + unread count, kept fresh: loaded on sign-in, and re-read when the
+ * server says the player's Vendor changed them and after the live connection reconnects
+ * (api/liveSocket.ts), so a newly posted one shows its badge without a reload.
  * `markAllRead` marks what's currently listed as read (on the server) and clears the badge at once.
  */
 export function useAnnouncements(userId: string | undefined) {
@@ -67,14 +66,16 @@ export function useAnnouncements(userId: string | undefined) {
     setLoaded(false);
     if (!userId) return;
     void refresh();
-    const id = window.setInterval(() => void refresh(), CHECK_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
+    const offChanged = onLive("announcements", () => void refresh());
+    // the first connect is skipped: just loaded above
+    let first = !liveConnected();
+    const offConnect = onLiveConnect(() => {
+      if (first) first = false;
+      else void refresh();
+    });
     return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
+      offChanged();
+      offConnect();
     };
   }, [userId, refresh]);
 

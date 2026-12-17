@@ -198,18 +198,40 @@ export async function loadWinGifAnimations(): Promise<Partial<Record<BuffaloSymb
  * full size (500–512px, ~1MB) before it's shrunk to its texture size, so firing every frame in
  * parallel briefly held 400+MB of decoded images — fine on desktop, but on phones the browser
  * ran out of memory and dropped the WebGL context, leaving the canvas blank (only the DOM
- * controls showed). With a small cap, peak memory stays at a few MB. */
-const FRAME_DECODE_CONCURRENCY = 6;
+ * controls showed). With a small cap, peak memory stays at a few MB.
+ *
+ * They load while the game is already open, on the same thread that draws the reels: done in a
+ * rush, the screen dropped to ~10fps for the first ~8s and a spin then looked jerky (the first spin
+ * after opening the game). So: 2 at a time, a breather between frames, and nothing at all while the
+ * reels spin (pauseFrameLoading). */
+const FRAME_DECODE_CONCURRENCY = 2;
+/** Breather between two frames, so the screen gets its turn to draw. */
+const FRAME_DECODE_GAP_MS = 16;
 let frameDecodeActive = 0;
 const frameDecodeQueue: (() => void)[] = [];
+let framesPaused = false;
+let resumeFrames: (() => void)[] = [];
+
+/** Holds the win-animation loading while the reels spin (true), then lets it carry on (false). */
+export function pauseFrameLoading(paused: boolean): void {
+  framesPaused = paused;
+  if (!paused) {
+    const waiting = resumeFrames;
+    resumeFrames = [];
+    waiting.forEach((resume) => resume());
+  }
+}
+
 async function withFrameDecodeSlot<T>(job: () => Promise<T>): Promise<T> {
   if (frameDecodeActive >= FRAME_DECODE_CONCURRENCY) {
     await new Promise<void>((resolve) => frameDecodeQueue.push(resolve));
   }
   frameDecodeActive++;
   try {
+    while (framesPaused) await new Promise<void>((resolve) => resumeFrames.push(resolve));
     return await job();
   } finally {
+    await new Promise((resolve) => window.setTimeout(resolve, FRAME_DECODE_GAP_MS));
     frameDecodeActive--;
     frameDecodeQueue.shift()?.();
   }
@@ -220,6 +242,9 @@ async function loadFrameSet({ dir, frameCount, fileName, reverse }: FrameSetSpec
     Array.from({ length: frameCount }, (_, i) =>
       withFrameDecodeSlot(async () => {
         const img = await loadImage(`${ASSET_BASE}/${dir}/${fileName ? fileName(i) : `${i + 1}.webp`}`);
+        // decoded off the main thread now, not while shrinking it below (which would hold up the reels)
+        await img.decode().catch(() => {});
+        while (framesPaused) await new Promise<void>((resolve) => resumeFrames.push(resolve));
         const texture = makeFittedTexture(img, maxSize);
         // Shrunk into its own canvas → the full-size decoded image is no longer needed; drop it
         // now instead of waiting for GC (it's still the texture's source when it wasn't shrunk).

@@ -6,6 +6,7 @@ import {
   loadBonusBackgroundImage,
   loadWinGifAnimations,
   loadWinFrameAnimations,
+  pauseFrameLoading,
 } from "./symbols";
 import { Reel } from "./Reel";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
@@ -253,11 +254,17 @@ export class Buffalo777Scene {
   ): Promise<void> {
     const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
     const startTime = performance.now();
-    const spins = this.reels.map((reel, i) => {
-      const spinCells = MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS;
-      return reel.spinTo(reelsResult[i], spinCells, speed, DECEL_CELLS, startTime).then(() => onReelLand?.(i));
-    });
-    await Promise.all(spins);
+    // the win animations still loading in the background wait, so the reels get every frame
+    pauseFrameLoading(true);
+    try {
+      const spins = this.reels.map((reel, i) => {
+        const spinCells = MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS;
+        return reel.spinTo(reelsResult[i], spinCells, speed, DECEL_CELLS, startTime).then(() => onReelLand?.(i));
+      });
+      await Promise.all(spins);
+    } finally {
+      pauseFrameLoading(false);
+    }
   }
 
   /** Glow + pulse on the payline symbols (any win) — call with false to stop, e.g. when the next spin starts. */

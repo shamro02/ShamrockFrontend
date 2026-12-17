@@ -1,4 +1,4 @@
-import { apiClient, resolveApiBaseUrl } from "../../../api/client";
+import { apiClient } from "../../../api/client";
 
 export type JackpotTierKey = "jackpot" | "major" | "minor" | "mini";
 
@@ -23,7 +23,7 @@ export interface JackpotPending {
   amount: number;
 }
 
-/** Pushed by the jackpot stream whenever it changes. */
+/** Pushed over the live connection whenever it changes (useJackpot). */
 export interface JackpotInfo {
   inPool: boolean;
   tiers: JackpotTierInfo[];
@@ -36,21 +36,6 @@ export interface JackpotClaimResult {
   tier: JackpotTierKey;
   label: string;
   amount: number;
-}
-
-/** Short-lived, single-use ticket for opening the jackpot stream (EventSource can't send the
- * Bearer header). */
-export async function jackpotStreamTicketRequest(): Promise<string> {
-  const { data } = await apiClient.get<{ ticket: string }>("/api/jackpot/stream-ticket");
-  return data.ticket;
-}
-
-/** `canDeliver`: this game can pay a jackpot (Buffalo 777 forces its feature; every game with the
- * jackpot bar gets it paid with a spin — GameJackpotBar). Only such games' players are picked as a
- * random winner. */
-export function jackpotStreamUrl(ticket: string, gameId: string, canDeliver: boolean): string {
-  const params = new URLSearchParams({ ticket, gameId, canDeliver: canDeliver ? "1" : "0" });
-  return `${resolveApiBaseUrl()}/api/jackpot/stream?${params}`;
 }
 
 export async function jackpotClaimRequest(hitId: string, gameId: string): Promise<JackpotClaimResult> {
