@@ -1,5 +1,4 @@
 import { Application, BlurFilter, Container, Graphics, Text } from "pixi.js";
-import { spinCellsFor } from "../../shared/pixi/freeScroll";
 import { FILLER_AHEAD, Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
 import { MULTIPLIER_VALUE, type Grid, type MultiplierSymbol, type PGSymbol, type ReelSymbol } from "../engine";
@@ -21,6 +20,9 @@ const SYMBOL_H = 238;
 /** ms for one row to scroll past at full speed — lower is faster. */
 const MS_PER_CELL = 62;
 const SCROLL_SPEED = CELL_HEIGHT / MS_PER_CELL;
+const MIN_SPIN_CELLS = 12;
+/** Extra cells each next reel scrolls — the left-to-right staggered stop. */
+const STOP_STAGGER_CELLS = 4;
 const DECEL_CELLS = 4;
 const TURBO_SPEED_MULTIPLIER = 2.5;
 
@@ -254,16 +256,12 @@ export class PancncksGoldScene {
     if (!this.running) this.startSpin(turbo);
     const run = this.running!;
     this.running = null;
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until then; a late one lands them right away, still left to right
-    const msPerCell = CELL_HEIGHT / run.speed;
-    const earliest = Math.ceil((performance.now() - run.startTime) / msPerCell) + FILLER_AHEAD;
-    const pace = SCROLL_SPEED / run.speed;
+    // the result came after the first reel's usual stop: every reel scrolls that much longer, so they
+    // still stop left to right
+    const scrolled = ((performance.now() - run.startTime) * run.speed) / CELL_HEIGHT;
+    const late = Math.max(0, Math.ceil(scrolled) + FILLER_AHEAD - MIN_SPIN_CELLS);
     run.onReelLand = onReelLand;
-    run.plan = this.reels.map((_, i) => ({
-      target: landed[i],
-      spinCells: spinCellsFor(i, REEL_COUNT, msPerCell, 3 * DECEL_CELLS * msPerCell, earliest, pace),
-    }));
+    run.plan = this.reels.map((_, i) => ({ target: landed[i], spinCells: MIN_SPIN_CELLS + i * STOP_STAGGER_CELLS + late }));
     await run.done;
   }
 

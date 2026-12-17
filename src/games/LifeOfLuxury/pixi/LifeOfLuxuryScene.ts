@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Texture } from "pixi.js";
-import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
 import { LifeOfLuxurySymbol } from "../api";
@@ -170,17 +170,16 @@ export class LifeOfLuxuryScene {
     this.clearWinHighlights();
     this.setAllPaylinesVisible(false);
     const speed = turbo ? 0.4 : 1;
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until their usual landing; a late one lands them right away
-    await preSpinHold(this.preSpunAt, REEL_COUNT, speed);
-    const land = preSpinLanding(this.preSpunAt, REEL_COUNT, speed);
+    // already scrolling since startSpin: the time it scrolled comes off the landing (each reel
+    // started at its own staggered moment, so they still stop left to right)
+    const cut = preSpinCut(this.preSpunAt, SPIN_DURATION_MS * speed);
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
       reel
         .spinTo(
           grid[i] as [LifeOfLuxurySymbol, LifeOfLuxurySymbol, LifeOfLuxurySymbol],
-          land(i),
-          0,
+          SPIN_DURATION_MS * speed - cut,
+          i * REEL_START_STAGGER_MS * speed,
           () => onReelLand?.(i)
         )
     );

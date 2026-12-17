@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { FruitySymbol, PayoutRow } from "../api";
 import { loadSymbolTextures, loadFairyFrames, loadBellFrames } from "./symbols";
@@ -360,12 +360,10 @@ export class FruityScene {
     /** Starts the suspense sound for the given ms; returns a stop function (see below). */
     startSuspenseSound?: (durationMs: number) => () => void
   ): Promise<void> {
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until their usual landing; a late one lands them right away
-    await preSpinHold(this.preSpunAt, REEL_COUNT, fast ? 0.42 : 1);
-    const land = preSpinLanding(this.preSpunAt, REEL_COUNT, fast ? 0.42 : 1);
+    // already scrolling since startSpin: the time it scrolled comes off every landing
+    const cut = preSpinCut(this.preSpunAt, fast ? 380 : 900);
     this.preSpunAt = null;
-    const durationOf = (i: number) => land(i);
+    const durationOf = (i: number) => (fast ? 380 + i * 140 : 900 + i * 350) - cut;
     const last = REEL_COUNT - 1;
     // Reels 1 and 2 show the same payline symbol → suspense on the last reel: it spins at a
     // steady speed until reel 2 has visibly stopped, then speeds up — and on that same frame the

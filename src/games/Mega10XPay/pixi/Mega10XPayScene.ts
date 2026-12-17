@@ -1,5 +1,5 @@
 import { Application, BlurFilter, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
-import { preSpinHold, preSpinLanding } from "../../shared/pixi/freeScroll";
+import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Mega10xSymbol } from "../api";
 import { loadSymbolTextures, loadBackgroundImage } from "./symbols";
 import { makeScaledTexture } from "../../shared/pixi/scaledTexture";
@@ -320,13 +320,11 @@ export class Mega10XPayScene {
     halfStopReels: readonly boolean[],
     onReelLand?: (index: number) => void
   ): Promise<void> {
-    // every spin takes 3s from SPIN (shared/pixi/freeScroll.ts): a quick answer keeps the reels
-    // scrolling until their usual landing; a late one lands them right away
-    await preSpinHold(this.preSpunAt, REEL_COUNT);
-    const land = preSpinLanding(this.preSpunAt, REEL_COUNT);
+    // already scrolling since startSpin: the time it scrolled comes off the landing
+    const cut = preSpinCut(this.preSpunAt, 900);
     this.preSpunAt = null;
     const spins = this.reels.map((reel, i) =>
-      reel.spinTo(reelsResult[i], land(i), 0, halfStopReels[i]).then(() => onReelLand?.(i))
+      reel.spinTo(reelsResult[i], 900 + i * 350 - cut, 0, halfStopReels[i]).then(() => onReelLand?.(i))
     );
     await Promise.all(spins);
   }
