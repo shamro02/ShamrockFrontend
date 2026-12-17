@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, RefreshCw, X } from "lucide-react";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
-import { getCaptchaRequest, type AuthUser } from "../api/authApi";
+import { getCaptchaRequest, type AuthUser, type LoginPortal } from "../api/authApi";
 import { GooeySpinner } from "./GooeySpinner";
 
 /**
@@ -50,6 +50,8 @@ function saveRememberedAccount(account: string | null) {
 interface Props {
   onClose: () => void;
   onLoggedIn: (user: AuthUser) => void;
+  /** whose login this is — players' unless it's a Vendor logging in again (staff log in on /dashboard) */
+  portal?: LoginPortal;
   /** a short note above the form, e.g. why the player has to log in again */
   notice?: string;
   /** show the code row from the start (a Vendor logging in again after inactivity). It also
@@ -68,7 +70,7 @@ interface Props {
   onRetry?: () => void;
 }
 
-export function LoginModal({ onClose, onLoggedIn, notice, requireCaptcha = false, locked = false, screen = false, leaving = false, warmUp = false, onRetry }: Props) {
+export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, requireCaptcha = false, locked = false, screen = false, leaving = false, warmUp = false, onRetry }: Props) {
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState(rememberedAccount);
   const [remember, setRemember] = useState(() => rememberedAccount() !== "");
@@ -117,7 +119,7 @@ export function LoginModal({ onClose, onLoggedIn, notice, requireCaptcha = false
     (document.activeElement as HTMLElement | null)?.blur();
     try {
       const answer = needCaptcha && captcha ? { id: captcha.id, code: captchaCode.trim() } : undefined;
-      const loggedIn = await login(identifier.trim(), password, answer);
+      const loggedIn = await login(identifier.trim(), password, portal, answer);
       saveRememberedAccount(remember ? identifier.trim() : null);
       onLoggedIn(loggedIn);
     } catch (err: any) {

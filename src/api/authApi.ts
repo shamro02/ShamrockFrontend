@@ -8,7 +8,7 @@ export interface AuthUser {
   id: string;
   email: string | null;
   username: string;
-  /** Full name (a Vendor's dashboard address is built from it — admin/vendorPath.ts). */
+  /** Full name, when one was given. */
   fullName?: string | null;
   balance: number;
   role: UserRole;
@@ -37,11 +37,16 @@ export interface CaptchaAnswer {
   code: string;
 }
 
+/** Which login form: the players' (home page) or the staff one (/dashboard). The server refuses an
+ * account on the other one. */
+export type LoginPortal = "player" | "staff";
+
 /** identifier: the account's username or email. */
-export async function loginRequest(identifier: string, password: string, captcha?: CaptchaAnswer) {
+export async function loginRequest(identifier: string, password: string, portal: LoginPortal, captcha?: CaptchaAnswer) {
   const { data } = await apiClient.post<AuthResponse>("/api/auth/login", {
     identifier,
     password,
+    portal,
     ...(captcha ? { captchaId: captcha.id, captchaCode: captcha.code } : {}),
   });
   return data;

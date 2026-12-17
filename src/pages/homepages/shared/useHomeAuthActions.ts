@@ -4,7 +4,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { IS_NATIVE } from "../../../platform";
 import { useLoginModal } from "../../../context/LoginModalContext";
 import { vendorBase } from "../../../admin/vendorPath";
-import { hasOwnDashboard, isStaffRole } from "../../../auth/roles";
+import { isStaffRole } from "../../../auth/roles";
 
 /**
  * Locked actions on the home pages: signed out → the login popup (LoginModalContext); signed in →
@@ -29,9 +29,8 @@ export function useHomeAuthActions() {
 
   const goToDashboard = useCallback(() => {
     if (!user || IS_NATIVE) return;
-    // Super Admin → /admin; Vendor → its own dashboard (/<name>-<last 4 of its id>)
-    if (user.role === "admin") navigate("/admin");
-    else if (hasOwnDashboard(user.role)) navigate(vendorBase(user));
+    // staff → their own dashboard (admin/vendorPath.ts)
+    if (isStaffRole(user.role)) navigate(vendorBase(user));
     // user dashboard link — switched off for now (the /panel page itself still exists)
     // else navigate("/panel");
   }, [user, navigate]);

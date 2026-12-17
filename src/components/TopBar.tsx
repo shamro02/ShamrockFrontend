@@ -2,6 +2,7 @@ import { Coins, LogOut, Menu, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { vendorBase } from "../admin/vendorPath";
 
 interface TopBarProps {
   search: string;
@@ -64,7 +65,7 @@ export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
 
         {user?.role === "admin" && (
           <Link
-            to="/admin"
+            to={vendorBase(user)}
             className="hidden rounded-full border border-indigo-400/40 bg-indigo-500/15 px-4 py-1.5 text-sm font-semibold text-indigo-300 hover:bg-indigo-500/25 md:inline-block"
           >
             Admin
@@ -97,7 +98,7 @@ export function TopBar({ search, onSearchChange, onMenuClick }: TopBarProps) {
               */}
               {user?.role === "admin" && (
                 <Link
-                  to="/admin"
+                  to={vendorBase(user)}
                   onClick={() => setOpen(false)}
                   className="flex items-center gap-2 px-4 py-2 text-left text-sm text-indigo-300 hover:bg-slate-700 md:hidden"
                 >

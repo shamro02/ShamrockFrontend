@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Percent, Store, TrendingUp, Wallet } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { useDashboard } from "./dashboardContext";
 import { StatTile } from "./StatTile";
 import { adminApi, type FishStatsRange, type PoolNumbers, type VendorPool, type VendorPools } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
@@ -48,6 +49,7 @@ function Cells({ t }: { t: PoolNumbers }) {
 }
 
 function PoolGames({ pool, vendorId }: { pool: VendorPool; vendorId: string | null }) {
+  const { base } = useDashboard();
   if (pool.games.length === 0) return <p className="px-2 py-2 text-xs text-slate-500">No play in this period.</p>;
   return (
     <table className="w-full text-xs">
@@ -62,7 +64,7 @@ function PoolGames({ pool, vendorId }: { pool: VendorPool; vendorId: string | nu
       </thead>
       <tbody>
         {pool.games.map((g) => {
-          const link = vendorId ? vendorRtpLink(g.gameId, vendorId) : null;
+          const link = vendorId ? vendorRtpLink(base, g.gameId, vendorId) : null;
           return (
             <tr key={g.gameId} className="border-t border-slate-200/70">
               <td className="px-2 py-1 font-medium text-slate-800">{gameName(g.gameId)}</td>

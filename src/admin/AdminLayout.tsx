@@ -50,8 +50,8 @@ import { formatBalance } from "./format";
 
 /**
  * The dashboard shell — one layout for two dashboards:
- *  - /admin  — the admin (Super Admin): every page.
- *  - /vendor — a Vendor's own dashboard: the same pages in a different colour scheme, only the ones
+ *  - the admin's (Super Admin): every page.
+ *  - a Vendor's own dashboard: the same pages in a different colour scheme, only the ones
  *    the admin gave it (Vendor → Add Vendor → Dashboard access), showing only its own players.
  * The server enforces the same permissions on every request.
  */
@@ -377,8 +377,8 @@ export function AdminLayout() {
   // The balance to give — vendors, distributors and sub-distributors (given by the account above).
   const { info: myBalance } = useMyVendorBalance(isVendor || isPartner);
   const [balanceOpen, setBalanceOpen] = useState(false);
-  // the admin: /admin · everyone else: /<name>-<last 4 of its id> (admin/vendorPath.ts)
-  const base = !isAdmin && user ? vendorBase(user) : "/admin";
+  // everyone's own address: /<first 4 of the username>-<last 4 of the id> (admin/vendorPath.ts)
+  const base = user ? vendorBase(user) : "/admin";
   const theme = THEMES[role];
   const permissions = user?.permissions ?? [];
   const networkMenu = NETWORK_MENU.filter((m) => m.roles.includes(role));

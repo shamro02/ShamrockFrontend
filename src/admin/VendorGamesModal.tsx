@@ -4,6 +4,7 @@ import { Save, SlidersHorizontal, X } from "lucide-react";
 import { playableGames } from "../games/registry";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { adminApi, type Vendor } from "./adminApi";
+import { useDashboard } from "./dashboardContext";
 import { getVendorRtpOverview } from "../games/shared/serverRtpConfig";
 
 /** Every game a Vendor can be given: the lobby's playable games plus the Fish Game (not in the
@@ -43,9 +44,9 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
 };
 
 /** The admin page a game's RTP is set on — with ?vendor= to open it on that Vendor. */
-export function vendorRtpLink(slug: string, vendorId: string): string | null {
+export function vendorRtpLink(base: string, slug: string, vendorId: string): string | null {
   const page = RTP_PAGE[slug];
-  return page ? `/admin/${page.path}?vendor=${vendorId}` : null;
+  return page ? `${base}/${page.path}?vendor=${vendorId}` : null;
 }
 
 export function gameName(slug: string): string {
@@ -61,6 +62,7 @@ const apiError = (err: unknown, fallback: string) =>
  * page opened on this Vendor.
  */
 export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose: () => void }) {
+  const { base } = useDashboard();
   const [blocked, setBlocked] = useState<Set<string> | null>(null);
   const [own, setOwn] = useState<Map<string, { useAlt: boolean; targetRtpPercent: number | null }>>(new Map());
   const [saving, setSaving] = useState(false);
@@ -158,7 +160,7 @@ export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose:
                   const on = !blocked.has(g.slug);
                   const page = RTP_PAGE[g.slug];
                   const rtp = page ? own.get(page.configId) : undefined;
-                  const link = vendorRtpLink(g.slug, vendor._id);
+                  const link = vendorRtpLink(base, g.slug, vendor._id);
                   return (
                     <div
                       key={g.slug}
