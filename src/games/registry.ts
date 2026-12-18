@@ -29,7 +29,7 @@ import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 // import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
 // Fish game: not playable while it is not finalized — only its locked card at the end of the list shows
-import { fishGameMeta } from "./FishGame/meta";
+// import { fishGameMeta } from "./FishGame/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
@@ -284,33 +284,33 @@ export const gameRegistry: GameRegistryEntry[] = [
   // },
   // Fishing games are still in development — these are placeholder cards (no
   // component, no route) so the category isn't empty in the lobby while they're built.
-  {
-    slug: "fish-hunter",
-    name: "Fish Hunter",
-    description: "Lock onto a target and blast your way through the reef for a payout.",
-    category: "fishing",
-    status: "coming-soon",
-    thumbnailGradient: "from-amber-500 via-orange-600 to-red-700",
-    icon: "🎣",
-  },
-  {
-    slug: "deep-sea-reels",
-    name: "Deep Sea Reels",
-    description: "Cast your line into the depths and reel in escalating multipliers.",
-    category: "fishing",
-    status: "coming-soon",
-    thumbnailGradient: "from-orange-500 via-red-600 to-rose-700",
-    icon: "🐟",
-  },
-  {
-    slug: "golden-catch",
-    name: "Golden Catch",
-    description: "Chase the rarest catch of the day for the biggest payout in the reef.",
-    category: "fishing",
-    status: "coming-soon",
-    thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
-    icon: "🐠",
-  },
+  // {
+  //   slug: "fish-hunter",
+  //   name: "Fish Hunter",
+  //   description: "Lock onto a target and blast your way through the reef for a payout.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  //   thumbnailGradient: "from-amber-500 via-orange-600 to-red-700",
+  //   icon: "🎣",
+  // },
+  // {
+  //   slug: "deep-sea-reels",
+  //   name: "Deep Sea Reels",
+  //   description: "Cast your line into the depths and reel in escalating multipliers.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  //   thumbnailGradient: "from-orange-500 via-red-600 to-rose-700",
+  //   icon: "🐟",
+  // },
+  // {
+  //   slug: "golden-catch",
+  //   name: "Golden Catch",
+  //   description: "Chase the rarest catch of the day for the biggest payout in the reef.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  //   thumbnailGradient: "from-yellow-500 via-amber-600 to-orange-700",
+  //   icon: "🐠",
+  // },
   // ---- Keno: after every other playable game ----
   {
     slug: hexaKenoMeta.slug,
@@ -388,13 +388,13 @@ export const gameRegistry: GameRegistryEntry[] = [
   },
   // The fish game is still being built (its playable entry above is commented out): its locked
   // "Coming soon" card shows meanwhile.
-  {
-    slug: fishGameMeta.slug,
-    name: fishGameMeta.name,
-    description: "Coming soon.",
-    category: "fishing",
-    status: "coming-soon",
-  },
+  // {
+  //   slug: fishGameMeta.slug,
+  //   name: fishGameMeta.name,
+  //   description: "Coming soon.",
+  //   category: "fishing",
+  //   status: "coming-soon",
+  // },
 ];
 
 export function getGameBySlug(slug: string): GameRegistryEntry | undefined {
