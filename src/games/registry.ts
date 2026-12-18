@@ -28,8 +28,8 @@ import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
-// Fish game: switched off while it is not finalized (also its locked card at the end of the list)
-// import { fishGameMeta } from "./FishGame/meta";
+// Fish game: not playable while it is not finalized — only its locked card at the end of the list shows
+import { fishGameMeta } from "./FishGame/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
@@ -378,15 +378,23 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     status: "coming-soon",
   },
-  // The fish game is still being built (its entry above is commented out). Its locked "Coming soon"
-  // card is switched off too, so nothing of the Fish game loads on the home page.
-  // {
-  //   slug: fishGameMeta.slug,
-  //   name: fishGameMeta.name,
-  //   description: "Coming soon.",
-  //   category: "fishing",
-  //   status: "coming-soon",
-  // },
+  // a fish game of its own (not the Fish game being built above)
+  {
+    slug: "tiger-strike",
+    name: "Tiger Strike",
+    description: "Coming soon.",
+    category: "fishing",
+    status: "coming-soon",
+  },
+  // The fish game is still being built (its playable entry above is commented out): its locked
+  // "Coming soon" card shows meanwhile.
+  {
+    slug: fishGameMeta.slug,
+    name: fishGameMeta.name,
+    description: "Coming soon.",
+    category: "fishing",
+    status: "coming-soon",
+  },
 ];
 
 export function getGameBySlug(slug: string): GameRegistryEntry | undefined {
