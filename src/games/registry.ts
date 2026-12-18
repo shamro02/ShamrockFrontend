@@ -20,14 +20,14 @@ import { theFinerThingMeta } from "./TheFinerThing/meta";
 import { president47Meta } from "./President47/meta";
 import { crazy7Meta } from "./Crazy7/meta";
 import { goldBar7sMeta } from "./GoldBar7s/meta";
-import { fortuneLuckMeta } from "./FortuneLuck/meta";
+// import { fortuneLuckMeta } from "./FortuneLuck/meta";
 import { pancncksGoldMeta } from "./PancncksGold/meta";
 import { rubberDuckMeta } from "./RubberDuck/meta";
 import { topDollarMeta } from "./TopDollar/meta";
 import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
-import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
+// import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
 // Fish game: not playable while it is not finalized — only its locked card at the end of the list shows
 import { fishGameMeta } from "./FishGame/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
@@ -127,15 +127,15 @@ export const gameRegistry: GameRegistryEntry[] = [
     tag: "NEW",
     component: lazy(() => import("./GoldBar7s/GoldBar7sGame").then((m) => ({ default: m.GoldBar7sGame }))),
   },
-  {
-    slug: fortuneLuckMeta.slug,
-    name: fortuneLuckMeta.name,
-    description: fortuneLuckMeta.description,
-    category: "slots",
-    tag: "NEW",
-    component: lazy(() => import("./FortuneLuck/FortuneLuckGame").then((m) => ({ default: m.FortuneLuckGame }))),
-    portrait: true,
-  },
+  // {
+  //   slug: fortuneLuckMeta.slug,
+  //   name: fortuneLuckMeta.name,
+  //   description: fortuneLuckMeta.description,
+  //   category: "slots",
+  //   tag: "NEW",
+  //   component: lazy(() => import("./FortuneLuck/FortuneLuckGame").then((m) => ({ default: m.FortuneLuckGame }))),
+  //   portrait: true,
+  // },
   {
     slug: vegasHitsMeta.slug,
     name: vegasHitsMeta.name,
@@ -332,16 +332,16 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./SuperKenoBalls/SuperKenoBallsGame").then((m) => ({ default: m.SuperKenoBallsGame }))
     ),
   },
-  {
-    slug: superNovaKenoMeta.slug,
-    name: superNovaKenoMeta.name,
-    description: superNovaKenoMeta.description,
-    category: "keno",
-    tag: "NEW",
-    component: lazy(() =>
-      import("./SuperNovaKeno/SuperNovaKenoGame").then((m) => ({ default: m.SuperNovaKenoGame }))
-    ),
-  },
+  // {
+  //   slug: superNovaKenoMeta.slug,
+  //   name: superNovaKenoMeta.name,
+  //   description: superNovaKenoMeta.description,
+  //   category: "keno",
+  //   tag: "NEW",
+  //   component: lazy(() =>
+  //     import("./SuperNovaKeno/SuperNovaKenoGame").then((m) => ({ default: m.SuperNovaKenoGame }))
+  //   ),
+  // },
   // ---- coming soon: locked preview cards, always last (art: public/symbols/comingSoon/) ----
   {
     slug: "lucky-shamrock",
