@@ -29,8 +29,8 @@ import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.png";
 import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
 import superNovaKenoThumbnail from "/symbols/superNovaKeno/thumbnail.webp";
 
-// Fish game switched off while it is not finalized
-// import fishGameThumbanail from "/symbols/fishGame/banner.webp";
+// Fish game: its locked "Coming soon" card (the game itself isn't playable yet)
+import fishGameThumbanail from "/symbols/fishGame/banner.webp";
 import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
@@ -38,6 +38,7 @@ import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
 import mexicoHotThumbnail from "/symbols/comingSoon/mexico-hot.webp";
 import hot7Thumbnail from "/symbols/comingSoon/hot-7.webp";
 import goldDragonThumbnail from "/symbols/comingSoon/gold-dragon.webp";
+import tigerStrikeThumbnail from "/symbols/comingSoon/tiger-strike.webp";
 
 export const GAME_THUMBNAILS: Record<string, string> = {
   "shamrock-spin": shamrockSpinThumbnail,
@@ -65,7 +66,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "hexa-keno": hexaKenoThumbnail,
   "super-keno-balls": superKenoBallsThumbnail,
   "supernova-keno": superNovaKenoThumbnail,
-  // "fish-game": fishGameThumbanail,
+  "fish-game": fishGameThumbanail,
   "zeus-vs-hades": zeusVsHadesThumbnail,
 
   "lucky-shamrock": luckyShamrockThumbnail,
@@ -73,6 +74,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "mexico-hot": mexicoHotThumbnail,
   "hot-7": hot7Thumbnail,
   "gold-dragon": goldDragonThumbnail,
+  "tiger-strike": tigerStrikeThumbnail,
 };
 
 
