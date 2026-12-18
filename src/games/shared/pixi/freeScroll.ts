@@ -106,9 +106,11 @@ export function startSpeed(cells: number, cellHeight: number, duration: number, 
 /**
  * The time a scene's spin(result) takes off every reel's landing when the reels have already been
  * scrolling since `startedAt` (startSpin): the spin then ends when it would have if the answer had
- * come at once. At most `maxShare` of the first reel's time, so a landing never looks rushed.
+ * come at once. At most `maxShare` of the first reel's time: a late answer goes straight into the
+ * landing (the wait already counted as spin time), and the first reel still gets 30% of its
+ * usual landing so it doesn't snap.
  */
-export function preSpinCut(startedAt: number | null, firstReelMs: number, maxShare = 0.55): number {
+export function preSpinCut(startedAt: number | null, firstReelMs: number, maxShare = 0.7): number {
   if (startedAt === null) return 0;
   return Math.max(0, Math.min(performance.now() - startedAt, firstReelMs * maxShare));
 }
