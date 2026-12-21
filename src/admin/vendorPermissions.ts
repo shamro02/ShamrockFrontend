@@ -96,9 +96,9 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
 export const ALL_VENDOR_PERMISSIONS = VENDOR_PERMISSION_GROUPS.flatMap((g) => g.permissions);
 
 /**
- * Pre-ticked for every new Vendor (the same access as the "jhonsmith" Vendor): the Overview,
- * managing its own players, and adding / removing their money. Must match the backend's
- * DEFAULT_VENDOR_PERMISSIONS (backEnd/src/config/vendorPermissions.ts).
+ * Pre-ticked for every new Vendor: the Overview, managing its own players (not viewing their
+ * passwords — Super Admin grant only), adding / removing their money, the Transactions Report and the Jackpot
+ * Record. Must match the backend's DEFAULT_VENDOR_PERMISSIONS (backEnd/src/config/vendorPermissions.ts).
  */
 export const DEFAULT_VENDOR_PERMISSIONS: string[] = [
   "overview.view",
@@ -106,25 +106,36 @@ export const DEFAULT_VENDOR_PERMISSIONS: string[] = [
   "players.create",
   "players.edit",
   "players.reset_password",
-  "players.view_password",
   "players.disable",
   "players.delete",
   "balance.add",
   "balance.remove",
-  "announcements.manage",
+  "transactions.view",
   "jackpot_records.view",
 ];
 export const VENDOR_PERMISSION_LABELS: Record<string, string> = Object.fromEntries(
   ALL_VENDOR_PERMISSIONS.map((p) => [p.key, p.label])
 );
 
-/** What a distributor / sub-distributor starts with: watching what's under it, plus what it needs
- * to pass on to the accounts below (backend DEFAULT_PARTNER_PERMISSIONS). */
-export const DEFAULT_PARTNER_PERMISSIONS: string[] = [
-  ...DEFAULT_VENDOR_PERMISSIONS,
+/** Only the Super Admin may tick these: viewing passwords, Earnings, Announcements and the site-wide settings
+ * (backend ADMIN_GRANT_ONLY_KEYS). A distributor / sub-distributor never sees them in the picker. */
+export const ADMIN_GRANT_ONLY_KEYS: string[] = [
+  "players.view_password",
+  "accounts.view_password",
+  "earnings.view",
+  "announcements.manage",
+  ...VENDOR_PERMISSION_GROUPS.filter((g) => g.id === "site").flatMap((g) => g.permissions.map((p) => p.key)),
+];
+
+/** What a distributor / sub-distributor may ever hold (backend PARTNER_ALLOWED_KEYS): watching
+ * what's below it and managing the accounts directly under it — never player actions or money. */
+export const PARTNER_ALLOWED_KEYS: string[] = [
+  "overview.view",
+  "players.view",
   "earnings.view",
   "transactions.view",
   "live_feed.view",
+  "jackpot_records.view",
   "accounts.create",
   "accounts.edit",
   "accounts.reset_password",
@@ -133,15 +144,23 @@ export const DEFAULT_PARTNER_PERMISSIONS: string[] = [
   "accounts.delete",
 ];
 
+/** What a distributor / sub-distributor starts with (backend DEFAULT_PARTNER_PERMISSIONS). */
+export const DEFAULT_PARTNER_PERMISSIONS: string[] = PARTNER_ALLOWED_KEYS.filter((k) => !ADMIN_GRANT_ONLY_KEYS.includes(k));
+
 /**
  * The permission groups to show when giving access to an account of `target`:
- *  - vendors never get the "Accounts below them" group, distributors / sub-distributors never the
- *    site-wide settings;
- *  - given by a distributor / sub-distributor (`giverPermissions`), only what the giver has itself.
- *    The Super Admin passes null (no limit).
+ *  - each kind of account has its own list: a vendor never gets "Accounts below them", a
+ *    distributor / sub-distributor only PARTNER_ALLOWED_KEYS;
+ *  - a parent can give anything on its child's list, whether or not it holds it itself — except
+ *    the Super-Admin-only ones (`byAdmin` false hides them; the server keeps what the account has).
  */
-export function permissionGroupsFor(target: "partner" | "vendor", giverPermissions: string[] | null): VendorPermissionGroup[] {
+export function permissionGroupsFor(target: "partner" | "vendor", byAdmin: boolean): VendorPermissionGroup[] {
   return VENDOR_PERMISSION_GROUPS.filter((g) => !g.only || g.only === target)
-    .map((g) => ({ ...g, permissions: g.permissions.filter((p) => giverPermissions === null || giverPermissions.includes(p.key)) }))
+    .map((g) => ({
+      ...g,
+      permissions: g.permissions.filter(
+        (p) => (target === "vendor" || PARTNER_ALLOWED_KEYS.includes(p.key)) && (byAdmin || !ADMIN_GRANT_ONLY_KEYS.includes(p.key))
+      ),
+    }))
     .filter((g) => g.permissions.length > 0);
 }

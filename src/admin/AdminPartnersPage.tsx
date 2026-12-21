@@ -7,7 +7,6 @@ import { formatBalance } from "./format";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, Partner, PartnerKind, VendorStatusFilter } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
-import { useAuth } from "../context/AuthContext";
 import { SearchBox } from "./SearchBox";
 import { MoveModal } from "./MoveModal";
 import { DEFAULT_PARTNER_PERMISSIONS, VENDOR_PERMISSION_LABELS, permissionGroupsFor } from "./vendorPermissions";
@@ -35,7 +34,8 @@ import {
  *  - Sub-distributors: the Super Admin (every one; a new one must go under a distributor, and Move
  *    puts one under another distributor) and a distributor (its own — always under itself).
  * A distributor manages its sub-distributors only as far as its own permissions allow (accounts.*),
- * and can only give the permissions it has itself. The server checks everything again
+ * and can give anything a sub-distributor may hold except the Super-Admin-only ones (view passwords,
+ * Earnings). The server checks everything again
  * (backEnd partnersController.ts).
  */
 
@@ -52,14 +52,13 @@ const TEXT: Record<PartnerKind, { one: string; many: string; Many: string }> = {
 
 export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
   const { isAdmin, role, can } = useDashboard();
-  const { user } = useAuth();
   const t = TEXT[kind];
   const isSubKind = kind === "sub-distributors";
   // the Super Admin manages everything; a distributor its own sub-distributors, as its permissions allow
   const manage = (permission: string) => isAdmin || (role === "distributor" && isSubKind && can(permission));
   const canCreate = manage("accounts.create");
   const showPasswords = manage("accounts.view_password");
-  const groups = useMemo(() => permissionGroupsFor("partner", isAdmin ? null : user?.permissions ?? []), [isAdmin, user?.permissions]);
+  const groups = useMemo(() => permissionGroupsFor("partner", isAdmin), [isAdmin]);
   const givable = useMemo(() => groups.flatMap((g) => g.permissions.map((p) => p.key)), [groups]);
   const defaultPerms = useCallback(() => new Set(DEFAULT_PARTNER_PERMISSIONS.filter((k) => givable.includes(k))), [givable]);
 

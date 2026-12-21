@@ -2,7 +2,6 @@ import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "
 import Swal from "sweetalert2";
 import { ChevronDown, KeyRound, ShieldCheck, Trash2, UserPen, UserPlus, Flame, Gamepad2, Wallet, Power, ArrowRightLeft } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
-import { useAuth } from "../context/AuthContext";
 import { MoveModal } from "./MoveModal";
 import { VendorGamesModal } from "./VendorGamesModal";
 import { VendorBalanceModal } from "./vendorBalance";
@@ -36,7 +35,8 @@ import { DEFAULT_VENDOR_PERMISSIONS, VENDOR_PERMISSION_LABELS, permissionGroupsF
  *  - Super Admin: every vendor; a new vendor must go under a sub-distributor (dropdown); Move puts a
  *    vendor under another sub-distributor; Balance and Games & RTP.
  *  - Sub-distributor: its own vendors — create, edit, reset password, switch on / off, delete, as far
- *    as its own permissions (accounts.*) allow; it can only give what it has itself.
+ *    as its own permissions (accounts.*) allow; it can give anything a vendor may hold except the
+ *    Super-Admin-only ones (view passwords, Earnings, site-wide settings).
  *  - Distributor: view only.
  * Original notes (Super Admin):
  *  - The form: the Vendor's details; "Add Vendor" opens the Dashboard access popup, whose Save
@@ -56,11 +56,10 @@ const STATUS_TABS: { id: VendorStatusFilter; label: string }[] = [
 
 export function AdminAddVendorPage() {
   const { isAdmin, role, can } = useDashboard();
-  const { user } = useAuth();
   const isSub = role === "sub_distributor";
   // what may be given to a vendor: the Super Admin anything (no Reward, no "accounts" group); a
-  // sub-distributor only what it has itself
-  const groups = useMemo(() => permissionGroupsFor("vendor", isAdmin ? null : user?.permissions ?? []), [isAdmin, user?.permissions]);
+  // sub-distributor anything a vendor may hold except the Super-Admin-only ones
+  const groups = useMemo(() => permissionGroupsFor("vendor", isAdmin), [isAdmin]);
   const givable = useMemo(() => groups.flatMap((g) => g.permissions.map((p) => p.key)), [groups]);
   const defaultPerms = () => new Set(DEFAULT_VENDOR_PERMISSIONS.filter((k) => givable.includes(k)));
   // who may do what on this page (the server checks it all again)
