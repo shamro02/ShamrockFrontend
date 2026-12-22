@@ -56,7 +56,7 @@ export function AdminLobbyGamesPage() {
             {shownCount} of {games.length} games shown on the home page
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {games.map(({ game, visible, tag }) => {
+            {games.map(({ game, visible, tag, enabled }) => {
               const busy = savingSlug === game.slug;
               return (
                 <div
@@ -86,6 +86,7 @@ export function AdminLobbyGamesPage() {
                     <div className="text-xs text-slate-500">
                       {CATEGORIES.find((c) => c.id === game.category)?.label ?? game.category}
                       {game.status === "coming-soon" && " · Coming soon"}
+                      {!enabled && <span className="font-medium text-red-500"> · Off site-wide (Games On/Off)</span>}
                     </div>
                     <select
                       value={tag ?? ""}

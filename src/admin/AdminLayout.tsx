@@ -36,6 +36,7 @@ import {
   Network,
   Building2,
   Building,
+  Power,
   type LucideIcon,
   SlidersHorizontal,
 } from "lucide-react";
@@ -104,10 +105,13 @@ const NAV: NavItem[] = [
   // the account's own balance moves: received, given, taken back (the admin: what it gave its
   // distributors) — everyone, only their own
   { path: "balance-report", label: "Balance Report", icon: Landmark, perm: ALL_STAFF },
-  // Now the Player Rewards page (AdminForceOutcomePage.tsx) — Super Admin only: no Vendor
-  // permission grants it (the server allows only the Super Admin too).
-  { path: "reward", label: "Reward", icon: Zap, perm: "super_admin.only" },
+  // Now the Player Rewards page (AdminForceOutcomePage.tsx) — the Super Admin, or a vendor the Super
+  // Admin gave "Reward" (its own players only; the server checks the same).
+  { path: "reward", label: "Reward", icon: Zap, perm: "player_rewards.manage" },
   { path: "jackpot", label: "Jackpot", icon: Trophy, perm: "jackpot.manage" },
+  // Games On/Off: switches a game off for the whole site (no Vendor permission grants it; the server
+  // allows only the Super Admin too).
+  { path: "games-on-off", label: "Games On/Off", icon: Power, perm: "super_admin.only" },
   { path: "lobby-games", label: "Lobby Games", icon: LayoutGrid, perm: "lobby_games.manage" },
   { path: "rtp", label: "RTP Control", icon: Sliders, perm: "rtp_control.manage" },
   { path: "general-rtp", label: "General RTP", icon: Scale, perm: "general_rtp.manage" },

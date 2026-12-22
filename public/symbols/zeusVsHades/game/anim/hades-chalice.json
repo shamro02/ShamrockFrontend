@@ -1,10 +1,10 @@
 {
   "frames": 51,
   "cols": 15,
-  "frameW": 257,
-  "frameH": 396,
-  "textureScale": 2,
-  "anchorX": 124.8,
-  "anchorY": 281.8,
+  "frameW": 128,
+  "frameH": 198,
+  "textureScale": 0.9961,
+  "anchorX": 62.2,
+  "anchorY": 140.9,
   "fps": 25
 }

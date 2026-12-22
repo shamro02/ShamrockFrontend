@@ -1823,6 +1823,16 @@ export interface GameHoldSettingValues {
 }
 
 /** Each Vendor's one house hold (all games) right now, with its own Game Hold setting. */
+/** A vendor's pools as the Reward page needs them (GET /api/admin/player-rewards/pools). */
+export interface RewardPoolRow {
+  vendorKey: string;
+  vendor: string;
+  /** The house hold pool — the reward money a reward is paid from. */
+  housePool: number;
+  /** The benchmark pool. */
+  hold: number;
+}
+
 export interface VendorHoldRow {
   /** The Vendor's id, or "none" for players without a Vendor. */
   vendorKey: string;
@@ -1938,6 +1948,8 @@ export interface GameHoldData {
 
 export const adminApi = {
   getGameHold: async (): Promise<GameHoldData> => (await apiClient.get("/api/admin/game-hold")).data,
+  /** Reward page: the vendors a reward can be given for (a vendor: only itself) and their pools. */
+  getRewardPools: async (): Promise<RewardPoolRow[]> => (await apiClient.get("/api/admin/player-rewards/pools")).data.vendors,
 
   getHoldReport: async (vendor: string | null, range: HoldReportRange): Promise<HoldReportData> =>
     (await apiClient.get("/api/admin/hold-report", { params: { ...(vendor ? { vendor } : {}), range } })).data,

@@ -3,7 +3,7 @@ import { preSpinCut } from "../../shared/pixi/freeScroll";
 import { Application, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { FruitySymbol, PayoutRow } from "../api";
 import { loadSymbolTextures, loadFairyFrames, loadBellFrames } from "./symbols";
-import { Flipbook } from "./flipbook";
+import { Flipbook, type StreamedFrames } from "./flipbook";
 import { Reel, FILLER_COUNT } from "./Reel";
 import { COIN_COLOR, COIN_SHINE_COLOR } from "./effects";
 
@@ -138,8 +138,12 @@ const SUSPENSE_FRAME = {
  * top-left corner. Tweak these to line her up. */
 const FAIRY_X = 1520;
 const FAIRY_Y = 385;
-/** Fairy size: 1 draws the 391x512 frames 1:1. Bigger → also lower FAIRY_X/FAIRY_Y to keep her on screen. */
+/** Fairy size: 1 = her original 391x512 art size. Bigger → also lower FAIRY_X/FAIRY_Y to keep her on screen. */
 const FAIRY_SCALE = 1;
+/** The frame files are stored at this fraction of that original size (313x410) to save memory —
+ * the canvas never draws her above ~0.94x (RENDER_QUALITY × the 1.25 resolution cap), so the
+ * dropped pixels never reached the screen. They're drawn back up to FAIRY_SCALE here. */
+const FAIRY_FILE_SCALE = 313 / 391;
 /** Flipbook speed (frames per second). The clip was made at ~15fps; it plays first→last→first
  * (ping-pong, see loadFairyFrames). Higher = faster. */
 const FAIRY_FPS = 60;
@@ -177,7 +181,7 @@ export class FruityScene {
   private constructor(
     app: Application,
     textures: Awaited<ReturnType<typeof loadSymbolTextures>>,
-    fairyFrames: HTMLImageElement[],
+    fairyFrames: StreamedFrames | HTMLImageElement[],
     bellFrames: HTMLImageElement[]
   ) {
     this.bellFrames = bellFrames;
@@ -230,12 +234,12 @@ export class FruityScene {
   /** Loops the fly animation forever and adds a slow hover (bob + tilt) on top, so she keeps
    * flying in place at her spot instead of standing still. Pivot is her center so the tilt
    * rocks around her body, not a corner. */
-  private buildFairy(frames: HTMLImageElement[]): Flipbook {
+  private buildFairy(frames: StreamedFrames | HTMLImageElement[]): Flipbook {
     // One small canvas texture re-drawn per frame instead of one GPU texture per frame — see Flipbook.
     const book = new Flipbook(frames, FAIRY_FPS);
     const fairy = book.sprite;
     fairy.anchor.set(0.5);
-    fairy.scale.set(FAIRY_SCALE);
+    fairy.scale.set(FAIRY_SCALE / FAIRY_FILE_SCALE);
     fairy.x = FAIRY_X + fairy.width / 2;
     fairy.y = FAIRY_Y + fairy.height / 2;
     book.play();

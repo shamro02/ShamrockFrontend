@@ -1,12 +1,19 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { PAY_SYMBOLS, REEL_COUNT, ROW_COUNT, WILD_REELS, isCoin, type Cell, type Collection, type Grid, type CVSymbol } from "./engine";
 import { symbolUrl } from "./symbols";
 import * as sound from "../shared/sound/soundEngine";
 
 /**
- * The 5x3 reels, drawn with plain DOM + CSS (every cell is its own short strip that scrolls down and
- * settles with a small bounce; the reels stop left to right). Cells marked `held` (Vault Lock'
- * sticky coins) stay put.
+ * The 5x3 reels, drawn with plain DOM. While spinning, every cell shows SLOTS picture slots that are
+ * always on the page: one frame loop moves them down and, as a slot leaves the window, gives it the
+ * next symbol to come in from the top (real reels recycle the same way). So nothing is built when SPIN
+ * is pressed or when the answer arrives — building long strips of blurred pictures at those two moments
+ * froze phones for 150–380 ms on every spin (the "jerk", worst in autoplay).
+ *
+ * Motion: the reels scroll at one steady speed from the press (while the server answers), keep that
+ * speed when the answer comes, then each slows down over its last DECEL_CELLS cells, goes a little past
+ * and settles back; they stop left to right. Speed and timing as the other slot games (Gold Bar 7s'
+ * speed, Crystal Clover's stops). Cells marked `held` (Vault Lock's sticky coins) stay put.
  */
 
 export interface SpinOptions {
@@ -28,13 +35,38 @@ export interface ReelsHandle {
   collect(collections: Collection[], after: Grid, fast: boolean): Promise<void>;
 }
 
-interface Anim {
-  from: Grid;
-  to: Grid;
+/** One reel's movement: `pos` = how many cells it has scrolled (symbol k of its sequence sits exactly in
+ * the window at pos = k). Free until the answer; then it lands on cell `land`. */
+interface ReelMotion {
+  /** Steady scrolling: pos = (t - freeFrom) / per. */
+  freeFrom: number;
+  /** Set when the answer is in. */
+  land: {
+    /** pos when the answer came, and when. */
+    pos0: number;
+    t0: number;
+    /** Slowing down starts here (pos land - DECEL_CELLS). */
+    decelAt: number;
+    /** Slowing down to land + bounce, then settling back to land. */
+    decelMs: number;
+    bounce: number;
+    bounceMs: number;
+    target: number;
+    landed: boolean;
+  } | null;
+  /** Every cell of this reel is held (Vault Lock): it doesn't move. */
+  still: boolean;
+}
+
+interface Motion {
+  per: number;
+  reels: ReelMotion[];
   held: boolean[][];
-  fillers: Cell[][][];
-  ms: number[];
-  go: boolean;
+  /** Per cell: the symbols it scrolls through, by index (0 = what it showed when it started). */
+  seq: Map<number, Cell>[][];
+  /** Per cell, per slot: the sequence index the slot shows now. */
+  painted: number[][][];
+  raf: number;
 }
 
 /** One golden ball on its way between two cells. */
@@ -52,18 +84,29 @@ const FAST_BALL_GAP_MS = 70;
 /** After a coin's last ball: its "+total" is read before the next coin collects. */
 const GAIN_MS = 450;
 
-const MS_PER_CELL = 48;
-const FAST_MS_PER_CELL = 26;
-const BASE_CELLS = 9;
-const STAGGER_CELLS = 4;
-const FAST_BASE_CELLS = 5;
-const FAST_STAGGER_CELLS = 2;
+/** Scroll speed — ms for one cell to pass, as the other slot games (Gold Bar 7s: 55). Turbo: 2.5x faster. */
+const MS_PER_CELL = 55;
+const FAST_MS_PER_CELL = 22;
+/** When each reel stops, from the press: the first, then each next reel this much later (Crystal
+ * Clover's 900 + 350 per reel; turbo 0.4 of it). */
+const FIRST_STOP_MS = 900;
+const STOP_STEP_MS = 350;
+const FAST_FIRST_STOP_MS = 360;
+const FAST_STOP_STEP_MS = 140;
+/** A slow answer: the reels still stop one after another, at least this far apart. */
+const MIN_STOP_GAP_MS = 150;
+const FAST_MIN_STOP_GAP_MS = 70;
+/** Cells covered while slowing down (it starts at the scrolling speed, so there's no jump). */
+const DECEL_CELLS = 3;
+/** How far past its stop a reel goes (cells) before settling back, and how long settling takes. */
+const BOUNCE_CELLS = 0.08;
+const FAST_BOUNCE_CELLS = 0.05;
+const BOUNCE_MS = 180;
+const FAST_BOUNCE_MS = 100;
+/** Picture slots per cell: two can be in the window at once; the others wait above, already painted. */
+const SLOTS = 4;
 
 const FILLER_SYMBOLS: CVSymbol[] = [...PAY_SYMBOLS, ...PAY_SYMBOLS, "RED"];
-/** startSpin's looping strip, in cells (shown twice in a row, so the loop has no seam). */
-const LOOP_CELLS = 8;
-/** spin() after startSpin: each reel still scrolls at least this many cells before it lands. */
-const MIN_CELLS_AFTER_PRESPIN = 3;
 
 function randomCell(reel: number): Cell {
   const pool = WILD_REELS.includes(reel) ? [...FILLER_SYMBOLS, "WILD" as const] : FILLER_SYMBOLS;
@@ -147,6 +190,52 @@ export function SymbolView({ cell, bet, size }: { cell: Cell; bet: number; size:
   );
 }
 
+/** Paints a spinning slot (the same picture as SymbolView, set directly — it changes many times a
+ * second while the reels spin, without React). */
+function paintSlot(slot: HTMLDivElement, cell: Cell, bet: number, size: { w: number; h: number }, coinsOnly: boolean): void {
+  const img = slot.querySelector("img")!;
+  const coinText = slot.querySelector<HTMLSpanElement>("[data-coin]")!;
+  if (cell.symbol === "BLANK") {
+    img.style.display = "none";
+    coinText.style.display = "none";
+    return;
+  }
+  const coin = isCoin(cell.symbol);
+  const box = Math.min(size.w, size.h) * (coin ? 0.86 : 0.9);
+  const url = symbolUrl(cell.symbol);
+  if (img.getAttribute("src") !== url) img.setAttribute("src", url);
+  img.style.display = "";
+  img.style.width = img.style.height = `${box}px`;
+  slot.style.opacity = coinsOnly && isBackdrop(cell) ? String(BACKDROP_OPACITY) : "1";
+  if (coin && cell.value > 0) {
+    const text = formatCoin(cell.value * bet);
+    coinText.style.display = "";
+    coinText.style.fontSize = `${Math.round(box * 0.24)}px`;
+    coinText.querySelectorAll("span").forEach((s) => (s.textContent = text));
+  } else {
+    coinText.style.display = "none";
+  }
+}
+
+/** A spinning slot's frame (painted by paintSlot). Never re-rendered by React. */
+const SpinSlot = memo(function SpinSlot({ w, h, slotRef }: { w: number; h: number; slotRef: (el: HTMLDivElement | null) => void }) {
+  return (
+    <div ref={slotRef} className="absolute left-0 top-0" style={{ width: w, height: h, willChange: "transform" }}>
+      <div className="relative flex items-center justify-center" style={{ width: w, height: h }}>
+        <img alt="" draggable={false} className="pointer-events-none select-none object-contain" style={{ display: "none" }} />
+        <span
+          data-coin
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap font-black tabular-nums"
+          style={{ display: "none", fontFamily: "Arial Black, Arial, Helvetica, sans-serif" }}
+        >
+          <span aria-hidden className="absolute inset-0" style={COIN_TEXT_OUTLINE} />
+          <span className="relative" style={COIN_TEXT_GOLD} />
+        </span>
+      </div>
+    </div>
+  );
+});
+
 export interface ReelsProps {
   cellW: number;
   cellH: number;
@@ -159,18 +248,27 @@ export interface ReelsProps {
   initial?: Grid;
 }
 
-export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW, cellH, bet, highlight, sticky, initial }, ref) {
+const ReelsView = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW, cellH, bet, highlight, sticky, initial }, ref) {
   const [grid, setGridState] = useState<Grid>(() => initial ?? randomGrid());
   const gridRef = useRef(grid);
   const setGrid = useCallback((g: Grid) => {
     gridRef.current = g;
     setGridState(g);
   }, []);
-  const [anim, setAnim] = useState<Anim | null>(null);
-  /** startSpin's scrolling: each cell's looping strip, and the time per cell. */
-  const [preSpin, setPreSpin] = useState<{ strips: Cell[][][]; per: number; at: number } | null>(null);
-  const preSpinRef = useRef(preSpin);
-  preSpinRef.current = preSpin;
+  /** The reels are moving: the cells show their spinning slots (held ones keep their symbol). */
+  const [moving, setMoving] = useState<{ held: boolean[][] } | null>(null);
+  const motionRef = useRef<Motion | null>(null);
+  /** slots[reel][row][slot] */
+  const slotEls = useRef<(HTMLDivElement | null)[][][]>(Array.from({ length: REEL_COUNT }, () => Array.from({ length: ROW_COUNT }, () => Array(SLOTS).fill(null))));
+  const slotRefs = useRef(
+    Array.from({ length: REEL_COUNT }, (_, r) =>
+      Array.from({ length: ROW_COUNT }, (_, row) => Array.from({ length: SLOTS }, (_, j) => (el: HTMLDivElement | null) => void (slotEls.current[r][row][j] = el)))
+    )
+  );
+  const betRef = useRef(bet);
+  betRef.current = bet;
+  const coinsOnlyRef = useRef(!!sticky);
+  coinsOnlyRef.current = !!sticky;
   const timers = useRef<number[]>([]);
   const [balls, setBalls] = useState<{ list: Ball[]; ms: number } | null>(null);
   /** Per cell: how many balls have hit it (replays its bump) and the "+total" shown on it. */
@@ -178,55 +276,157 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
   const [gains, setGains] = useState<Map<string, string> | null>(null);
   const ballId = useRef(0);
 
+  const stopMotion = useCallback(() => {
+    const m = motionRef.current;
+    if (m) cancelAnimationFrame(m.raf);
+    motionRef.current = null;
+  }, []);
+
   useEffect(
     () => () => {
       timers.current.forEach((t) => window.clearTimeout(t));
+      stopMotion();
     },
-    []
+    [stopMotion]
   );
 
-  const startSpin = useCallback((fast: boolean) => {
-    // each strip starts on the symbol the cell shows now, so nothing jumps when it starts moving
-    const strips = Array.from({ length: REEL_COUNT }, (_, r) =>
-      Array.from({ length: ROW_COUNT }, (_, row) => [gridRef.current[r][row], ...Array.from({ length: LOOP_CELLS - 1 }, () => randomCell(r))])
-    );
-    setPreSpin({ strips, per: fast ? FAST_MS_PER_CELL : MS_PER_CELL, at: performance.now() });
-  }, []);
+  /** Where reel r is now (cells scrolled). */
+  const posOf = (m: Motion, rm: ReelMotion, t: number): number => {
+    const L = rm.land;
+    if (!L) return Math.max(0, (t - rm.freeFrom) / m.per);
+    const decelStart = L.t0 + (L.decelAt - L.pos0) * m.per;
+    if (t < decelStart) return L.pos0 + (t - L.t0) / m.per;
+    const u = (t - decelStart) / L.decelMs;
+    const reach = DECEL_CELLS + L.bounce;
+    // slows down evenly from the scrolling speed to a stop just past the target...
+    if (u < 1) return L.decelAt + reach * (1 - (1 - u) * (1 - u));
+    // ...then settles back onto it
+    const v = (t - decelStart - L.decelMs) / L.bounceMs;
+    if (v < 1) return L.target + L.bounce * (1 + Math.cos(Math.PI * v)) / 2;
+    return L.target;
+  };
 
-  const cancelSpin = useCallback(() => setPreSpin(null), []);
+  /** Moves (and, as they come round, repaints) every spinning slot — once per frame. */
+  const frame = useCallback(
+    (t: number) => {
+      const m = motionRef.current;
+      if (!m) return;
+      const size = { w: cellW, h: cellH };
+      m.reels.forEach((rm, r) => {
+        if (rm.still) return;
+        const pos = posOf(m, rm, t);
+        const base = Math.floor(pos);
+        for (let row = 0; row < ROW_COUNT; row++) {
+          if (m.held[r][row]) continue;
+          for (let k = base; k < base + SLOTS; k++) {
+            const j = k % SLOTS;
+            const el = slotEls.current[r][row][j];
+            if (!el) continue;
+            if (m.painted[r][row][j] !== k) {
+              let cell = m.seq[r][row].get(k);
+              if (!cell) {
+                cell = randomCell(r);
+                m.seq[r][row].set(k, cell);
+              }
+              paintSlot(el, cell, betRef.current, size, coinsOnlyRef.current);
+              m.painted[r][row][j] = k;
+            }
+            el.style.transform = `translate3d(0, ${((pos - k) * cellH).toFixed(1)}px, 0)`;
+          }
+        }
+      });
+      m.raf = requestAnimationFrame(frame);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cellW, cellH]
+  );
+
+  /** Starts every (not held) cell scrolling from the symbol it shows now. */
+  const begin = useCallback(
+    (per: number, held: boolean[][], at: number) => {
+      stopMotion();
+      const m: Motion = {
+        per,
+        held,
+        reels: Array.from({ length: REEL_COUNT }, (_, r) => ({ freeFrom: at, land: null, still: held[r].every(Boolean) })),
+        seq: Array.from({ length: REEL_COUNT }, (_, r) => Array.from({ length: ROW_COUNT }, (_, row) => new Map([[0, gridRef.current[r][row]]]))),
+        painted: Array.from({ length: REEL_COUNT }, () => Array.from({ length: ROW_COUNT }, () => Array(SLOTS).fill(-1))),
+        raf: 0,
+      };
+      motionRef.current = m;
+      // painted and placed now, so the first frame on screen already shows them where the cells were
+      frame(at);
+      setMoving({ held });
+    },
+    [frame, stopMotion]
+  );
+
+  const startSpin = useCallback(
+    (fast: boolean) => {
+      const held = Array.from({ length: REEL_COUNT }, () => Array(ROW_COUNT).fill(false));
+      begin(fast ? FAST_MS_PER_CELL : MS_PER_CELL, held, performance.now());
+    },
+    [begin]
+  );
+
+  const cancelSpin = useCallback(() => {
+    stopMotion();
+    setMoving(null);
+  }, [stopMotion]);
 
   const spin = useCallback(
     (result: Grid, opts: SpinOptions) =>
       new Promise<void>((resolve) => {
         const to = withBackdrop(result);
         const held = opts.held ?? to.map((reel) => reel.map(() => false));
-        const per = opts.fast ? FAST_MS_PER_CELL : MS_PER_CELL;
-        // already scrolling since startSpin: the cells it scrolled come off every reel (the same
-        // for all, so they still stop left to right)
-        const pre = preSpinRef.current;
-        const first = opts.fast ? FAST_BASE_CELLS : BASE_CELLS;
-        const cut = pre ? Math.max(0, Math.min(Math.floor((performance.now() - pre.at) / per), first - MIN_CELLS_AFTER_PRESPIN)) : 0;
-        setPreSpin(null);
-        const counts = Array.from({ length: REEL_COUNT }, (_, r) => (opts.fast ? FAST_BASE_CELLS + r * FAST_STAGGER_CELLS : BASE_CELLS + r * STAGGER_CELLS) - cut);
-        const fillers = counts.map((n, r) => Array.from({ length: ROW_COUNT }, () => Array.from({ length: n }, () => randomCell(r))));
-        const ms = counts.map((n) => (n + 1) * per);
-        setAnim({ from: gridRef.current, to, held, fillers, ms, go: false });
-        // two frames: the strips render at their start offset first, then the transition runs
-        requestAnimationFrame(() => requestAnimationFrame(() => setAnim((a) => (a ? { ...a, go: true } : a))));
-        ms.forEach((t, r) => {
-          const allHeld = held[r].every(Boolean);
-          if (!allHeld) timers.current.push(window.setTimeout(() => opts.onReelLand?.(r), t + 40));
+        const now = performance.now();
+        // not already scrolling since startSpin (a bonus spin): start now
+        if (!motionRef.current) begin(opts.fast ? FAST_MS_PER_CELL : MS_PER_CELL, held, now);
+        const m = motionRef.current!;
+        m.held = held;
+        const per = m.per;
+        const fast = per === FAST_MS_PER_CELL;
+        const pressedAt = m.reels[0].freeFrom;
+        const bounce = fast ? FAST_BOUNCE_CELLS : BOUNCE_CELLS;
+        const bounceMs = fast ? FAST_BOUNCE_MS : BOUNCE_MS;
+        // slowing down from the scrolling speed to a stop, evenly: twice the time the cells take at full speed
+        const decelMs = 2 * (DECEL_CELLS + bounce) * per;
+        let lastStop = -Infinity;
+        const ends: number[] = [];
+        m.reels.forEach((rm, r) => {
+          rm.still = held[r].every(Boolean);
+          const pos0 = posOf(m, rm, now);
+          // when this reel should stop (from the press), never sooner than the cells it must still pass
+          const wanted = pressedAt + (fast ? FAST_FIRST_STOP_MS + r * FAST_STOP_STEP_MS : FIRST_STOP_MS + r * STOP_STEP_MS);
+          const stopAt = Math.max(wanted, lastStop + (fast ? FAST_MIN_STOP_GAP_MS : MIN_STOP_GAP_MS));
+          // the target cell: reached at stopAt, at least SLOTS cells ahead (its slot isn't painted yet)
+          const target = Math.max(Math.ceil(pos0 + (stopAt - now - decelMs) / per + DECEL_CELLS), Math.floor(pos0) + SLOTS);
+          rm.land = { pos0, t0: now, decelAt: target - DECEL_CELLS, decelMs, bounce, bounceMs, target, landed: false };
+          const landAt = now + (target - DECEL_CELLS - pos0) * per + decelMs;
+          lastStop = landAt;
+          for (let row = 0; row < ROW_COUNT; row++) {
+            m.seq[r][row].set(target, to[r][row]);
+            m.seq[r][row].set(target + 1, randomCell(r)); // peeks in at the top while it goes past
+          }
+          if (!rm.still) {
+            timers.current.push(window.setTimeout(() => opts.onReelLand?.(r), landAt - now));
+            ends.push(landAt + bounceMs);
+          }
         });
-        const total = Math.max(...ms.filter((_, r) => !held[r].every(Boolean)), 0) + 120;
-        timers.current.push(
-          window.setTimeout(() => {
-            setGrid(to);
-            setAnim(null);
-            resolve();
-          }, total)
-        );
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          stopMotion();
+          setGrid(to);
+          setMoving(null);
+          resolve();
+        };
+        const total = Math.max(now, ...ends) - now + 60;
+        // the frame loop lands them; this ends the spin even if frames stop coming (page in the background)
+        timers.current.push(window.setTimeout(finish, total));
       }),
-    [setGrid]
+    [begin, setGrid, stopMotion]
   );
 
   const collect = useCallback(
@@ -282,14 +482,14 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
       {Array.from({ length: REEL_COUNT }, (_, r) =>
         Array.from({ length: ROW_COUNT }, (_, row) => {
           const k = keyOf(r, row);
-          const isHeld = anim ? anim.held[r][row] : false;
-          const spinning = anim !== null && !isHeld;
+          const isHeld = moving ? moving.held[r][row] : false;
+          const spinning = moving !== null && !isHeld;
           const dim = highlight !== null && !highlight.has(k);
           const pulse = highlight !== null && highlight.has(k);
           const flash = gains?.get(k);
           const hit = hits.get(k) ?? 0;
           const stuck = sticky?.[r]?.[row] ?? false;
-          const cell = anim ? (isHeld ? anim.to[r][row] : null) : grid[r][row];
+          const cell = spinning ? null : grid[r][row];
           return (
             <div key={k} className="absolute overflow-hidden" style={{ left: r * cellW, top: row * cellH, width: cellW, height: cellH }}>
               {stuck && (
@@ -298,47 +498,24 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
                   style={{ background: "radial-gradient(circle, rgba(255,214,90,0.35) 0%, rgba(255,160,20,0.12) 60%, rgba(0,0,0,0) 75%)", boxShadow: "inset 0 0 0 3px rgba(255,214,90,0.55)" }}
                 />
               )}
-              {preSpin && !anim ? (
-                // startSpin: the cell's strip loops downward, blurred, until spin() takes over
+              {/* the spinning slots: always here (painted and moved by the frame loop), shown while it spins */}
+              <div className="absolute inset-0" style={{ visibility: spinning ? "visible" : "hidden" }}>
+                {slotRefs.current[r][row].map((setRef, j) => (
+                  <SpinSlot key={j} w={cellW} h={cellH} slotRef={setRef} />
+                ))}
+              </div>
+              {cell && (
                 <div
-                  className="absolute left-0 top-0"
-                  style={{ animation: `flLoop ${LOOP_CELLS * preSpin.per}ms linear infinite`, ["--loop" as string]: `${-LOOP_CELLS * cellH}px`, willChange: "transform" }}
-                >
-                  {[...preSpin.strips[r][row], ...preSpin.strips[r][row]].map((c, i) => (
-                    <div key={i} style={{ height: cellH, opacity: coinsOnly && isBackdrop(c) ? BACKDROP_OPACITY : 1, filter: "blur(1.2px)" }}>
-                      <SymbolView cell={c} bet={bet} size={size} />
-                    </div>
-                  ))}
-                </div>
-              ) : spinning && anim ? (
-                <div
-                  className="absolute left-0 top-0"
+                  key={hit}
+                  className="absolute inset-0"
                   style={{
-                    transform: `translateY(${anim.go ? 0 : -(anim.fillers[r][row].length + 1) * cellH}px)`,
-                    transition: anim.go ? `transform ${anim.ms[r]}ms cubic-bezier(0.3, 0.05, 0.35, 1.06)` : "none",
-                    willChange: "transform",
+                    opacity: coinsOnly && isBackdrop(cell) ? BACKDROP_OPACITY : dim && !coinsOnly ? 0.32 : 1,
+                    transition: "opacity 200ms",
+                    animation: pulse ? "cvPulse 0.6s ease-in-out infinite" : hit > 0 ? "cvCollect 0.35s ease-out" : undefined,
                   }}
                 >
-                  {[anim.to[r][row], ...anim.fillers[r][row], anim.from[r][row]].map((c, i) => (
-                    <div key={i} style={{ height: cellH, opacity: coinsOnly && isBackdrop(c) ? BACKDROP_OPACITY : 1, filter: i > 0 && i <= anim.fillers[r][row].length ? "blur(1.2px)" : undefined }}>
-                      <SymbolView cell={c} bet={bet} size={size} />
-                    </div>
-                  ))}
+                  <SymbolView cell={cell} bet={bet} size={size} />
                 </div>
-              ) : (
-                cell && (
-                  <div
-                    key={hit}
-                    className="absolute inset-0"
-                    style={{
-                      opacity: coinsOnly && isBackdrop(cell) ? BACKDROP_OPACITY : dim && !coinsOnly ? 0.32 : 1,
-                      transition: "opacity 200ms",
-                      animation: pulse ? "cvPulse 0.6s ease-in-out infinite" : hit > 0 ? "cvCollect 0.35s ease-out" : undefined,
-                    }}
-                  >
-                    <SymbolView cell={cell} bet={bet} size={size} />
-                  </div>
-                )
               )}
               {pulse && <div className="pointer-events-none absolute inset-[4px] rounded-2xl" style={{ boxShadow: "inset 0 0 0 4px #ffe066, 0 0 22px rgba(255,224,102,0.8)" }} />}
               {flash && (
@@ -380,8 +557,10 @@ export const Reels = forwardRef<ReelsHandle, ReelsProps>(function Reels({ cellW,
   );
 });
 
+
+/** Re-renders only when what it shows changes (not on every balance / button change of the game). */
+export const Reels = memo(ReelsView);
 const REEL_KEYFRAMES = `
-  @keyframes flLoop { from { transform: translateY(var(--loop)) } to { transform: translateY(0) } }
   @keyframes cvPulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.1) } }
   @keyframes cvCollect { 0% { transform: scale(1); filter: brightness(1) } 35% { transform: scale(1.22); filter: brightness(1.9) } 100% { transform: scale(1); filter: brightness(1) } }
   @keyframes flBall { 0% { opacity: 0; transform: translate(0, 0) scale(0.3) } 18% { opacity: 1; transform: translate(0, 0) scale(1.15) } 97% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(0.85) } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.5) } }

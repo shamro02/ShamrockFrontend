@@ -8,7 +8,9 @@ const ASSET_BASE = "/symbols/buffalo777";
 /** GPU-memory knobs: longest side (px) every symbol / win-animation frame texture is shrunk to
  * on load. A reel cell is ~257 design px and the canvas renders at <= ~0.94x (see RENDER_QUALITY),
  * so the 500-1080px source art was mostly pixels the GPU held and never showed. The bull's frames
- * get a bit more because its padded frame is drawn larger than the cell (the card fills it). */
+ * get a bit more because its padded frame is drawn larger than the cell (the card fills it).
+ * The win-animation frame FILES are stored at these sizes too (256px; bull 300px), so phones don't
+ * decode ~450 MB of full-size frames just to shrink them — resize the files if you raise these. */
 const SYMBOL_TEXTURE_SIZE = 256;
 const WIN_FRAME_TEXTURE_SIZE = 256;
 const BULL_FRAME_TEXTURE_SIZE = 300;

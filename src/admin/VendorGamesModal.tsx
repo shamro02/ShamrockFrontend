@@ -6,6 +6,7 @@ import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { adminApi, type Vendor } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
 import { getVendorRtpOverview } from "../games/shared/serverRtpConfig";
+import { useDisabledGames } from "../api/lobbyApi";
 
 /** Every game a Vendor can be given: the lobby's playable games plus the Fish Game (not in the
  * registry list — it has its own route). */
@@ -68,6 +69,11 @@ export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose:
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Games the Super Admin switched off site-wide aren't listed: no Vendor's players get them anyway. The
+  // Vendor's stored choice for them is kept (saving sends it back unchanged), so switching one back on
+  // restores it.
+  const disabled = useDisabledGames();
+  const games = useMemo(() => GAMES.filter((g) => !disabled.includes(g.slug)), [disabled]);
 
   useEffect(() => {
     adminApi
@@ -87,7 +93,7 @@ export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose:
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, saving]);
 
-  const allowedCount = useMemo(() => (blocked ? GAMES.filter((g) => !blocked.has(g.slug)).length : 0), [blocked]);
+  const allowedCount = useMemo(() => (blocked ? games.filter((g) => !blocked.has(g.slug)).length : 0), [blocked, games]);
 
   const toggle = (slug: string) => {
     setSaved(false);
@@ -101,7 +107,10 @@ export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose:
   };
   const setAll = (on: boolean) => {
     setSaved(false);
-    setBlocked(on ? new Set() : new Set(GAMES.map((g) => g.slug)));
+    setBlocked((cur) => {
+      const hidden = [...(cur ?? [])].filter((slug) => !games.some((g) => g.slug === slug));
+      return new Set(on ? hidden : [...hidden, ...games.map((g) => g.slug)]);
+    });
   };
 
   const save = async () => {
@@ -144,7 +153,7 @@ export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose:
             <>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-slate-600">
-                  <b>{allowedCount}</b> of {GAMES.length} games allowed
+                  <b>{allowedCount}</b> of {games.length} games allowed
                 </p>
                 <div className="flex gap-3">
                   <button type="button" onClick={() => setAll(true)} className="text-xs font-medium text-indigo-600 hover:text-indigo-500">
@@ -156,7 +165,7 @@ export function VendorGamesModal({ vendor, onClose }: { vendor: Vendor; onClose:
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {GAMES.map((g) => {
+                {games.map((g) => {
                   const on = !blocked.has(g.slug);
                   const page = RTP_PAGE[g.slug];
                   const rtp = page ? own.get(page.configId) : undefined;

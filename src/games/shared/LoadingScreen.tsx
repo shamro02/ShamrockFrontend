@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { reportConnectionIssue } from "../../api/connectionWatch";
 
 const TIPS = [
   "💰 Counting your jackpot...",
@@ -64,6 +65,12 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
       window.clearTimeout(waitId);
     };
   }, [onDone, error]);
+
+  // The game's graphics couldn't load: the "Internet connection issue / Please reload" card
+  // (api/connectionWatch.ts) goes over this screen — every game reports its load failure here.
+  useEffect(() => {
+    if (error) reportConnectionIssue(`${title} couldn't load: ${error}`);
+  }, [error, title]);
 
   useEffect(() => {
     const id = window.setInterval(() => setTipIndex((i) => (i + 1) % TIPS.length), 900);

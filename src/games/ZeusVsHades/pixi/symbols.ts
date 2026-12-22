@@ -63,9 +63,11 @@ export interface SceneArt {
   letterFire: Record<number, { fire: { tex: Texture; rot: boolean }[]; fireTen: Texture | null }>;
 }
 
-/** Loads every packed symbol win animation; one that fails is just left out. */
-async function loadSymbolAnims(): Promise<Record<string, { frames: Texture[]; meta: SymbolAnimMeta }>> {
-  const names = [...new Set(Object.values(SYMBOL_ANIMS).flatMap((m) => Object.values(m)))] as string[];
+/** The packed win animations one side uses (by name). */
+const animNames = (p: Profile) => [...new Set(Object.values(SYMBOL_ANIMS[p]))] as string[];
+
+/** Loads the given packed symbol win animations; one that fails is just left out. */
+async function loadSymbolAnims(names: string[]): Promise<Record<string, { frames: Texture[]; meta: SymbolAnimMeta }>> {
   const entries = await Promise.all(
     names.map(async (name) => {
       try {
@@ -145,81 +147,204 @@ async function loadWildVideos(): Promise<Partial<Record<WildClipId, string>>> {
 const crop = (sheet: Texture, fr: Frame) =>
   new Texture({ source: sheet.source, frame: new Rectangle(fr.x, fr.y, fr.w, fr.h) });
 
-const PROFILES: Profile[] = ["olympus", "hades"];
+/**
+ * Every image one side (Olympus or Hades) loads through Assets: its symbols, backgrounds, frames,
+ * win effects and win animations. Only one side is kept in memory at a time; together both were
+ * far more graphics memory than a budget phone gives a tab (blank reels, the page reloading
+ * itself). Also what prefetchProfile() downloads ahead of a switch.
+ */
+function profileImageUrls(p: Profile): string[] {
+  const olympus = p === "olympus";
+  return [
+    ...new Set([
+      ...SYMBOL_IDS.flatMap((id) => [symbolUrl(id, p), blurUrl(id, p)]),
+      ...(olympus ? [BACKGROUNDS.olympusSky, BACKGROUNDS.olympusTemple, SYMBOL_LIGHTNING.src] : [BACKGROUNDS.hades]),
+      REEL_FRAMES[p].src,
+      ...WIN_FRAMES[p].srcs,
+      COLUMN_FX[p].src,
+      ...animNames(p).map((n) => symbolAnimUrl(n, "webp")),
+      ...Object.values(olympus ? LETTER_LIGHTNING_OLYMPUS : LETTER_FIRE_HADES).map((s) => s.src),
+    ]),
+  ];
+}
 
-export async function loadArt(): Promise<{ symbols: SymbolTextures; scene: SceneArt }> {
-  const load = (src: string) => Assets.load<Texture>(src);
+/** One side's art, ready to swap into the scene. */
+interface ProfileArt {
+  sharp: Map<number, Texture>;
+  blur: Map<number, Texture>;
+  olympusSky: Texture;
+  olympusTemple: Texture;
+  hadesBg: Texture;
+  reelFrame: Texture;
+  winFrames: Texture[];
+  columnFx: Texture[];
+  symbolAnims: SceneArt["symbolAnims"];
+  symbolLightning: SceneArt["symbolLightning"];
+  letterLightning: SceneArt["letterLightning"];
+  letterFire: SceneArt["letterFire"];
+}
 
-  const symbolEntries = PROFILES.flatMap((p) =>
-    SYMBOL_IDS.map(async (id) => [`${p}-${id}`, await load(symbolUrl(id, p)), await load(blurUrl(id, p))] as const)
-  );
-  const [letterLightning, letterFire, symbolLightningSheet, symbolAnims, clouds, bolts, wildVideos, digitSheet, wfO, wfH, symbolList, olympusSky, olympusTemple, hadesBg, frameO, frameH, logo, cfO, cfH, stone, border, ...words] =
+const load = (src: string) => Assets.load<Texture>(src);
+
+async function loadProfileArt(p: Profile): Promise<ProfileArt> {
+  const olympus = p === "olympus";
+  const [symbolList, bgMain, bgTemple, reelFrame, winFrames, columnFxSheet, symbolAnims, letterLightning, letterFire, lightningSheet] =
     await Promise.all([
-      loadLetterLightning(),
-      loadLetterFire(),
-      load(SYMBOL_LIGHTNING.src),
-      loadSymbolAnims(),
-      load(CELEBRATION_FX.clouds),
-      Promise.all(CELEBRATION_FX.bolts.map(load)),
-      loadWildVideos(),
-      load(DIGIT_SHEET),
-      Promise.all(WIN_FRAMES.olympus.srcs.map(load)),
-      Promise.all(WIN_FRAMES.hades.srcs.map(load)),
-      Promise.all(symbolEntries),
-      load(BACKGROUNDS.olympusSky),
-      load(BACKGROUNDS.olympusTemple),
-      load(BACKGROUNDS.hades),
-      load(REEL_FRAMES.olympus.src),
-      load(REEL_FRAMES.hades.src),
-      load(LOGO).catch(() => null),
-      load(COLUMN_FX.olympus.src),
-      load(COLUMN_FX.hades.src),
-      load(COLUMN_STONE),
-      load(COLUMN_BORDER),
-      load(WIN_WORDS.nice),
-      load(WIN_WORDS.mega),
-      load(WIN_WORDS.superb),
-      load(WIN_WORDS.sensational),
-      load(WIN_WORDS.bar),
+      Promise.all(SYMBOL_IDS.map(async (id) => [id, await load(symbolUrl(id, p)), await load(blurUrl(id, p))] as const)),
+      load(olympus ? BACKGROUNDS.olympusSky : BACKGROUNDS.hades),
+      olympus ? load(BACKGROUNDS.olympusTemple) : Promise.resolve(Texture.EMPTY),
+      load(REEL_FRAMES[p].src),
+      Promise.all(WIN_FRAMES[p].srcs.map(load)),
+      load(COLUMN_FX[p].src),
+      loadSymbolAnims(animNames(p)),
+      olympus ? loadLetterLightning() : Promise.resolve({} as SceneArt["letterLightning"]),
+      olympus ? Promise.resolve({} as SceneArt["letterFire"]) : loadLetterFire(),
+      olympus ? load(SYMBOL_LIGHTNING.src) : Promise.resolve(null),
     ]);
+  return {
+    sharp: new Map(symbolList.map(([id, s]) => [id, s])),
+    blur: new Map(symbolList.map(([id, , b]) => [id, b])),
+    olympusSky: olympus ? bgMain : Texture.EMPTY,
+    olympusTemple: bgTemple,
+    hadesBg: olympus ? Texture.EMPTY : bgMain,
+    reelFrame,
+    winFrames,
+    columnFx: COLUMN_FX[p].frames.map((fr) => crop(columnFxSheet, fr)),
+    symbolAnims,
+    symbolLightning: lightningSheet
+      ? {
+          bolts: SYMBOL_LIGHTNING.bolts.map((fr) => crop(lightningSheet, fr)),
+          clouds: SYMBOL_LIGHTNING.clouds.map((fr) => crop(lightningSheet, fr)),
+        }
+      : { bolts: [], clouds: [] },
+    letterLightning,
+    letterFire,
+  };
+}
 
-  const sharp = new Map<string, Texture>();
-  const blur = new Map<string, Texture>();
-  for (const [key, s, b] of symbolList) {
-    sharp.set(key, s);
-    blur.set(key, b);
+/** Art both sides use (big-win words and bolts, digits, the expanded-wild column, the logo,
+ * the wild videos); loaded once and kept for the whole visit. */
+async function loadSharedArt(): Promise<SceneArt> {
+  const [clouds, bolts, wildVideos, digitSheet, logo, stone, border, ...words] = await Promise.all([
+    load(CELEBRATION_FX.clouds),
+    Promise.all(CELEBRATION_FX.bolts.map(load)),
+    loadWildVideos(),
+    load(DIGIT_SHEET),
+    load(LOGO).catch(() => null),
+    load(COLUMN_STONE),
+    load(COLUMN_BORDER),
+    load(WIN_WORDS.nice),
+    load(WIN_WORDS.mega),
+    load(WIN_WORDS.superb),
+    load(WIN_WORDS.sensational),
+    load(WIN_WORDS.bar),
+  ]);
+  return {
+    // one side's fields are filled in by ZeusArt.apply()
+    olympusSky: Texture.EMPTY,
+    olympusTemple: Texture.EMPTY,
+    hadesBg: Texture.EMPTY,
+    reelFrames: { olympus: Texture.EMPTY, hades: Texture.EMPTY },
+    winFrames: { olympus: [], hades: [] },
+    columnFx: { olympus: [], hades: [] },
+    symbolAnims: {},
+    symbolLightning: { bolts: [], clouds: [] },
+    letterLightning: {},
+    letterFire: {},
+    logo,
+    columnStone: stone,
+    columnBorder: border,
+    words: { nice: words[0], mega: words[1], superb: words[2], sensational: words[3], bar: words[4] },
+    wildVideos,
+    clouds,
+    bolts,
+    digits: Object.fromEntries(Object.entries(DIGIT_FRAMES).map(([ch, fr]) => [ch, crop(digitSheet, fr)])),
+  };
+}
+
+/**
+ * The game's art with only ONE side loaded. `scene` and `symbols` are the live objects the scene
+ * reads from: apply() swaps a side's textures into them in place, so nothing holds the old ones.
+ */
+export class ZeusArt {
+  readonly symbols: SymbolTextures;
+  private sharp = new Map<number, Texture>();
+  private blur = new Map<number, Texture>();
+  private current: Profile;
+
+  private constructor(readonly scene: SceneArt, p: Profile, side: ProfileArt) {
+    this.current = p;
+    this.symbols = {
+      // only the loaded side is ever drawn (the scene switches side only after apply())
+      get: (symbol) => this.sharp.get(symbol) ?? Texture.EMPTY,
+      blurred: (symbol) => this.blur.get(symbol) ?? this.sharp.get(symbol) ?? Texture.EMPTY,
+    };
+    this.apply(p, side);
   }
 
-  return {
-    symbols: {
-      get: (symbol, profile) => sharp.get(`${profile}-${symbol}`) ?? Texture.EMPTY,
-      blurred: (symbol, profile) => blur.get(`${profile}-${symbol}`) ?? sharp.get(`${profile}-${symbol}`) ?? Texture.EMPTY,
-    },
-    scene: {
-      olympusSky,
-      olympusTemple,
-      hadesBg,
-      reelFrames: { olympus: frameO, hades: frameH },
-      logo,
-      winFrames: { olympus: wfO, hades: wfH },
-      columnFx: {
-        olympus: COLUMN_FX.olympus.frames.map((fr) => crop(cfO, fr)),
-        hades: COLUMN_FX.hades.frames.map((fr) => crop(cfH, fr)),
-      },
-      columnStone: stone,
-      columnBorder: border,
-      words: { nice: words[0], mega: words[1], superb: words[2], sensational: words[3], bar: words[4] },
-      wildVideos,
-      clouds,
-      bolts,
-      symbolAnims,
-      letterFire,
-      letterLightning,
-      symbolLightning: {
-        bolts: SYMBOL_LIGHTNING.bolts.map((fr) => crop(symbolLightningSheet, fr)),
-        clouds: SYMBOL_LIGHTNING.clouds.map((fr) => crop(symbolLightningSheet, fr)),
-      },
-      digits: Object.fromEntries(Object.entries(DIGIT_FRAMES).map(([ch, fr]) => [ch, crop(digitSheet, fr)])),
-    },
-  };
+  static async create(p: Profile): Promise<ZeusArt> {
+    const [shared, side] = await Promise.all([loadSharedArt(), loadProfileArt(p)]);
+    return new ZeusArt(shared, p, side);
+  }
+
+  /** The side whose art is loaded (and shown). */
+  get loaded(): Profile {
+    return this.current;
+  }
+
+  /** Loads a side's art without showing it. */
+  load(p: Profile): Promise<ProfileArt> {
+    return loadProfileArt(p);
+  }
+
+  /** Swaps a loaded side's art in; the other side's fields are emptied. */
+  apply(p: Profile, a: ProfileArt) {
+    this.current = p;
+    this.sharp = a.sharp;
+    this.blur = a.blur;
+    const s = this.scene;
+    s.olympusSky = a.olympusSky;
+    s.olympusTemple = a.olympusTemple;
+    s.hadesBg = a.hadesBg;
+    s.reelFrames = { olympus: Texture.EMPTY, hades: Texture.EMPTY, [p]: a.reelFrame };
+    s.winFrames = { olympus: [], hades: [], [p]: a.winFrames };
+    s.columnFx = { olympus: [], hades: [], [p]: a.columnFx };
+    s.symbolAnims = a.symbolAnims;
+    s.symbolLightning = a.symbolLightning;
+    s.letterLightning = a.letterLightning;
+    s.letterFire = a.letterFire;
+  }
+
+  /** Frees the images of the side that isn't shown (call once nothing on screen uses them). */
+  async unloadOtherSide(): Promise<void> {
+    const keep = new Set(profileImageUrls(this.current));
+    const other: Profile = this.current === "olympus" ? "hades" : "olympus";
+    const urls = profileImageUrls(other).filter((u) => !keep.has(u));
+    await Assets.unload(urls).catch(() => {
+      /* never loaded / already freed */
+    });
+  }
+}
+
+const prefetched = new Set<Profile>();
+/**
+ * Downloads a side's files into the browser's cache (no decoding, so no memory) so a later switch
+ * to it only has to decode. Low priority and a few at a time, so it never slows the game down.
+ * Costs no extra data compared with before, when both sides were downloaded up front.
+ */
+export function prefetchProfile(p: Profile) {
+  if (prefetched.has(p)) return;
+  prefetched.add(p);
+  const urls = [...profileImageUrls(p), ...animNames(p).map((n) => symbolAnimUrl(n, "json"))];
+  void (async () => {
+    for (let i = 0; i < urls.length; i += 4) {
+      await Promise.all(
+        urls.slice(i, i + 4).map((u) =>
+          fetch(u, { priority: "low" } as RequestInit)
+            .then((r) => r.arrayBuffer())
+            .catch(() => undefined)
+        )
+      );
+    }
+  })();
 }
