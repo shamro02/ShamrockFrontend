@@ -53,6 +53,9 @@ const BG_MUSIC_URL = "/Sound/mfcc-lottery-casino-pause-intro-background-music-12
 // whole screen — an animated <img> is re-rastered at screen size every frame. The <img> below is
 // just the fallback for browsers without the WebCodecs ImageDecoder.
 const BG_ANIM_URL = "/symbols/5xRewind/bg.webp";
+// That fallback <img> keeps every frame decoded (33 × 960x540 ≈ 68 MB), so it gets a 640x360 copy
+// of the same loop (same 33 frames and delays, ≈ 30 MB) — those browsers are the tight-memory ones.
+const BG_FALLBACK_URL = "/symbols/5xRewind/bg-lite.webp";
 
 /** GPU-memory budget for the canvas's backing buffer, in pixels (~12 bytes of GPU memory each —
  * see budgetResolution). ~0.5 MP keeps the whole game around 10-15 MB of GPU memory; on smaller
@@ -362,7 +365,7 @@ export function FiveXRewindGame() {
     <div ref={backdropRef} aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
       {imgBackground && (
         <img
-          src={BG_ANIM_URL}
+          src={BG_FALLBACK_URL}
           alt=""
           decoding="async"
           draggable={false}

@@ -8,6 +8,7 @@ import { SERVER_PLAY_GAMES, useServerPlay } from "../games/shared/serverPlay";
 import { PlayNotice } from "../games/shared/PlayNotice";
 import { useAuth } from "../context/AuthContext";
 import { GraphicsRecovery } from "../games/shared/GraphicsRecovery";
+import { ConnectionIssueCard } from "../components/ConnectionIssueCard";
 
 export function GamePage() {
   const { slug: urlSlug } = useParams();
@@ -106,6 +107,9 @@ export function GamePage() {
       </Suspense>
       {/* the phone dropping the game's WebGL context: "Restoring graphics…", then a reload offer */}
       <GraphicsRecovery />
+      {/* a bad connection or graphics that couldn't load: "Internet connection issue / Please reload",
+          turned with the game on a phone held sideways */}
+      <ConnectionIssueCard placement="game" />
       <PlayNotice text={playNotice} />
     </div>
   );

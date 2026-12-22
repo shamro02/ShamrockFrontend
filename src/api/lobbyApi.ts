@@ -10,12 +10,16 @@ export interface LobbyGameOverride {
   visible: boolean;
   /** null = no badge. */
   tag: GameTag | null;
+  /** false = switched off site-wide by the Super Admin (Games On/Off). Missing on an older server = on. */
+  enabled?: boolean;
 }
 
 export interface LobbyGameState {
   game: GameRegistryEntry;
   visible: boolean;
   tag: GameTag | null;
+  /** false = switched off site-wide (Games On/Off). */
+  enabled: boolean;
 }
 
 export async function fetchLobbyOverrides(): Promise<LobbyGameOverride[]> {
@@ -27,13 +31,50 @@ export async function updateLobbyGameRequest(slug: string, visible: boolean, tag
   await apiClient.put(`/api/admin/lobby/${slug}`, { visible, tag });
 }
 
+/** Super Admin: switches a game on or off for the whole site. */
+export async function updateGameEnabledRequest(slug: string, enabled: boolean): Promise<void> {
+  await apiClient.put(`/api/admin/lobby/${slug}/enabled`, { enabled });
+}
+
+/** The slugs switched off site-wide in this override list. */
+export function disabledSlugs(overrides: readonly LobbyGameOverride[]): string[] {
+  return overrides.filter((o) => o.enabled === false).map((o) => o.slug);
+}
+
+/**
+ * Games the Super Admin switched off site-wide — read once, then kept live over the page's live
+ * connection. [] until it arrives.
+ */
+export function useDisabledGames(): string[] {
+  const live = useLiveState<{ games?: LobbyGameOverride[] }>("lobby")?.games;
+  const [fetched, setFetched] = useState<LobbyGameOverride[] | null>(null);
+  useEffect(() => {
+    if (live) return;
+    let cancelled = false;
+    fetchLobbyOverrides()
+      .then((games) => !cancelled && setFetched(games))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [live]);
+  const overrides = live ?? fetched ?? NO_OVERRIDES;
+  return useMemo(() => disabledSlugs(overrides), [overrides]);
+}
+
 /** Every registry game with its admin overrides applied; `blocked` games (switched off for the
- * player's Vendor) are hidden. */
+ * player's Vendor, or site-wide) are hidden. `visible` here is the card setting only — a player list
+ * passes the site-wide switched-off games in `blocked` too (useLobbyGames). */
 export function mergeLobbyOverrides(overrides: LobbyGameOverride[], blocked: readonly string[] = []): LobbyGameState[] {
   const bySlug = new Map(overrides.map((o) => [o.slug, o]));
   return gameRegistry.map((game) => {
     const o = bySlug.get(game.slug);
-    return { game, visible: (o?.visible ?? true) && !blocked.includes(game.slug), tag: o ? o.tag : game.tag ?? null };
+    return {
+      game,
+      visible: (o?.visible ?? true) && !blocked.includes(game.slug),
+      tag: o ? o.tag : game.tag ?? null,
+      enabled: o?.enabled !== false,
+    };
   });
 }
 
@@ -76,7 +117,10 @@ const NO_OVERRIDES: LobbyGameOverride[] = [];
 export function useLobbyGames(): LobbyGameState[] {
   const overrides = useLiveState<{ games?: LobbyGameOverride[] }>("lobby")?.games ?? NO_OVERRIDES;
   const blocked = useBlockedGames();
-  return useMemo(() => mergeLobbyOverrides(overrides, blocked ?? []), [overrides, blocked]);
+  return useMemo(
+    () => mergeLobbyOverrides(overrides, [...(blocked ?? []), ...disabledSlugs(overrides)]),
+    [overrides, blocked]
+  );
 }
 
 /** Only the games the admin has left switched on, in registry order — what every lobby page shows. */

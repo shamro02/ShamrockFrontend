@@ -5,7 +5,8 @@ import { gameRendererOptions } from "../shared/pixi/appOptions";
 import { trackGameTextures } from "../shared/pixi/textureCleanup";
 import { useAuth } from "../../context/AuthContext";
 import { ZeusVsHadesScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/ZeusVsHadesScene";
-import { SYMBOL_NAMES } from "./pixi/symbols";
+import { SYMBOL_NAMES, prefetchProfile } from "./pixi/symbols";
+import { reportConnectionIssue } from "../../api/connectionWatch";
 import { CELEBRATION_FX, COLUMN_STONE, REEL_FRAMES, UI, symbolUrl } from "./art";
 import { BET_LEVELS, DEFAULT_BET_INDEX, buyCost, buyCostX, coinValueFor, playBuy, playSpin, spinCost, type PlayedRound, syncZeusRtpConfigFromServer } from "./api";
 import {
@@ -71,6 +72,18 @@ function loadStartFrames(): Promise<HTMLImageElement[]> {
     );
   }
   return startFramesPromise;
+}
+/** Lets go of the start animation once a side is chosen: its 40 full-screen frames are ~140 MB
+ * once decoded, and the module-level promises above would otherwise keep them for the whole
+ * visit (the chooser never shows again — switching sides later happens inside the game).
+ * Clearing `src` makes the browser drop the decoded pixels now rather than at some later GC. */
+function releaseStartFrames() {
+  const frames = startFramesPromise;
+  const first = firstScreenPromise;
+  startFramesPromise = null;
+  firstScreenPromise = null;
+  void frames?.then((imgs) => imgs.forEach((img) => img.removeAttribute("src")));
+  void first?.then((img) => img.removeAttribute("src"));
 }
 /** Last-resort cap on the loading screen waiting for the first screen's two images (each load
  * resolves even on failure, so this only matters for a connection that stalls outright). */
@@ -169,6 +182,21 @@ export function ZeusVsHadesGame() {
   const [confirmBuy, setConfirmBuy] = useState<BuyOption | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Set while a side's art loads (only one side is kept in memory): everything is locked meanwhile. */
+  const [switchingTo, setSwitchingTo] = useState<Profile | null>(null);
+  const switchingRef = useRef(false);
+  switchingRef.current = switchingTo !== null;
+  /** The "Loading …" overlay waits a moment: a side that's already loaded switches instantly, and
+   * it shouldn't flash for that (the controls are locked either way). */
+  const [showSwitching, setShowSwitching] = useState(false);
+  useEffect(() => {
+    if (!switchingTo) {
+      setShowSwitching(false);
+      return;
+    }
+    const t = window.setTimeout(() => setShowSwitching(true), 200);
+    return () => window.clearTimeout(t);
+  }, [switchingTo]);
 
   const bet = BET_LEVELS[betIndex];
   const balance = user?.balance ?? 0;
@@ -200,6 +228,11 @@ export function ZeusVsHadesGame() {
       window.clearTimeout(t);
     };
   }, []);
+  // Free the start animation once it's done with: a side was picked, or the game was left.
+  useEffect(() => {
+    if (profile) releaseStartFrames();
+  }, [profile]);
+  useEffect(() => releaseStartFrames, []);
 
   // Idle message alternates like the original's bottom ticker.
   useEffect(() => {
@@ -255,9 +288,44 @@ export function ZeusVsHadesGame() {
     };
   }, []);
 
+  // Only one side's art is in memory. Once the game is in, quietly download the other side's
+  // files (no decoding, so no memory) so switching to it later only has to decode.
   useEffect(() => {
-    if (ready && profile) sceneRef.current?.setProfile(profile);
-  }, [ready, profile]);
+    const scene = sceneRef.current;
+    if (!ready || !scene) return;
+    const t = window.setTimeout(() => prefetchProfile(scene.loadedProfile === "olympus" ? "hades" : "olympus"), 1500);
+    return () => window.clearTimeout(t);
+  }, [ready]);
+
+  /**
+   * Picks or switches side (start screen and the in-game buttons). If that side's art isn't loaded
+   * it loads first, with the game locked and "Loading …" shown; `profile` (what spins are played
+   * as) only changes once its art is on screen, so a spin never runs with the wrong side or
+   * missing art. Several quick taps: only the last one counts.
+   */
+  const chooseProfile = useCallback((p: Profile) => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    setAutoplay(false);
+    switchingRef.current = true;
+    setSwitchingTo(p);
+    scene
+      .switchProfile(p)
+      .then(async (shown) => {
+        if (!shown) return; // a later choice took over; it clears the lock itself
+        // its images go to the graphics card now, so the first spin after the switch doesn't stutter
+        await warmGameTextures(appRef.current);
+        setProfile(p);
+        switchingRef.current = false;
+        setSwitchingTo(null);
+      })
+      .catch(() => {
+        switchingRef.current = false;
+        setSwitchingTo(null);
+        setError(`Couldn't load ${PROFILE_INFO[p].name}. Check your connection and try again.`);
+        reportConnectionIssue(`Zeus vs Hades couldn't load ${PROFILE_INFO[p].name}`);
+      });
+  }, []);
 
   // --- Round flow -------------------------------------------------------------------------
 
@@ -361,7 +429,7 @@ export function ZeusVsHadesGame() {
     /** `preSpin`: start the reels the moment SPIN is pressed, before the server's answer is in. */
     async (cost: number, play: () => PlayedRound | Promise<PlayedRound>, anticipation: boolean, preSpin = false) => {
       sound.resumeAudio();
-      if (!ready || !profile || busy || !sceneRef.current) return;
+      if (!ready || !profile || busy || switchingRef.current || !sceneRef.current) return;
       if (!user || balanceRef.current < cost) {
         setError("Insufficient balance");
         setAutoplay(false);
@@ -410,10 +478,10 @@ export function ZeusVsHadesGame() {
   );
 
   useEffect(() => {
-    if (!autoplay || busy || !ready || !profile || modal) return;
+    if (!autoplay || busy || !ready || !profile || modal || switchingTo) return;
     const id = window.setTimeout(() => void runSpin(), AUTOPLAY_DELAY_MS);
     return () => window.clearTimeout(id);
-  }, [autoplay, busy, ready, profile, modal, runSpin]);
+  }, [autoplay, busy, ready, profile, modal, switchingTo, runSpin]);
 
   // Space / Enter spins; also dismisses panels.
   const runSpinRef = useRef(runSpin);
@@ -434,7 +502,7 @@ export function ZeusVsHadesGame() {
   }, []);
 
   const changeBet = (dir: 1 | -1) => setBetIndex((i) => Math.min(Math.max(i + dir, 0), BET_LEVELS.length - 1));
-  const locked = busy || !ready;
+  const locked = busy || !ready || switchingTo !== null;
 
   return (
     <>
@@ -460,7 +528,7 @@ export function ZeusVsHadesGame() {
             inFreeSpins={inFreeSpins}
             locked={locked}
             onBuy={() => setModal("buy")}
-            onProfile={(p) => setProfile(p)}
+            onProfile={chooseProfile}
           />
 
           <SpecialBetsButton
@@ -568,7 +636,17 @@ export function ZeusVsHadesGame() {
             </div>
           )}
 
-          {!showLoadingScreen && !profile && <ProfileChooser onChoose={(p) => setProfile(p)} />}
+          {!showLoadingScreen && !profile && <ProfileChooser onChoose={chooseProfile} />}
+
+          {switchingTo && showSwitching && (
+            // over everything (start screen included): nothing can be tapped until the side is in
+            <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/55">
+              <span className="h-14 w-14 animate-spin rounded-full border-[6px] border-amber-300/30 border-t-amber-300" aria-hidden />
+              <p className="text-4xl text-amber-100" style={gold}>
+                Loading {PROFILE_INFO[switchingTo].name}…
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

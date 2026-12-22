@@ -5,8 +5,10 @@
  *   node scripts/zeusVsHades-anims.mjs
  *
  * The source frames are huge (up to 2160px, ~300 MB in total); each is cropped to the area any
- * frame ever uses and scaled so the first frame is drawn at 2x the symbol's on-screen size
- * (crisp on high-DPI screens). The JSON records the frame grid and where the first frame's
+ * frame ever uses and scaled so the first frame is drawn at the symbol's on-screen (design) size.
+ * Was 2x: that made the 9 sheets ~170 MB once decoded, enough to run phones out of graphics
+ * memory (blank reels, tab reloads); 1x is ~42 MB and still at or above what a phone's canvas
+ * shows (render resolution is capped at 1.25). The JSON records the frame grid and where the first frame's
  * symbol sits, so the game can line the animation up exactly over the static symbol.
  *
  * Needs Playwright (Chromium decodes/encodes the images); set PLAYWRIGHT_PATH if `playwright`
@@ -39,7 +41,7 @@ const ANIMS = {
 
 /** Reel cell size in the game (ZeusVsHadesScene CELL_W/CELL_H) and how much of it a symbol fills. */
 const CELL = { w: 143, h: 109, fit: 0.98 };
-const TEXTURE_SCALE = 2;
+const TEXTURE_SCALE = 1;
 const MAX_SHEET = 4096;
 
 fs.mkdirSync(OUT, { recursive: true });

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { IDLE_TIMEOUT_EVENT, SESSION_REPLACED_EVENT, MAINTENANCE_EVENT, markActivity, requestIsActivity } from "../auth/activity";
+import { reportConnectionIssue } from "./connectionWatch";
 
 const TOKEN_KEY = "texas-slots-token";
 
@@ -70,6 +71,15 @@ apiClient.interceptors.response.use(undefined, (error) => {
     if (code === "IDLE_TIMEOUT") window.dispatchEvent(new Event(IDLE_TIMEOUT_EVENT));
     // this account logged in somewhere else: SessionGuard logs out here
     if (code === "SESSION_REPLACED") window.dispatchEvent(new Event(SESSION_REPLACED_EVENT));
+  }
+  // No answer at all (the network failed or the 15 s timeout ran out), or the server's gateway
+  // couldn't reach it: the "Internet connection issue" card (api/connectionWatch.ts). A request
+  // the page cancelled itself isn't one.
+  if (axios.isAxiosError(error) && !axios.isCancel(error)) {
+    const status = error.response?.status;
+    if (!error.response || status === 502 || status === 504) {
+      reportConnectionIssue(`request failed: ${error.config?.method?.toUpperCase() ?? ""} ${error.config?.url ?? ""} (${status ?? error.code ?? "no answer"})`);
+    }
   }
   // the site went into maintenance (Super Admin → Overview): MaintenanceGate shows its page
   if (axios.isAxiosError(error) && error.response?.status === 503) {

@@ -16,7 +16,7 @@ import {
 import { EXPANDING_WILD, REELS, REEL_SETS, ROWS, SCATTER, type Profile, type SpinResult, type WildReel } from "../engine";
 import { RELABEL_TEXT_SCALE, REEL_FRAMES, SYMBOL_ANIMS, TEN_HADES, WIN_FRAMES, WILD_VIDEOS, wildVideoFor, type WildVideoSpec } from "../art";
 import { Reel } from "./Reel";
-import { loadArt, type SceneArt, type SymbolTextures } from "./symbols";
+import { ZeusArt, type SceneArt, type SymbolTextures } from "./symbols";
 import { easeOutBack, easeOutCubic, tween, wait } from "./tween";
 
 export const CANVAS_WIDTH = 1280;
@@ -173,12 +173,19 @@ export class ZeusVsHadesScene {
   private hiddenForAnim: Sprite[] = [];
   private skipBigWin: (() => void) | null = null;
 
+  private readonly textures: SymbolTextures;
+  private readonly art: SceneArt;
+  /** Side switches run one after another (see switchProfile). */
+  private switchChain: Promise<unknown> = Promise.resolve();
+  private switchTicket = 0;
+
   private constructor(
     private readonly app: Application,
-    private readonly textures: SymbolTextures,
-    private readonly art: SceneArt,
-    profile: Profile
+    private readonly store: ZeusArt
   ) {
+    this.textures = store.symbols;
+    this.art = store.scene;
+    const profile = store.loaded;
     this.profile = profile;
     this.root.addChild(
       this.bgLayer,
@@ -222,9 +229,44 @@ export class ZeusVsHadesScene {
     app.ticker.add(this.update);
   }
 
+  /** Loads the shared art and `profile`'s side only (the other side loads on a switch). */
   static async create(app: Application, profile: Profile): Promise<ZeusVsHadesScene> {
-    const { symbols, scene } = await loadArt();
-    return new ZeusVsHadesScene(app, symbols, scene, profile);
+    return new ZeusVsHadesScene(app, await ZeusArt.create(profile));
+  }
+
+  /** The side whose art is loaded. */
+  get loadedProfile(): Profile {
+    return this.store.loaded;
+  }
+
+  /**
+   * Switches side: loads its art (if it isn't the loaded one), shows it, then frees the other
+   * side's. Resolves true once `profile` is on screen; false if a later switch replaced this one
+   * before it got there (only the last choice is shown) or the scene was destroyed. Switches run
+   * strictly one after another, so a load never overlaps the freeing of the same files. Rejects
+   * only if the art couldn't be downloaded (the current side then stays as it was).
+   * Callers must not spin while this runs (the game locks its controls).
+   */
+  switchProfile(profile: Profile): Promise<boolean> {
+    const ticket = ++this.switchTicket;
+    const run = this.switchChain.then(async () => {
+      if (ticket !== this.switchTicket || !this.alive) return false;
+      if (this.store.loaded !== profile) {
+        const side = await this.store.load(profile);
+        // a newer choice came in while this one loaded, or the game was closed: free what was just
+        // loaded (after a close too — the game's own cleanup has already run by then)
+        if (ticket !== this.switchTicket || !this.alive) {
+          await this.store.unloadOtherSide();
+          return false;
+        }
+        this.store.apply(profile, side);
+      }
+      this.setProfile(profile);
+      await this.store.unloadOtherSide();
+      return true;
+    });
+    this.switchChain = run.catch(() => undefined);
+    return run;
   }
 
   private readonly isAlive = () => this.alive;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { getToken, resolveApiBaseUrl } from "./client";
+import { watchLiveSocket } from "./connectionWatch";
 
 /**
  * The page's one live connection to the server (backEnd realtime/playerSocket.ts). It replaces the
@@ -45,6 +46,8 @@ function liveSocket(): Socket {
   document.addEventListener("visibilitychange", () => {
     if (s.connected) s.emit("visible", document.visibilityState === "visible");
   });
+  // down too long while the page is open: the "Internet connection issue" card (api/connectionWatch.ts)
+  watchLiveSocket(s);
   socket = s;
   return s;
 }

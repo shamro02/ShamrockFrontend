@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { reportConnectionIssue } from "../../api/connectionWatch";
 
 /**
  * Keeps a game from being left blank when the phone drops its WebGL context.
@@ -17,7 +18,7 @@ import { useEffect, useRef, useState } from "react";
  *
  * So: while a game canvas's context is lost this shows "Restoring graphics…" over the game; it
  * disappears by itself once the browser restores it (PixiJS redraws). If that hasn't happened
- * after GIVE_UP_MS, it offers a reload. The game is never restarted automatically — that could
+ * after GIVE_UP_MS, the "Internet connection issue / Please reload" card takes over. The game is never restarted automatically — that could
  * cut a spin or a free-spins round short — reloading is the player's choice.
  *
  * Render one <GraphicsRecovery /> on each game page (GamePage, the Fish game route).
@@ -80,34 +81,22 @@ export function GraphicsRecovery() {
     };
   }, []);
 
-  if (state === "ok") return null;
+  // Never given back: the "Internet connection issue / Please reload" card takes over (it offers the
+  // reload) — api/connectionWatch.ts.
+  useEffect(() => {
+    if (state === "failed") reportConnectionIssue("the game's graphics were lost and not restored");
+  }, [state]);
+
+  if (state === "ok" || state === "failed") return null;
 
   return (
     <div
       role="alert"
       className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-4 bg-slate-950/85 px-10 text-center text-slate-100"
     >
-      {state === "restoring" ? (
-        <>
-          <span className="h-9 w-9 animate-spin rounded-full border-4 border-amber-400/30 border-t-amber-400" aria-hidden />
-          <p className="text-base font-bold">Restoring graphics…</p>
-          <p className="text-sm text-slate-400">Your game and balance are safe.</p>
-        </>
-      ) : (
-        <>
-          <p className="text-lg font-bold">The game's graphics stopped</p>
-          <p className="max-w-sm text-sm text-slate-400">
-            Your phone paused the game's graphics (this can happen when it's low on memory). Your balance is safe.
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-full bg-gradient-to-b from-amber-400 to-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:brightness-110"
-          >
-            Tap to reload
-          </button>
-        </>
-      )}
+      <span className="h-9 w-9 animate-spin rounded-full border-4 border-amber-400/30 border-t-amber-400" aria-hidden />
+      <p className="text-base font-bold">Restoring graphics…</p>
+      <p className="text-sm text-slate-400">Your game and balance are safe.</p>
     </div>
   );
 }

@@ -58,7 +58,15 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
       { key: "jackpot_records.view", label: "Jackpot Record", description: "Which of their players won which jackpot (view only — not the Jackpot settings)" },
     ],
   },
-  // (Reward is Super Admin only — never given to anyone)
+  {
+    id: "rewards",
+    title: "Rewards (their own players)",
+    // only the Super Admin can tick it (ADMIN_GRANT_ONLY_KEYS), and only for a vendor
+    only: "vendor",
+    permissions: [
+      { key: "player_rewards.manage", label: "Reward", description: "Give their own players a reward, paid from their own reward money" },
+    ],
+  },
   {
     id: "accounts",
     title: "Accounts below them",
@@ -124,6 +132,7 @@ export const ADMIN_GRANT_ONLY_KEYS: string[] = [
   "accounts.view_password",
   "earnings.view",
   "announcements.manage",
+  "player_rewards.manage",
   ...VENDOR_PERMISSION_GROUPS.filter((g) => g.id === "site").flatMap((g) => g.permissions.map((p) => p.key)),
 ];
 
