@@ -304,7 +304,7 @@ export function FiveXRewindGame() {
       sound.startReelSpinLoop();
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
-      await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop(), turbo, (ms) =>
+      await sceneRef.current.spin(result.reels, result.halfStopReels, sound.reelStopSounds(3), turbo, (ms) =>
         sound.startChiptuneRiser(ms)
       );
       sound.stopReelSpinLoop();

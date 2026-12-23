@@ -249,7 +249,8 @@ export interface BalanceAdjustmentEntry {
   createdAt: string;
 }
 
-export type TransactionType = "add" | "redeem";
+/** "starting" = a new player's starting balance (counts as added). */
+export type TransactionType = "add" | "redeem" | "starting";
 
 /** Transactions Report filters (backEnd controllers/admin/transactionsController.ts). */
 export interface TransactionFilters {
@@ -472,6 +473,12 @@ export interface AdminStats {
   pendingForcedOutcomes: number;
   /** The house hold pool available right now (sum over the Vendors in scope). */
   houseHoldPool?: number;
+  /** A Vendor only, all time: what it earned from the games (bets − wins − rewards) and from
+   * player balance (added + starting − redeemed). */
+  vendorEarnings?: {
+    games: { wagered: number; won: number; net: number };
+    balance: { added: number; redeemed: number; net: number };
+  };
 }
 
 export type EarningsRange = "today" | "week" | "month" | "year";
@@ -2283,7 +2290,7 @@ export const adminApi = {
     (await apiClient.get("/api/admin/player-rewards", { params: { status } })).data,
 
   /** getBack: how much goes back to the vendor's house hold pool once it's paid (from its benchmark pool). */
-  createPlayerReward: async (payload: { userId: string; amount: number; getBack?: number; keepAmount?: number; boostRtp?: number; freeSpinsPercent?: number; note?: string }): Promise<PlayerReward> =>
+  createPlayerReward: async (payload: { userId: string; amount: number; getBack?: number; keepAmount?: number; boostRtp?: number; freeSpinsPercent?: number; segments?: RewardSegment[]; note?: string }): Promise<PlayerReward> =>
     (await apiClient.post("/api/admin/player-rewards", payload)).data.reward,
 
   cancelPlayerReward: async (id: string): Promise<PlayerReward> =>
@@ -2427,6 +2434,16 @@ export interface FishGameSessionRow {
 
 export type PlayerRewardStatus = "pending" | "active" | "paid" | "cancelled";
 
+/** One part of a reward in segments: paid at its own speed, then the player loses back `getBack` at
+ * `recoveryRtp` % before the next one starts (the last one: getBack 0). */
+export interface RewardSegment {
+  amount: number;
+  boostRtp: number;
+  freeSpinsPercent: number;
+  getBack: number;
+  recoveryRtp: number;
+}
+
 /** A one-time reward the Super Admin gave a player — paid as free spins on their next spin. */
 export interface PlayerReward {
   id: string;
@@ -2439,6 +2456,12 @@ export interface PlayerReward {
   recoveryLeft: number;
   /** Credited so far. */
   paid: number;
+  /** A reward in segments (empty: a plain one). */
+  segments: RewardSegment[];
+  /** The segment being given (0-based). */
+  segment: number;
+  /** What the player still has to lose back before the next segment starts (0: not now). */
+  segmentRecoverLeft: number;
   note: string | null;
   status: PlayerRewardStatus;
   /** The game that paid (or is paying) it. */

@@ -1,10 +1,10 @@
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
-import { Gift, Search } from "lucide-react";
+import { Gift, Plus, Search, Trash2 } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { useDashboard } from "./dashboardContext";
-import { adminApi, type AdminUser, type PlayerReward, type PlayerRewardStatus, type RewardPoolRow } from "./adminApi";
+import { adminApi, type AdminUser, type PlayerReward, type PlayerRewardStatus, type RewardPoolRow, type RewardSegment } from "./adminApi";
 import { formatBalance } from "./format";
 import { useLiveRefresh } from "./liveEvents";
 import { gameName } from "./VendorGamesModal";
@@ -97,6 +97,19 @@ function FieldHint({ children }: { children: ReactNode }) {
   return <p className="mt-1 text-[11px] leading-snug text-slate-500">{children}</p>;
 }
 
+/** One segment as typed (a reward in segments: paid one after the other; between two, the player loses
+ * back the first one's "get back" at its get-back RTP before the next starts). */
+interface SegmentDraft {
+  amount: string;
+  boostRtp: string;
+  freeSpins: string;
+  getBack: string;
+  recoveryRtp: string;
+}
+const newSegment = (): SegmentDraft => ({ amount: "", boostRtp: "150", freeSpins: "30", getBack: "", recoveryRtp: "50" });
+const MAX_SEGMENTS = 10;
+const toCents = (raw: string) => Math.round(Number(raw) * 100) / 100;
+
 const INPUT =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100";
 
@@ -111,14 +124,11 @@ export function AdminPlayerRewardsPage() {
   const [vendorKey, setVendorKey] = useState("");
   const [search, setSearch] = useState("");
   const [playerId, setPlayerId] = useState("");
-  const [amount, setAmount] = useState("");
+  /** The reward's segments (one = a plain reward): each its amount, speed (the RTP the player's slot
+   * games play at until they've gained it) and free spins %; all but the last a get back. */
+  const [segments, setSegments] = useState<SegmentDraft[]>([newSegment()]);
+  /** Recovered after the whole reward is paid, from everyone's normal play (as before). */
   const [getBack, setGetBack] = useState("");
-  /** The RTP the player's slot games play at until they've gained the reward. */
-  const [boostRtp, setBoostRtp] = useState("150");
-  /** How often (%) the reward's wins come as free-spins rounds (several rounds, never all in one). */
-  const [freeSpins, setFreeSpins] = useState("30");
-  /** Recovery speed — display only for now: not sent anywhere and has no effect on play. */
-  const [getBackRtp, setGetBackRtp] = useState("40");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -173,16 +183,21 @@ export function AdminPlayerRewardsPage() {
     return list.slice(0, 50);
   }, [players, search, vendorKey]);
   const picked = players.find((p) => p._id === playerId) ?? null;
-  const speed = speedTag(boostRtp);
-  const spinsTag = freeSpinsTag(freeSpins);
-  const recovery = recoveryTag(getBackRtp);
+  const total = Math.round(segments.reduce((t, sg) => t + (Number(sg.amount) > 0 ? toCents(sg.amount) : 0), 0) * 100) / 100;
+  const segmentGetBack = Math.round(segments.slice(0, -1).reduce((t, sg) => t + (Number(sg.getBack) > 0 ? toCents(sg.getBack) : 0), 0) * 100) / 100;
+  const first = segments[0];
+  const speed = speedTag(first.boostRtp);
+  const spinsTag = freeSpinsTag(first.freeSpins);
+  const setSegment = (i: number, patch: Partial<SegmentDraft>) =>
+    setSegments((list) => list.map((sg, j) => (j === i ? { ...sg, ...patch } : sg)));
+  const addSegment = () => setSegments((list) => (list.length >= MAX_SEGMENTS ? list : [...list, newSegment()]));
+  const removeSegment = (i: number) => setSegments((list) => (i === 0 ? list : list.filter((_, j) => j !== i)));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
     setFormError(null);
     setSuccess(null);
-    const value = Math.round(Number(amount) * 100) / 100;
     if (!vendor) {
       setFormError("Pick a vendor.");
       return;
@@ -191,30 +206,54 @@ export function AdminPlayerRewardsPage() {
       setFormError("Pick a player.");
       return;
     }
-    if (!Number.isFinite(value) || value < 0.01) {
-      setFormError("Enter an amount of at least 0.01.");
-      return;
+    // each segment, checked and as numbers
+    const parsed: RewardSegment[] = [];
+    for (let i = 0; i < segments.length; i++) {
+      const sg = segments[i];
+      const name = segments.length > 1 ? `Segment ${i + 1}: ` : "";
+      const last = i === segments.length - 1;
+      const segAmount = toCents(sg.amount);
+      if (!Number.isFinite(segAmount) || segAmount < 0.01) {
+        setFormError(`${name}enter an amount of at least 0.01.`);
+        return;
+      }
+      const boostValue = sg.boostRtp.trim() === "" ? 150 : Number(sg.boostRtp);
+      if (!Number.isFinite(boostValue) || boostValue <= 100 || boostValue > 500) {
+        setFormError(`${name}speed must be above 100% (up to 500%).`);
+        return;
+      }
+      const freeSpinsValue = sg.freeSpins.trim() === "" ? 30 : Math.round(Number(sg.freeSpins));
+      if (!Number.isFinite(freeSpinsValue) || freeSpinsValue < 0 || freeSpinsValue > 100) {
+        setFormError(`${name}free spins must be from 0 to 100%.`);
+        return;
+      }
+      const segBack = last || sg.getBack.trim() === "" ? 0 : toCents(sg.getBack);
+      if (!Number.isFinite(segBack) || segBack < 0 || segBack > segAmount) {
+        setFormError(`${name}get back must be from 0 up to its amount (or empty).`);
+        return;
+      }
+      const recRtp = sg.recoveryRtp.trim() === "" ? 50 : Math.round(Number(sg.recoveryRtp));
+      if (!last && segBack > 0 && (!Number.isFinite(recRtp) || recRtp < 1 || recRtp > 99)) {
+        setFormError(`${name}get back speed must be from 1 to 99%.`);
+        return;
+      }
+      parsed.push({ amount: segAmount, boostRtp: boostValue, freeSpinsPercent: freeSpinsValue, getBack: segBack, recoveryRtp: recRtp });
     }
+    const value = Math.round(parsed.reduce((t, sg) => t + sg.amount, 0) * 100) / 100;
     const back = getBack.trim() === "" ? 0 : Math.round(Number(getBack) * 100) / 100;
     if (!Number.isFinite(back) || back < 0 || back > value) {
       setFormError("Amount to recover must be from 0 up to the reward (or empty).");
       return;
     }
-    const boostValue = boostRtp.trim() === "" ? 150 : Number(boostRtp);
-    if (!Number.isFinite(boostValue) || boostValue <= 100 || boostValue > 500) {
-      setFormError("Speed must be above 100% (up to 500%).");
-      return;
-    }
-    const freeSpinsValue = freeSpins.trim() === "" ? 30 : Math.round(Number(freeSpins));
-    if (!Number.isFinite(freeSpinsValue) || freeSpinsValue < 0 || freeSpinsValue > 100) {
-      setFormError("Free spins must be from 0 to 100%.");
-      return;
-    }
+    const between = Math.round(parsed.reduce((t, sg) => t + sg.getBack, 0) * 100) / 100;
     const short = value > vendor.housePool;
     const ok = await Swal.fire({
       title: `Give ${picked.username} ${formatBalance(value)}?`,
       text:
-        `They'll win ${formatBalance(value)} over their next slot spins at ${speedTag(String(boostValue))?.word.replace(/^\S+ /, "") ?? ""} speed (${boostValue}%). ` +
+        (parsed.length > 1
+          ? `They'll win ${formatBalance(value)} in ${parsed.length} segments over their next slot spins` +
+            (between > 0 ? `, losing back ${formatBalance(between)} in between. ` : ". ")
+          : `They'll win ${formatBalance(value)} over their next slot spins at ${speedTag(String(parsed[0].boostRtp))?.word.replace(/^\S+ /, "") ?? ""} speed (${parsed[0].boostRtp}%). `) +
         `Paid from ${vendor.vendor}'s reward money (${formatBalance(vendor.housePool)} now${short ? " — it will go below $0" : ""}).` +
         (back > 0 ? ` ${formatBalance(back)} will be recovered later.` : ""),
       icon: "question",
@@ -230,11 +269,12 @@ export function AdminPlayerRewardsPage() {
         userId: picked._id,
         amount: value,
         getBack: back > 0 ? back : undefined,
-        boostRtp: boostValue,
-        freeSpinsPercent: freeSpinsValue,
+        boostRtp: parsed[0].boostRtp,
+        freeSpinsPercent: parsed[0].freeSpinsPercent,
+        segments: parsed.length > 1 ? parsed : undefined,
       });
       setSuccess(`${formatBalance(reward.amount)} reward started for ${reward.username} — given through their next slot spins.`);
-      setAmount("");
+      setSegments([newSegment()]);
       setGetBack("");
       void loadVendors();
       setPlayerId("");
@@ -356,25 +396,147 @@ export function AdminPlayerRewardsPage() {
             )}
           </div>
           )}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-amount">
-              How much should the selected player win? <span className="text-rose-500">*</span>
-            </label>
-            <input
-              id="reward-amount"
-              type="number"
-              min={0.01}
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="e.g. 25.00"
-              className={INPUT}
-            />
-            <FieldHint>They'll win this much in total through their normal spins.</FieldHint>
+          {/* the segments: paid one after the other (one = a plain reward) */}
+          <div className="sm:col-span-2 space-y-3">
+            {segments.map((sg, i) => {
+              const last = i === segments.length - 1;
+              const multi = segments.length > 1;
+              const sgSpeed = speedTag(sg.boostRtp);
+              const sgSpins = freeSpinsTag(sg.freeSpins);
+              const sgRecovery = recoveryTag(sg.recoveryRtp);
+              return (
+                <div key={i} className={multi ? "rounded-xl border border-purple-200 bg-purple-50/40 p-3" : ""}>
+                  {multi && (
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-sm font-semibold text-purple-800">Segment {i + 1}</span>
+                      {i > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => removeSegment(i)}
+                          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor={`reward-amount-${i}`}>
+                        {multi ? "Player wins in this segment" : "How much should the selected player win?"} <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        id={`reward-amount-${i}`}
+                        type="number"
+                        min={0.01}
+                        step="0.01"
+                        value={sg.amount}
+                        onChange={(e) => setSegment(i, { amount: e.target.value })}
+                        placeholder="e.g. 25.00"
+                        className={INPUT}
+                      />
+                      <FieldHint>{multi ? "Won through their normal spins." : "They'll win this much in total through their normal spins."}</FieldHint>
+                    </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-600" htmlFor={`reward-boost-${i}`}>
+                        Speed (RTP %) <TagBadge tag={sgSpeed} />
+                      </label>
+                      <input
+                        id={`reward-boost-${i}`}
+                        type="number"
+                        min={101}
+                        max={500}
+                        step="1"
+                        value={sg.boostRtp}
+                        onChange={(e) => setSegment(i, { boostRtp: e.target.value })}
+                        placeholder="150"
+                        className={INPUT}
+                      />
+                      <FieldHint>{sgSpeed?.hint ?? "101–120 Slow · 121–150 Normal · 151+ Fast"}</FieldHint>
+                    </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-600" htmlFor={`reward-freespins-${i}`}>
+                        Free spins (%) <TagBadge tag={sgSpins} />
+                      </label>
+                      <input
+                        id={`reward-freespins-${i}`}
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="1"
+                        value={sg.freeSpins}
+                        onChange={(e) => setSegment(i, { freeSpins: e.target.value })}
+                        placeholder="30"
+                        className={INPUT}
+                      />
+                      <FieldHint>{sgSpins ? `${sgSpins.hint}.` : "0 Never · 1–25 Rare · 26–70 Mostly · 71–100 Too much"}</FieldHint>
+                    </div>
+                  </div>
+                  {/* between two segments: what this player loses back before the next one starts */}
+                  {!last && (
+                    <div className="mt-3 grid grid-cols-1 gap-4 border-t border-purple-200 pt-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor={`reward-segback-${i}`}>
+                          Get back before segment {i + 2} <span className="text-slate-400">(optional)</span>
+                        </label>
+                        <input
+                          id={`reward-segback-${i}`}
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={sg.getBack}
+                          onChange={(e) => setSegment(i, { getBack: e.target.value })}
+                          placeholder="e.g. 40"
+                          className={INPUT}
+                        />
+                        <FieldHint>This player loses this much back first. Empty: segment {i + 2} starts right away.</FieldHint>
+                      </div>
+                      <div>
+                        <label className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-600" htmlFor={`reward-segrtp-${i}`}>
+                          Get back speed (RTP %) <TagBadge tag={sgRecovery} />
+                        </label>
+                        <input
+                          id={`reward-segrtp-${i}`}
+                          type="number"
+                          min={1}
+                          max={99}
+                          step="1"
+                          value={sg.recoveryRtp}
+                          onChange={(e) => setSegment(i, { recoveryRtp: e.target.value })}
+                          placeholder="50"
+                          className={INPUT}
+                        />
+                        <FieldHint>{sgRecovery?.hint ?? "Below 50 Fast · 50–80 Normal · 81–99 Slow"}</FieldHint>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={addSegment}
+                disabled={segments.length >= MAX_SEGMENTS}
+                className="flex items-center gap-1.5 rounded-lg border border-dashed border-purple-300 px-3 py-1.5 text-sm font-medium text-purple-700 hover:bg-purple-50 disabled:opacity-50"
+              >
+                <Plus size={15} /> Add segment
+              </button>
+              {segments.length > 1 && (
+                <span className="text-sm text-slate-600">
+                  Total reward: <b className="text-purple-700">{formatBalance(total)}</b>
+                  {segmentGetBack > 0 && (
+                    <span className="text-slate-500">
+                      {" "}· gets back {formatBalance(segmentGetBack)} between segments
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reward-getback">
-              Amount to recover <span className="text-slate-400">(optional)</span>
+              Amount to recover {segments.length > 1 ? "at the end" : ""} <span className="text-slate-400">(optional)</span>
             </label>
             <input
               id="reward-getback"
@@ -386,58 +548,7 @@ export function AdminPlayerRewardsPage() {
               placeholder="e.g. 90 of a 100 reward"
               className={INPUT}
             />
-            <FieldHint>After the reward is paid, this much is slowly recovered from normal play. Leave empty to recover nothing.</FieldHint>
-          </div>
-          <div>
-            <label className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-600" htmlFor="reward-boost">
-              Speed (RTP %) <TagBadge tag={speed} />
-            </label>
-            <input
-              id="reward-boost"
-              type="number"
-              min={101}
-              max={500}
-              step="1"
-              value={boostRtp}
-              onChange={(e) => setBoostRtp(e.target.value)}
-              placeholder="150"
-              className={INPUT}
-            />
-            <FieldHint>{speed?.hint ?? "101–120 Slow · 121–150 Normal · 151+ Fast"}</FieldHint>
-          </div>
-          <div>
-            <label className="mb-1 flex items-center gap-2 text-xs font-medium text-slate-600" htmlFor="reward-freespins">
-              Free spins (%) <TagBadge tag={spinsTag} />
-            </label>
-            <input
-              id="reward-freespins"
-              type="number"
-              min={0}
-              max={100}
-              step="1"
-              value={freeSpins}
-              onChange={(e) => setFreeSpins(e.target.value)}
-              placeholder="30"
-              className={INPUT}
-            />
-            <FieldHint>{spinsTag ? `${spinsTag.hint}.` : "0 Never · 1–25 Rare · 26–70 Mostly · 71–100 Too much"}</FieldHint>
-          </div>
-          <div>
-            <label className="mb-1 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600" htmlFor="reward-getback-rtp">
-              Recovery speed (RTP %) <TagBadge tag={recovery} /> <span className="text-slate-400">(not active yet)</span>
-            </label>
-            <input
-              id="reward-getback-rtp"
-              type="number"
-              min={0}
-              max={100}
-              step="1"
-              value={getBackRtp}
-              onChange={(e) => setGetBackRtp(e.target.value)}
-              placeholder="40"
-              className={INPUT}
-            />
-            <FieldHint>{recovery?.hint ?? "Below 50 Fast · 50–80 Normal · 81–100 Slow"}</FieldHint>
+            <FieldHint>After the whole reward is paid, this much is slowly recovered from everyone's normal play. Leave empty to recover nothing.</FieldHint>
           </div>
           {vendor && (
             <p className="text-xs text-slate-500 self-center">
@@ -447,11 +558,25 @@ export function AdminPlayerRewardsPage() {
         </div>
 
 
-        {picked && vendor && Number(amount) >= 0.01 && speed && spinsTag && (
+        {picked && vendor && total >= 0.01 && speed && spinsTag && (
           <p className="mt-4 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-slate-700">
-            <b>{picked.username}</b> will win <b>{formatBalance(Math.round(Number(amount) * 100) / 100)}</b> over their next spins, at{" "}
-            <b>{speed.word.replace(/^\S+ /, "")}</b> speed ({boostRtp}%), {FREE_SPINS_PHRASE[spinsTag.word] ?? ""} ({Math.round(Number(freeSpins))}%). Paid from{" "}
-            <b>{vendor.vendor}</b>'s reward money.
+            {segments.length > 1 ? (
+              <>
+                <b>{picked.username}</b> will win <b>{formatBalance(total)}</b> in <b>{segments.length} segments</b>, one after the other
+                {segmentGetBack > 0 ? (
+                  <>
+                    , losing back <b>{formatBalance(segmentGetBack)}</b> in between (they keep <b>{formatBalance(Math.round((total - segmentGetBack) * 100) / 100)}</b>)
+                  </>
+                ) : null}
+                . Paid from <b>{vendor.vendor}</b>'s reward money.
+              </>
+            ) : (
+              <>
+                <b>{picked.username}</b> will win <b>{formatBalance(total)}</b> over their next spins, at{" "}
+                <b>{speed.word.replace(/^\S+ /, "")}</b> speed ({first.boostRtp}%), {FREE_SPINS_PHRASE[spinsTag.word] ?? ""} ({Math.round(Number(first.freeSpins))}%). Paid from{" "}
+                <b>{vendor.vendor}</b>'s reward money.
+              </>
+            )}
             {Number(getBack) > 0 && (
               <>
                 {" "}
@@ -467,7 +592,8 @@ export function AdminPlayerRewardsPage() {
             <li>From the player's next spin, their slot games pay out more until they've won the reward amount — not every spin wins.</li>
             <li>It has no expiry: if they stop, it carries on next time they play, in any slot game.</li>
             <li>It's paid from the vendor's reward money (that can go below $0). Other players aren't affected.</li>
-            <li>Amount to recover: once the reward is paid, that much is collected back from everyone's normal play — the rewarded player plays normally.</li>
+            <li>Segments: the reward is paid in parts, one after the other, each at its own speed. Between two, the player loses back that segment's "get back" (their games play at its get-back RTP until they've lost it), then the next segment starts. If they stop playing, it waits for them.</li>
+            <li>Amount to recover: once the whole reward is paid, that much is collected back from everyone's normal play — the rewarded player plays normally.</li>
           </ul>
         </details>
         {formError && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{formError}</p>}
@@ -533,6 +659,21 @@ export function AdminPlayerRewardsPage() {
                   <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
                     <div className="h-full rounded-full bg-purple-500" style={{ width: `${Math.min(100, Math.max(0, r.amount > 0 ? (r.paid / r.amount) * 100 : 0))}%` }} />
                   </div>
+                  {/* a reward in segments: which one, and whether the player is losing back before the next */}
+                  {r.segments.length > 1 && (
+                    <div className="mt-1 whitespace-nowrap text-[11px] text-slate-500">
+                      {r.status === "paid" ? (
+                        `${r.segments.length} segments`
+                      ) : (
+                        <>
+                          Segment {Math.min(r.segment + 1, r.segments.length)} of {r.segments.length}
+                          {r.segmentRecoverLeft > 0 && (
+                            <span className="font-medium text-amber-700"> · getting back {formatBalance(r.segmentRecoverLeft)}</span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2 text-slate-700">{r.keepAmount !== null ? formatBalance(r.keepAmount) : "all"}</td>
                 <td className="whitespace-nowrap px-3 py-2">

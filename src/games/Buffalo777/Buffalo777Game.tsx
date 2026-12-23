@@ -339,7 +339,7 @@ export function Buffalo777Game() {
 
       const r = plan[i];
       sound.startReelSpinLoop();
-      await sceneRef.current?.spin(r.reels, () => sound.playReelStop(), turbo);
+      await sceneRef.current?.spin(r.reels, sound.reelStopSounds(3), turbo);
       sound.stopReelSpinLoop();
       if (!sceneRef.current) return;
 
@@ -439,7 +439,7 @@ export function Buffalo777Game() {
       sound.startReelSpinLoop();
       const result = await spinRequest(betAmount, jackpotHit?.hitId ?? null);
       spinResolved = true;
-      await sceneRef.current.spin(result.reels, () => sound.playReelStop(), turbo);
+      await sceneRef.current.spin(result.reels, sound.reelStopSounds(3), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       const newBalance = result.balance;

@@ -151,7 +151,7 @@ export function AdminTransactionsPage() {
     <div>
       <AdminPageHeader
         title="Transactions Report"
-        description={isVendor ? "Every balance you added to or redeemed from your players, with date and time." : "Every Add balance and Redeem, with date and time."}
+        description={isVendor ? "Every balance you added to or redeemed from your players (starting balances included), with date and time." : "Every Add balance, Starting balance and Redeem, with date and time."}
         actions={
           <button
             onClick={exportCsv}
@@ -168,8 +168,9 @@ export function AdminTransactionsPage() {
         <label className="text-xs text-slate-500">
           <span className="mb-1 block">Type</span>
           <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as FilterForm["type"] })} className={inputClass}>
-            <option value="all">Add &amp; Redeem</option>
+            <option value="all">All</option>
             <option value="add">Add balance</option>
+            <option value="starting">Starting balance</option>
             <option value="redeem">Redeem</option>
           </select>
         </label>
@@ -264,14 +265,18 @@ export function AdminTransactionsPage() {
                     <td className="whitespace-nowrap px-3 py-2">
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                          r.type === "add" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                          r.type === "add"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : r.type === "starting"
+                              ? "bg-sky-100 text-sky-800"
+                              : "bg-rose-100 text-rose-800"
                         }`}
                       >
-                        {r.type === "add" ? "Add" : "Redeem"}
+                        {r.type === "add" ? "Add" : r.type === "starting" ? "Starting balance" : "Redeem"}
                       </span>
                     </td>
-                    <td className={`whitespace-nowrap px-3 py-2 text-right font-medium ${r.type === "add" ? "text-emerald-600" : "text-rose-600"}`}>
-                      {r.type === "add" ? "+" : "-"}
+                    <td className={`whitespace-nowrap px-3 py-2 text-right font-medium ${r.type === "redeem" ? "text-rose-600" : "text-emerald-600"}`}>
+                      {r.type === "redeem" ? "-" : "+"}
                       {formatBalance(r.amount)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-slate-500">{beforeAfter(r.playerBalanceBefore, r.playerBalanceAfter)}</td>

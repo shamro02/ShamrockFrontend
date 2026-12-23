@@ -367,9 +367,12 @@ function crossfadeLoop(ctx: BaseAudioContext, buffer: AudioBuffer, fadeSeconds: 
   return looped;
 }
 
+const reelSpinCacheKey = (url: string, cut?: number | [number, number]) =>
+  cut === undefined ? url : `${url}#${Array.isArray(cut) ? cut.join("-") : cut}`;
+
 /** `cut` is either a trim (loop the first N seconds) or a [start, end] slice. */
 function loadReelSpinBuffer(ctx: BaseAudioContext, url: string, cut?: number | [number, number]): Promise<AudioBuffer> {
-  const cacheKey = cut === undefined ? url : `${url}#${Array.isArray(cut) ? cut.join("-") : cut}`;
+  const cacheKey = reelSpinCacheKey(url, cut);
   const cached = reelSpinBufferCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
   let promise = reelSpinBufferPromiseCache.get(cacheKey);
@@ -409,12 +412,19 @@ let spinLoopToken = 0;
 
 /** Fetch + decode the default spin sound, so a game's very first spin doesn't start silent. Called as
  * a game opens (GamePage) — not on the home page, where it would hold up the cards. */
-export function preloadReelSpinSound(): void {
-  loadReelSpinBuffer(decodeContext(), DEFAULT_REEL_SPIN_SOUND_URL, DEFAULT_REEL_SPIN_SLICE).catch(() => {});
+export function preloadReelSpinSound(url?: string, trimEndSeconds?: number): void {
+  const cut = url === undefined ? DEFAULT_REEL_SPIN_SLICE : trimEndSeconds;
+  loadReelSpinBuffer(decodeContext(), url ?? DEFAULT_REEL_SPIN_SOUND_URL, cut).catch(() => {});
 }
 
+/** The spin loop's fade-in (seconds): no click at its start, short enough to feel instant. */
+const REEL_SPIN_FADE_IN = 0.015;
+
 /** Starts the looping spin sound — by default the recorded spinning reel above. A game can pass
- * its own `url`; `trimEndSeconds`, if given, loops only the first N seconds of it. */
+ * its own `url`; `trimEndSeconds`, if given, loops only the first N seconds of it.
+ * Already loaded (the usual case — GamePage / the game preloads it): it starts in this very call,
+ * together with the reels, not a step later. Not loaded yet: it starts once it is, if the reels
+ * still spin then. */
 export function startReelSpinLoop(url?: string, trimEndSeconds?: number): void {
   stopReelSpinLoop();
   const token = ++spinLoopToken;
@@ -422,24 +432,31 @@ export function startReelSpinLoop(url?: string, trimEndSeconds?: number): void {
   reelDuckRestore = duckMusic(REEL_MUSIC_DUCK);
   const ctx = getContext();
   const cut = url === undefined ? DEFAULT_REEL_SPIN_SLICE : trimEndSeconds;
+  const fileUrl = url ?? DEFAULT_REEL_SPIN_SOUND_URL;
 
-  loadReelSpinBuffer(ctx, url ?? DEFAULT_REEL_SPIN_SOUND_URL, cut)
-    .then((buffer) => {
-      if (token !== spinLoopToken || effectsSilent()) return;
+  const play = (buffer: AudioBuffer) => {
+    if (token !== spinLoopToken || effectsSilent()) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(REEL_SPIN_GAIN, now + REEL_SPIN_FADE_IN);
+    source.connect(gain);
+    gain.connect(soundGain!);
+    source.start(now);
+    spinLoopSource = source;
+    spinLoopGain = gain;
+  };
 
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-
-      const gain = ctx.createGain();
-      gain.gain.value = REEL_SPIN_GAIN;
-
-      source.connect(gain);
-      gain.connect(soundGain!);
-      source.start();
-      spinLoopSource = source;
-      spinLoopGain = gain;
-    })
+  const cached = reelSpinBufferCache.get(reelSpinCacheKey(fileUrl, cut));
+  if (cached) {
+    play(cached);
+    return;
+  }
+  loadReelSpinBuffer(ctx, fileUrl, cut)
+    .then(play)
     .catch(() => {
       /* missing/undecodable file — spin silently; the next spin retries the load */
     });
