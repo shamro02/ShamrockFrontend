@@ -317,3 +317,36 @@ body {
   .lobby-return > header, .lobby-return > footer, .lobby-return > main,
   .lobby-enter > header, .lobby-enter > footer, .lobby-enter .lobby-card { animation: none; }
 }
+
+/* Dashboard tables (admin/*, inside AdminLayout's <main class="admin-tables">): the header row stays
+   on top while the rows scroll under it. A table's scroll box (the overflow-x-auto <div> around it)
+   gets a height limit and scrolls up/down too — a sticky header only sticks inside the box that
+   scrolls. Its background is the <thead>'s own colour (white when it has none), so rows don't show
+   through it. */
+.admin-tables div[class*="overflow-x-auto"]:has(> table) {
+  max-height: max(20rem, calc(100dvh - 9rem));
+  overflow-y: auto;
+}
+.admin-tables div[class*="overflow-x-auto"]:has(> table) > table > thead tr {
+  background-color: inherit;
+}
+.admin-tables div[class*="overflow-x-auto"]:has(> table) > table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: inherit;
+  /* the bottom line stays with the header as it floats */
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.08);
+}
+.admin-tables div[class*="overflow-x-auto"]:has(> table) > table > thead:not([class*="bg-"]) th {
+  background-color: #fff;
+}
+
+/* a dashboard table's own scroll bar is hidden (it still scrolls: wheel, touch, drag, keys) — only
+   the page's scroll bar shows */
+.admin-tables div[class*="overflow-x-auto"]:has(> table) {
+  scrollbar-width: none;
+}
+.admin-tables div[class*="overflow-x-auto"]:has(> table)::-webkit-scrollbar {
+  display: none;
+}

@@ -44,9 +44,13 @@ export function applyBuyBands(bands: BuyBand[] | undefined): void {
   RULES.buyBands = (ok ? bands! : DEFAULT_BUY_BANDS).map((b) => ({ lowX: b.lowX, highX: b.highX, weight: b.weight }));
 }
 
-/** Puts the admin's free spins minimum range (default 4x-10x) into the engine. */
+/** This game's free spins minimum when the admin hasn't saved one: 3x-10x (agreed 2026-12-24; the
+ * other games keep 4x-10x). */
+export const ZEUS_DEFAULT_MIN_RANGE: MinRange = { minX: 3, maxX: 10 };
+
+/** Puts the admin's free spins minimum range (default ZEUS_DEFAULT_MIN_RANGE) into the engine. */
 export function applyMinRange(range: MinRange | undefined): void {
-  RULES.freeSpinMinWeights = minimumWeights(range).map((w) => ({ minX: w.minX, weight: w.weight }));
+  RULES.freeSpinMinWeights = minimumWeights(range ?? ZEUS_DEFAULT_MIN_RANGE).map((w) => ({ minX: w.minX, weight: w.weight }));
 }
 
 /** [3, 4, 5 of a kind] pays in x total bet. */

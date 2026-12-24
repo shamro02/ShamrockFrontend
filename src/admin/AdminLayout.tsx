@@ -675,7 +675,7 @@ export function AdminLayout() {
             </div>
           </aside>
 
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-6">
+          <main className="admin-tables min-w-0 flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-6">
             {vendorBlocked ? <NoAccess hasAny={visible.length > 0} /> : <Outlet />}
           </main>
         </div>

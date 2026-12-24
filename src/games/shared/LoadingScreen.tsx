@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { reportConnectionIssue } from "../../api/connectionWatch";
+import { gameIdFromUrlSlug } from "../registry";
+import { LOADING_PREVIEWS } from "./loadingPreviews";
 
 const TIPS = [
   "💰 Counting your jackpot...",
@@ -84,6 +87,102 @@ export function LoadingScreen({ title, ready, onDone, error, onRetry }: LoadingS
  * loading itself (Home2Page), so a game opened from there shows it at once. */
 export const LOADING_IMAGE = "/images/loadingPage.webp";
 
+/** A game's own loading picture, shown while that game opens (game id -> picture). Every other
+ * game, and every screen on the way out of a game, keeps LOADING_IMAGE. */
+export const GAME_LOADING_IMAGES: Record<string, string> = {
+  "shamrock-spin": "/symbols/shamrockSpin/loadingImage.webp",
+  "crystal-clover": "/symbols/crystalClover/loadingImage.webp",
+  "super-keno-balls": "/symbols/superKenoBall/loadingImage.webp",
+  "5x-rewind": "/symbols/5xRewind/loadingImage.webp",
+  "cash-machine": "/symbols/moneyMachine/loadingImage.webp",
+  "vegas-hits": "/symbols/vegasHit/loadingImage.webp",
+  "gems-deluxe": "/symbols/gemsDeluxe/loadingImage.webp",
+  "zeus-vs-hades": "/symbols/zeusVsHades/loadingImage.webp",
+  "fruity-777": "/symbols/fruity777/loadingImage.webp",
+  "fortune-luck": "/symbols/fortuneLuck/loadingImage.webp",
+  "top-dollar": "/symbols/dollarGame/loadingImage.webp",
+  "gold-bar-7s": "/symbols/luckGoldBrick/loadingImage.webp",
+  "buffalo-777": "/symbols/buffalo777/loadingImage.webp",
+  "pancncks-gold": "/symbols/pancnckGold/loadingImage.webp",
+  "supernova-keno": "/symbols/superNovaKeno/loadingImage.webp",
+  "life-of-luxury": "/symbols/lifeOfLuxury/loadingImage.webp",
+  "president-45": "/symbols/president47/loadingImage.webp",
+  "hexa-keno": "/symbols/hexaKeno/loadingImage.webp",
+  "rubber-duck": "/symbols/rubberDuck/loadingImage.webp",
+  "mega-10x-pay": "/symbols/mega10x/loadingImage.webp",
+  "sizzling-7s": "/symbols/sizzling7s/loadingImage.webp",
+  "crazy-7": "/symbols/crazy7/loadingImage.webp",
+  "crazy-777": "/symbols/carzy777/loadingImage.webp",
+  "the-finer-thing": "/symbols/theFinerThing/loadingImage.webp",
+};
+
+/** The picture for the page being opened: the game's own one on its /games/... address, else LOADING_IMAGE. */
+function useLoadingImage(): string {
+  const { pathname } = useLocation();
+  const match = pathname.match(/^\/games\/([^/?#]+)/);
+  const gameId = match ? gameIdFromUrlSlug(match[1]) : null;
+  return (gameId && GAME_LOADING_IMAGES[gameId]) || LOADING_IMAGE;
+}
+
+/** Pictures already downloaded this visit — shown at once, with no fade from the blurred preview. */
+const loadedImages = new Set<string>();
+const startedImages = new Set<string>();
+
+/** Starts downloading a game's loading picture ahead of time (the lobby calls it the moment a finger
+ * or mouse touches the game's card), so it is usually there by the time the loading screen opens. */
+export function preloadGameLoadingImage(gameId: string) {
+  const src = GAME_LOADING_IMAGES[gameId];
+  if (!src || startedImages.has(src)) return;
+  startedImages.add(src);
+  const img = new Image();
+  img.fetchPriority = "high";
+  img.onload = () => loadedImages.add(src);
+  img.src = src;
+}
+
+/** The loading picture: its tiny blurred preview (loadingPreviews.ts, part of the page itself) shows
+ * the instant the screen opens, and the full picture fades in over it once downloaded. */
+function LoadingPicture({ src }: { src: string }) {
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(() => (loadedImages.has(src) ? src : null));
+  const loaded = loadedSrc === src || loadedImages.has(src);
+  const preview = LOADING_PREVIEWS[src];
+  const markLoaded = () => {
+    loadedImages.add(src);
+    setLoadedSrc(src);
+  };
+  const style = { objectPosition: "center 30%" } as const;
+  return (
+    <>
+      {preview && (
+        <img
+          src={preview}
+          alt=""
+          aria-hidden
+          className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl"
+          style={style}
+        />
+      )}
+      <img
+        key={src}
+        src={src}
+        alt=""
+        loading="eager"
+        // React 18 only passes the browser's own lowercase spelling through without a warning
+        {...{ fetchpriority: "high" }}
+        // already in the browser (e.g. downloaded from the lobby): shown at once, no fade
+        ref={(el) => {
+          if (el && el.complete && el.naturalWidth > 0 && !loaded) markLoaded();
+        }}
+        onLoad={markLoaded}
+        className={`absolute inset-0 h-full w-full object-cover ${
+          preview ? `transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}` : ""
+        }`}
+        style={style}
+      />
+    </>
+  );
+}
+
 /** The loading screen's look (your loadingPage.webp + title, tip and bar) — shared by the game's own
  * LoadingScreen and GameLoadingFallback, so the two hand over with no visible change. */
 function LoadingView({
@@ -99,16 +198,10 @@ function LoadingView({
   error?: string | null;
   onRetry?: () => void;
 }) {
+  const image = useLoadingImage();
   return (
     <div className="loading-screen-root fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden bg-slate-950">
-      <img
-        src={LOADING_IMAGE}
-        alt=""
-        loading="eager"
-        decoding="sync"
-        className="absolute inset-0 h-full w-full object-cover"
-        style={{ objectPosition: "center 30%" }}
-      />
+      <LoadingPicture src={image} />
       <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-slate-950/10" />
 
       <div className="relative z-10 mb-14 flex w-full max-w-md flex-col items-center gap-3 px-6 text-center">

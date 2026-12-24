@@ -28,6 +28,7 @@ import {
   withDial,
 } from "../games/ZeusVsHades/rtpSolver";
 import type { SolverRequest, SolverResponse } from "../games/ZeusVsHades/rtpSolver.worker";
+import { ZEUS_DEFAULT_MIN_RANGE } from "../games/ZeusVsHades/rtpSolver";
 
 const PROFILES: { id: Profile; name: string }[] = [
   { id: "olympus", name: "Olympus (Zeus)" },
@@ -476,6 +477,7 @@ export function AdminZeusVsHadesRtpPage() {
           label="Free spins won in normal play (both Olympus and Hades)"
           frequencyPercent={fsTriggerPercent}
           range={config.freeSpinMinRange}
+          defaultRange={ZEUS_DEFAULT_MIN_RANGE}
           disabled={running}
           onApply={(freeSpinMinRange) => {
             setSavedOk(false);

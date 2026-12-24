@@ -376,6 +376,22 @@ export interface FeedEntry {
   active?: boolean;
   /** Jackpot: the tier's name. */
   jackpotLabel?: string;
+  /** The player's Vendor (its username; null = no Vendor). */
+  vendor?: string | null;
+  vendorId?: string | null;
+}
+
+/** A player's visit to a game: opened it (enteredAt) → left it (exitedAt, null while still in it). */
+export interface FeedVisitEntry {
+  _id: string;
+  userId: { _id: string; username: string; fullName?: string | null } | string | null;
+  gameId: string;
+  enteredAt: string;
+  exitedAt: string | null;
+  /** left · switched (to another game) · timeout (the page stopped answering) · restart (server). */
+  exitReason: string | null;
+  vendor?: string | null;
+  vendorId?: string | null;
 }
 
 export type ForcedOutcomeStatus = "pending" | "consumed" | "cancelled";
@@ -2216,6 +2232,10 @@ export const adminApi = {
     const data = (await apiClient.get("/api/admin/spins/recent", { params: filter })).data;
     return { spins: data.spins ?? [], hasMore: Boolean(data.hasMore) };
   },
+
+  /** The Live Feed's game visits (entered / left a game) overlapping from…to, oldest first. */
+  feedVisits: async (filter: { username?: string; vendorId?: string; gameId?: string; from?: string; to?: string }): Promise<FeedVisitEntry[]> =>
+    (await apiClient.get("/api/admin/spins/visits", { params: filter })).data.visits ?? [],
 
   /** The Live Feed search box's suggestions: players whose username or full name contains `q`
    * (a Vendor's own players only; `vendorId` = the Super Admin's Vendor filter). */

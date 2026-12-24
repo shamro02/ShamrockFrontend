@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingCover } from "./LoadingCover";
 import { useAuth } from "../context/AuthContext";
 import {
   ColorType,
@@ -49,8 +50,7 @@ function rangeStart(days: number): string {
 const dayStart = (d?: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
 const dayEnd = (d?: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
 
-const gameName = (slug: string) =>
-  slug === "fish-game" ? "Fish Game" : playableGames.find((g) => g.slug === slug)?.name ?? slug;
+const gameName = (slug: string) => (slug === "fish-game" ? "Fish Game" : (playableGames.find((g) => g.slug === slug)?.name ?? slug));
 const fmtTime = (at: number, withDate: boolean) =>
   new Date(at * 1000).toLocaleString(undefined, {
     ...(withDate ? { month: "short", day: "numeric" } : {}),
@@ -80,6 +80,8 @@ export function LiveFeedChart({
   const [range, setRange] = useState<Range>("today");
   const [data, setData] = useState<FeedBalanceLine | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // a new filter / period being loaded (not the quiet refresh every minute)
+  const [loading, setLoading] = useState(true);
   const [hover, setHover] = useState<FeedLinePoint | null>(null);
   const custom = Boolean(from || to);
 
@@ -133,7 +135,7 @@ export function LiveFeedChart({
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
     chart.subscribeCrosshairMove((param) => {
-      setHover(param.time ? pointsRef.current[(param.time as number) - 1] ?? null : null);
+      setHover(param.time ? (pointsRef.current[(param.time as number) - 1] ?? null) : null);
     });
     chartRef.current = chart;
     lineRef.current = line;
@@ -163,7 +165,8 @@ export function LiveFeedChart({
     const markers: SeriesMarker<Time>[] = [];
     if (hi >= 0 && pts.length > 1) {
       markers.push({ time: pos(hi), position: "aboveBar", color: UP, shape: "arrowDown", text: `Highest ${formatBalance(pts[hi].value)}` });
-      if (lo !== hi) markers.push({ time: pos(lo), position: "belowBar", color: DOWN, shape: "arrowUp", text: `Lowest ${formatBalance(pts[lo].value)}` });
+      if (lo !== hi)
+        markers.push({ time: pos(lo), position: "belowBar", color: DOWN, shape: "arrowUp", text: `Lowest ${formatBalance(pts[lo].value)}` });
       markers.sort((a, b) => (a.time as number) - (b.time as number));
     }
     line.setMarkers(markers);
@@ -172,7 +175,14 @@ export function LiveFeedChart({
       zeroRef.current = null;
     }
     if (d.mode === "players") {
-      zeroRef.current = line.createPriceLine({ price: 0, color: "#94a3b8", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "start" });
+      zeroRef.current = line.createPriceLine({
+        price: 0,
+        color: "#94a3b8",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "start",
+      });
     }
     if (fit) chartRef.current?.timeScale().fitContent();
   };
@@ -180,6 +190,7 @@ export function LiveFeedChart({
   // Data: on every filter / period change, and again every minute.
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     const load = (fit: boolean) =>
       adminApi
         .feedBalanceLine({
@@ -196,7 +207,8 @@ export function LiveFeedChart({
           draw(d, fit);
           setError(null);
         })
-        .catch(() => !cancelled && setError("Couldn't load the chart."));
+        .catch(() => !cancelled && setError("Couldn't load the chart."))
+        .finally(() => !cancelled && setLoading(false));
     const handle = window.setTimeout(() => void load(true), username ? 300 : 0);
     const timer = window.setInterval(() => void load(false), REFRESH_MS);
     return () => {
@@ -234,8 +246,7 @@ export function LiveFeedChart({
     const lastValue = pts.length ? pts[pts.length - 1].value : 0;
     const bet = kind === "jackpot" ? 0 : p.bet;
     const change = Math.round((p.winAmount - bet) * 100) / 100;
-    const value =
-      d.mode === "player" && kind === "spin" && p.balanceAfter !== null ? p.balanceAfter : Math.round((lastValue + change) * 100) / 100;
+    const value = d.mode === "player" && kind === "spin" && p.balanceAfter !== null ? p.balanceAfter : Math.round((lastValue + change) * 100) / 100;
     pts.push({ at: Math.floor(new Date(p.createdAt).getTime() / 1000), value, change, bet, won: p.winAmount, gameId: p.gameId });
     const next: FeedBalanceLine = {
       ...d,
@@ -332,7 +343,10 @@ export function LiveFeedChart({
         )}
       </div>
 
-      <div ref={boxRef} className="h-[340px] w-full" />
+      <div className="relative">
+        <div ref={boxRef} className="h-[340px] w-full" />
+        <LoadingCover show={loading} label="Loading chart..." />
+      </div>
       {!error && data && pts.length === 0 && <p className="mt-2 text-xs text-slate-500">No spins in this period yet.</p>}
       {data?.truncated && <p className="mt-2 text-xs text-slate-500">Showing the latest 5,000 spins of this period.</p>}
       {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}

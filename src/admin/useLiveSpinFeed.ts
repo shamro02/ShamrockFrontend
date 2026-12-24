@@ -26,6 +26,15 @@ export interface LiveSpinEvent {
   shots?: number;
   active?: boolean;
   jackpotLabel?: string;
+  /** The player's Vendor (its username; null = no Vendor). */
+  vendor?: string | null;
+}
+
+/** The player's balance just before this row: before the spin (a Fish visit: when it started; a
+ * jackpot payout: not known). */
+export function balanceBefore(s: LiveSpinEvent): number | null {
+  if (s.balanceAfter === null || s.kind === "jackpot") return null;
+  return Math.round((s.balanceAfter - s.winAmount + s.bet) * 100) / 100;
 }
 
 export interface LiveSpinFilter {
@@ -39,7 +48,8 @@ export interface LiveSpinFilter {
 }
 
 const PAGE = 300;
-const MAX_ENTRIES = 3000;
+/** The most spins kept in the list (older ones are dropped). */
+export const MAX_ENTRIES = 3000;
 const SEARCH_DEBOUNCE_MS = 300;
 
 function toLiveEvent(s: FeedEntry): LiveSpinEvent {
@@ -61,6 +71,8 @@ function toLiveEvent(s: FeedEntry): LiveSpinEvent {
     shots: s.shots,
     active: s.active,
     jackpotLabel: s.jackpotLabel,
+    vendor: s.vendor ?? null,
+    vendorId: s.vendorId ?? null,
   };
 }
 
@@ -186,6 +198,7 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
       sessionId: p.sessionId,
       shots: p.shots,
       jackpotLabel: p.jackpotLabel,
+      vendor: p.vendor ?? null,
       kind,
       rewardId: p.rewardId ?? null,
       // A Fish visit keeps one row (same id as its history row); everything else is a new row.
