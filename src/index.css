@@ -284,6 +284,16 @@ body {
 /* drawn but unseen (any fainter and Chrome skips the drawing) */
 .login-screen-warm { pointer-events: none; opacity: 0.01; }
 .login-logo, .login-panel { will-change: transform, opacity; }
+/* the electric line round the login screen's logo (components/ElectricOutline): hidden for
+   --eo-delay, then drawn in from the top, clockwise, all the way round back to the top (--eo-draw) */
+@property --eo-sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+/* ends past a full turn (370deg) so the soft front edge is fully gone — no gap left at the top */
+@keyframes eo-sweep { from { --eo-sweep: 0deg; } to { --eo-sweep: 370deg; } }
+.electric-outline-sweep {
+  -webkit-mask-image: conic-gradient(from 0deg at 50% 50%, #000 calc(var(--eo-sweep) - 2deg), transparent var(--eo-sweep));
+  mask-image: conic-gradient(from 0deg at 50% 50%, #000 calc(var(--eo-sweep) - 2deg), transparent var(--eo-sweep));
+  animation: eo-sweep var(--eo-draw, 2.5s) linear var(--eo-delay, 2s) both;
+}
 /* logging in: the form makes way for the spinner (and comes back if the login is refused) */
 .login-form { transition: opacity 0.25s ease, visibility 0s; }
 .login-form-away { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s 0.25s; }

@@ -759,14 +759,16 @@ export function Home2Page() {
   const [showSplash, setShowSplash] = useState(true);
   const finishSplash = useCallback(() => setShowSplash(false), []);
 
-  /* The lobby (header, cards, footer) shows to everyone, signed in or not. When something needs a login
-   * (a game, the avatar, ♥ …) it fades out and the logo and login panel take its place on the same
-   * background (components/LoginModal `screen`); logging in, or ✕, brings it back (index.css
-   * .lobby-enter / .lobby-return). Behind the login it stays in place, hidden, so the row keeps its
-   * position and coming back costs nothing. */
-  const loginOpen = homeLogin.open;
+  /* The lobby (header, cards, footer) shows only to a signed-in account; signed out, the login screen
+   * shows straight after the splash: the logo and login panel on the same background
+   * (components/LoginModal `screen`, no ✕). Logging in brings the lobby in (index.css .lobby-enter /
+   * .lobby-return); logging out sends it away again. */
+  // Signed out = the login screen only: the lobby (header, cards, footer) is for signed-in accounts.
+  // (While a saved session is still being checked, neither shows — just the background.)
+  const mustLogIn = !user && !authLoading;
+  const loginOpen = homeLogin.open || mustLogIn;
   // "Log out" pressed: the same, with the spinner instead of the login (AuthContext logoutWithSpinner)
-  const lobbyOn = !showSplash && !loginOpen && !loggingOut;
+  const lobbyOn = !showSplash && !loginOpen && !loggingOut && signedIn;
   const logoutSpinner = usePresence(!showSplash && loggingOut, 320);
   const loginScreen = usePresence(!showSplash && loginOpen, 420);
   const lobbySeen = useRef(false);
@@ -907,6 +909,8 @@ export function Home2Page() {
         {loginScreen.mounted && (
           <LoginModal
             screen
+            // no ✕: signed out, there is no lobby to go back to
+            locked
             leaving={!loginScreen.on}
             onClose={closeLogin}
             onLoggedIn={homeLogin.onLoggedIn}
