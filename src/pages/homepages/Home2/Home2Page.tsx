@@ -9,7 +9,7 @@ import {
 import { useHomeAuthActions } from "../shared/useHomeAuthActions";
 import { ClickGlow } from "../shared/ClickGlow";
 import { SplashScreen } from "../shared/SplashScreen";
-import { LOADING_IMAGE } from "../../../games/shared/LoadingScreen";
+import { LOADING_IMAGE, preloadGameLoadingImage } from "../../../games/shared/LoadingScreen";
 import { tryDesktopFullscreen } from "../../../components/DesktopFullscreen";
 import { IS_NATIVE, USES_ROTATE_SCREEN } from "../../../platform";
 import { HOME_IMAGES } from "../shared/images";
@@ -88,8 +88,9 @@ const HEADER_ICONS = [
   // { src: HOME_IMAGES.cashPrize, alt: "Cash prize" },
   // opens the same sound settings popup the games use (works signed out too)
   { src: HOME_IMAGES.settings, alt: "Settings", soundSettings: true },
+  // hidden for now — uncomment to bring the Leaderboard (trophy) icon back
   // top 10 players of the player's own vendor (biggest single win)
-  { src: HOME_IMAGES.trophy, alt: "Trophy", leaderboard: true },
+  // { src: HOME_IMAGES.trophy, alt: "Trophy", leaderboard: true },
   // the player's own vendor's announcements; red badge only while some are unread
   { src: HOME_IMAGES.notification, alt: "Announcements", dot: true, announcements: true },
 ];
@@ -244,6 +245,10 @@ function GameCard({
         to={gamePath(game.slug)}
         aria-label={`Play ${game.title}`}
         draggable={false}
+        // the game's loading picture starts downloading the moment the card is touched or pointed at
+        onPointerEnter={() => preloadGameLoadingImage(game.slug)}
+        onPointerDown={() => preloadGameLoadingImage(game.slug)}
+        onFocus={() => preloadGameLoadingImage(game.slug)}
         // signed out: the login popup right here (then the game opens), instead of leaving the lobby
         // (a drag never gets here — the carousel's click guard stops it first)
         onClick={(e) => {

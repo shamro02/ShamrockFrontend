@@ -12,6 +12,7 @@ export function FreeSpinsPanel({
   label = "Free spins",
   frequencyPercent,
   range,
+  defaultRange = DEFAULT_MIN_RANGE,
   onApply,
   disabled = false,
   note,
@@ -27,6 +28,8 @@ export function FreeSpinsPanel({
   /** Chance (%) that a paid spin starts free spins; null while it's being measured. */
   frequencyPercent: number | null;
   range: MinRange | undefined;
+  /** The game's own range when none is saved (default: the standard 4x-10x). */
+  defaultRange?: MinRange;
   onApply: (range: MinRange) => void;
   disabled?: boolean;
   note?: ReactNode;
@@ -46,7 +49,7 @@ export function FreeSpinsPanel({
 }) {
   const offTarget =
     rtpPercent !== undefined && targetRtpPercent !== undefined && Number.isFinite(rtpPercent) && Math.abs(rtpPercent - targetRtpPercent) > 0.1;
-  const current = normalizeMinRange(range);
+  const current = normalizeMinRange(range ?? defaultRange);
   const shownFrequency = frequencyPercent === null || !Number.isFinite(frequencyPercent) ? "" : String(Math.round(frequencyPercent * 1000) / 1000);
   const [freqText, setFreqText] = useState(shownFrequency);
   useEffect(() => setFreqText(shownFrequency), [shownFrequency]);
@@ -87,7 +90,7 @@ export function FreeSpinsPanel({
   const max = Number(maxX);
   const valid = Number.isInteger(min) && Number.isInteger(max) && min >= 1 && max <= MAX_MIN_RANGE_X && min <= max;
   const changed = valid && (min !== current.minX || max !== current.maxX);
-  const isDefault = current.minX === DEFAULT_MIN_RANGE.minX && current.maxX === DEFAULT_MIN_RANGE.maxX;
+  const isDefault = current.minX === defaultRange.minX && current.maxX === defaultRange.maxX;
 
   const input = (value: string, set: (v: string) => void, aria: string) => (
     <input
@@ -215,7 +218,7 @@ export function FreeSpinsPanel({
       )}
       {!valid && <p className="mt-2 text-sm text-rose-600">Whole numbers from 1 to {MAX_MIN_RANGE_X}, min not above max.</p>}
       <p className="mt-3 text-xs text-slate-500">
-        Every free spins round pays at least a random {current.minX}x–{current.maxX}x of its bet (lower amounts more often{isDefault ? ", the standard 4x–10x" : ""}).
+        Every free spins round pays at least a random {current.minX}x–{current.maxX}x of its bet (lower amounts more often{isDefault ? `, the standard ${defaultRange.minX}x–${defaultRange.maxX}x` : ""}).
         Applying a new range or free spins chance keeps the target RTP: only the losing spins go up (or down) to pay for it — the symbol
         frequencies and pays stay as they are.{frequencyNote ? ` The free spins chance is set through ${frequencyNote}.` : ""}
       </p>

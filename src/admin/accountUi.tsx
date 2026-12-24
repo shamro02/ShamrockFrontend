@@ -479,7 +479,7 @@ export async function showCredentials(title: string, username: string, password:
         </div>
       </div>`,
     confirmButtonText: "Copy & close",
-    preConfirm: () => navigator.clipboard?.writeText(`${username} / ${password}`).catch(() => {}),
+    preConfirm: () => navigator.clipboard?.writeText(`Account: ${username}\nPassword: ${password}`).catch(() => {}),
   });
 }
 

@@ -79,7 +79,7 @@ async function fireCredentialsDialog(title: string, username: string, password: 
       document.getElementById("copy-password")?.addEventListener("click", (e) => copy(password, e.currentTarget as HTMLElement));
       document
         .getElementById("copy-both")
-        ?.addEventListener("click", (e) => copy(`${username} / ${password}`, e.currentTarget as HTMLElement));
+        ?.addEventListener("click", (e) => copy(`Account: ${username}\nPassword: ${password}`, e.currentTarget as HTMLElement));
     },
   });
 }

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { GAME_TAGS, gamePath, type GameTag } from "../games/registry";
 import { GAME_THUMBNAILS as THUMBNAILS } from "../games/thumbnails";
+import { preloadGameLoadingImage } from "../games/shared/LoadingScreen";
 
 interface GameCardProps {
   slug: string;
@@ -71,6 +72,8 @@ export function GameCard({ slug, name, tag, status, thumbnailGradient, icon }: G
   return (
     <Link
       to={gamePath(slug)}
+      onPointerEnter={() => preloadGameLoadingImage(slug)}
+      onPointerDown={() => preloadGameLoadingImage(slug)}
       className="group flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 transition hover:-translate-y-1 hover:border-indigo-400/60 hover:shadow-[0_0_24px_rgba(129,140,248,0.25)]"
     >
       {thumb}
