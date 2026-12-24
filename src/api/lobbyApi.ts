@@ -14,6 +14,36 @@ export interface LobbyGameOverride {
   enabled?: boolean;
 }
 
+/** A "Coming soon" card the Super Admin added on Games On/Off (shown after the built-in cards). */
+export interface ComingSoonCard {
+  slug: string;
+  name: string;
+  category: "slots" | "keno" | "fishing";
+  version: number;
+}
+
+/** What the server sends on "lobby" (and GET /api/lobby/games). */
+export interface LobbyPayload {
+  games: LobbyGameOverride[];
+  comingSoon?: ComingSoonCard[];
+}
+
+export function comingSoonImageUrl(card: ComingSoonCard): string {
+  return `${apiClient.defaults.baseURL}/api/lobby/coming-soon/${card.slug}/image?v=${card.version}`;
+}
+
+/** The added cards as registry entries (locked "coming soon" cards with their uploaded picture). */
+export function comingSoonEntries(cards: readonly ComingSoonCard[]): GameRegistryEntry[] {
+  return cards.map((c) => ({
+    slug: c.slug,
+    name: c.name,
+    description: "Coming soon.",
+    category: c.category,
+    status: "coming-soon",
+    thumbnailUrl: comingSoonImageUrl(c),
+  }));
+}
+
 export interface LobbyGameState {
   game: GameRegistryEntry;
   visible: boolean;
@@ -23,8 +53,26 @@ export interface LobbyGameState {
 }
 
 export async function fetchLobbyOverrides(): Promise<LobbyGameOverride[]> {
-  const { data } = await apiClient.get<{ games: LobbyGameOverride[] }>("/api/lobby/games");
-  return data.games;
+  return (await fetchLobby()).games;
+}
+
+export async function fetchLobby(): Promise<{ games: LobbyGameOverride[]; comingSoon: ComingSoonCard[] }> {
+  const { data } = await apiClient.get<LobbyPayload>("/api/lobby/games");
+  return { games: data.games ?? [], comingSoon: data.comingSoon ?? [] };
+}
+
+/** Super Admin: adds a "Coming soon" card — `picture` is the finished tall card (makeComingSoonCard). */
+export async function createComingSoonRequest(name: string, category: ComingSoonCard["category"], picture: Blob): Promise<ComingSoonCard> {
+  const { data } = await apiClient.post<{ card: ComingSoonCard }>("/api/admin/lobby/coming-soon", picture, {
+    params: { name, category },
+    headers: { "Content-Type": picture.type },
+  });
+  return data.card;
+}
+
+/** Super Admin: deletes an added "Coming soon" card (gone from every page). */
+export async function deleteComingSoonRequest(slug: string): Promise<void> {
+  await apiClient.delete(`/api/admin/lobby/coming-soon/${slug}`);
 }
 
 export async function updateLobbyGameRequest(slug: string, visible: boolean, tag: GameTag | null): Promise<void> {
@@ -65,9 +113,14 @@ export function useDisabledGames(): string[] {
 /** Every registry game with its admin overrides applied; `blocked` games (switched off for the
  * player's Vendor, or site-wide) are hidden. `visible` here is the card setting only — a player list
  * passes the site-wide switched-off games in `blocked` too (useLobbyGames). */
-export function mergeLobbyOverrides(overrides: LobbyGameOverride[], blocked: readonly string[] = []): LobbyGameState[] {
+export function mergeLobbyOverrides(
+  overrides: LobbyGameOverride[],
+  blocked: readonly string[] = [],
+  comingSoon: readonly ComingSoonCard[] = []
+): LobbyGameState[] {
   const bySlug = new Map(overrides.map((o) => [o.slug, o]));
-  return gameRegistry.map((game) => {
+  const all = comingSoon.length > 0 ? [...gameRegistry, ...comingSoonEntries(comingSoon)] : gameRegistry;
+  return all.map((game) => {
     const o = bySlug.get(game.slug);
     return {
       game,
@@ -107,6 +160,7 @@ export function useBlockedGames(): string[] | null {
 }
 
 const NO_OVERRIDES: LobbyGameOverride[] = [];
+const NO_CARDS: ComingSoonCard[] = [];
 
 /**
  * Lobby games as the admin has configured them, kept live over the page's live connection
@@ -115,11 +169,13 @@ const NO_OVERRIDES: LobbyGameOverride[] = [];
  * are shown, so the lobby never renders empty.
  */
 export function useLobbyGames(): LobbyGameState[] {
-  const overrides = useLiveState<{ games?: LobbyGameOverride[] }>("lobby")?.games ?? NO_OVERRIDES;
+  const live = useLiveState<Partial<LobbyPayload>>("lobby");
+  const overrides = live?.games ?? NO_OVERRIDES;
+  const cards = live?.comingSoon ?? NO_CARDS;
   const blocked = useBlockedGames();
   return useMemo(
-    () => mergeLobbyOverrides(overrides, [...(blocked ?? []), ...disabledSlugs(overrides)]),
-    [overrides, blocked]
+    () => mergeLobbyOverrides(overrides, [...(blocked ?? []), ...disabledSlugs(overrides)], cards),
+    [overrides, blocked, cards]
   );
 }
 

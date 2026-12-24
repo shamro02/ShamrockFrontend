@@ -3,7 +3,7 @@ import { AdminPageHeader } from "./AdminPageHeader";
 import { GAME_TAGS, CATEGORIES, type GameTag } from "../games/registry";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import {
-  fetchLobbyOverrides,
+  fetchLobby,
   mergeLobbyOverrides,
   updateLobbyGameRequest,
   type LobbyGameState,
@@ -17,8 +17,8 @@ export function AdminLobbyGamesPage() {
   const [savingSlug, setSavingSlug] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchLobbyOverrides()
-      .then((overrides) => setGames(mergeLobbyOverrides(overrides)))
+    fetchLobby()
+      .then(({ games: overrides, comingSoon }) => setGames(mergeLobbyOverrides(overrides, [], comingSoon)))
       .catch(() => setError("Couldn't load lobby games."));
   }, []);
 
@@ -65,9 +65,9 @@ export function AdminLobbyGamesPage() {
                     visible ? "border-slate-200" : "border-slate-200 opacity-60"
                   }`}
                 >
-                  {GAME_THUMBNAILS[game.slug] ? (
+                  {GAME_THUMBNAILS[game.slug] ?? game.thumbnailUrl ? (
                     <img
-                      src={GAME_THUMBNAILS[game.slug]}
+                      src={GAME_THUMBNAILS[game.slug] ?? game.thumbnailUrl}
                       alt=""
                       className="h-14 w-14 flex-shrink-0 rounded-lg bg-slate-800 object-cover"
                     />

@@ -57,6 +57,9 @@ export interface GameRegistryEntry {
    * for entries that don't have real art yet (currently just the "coming soon" ones). */
   thumbnailGradient?: string;
   icon?: string;
+  /** Card picture by address — the "Coming soon" cards the admin added on Games On/Off (built-in games
+   * use GAME_THUMBNAILS). */
+  thumbnailUrl?: string;
   component?: ReturnType<typeof lazy>;
   /** Played upright (1080x1920) on every device: phones aren't turned to landscape for it. */
   portrait?: boolean;

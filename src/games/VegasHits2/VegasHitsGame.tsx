@@ -228,7 +228,7 @@ export function VegasHitsGame() {
         const result = await spinRequest(spinBetLevel, isFreeSpin, balanceBefore, FORCE_FREE_GAMES && !isFreeSpin);
         spinResolved = true;
         sound.startReelSpinLoop();
-        await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
+        await sceneRef.current.spin(result.grid, sound.reelStopSounds(3), turbo);
         sound.stopReelSpinLoop();
         if (result.freeGamesAward) sound.playWinHorn(); // free spins / bonus symbols landed (public/Sound/winHorn.mp3)
 

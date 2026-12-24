@@ -14,6 +14,7 @@ import {
   MULTIPLIER_VALUES,
   PAYLINES,
   PAYTABLES,
+  REELS,
   SPECIAL_BET_COINS,
   SUPER2_MULTIPLIER,
   type BuyOption,
@@ -358,8 +359,10 @@ export function ZeusVsHadesGame() {
       const spinOpts = {
         turbo: turboRef.current,
         anticipation,
-        onReelStop: (_reel: number, hasScatter: boolean) => {
+        onReelStop: (reel: number, hasScatter: boolean) => {
           sound.playReelStop();
+          // the last reel landed: the spin sound ends now, not after the wild expansions that follow
+          if (reel === REELS - 1) sound.stopReelSpinLoop();
           if (hasScatter && anticipation) sound.playDrumBeat();
         },
         onExpand: () => sound.playBurst(),
@@ -367,7 +370,10 @@ export function ZeusVsHadesGame() {
 
       let baseWin = 0;
       // (a round with no base spin to land: the reels started early go back to what they showed)
-      if (!result.base && preSpun) await scene.cancelSpin();
+      if (!result.base && preSpun) {
+        await scene.cancelSpin();
+        sound.stopReelSpinLoop();
+      }
       if (result.base) {
         if (!preSpun) sound.startReelSpinLoop();
         await scene.spin(result.base, spinOpts);

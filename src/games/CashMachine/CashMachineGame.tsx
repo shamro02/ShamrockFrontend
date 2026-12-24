@@ -199,7 +199,7 @@ export function CashMachineGame() {
       sound.startReelSpinLoop();
       const result = await spinRequest(betAmount);
       spinResolved = true;
-      await sceneRef.current.spin(result.symbols, result.activeReels, result.respunIndexes, () => sound.playReelStop());
+      await sceneRef.current.spin(result.symbols, result.activeReels, result.respunIndexes, sound.reelStopSounds(result.activeReels + result.respunIndexes.length));
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);

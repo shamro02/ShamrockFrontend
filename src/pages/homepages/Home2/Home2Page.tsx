@@ -70,7 +70,7 @@ function toHomeGames(lobbyGames: LobbyGameState[]) {
     category: g.category,
     tag,
     // the animated SVG card art where a game has one, else its regular thumbnail
-    image: (HOME_CARD_IMAGES[g.slug] ?? THUMBNAILS[g.slug]) as string | undefined,
+    image: (HOME_CARD_IMAGES[g.slug] ?? THUMBNAILS[g.slug] ?? g.thumbnailUrl) as string | undefined,
     icon: g.icon,
     gradient: g.thumbnailGradient,
     comingSoon: g.status === "coming-soon",
@@ -104,8 +104,7 @@ const FOOTER_ITEMS: { label: string; icon: string; tab?: GameTab; gold?: boolean
   { label: "All Games", icon: HOME_IMAGES.all, tab: "all" },
   { label: "Reels", icon: HOME_IMAGES.reels, tab: "reels" },
   { label: "Share", icon: HOME_IMAGES.share },
-  // Fish tab switched off while the Fish game is not finalized
-  // { label: "Fish", icon: HOME_IMAGES.fish, tab: "fish" },
+  { label: "Fish", icon: HOME_IMAGES.fish, tab: "fish" },
   { label: "Other", icon: HOME_IMAGES.others, tab: "other" },
   { label: "Daily Bonus", icon: HOME_IMAGES.dailyBonus, gold: true, dailyBonus: true },
 ];
@@ -308,6 +307,30 @@ function FaHeartIcon({ filled }: { filled: boolean }) {
 /*  Carousel                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Where the row was left (this tab of the browser): the footer tab and the first card on screen —
+ * opening a game and coming back (or reloading) shows the row just as it was. A card, not pixels:
+ * it lands right whatever the screen size is now. */
+const SAVED_ROW_KEY = "home2.row";
+interface SavedRow {
+  tab: GameTab;
+  slug: string | null;
+}
+function readSavedRow(): SavedRow | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SAVED_ROW_KEY) ?? "null") as SavedRow | null;
+    return v && typeof v.tab === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function saveRow(row: SavedRow): void {
+  try {
+    sessionStorage.setItem(SAVED_ROW_KEY, JSON.stringify(row));
+  } catch {
+    /* private mode etc.: just not remembered */
+  }
+}
+
 /** The game cards in a single horizontally scrolling row. Touch: native swipe. Mouse: drag to
  * scroll (a drag never counts as a click on a card) and wheel / touchpad scrolling while the
  * pointer is over the row (see below). No previous / next buttons. */
@@ -319,7 +342,10 @@ function GamesCarousel({
   hidden,
   firstOnly,
   empty,
+  tab,
 }: {
+  /** the footer tab it shows (where it was left is remembered per tab) */
+  tab: GameTab;
   games: HomeGame[];
   favorites: string[];
   onToggleFavorite: (slug: string) => void;
@@ -336,6 +362,73 @@ function GamesCarousel({
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ active: false, startX: 0, startScrollLeft: 0, distance: 0 });
+
+  /* Coming back: the row opens on the card it was left at. `pendingSlug` until it's been put there
+   * (the row may not be laid out yet on the first try); the player touching the row first cancels it. */
+  const [startSlug] = useState(() => {
+    const saved = readSavedRow();
+    return saved && saved.tab === tab ? saved.slug : null;
+  });
+  const startIndex = Math.max(startSlug ? games.findIndex((g) => g.slug === startSlug) : 0, 0);
+  const pendingSlug = useRef<string | null>(startIndex > 0 ? startSlug : null);
+  const cardLeft = (el: HTMLDivElement, card: HTMLElement) =>
+    // offsetLeft: unaffected by the cards' coming-in animation (a transform)
+    card.offsetLeft - el.offsetLeft - (parseFloat(getComputedStyle(el).scrollPaddingLeft) || 0);
+  useLayoutEffect(() => {
+    let frame = 0;
+    let tries = 0;
+    const restore = () => {
+      const el = scrollerRef.current;
+      const slug = pendingSlug.current;
+      if (!el || !slug) return;
+      const index = games.findIndex((g) => g.slug === slug);
+      const card = index >= 0 ? (el.children[index] as HTMLElement | undefined) : undefined;
+      if (index < 0) {
+        pendingSlug.current = null;
+        return;
+      }
+      if (!card || el.clientWidth === 0) {
+        // not laid out yet: try again on the next frames (a second or so at most)
+        if (++tries < 60) frame = requestAnimationFrame(restore);
+        return;
+      }
+      el.scrollLeft = cardLeft(el, card); // instant: it should look as if it never moved
+      pendingSlug.current = null;
+    };
+    restore();
+    return () => cancelAnimationFrame(frame);
+  }, [games, firstOnly]);
+  const cancelRestore = () => {
+    pendingSlug.current = null;
+  };
+
+  // remember the first card on screen as the row scrolls (a moment after it stops)
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    let timer: number | undefined;
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (pendingSlug.current) return; // still being put back: nothing new to remember
+        let best = Infinity;
+        let index = 0;
+        Array.from(el.children).forEach((child, i) => {
+          const d = Math.abs(cardLeft(el, child as HTMLElement) - el.scrollLeft);
+          if (d < best) {
+            best = d;
+            index = i;
+          }
+        });
+        saveRow({ tab, slug: games[index]?.slug ?? null });
+      }, 150);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
+    };
+  }, [games, tab]);
 
   /* Mouse wheel + touchpad two-finger scrolling, only while the pointer is over the row.
    * - Vertical wheel / two-finger up-down: turned into horizontal scrolling (down = forward).
@@ -371,6 +464,7 @@ function GamesCarousel({
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return;
+      pendingSlug.current = null;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // horizontal swipe: native scrolling
       e.preventDefault();
       // deltaMode: 0 = pixels (Chrome/Edge/Safari, touchpads), 1 = lines (Firefox mouse wheel), 2 = pages
@@ -392,6 +486,7 @@ function GamesCarousel({
   }, []);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    cancelRestore();
     if (e.pointerType !== "mouse" || e.button !== 0 || !scrollerRef.current) return;
     drag.current = { active: true, startX: e.clientX, startScrollLeft: scrollerRef.current.scrollLeft, distance: 0 };
   };
@@ -423,6 +518,7 @@ function GamesCarousel({
         ref={scrollerRef}
         data-cards-row
         onPointerDown={onPointerDown}
+        onTouchStart={cancelRestore}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerLeave={endDrag}
@@ -432,9 +528,11 @@ function GamesCarousel({
         // the size container the cards measure themselves against (4 / 5 across — see CARD_SLOT)
         className="homepages-scrollbar-hide flex h-full cursor-grab select-none [container-type:size] snap-x snap-mandatory flex-nowrap items-center overflow-x-auto scroll-px-10 px-10 py-[5cqh] active:cursor-grabbing xl:scroll-px-16 xl:px-16"
       >
-        {(firstOnly ? games.slice(0, 6) : games).map((g, i) => (
-          // --i: its turn when the cards come in (those off to the side come with the last visible one)
-          <div key={g.slug} className={`lobby-card ${CARD_SLOT}`} style={{ "--i": Math.min(i, 5) } as CSSProperties}>
+        {/* coming back to a card further on: the cards up to the screen it opens on */}
+        {(firstOnly ? games.slice(0, startIndex + 6) : games).map((g, i) => (
+          // --i: its turn when the cards come in, counted from the first one on screen (those off to
+          // the side come with the last visible one)
+          <div key={g.slug} className={`lobby-card ${CARD_SLOT}`} style={{ "--i": Math.min(Math.max(i - startIndex, 0), 5) } as CSSProperties}>
             <GameCard game={g} order={i} holdAnimation={entering} pauseAnimation={hidden} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
           </div>
         ))}
@@ -617,10 +715,12 @@ export function Home2Page() {
   // Favourite games: saved on the player's account (server), not in the browser.
   const { favorites, toggle: toggleFavorite } = useFavoriteGames(user?.id);
   // footer tab: which games the row shows (All Games by default)
-  const [tab, setTab] = useState<GameTab>("all");
+  // (the one it was left on, coming back from a game — see SAVED_ROW_KEY)
+  const [tab, setTab] = useState<GameTab>(() => readSavedRow()?.tab ?? "all");
   useEffect(() => {
-    if (!user) setTab("all");
-  }, [user]);
+    // signed out (not while the login is still being checked): back to All Games
+    if (!user && !authLoading) setTab("all");
+  }, [user, authLoading]);
   const games = useMemo(() => gamesForTab(allGames, tab, favorites), [allGames, tab, favorites]);
   // ♥ on a card: signed out → the login popup
   const onToggleFavorite = useCallback(
@@ -633,6 +733,8 @@ export function Home2Page() {
   const selectTab = (next: GameTab) => {
     // Favorites belong to an account: signed out → the login popup
     if (next === "favorites" && !user) return openLogin();
+    // a new tab starts at its first card
+    if (next !== tab) saveRow({ tab: next, slug: null });
     setTab(next);
   };
   const emptyMessage =
@@ -952,7 +1054,7 @@ export function Home2Page() {
               row's own padding (GamesCarousel, py-[5cqh] — cqh measured against this size container) */}
           <main className="flex min-h-0 flex-1 items-center [container-type:size]">
             {/* key: switching tabs starts the row from its first card */}
-            <GamesCarousel key={tab} entering={!entered} hidden={!lobbyOn} firstOnly={!entered && !cameBack} games={games} favorites={favorites} onToggleFavorite={onToggleFavorite} empty={emptyMessage} />
+            <GamesCarousel key={tab} tab={tab} entering={!entered} hidden={!lobbyOn} firstOnly={!entered && !cameBack} games={games} favorites={favorites} onToggleFavorite={onToggleFavorite} empty={emptyMessage} />
           </main>
 
           {/* ---------------- Footer ---------------- */}

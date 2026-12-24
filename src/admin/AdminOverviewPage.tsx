@@ -388,6 +388,28 @@ export function AdminOverviewPage() {
               onClick={() => setBalanceOpen(true)}
             />
           )}
+          {/* Vendor, all time: what it earned from the games, and from player balance */}
+          {isVendor && stats.vendorEarnings && (
+            <>
+              <KpiCard
+                theme={theme}
+                label="Earned from games"
+                value={formatBalance(stats.vendorEarnings.games.net)}
+                icon={TrendingUp}
+                accent={stats.vendorEarnings.games.net >= 0 ? "sky" : "rose"}
+                hint={`All time · bets ${formatBalance(stats.vendorEarnings.games.wagered)} − wins ${formatBalance(stats.vendorEarnings.games.won)}`}
+              />
+              <KpiCard
+                theme={theme}
+                label="Earned from player balance"
+                value={formatBalance(stats.vendorEarnings.balance.net)}
+                icon={Banknote}
+                accent={stats.vendorEarnings.balance.net >= 0 ? "violet" : "rose"}
+                hint={`All time · added ${formatBalance(stats.vendorEarnings.balance.added)} − redeemed ${formatBalance(stats.vendorEarnings.balance.redeemed)}`}
+                to={can("transactions.view") ? `${base}/transactions` : undefined}
+              />
+            </>
+          )}
           {/* Distributor / sub-distributor: its own balance first (in place of "Balance in circulation");
               opens its Balance Report (its own transactions) */}
           {isPartner && (
@@ -425,16 +447,19 @@ export function AdminOverviewPage() {
               to={isAdmin ? `${base}/vendors/report` : `${base}/vendors/add`}
             />
           )}
+          {/* not for a vendor */}
+          {!isVendor && (
           <KpiCard
             theme={theme}
-            label={isVendor ? "Your players" : isPartner ? "Players" : "Total players"}
+            label={isPartner ? "Players" : "Total players"}
             value={formatCount(stats.totalPlayers)}
             icon={Users}
             accent="indigo"
             to={can("players.view") ? `${base}/users` : undefined}
           />
-          {/* not for a distributor (Balance, Sub-distributors, Vendors, Players only) */}
-          {role !== "distributor" && (
+          )}
+          {/* not for a distributor (Balance, Sub-distributors, Vendors, Players only) nor a vendor */}
+          {role !== "distributor" && !isVendor && (
           <KpiCard
             theme={theme}
             label="Online now"
@@ -448,8 +473,8 @@ export function AdminOverviewPage() {
           {!isPartner && (
             <KpiCard theme={theme} label="Balance in circulation" value={formatBalance(stats.totalBalance)} icon={Coins} accent="amber" hint="Held by players right now" />
           )}
-          {/* not for distributors / sub-distributors */}
-          {!isPartner && (
+          {/* the Super Admin only (a house-side number: confusing for a vendor, esp. below 0) */}
+          {isAdmin && (
             <KpiCard
               theme={theme}
               label="House hold available"

@@ -111,6 +111,12 @@ export function CrystalCloverGame() {
     return () => observer.disconnect();
   }, []);
 
+  // this game's own spin sound (a different cut than the default GamePage preloads): ready before
+  // the first spin, so it starts with the reels
+  useEffect(() => {
+    sound.preloadReelSpinSound(REEL_SPIN_SOUND_URL, REEL_SPIN_SOUND_TRIM_SECONDS);
+  }, []);
+
   const betAmount = betLevels[betIndex] ?? betLevels[0];
 
   /** True once the admin-saved RTP config has been fetched from the server into localStorage (see
@@ -264,7 +270,7 @@ export function CrystalCloverGame() {
       sound.startReelSpinLoop(REEL_SPIN_SOUND_URL, REEL_SPIN_SOUND_TRIM_SECONDS);
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
-      await sceneRef.current.spin(result.grid, () => sound.playReelStop(), turbo);
+      await sceneRef.current.spin(result.grid, sound.reelStopSounds(3), turbo);
       sound.stopReelSpinLoop();
       setWinAmount(result.winAmount);
       setBalance(result.balance);

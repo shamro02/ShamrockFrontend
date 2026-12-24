@@ -248,7 +248,7 @@ export function Mega10XPayGame() {
       sound.startReelSpinLoop();
       const result = await spinRequest(betAmount, balanceBefore);
       spinResolved = true;
-      await sceneRef.current.spin(result.reels, result.halfStopReels, () => sound.playReelStop());
+      await sceneRef.current.spin(result.reels, result.halfStopReels, sound.reelStopSounds(3));
       sound.stopReelSpinLoop();
 
       const scene = sceneRef.current;
