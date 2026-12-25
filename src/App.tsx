@@ -136,6 +136,9 @@ const AdminCrazy777RtpPage = lazy(() =>
 const AdminFiveXRtpPage = lazy(() =>
   import("./admin/AdminFiveXRtpPage").then((m) => ({ default: m.AdminFiveXRtpPage }))
 );
+const AdminGemTempleRtpPage = lazy(() =>
+  import("./admin/AdminGemTempleRtpPage").then((m) => ({ default: m.AdminGemTempleRtpPage }))
+);
 const AdminCashMachineRtpPage = lazy(() =>
   import("./admin/AdminCashMachineRtpPage").then((m) => ({ default: m.AdminCashMachineRtpPage }))
 );
@@ -159,6 +162,9 @@ const AdminVegasHitsRtpPage = lazy(() =>
 );
 const AdminKenoRtpPage = lazy(() =>
   import("./admin/AdminKenoRtpPage").then((m) => ({ default: m.AdminKenoRtpPage }))
+);
+const AdminUltimateKenoRtpPage = lazy(() =>
+  import("./admin/AdminUltimateKenoRtpPage").then((m) => ({ default: m.AdminUltimateKenoRtpPage }))
 );
 /** The old page for every Keno game → the first game's own page (keeping ?vendor=). */
 function OldKenoRtpRedirect() {
@@ -569,6 +575,18 @@ function AppShell() {
         }
       />
       <Route
+        path="gem-temple-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="gem-temple">
+              <RtpTableSwitcher gameId="gem-temple">
+                <AdminGemTempleRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
         path="cash-machine-rtp"
         element={
           <Suspense fallback={<AdminFallback />}>
@@ -686,6 +704,16 @@ function AppShell() {
           }
         />
       ))}
+      <Route
+        path="ultimate-keno-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="ultimate-keno">
+              <AdminUltimateKenoRtpPage />
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
       <Route path="keno-rtp" element={<OldKenoRtpRedirect />} />
       <Route
         path="jackpot"

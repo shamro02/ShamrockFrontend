@@ -43,7 +43,7 @@ function formatMinutes(minutes: number): string {
 
 const gameNameFor = (slug: string) => slotGames.find((g) => g.slug === slug)?.name ?? slug;
 /** The jackpot is for the slot games only — Keno can't be a pool game (backEnd services/jackpot.ts NON_SLOT_GAMES). */
-const POOL_GAME_OPTIONS = slotGames.filter((g) => g.slug !== "hexa-keno" && g.slug !== "super-keno-balls" && g.slug !== "supernova-keno");
+const POOL_GAME_OPTIONS = slotGames.filter((g) => g.category !== "keno");
 
 export function AdminJackpotPage() {
   const [overview, setOverview] = useState<JackpotOverview | null>(null);

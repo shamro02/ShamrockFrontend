@@ -10,6 +10,7 @@ import { computeMega10xRtpPercent, getMega10xRtpConfig } from "../games/Mega10XP
 import { computeRubberDuckRtpPercent, getRubberDuckRtpConfig } from "../games/RubberDuck/api";
 import { computeShamrockRtpPercent, getShamrockRtpConfig } from "../games/ShamrockSpin/api";
 import { computeTopDollarRtpPercent, getTopDollarRtpConfig } from "../games/TopDollar/api";
+import { computeGemTempleTableRtpPercent, getGemTempleRtpConfig } from "../games/GemTemple/api";
 import { TABLE2_PRESETS } from "./rtpTable2Presets";
 
 /**
@@ -182,6 +183,13 @@ const SPECS: Record<string, GameSpec> = {
       ...c,
       tiers: (c.tiers as Row[]).map((r) => (r.key === "coin" ? { ...r, frequencyPercent: BUFFALO_TABLE2_FREE_GAMES_PERCENT } : r)),
     }),
+  },
+  "gem-temple": {
+    get: getGemTempleRtpConfig as unknown as () => Config,
+    rtp: (c) => computeGemTempleTableRtpPercent(c as never),
+    table: "tiers",
+    bonusKeys: [],
+    lossKeys: ["loss"],
   },
   "cash-machine": {
     get: getCashRtpConfig as unknown as () => Config,

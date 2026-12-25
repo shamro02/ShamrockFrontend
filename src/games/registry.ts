@@ -28,9 +28,11 @@ import { gemsDeluxeMeta } from "./GemsDeluxe/meta";
 import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
+import { ultimateKenoMeta } from "./UltimateKeno/meta";
 // Fish game: not playable while it is not finalized — only its locked card at the end of the list shows
 // import { fishGameMeta } from "./FishGame/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
+import { gemTempleMeta } from "./GemTemple/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -138,6 +140,14 @@ export const gameRegistry: GameRegistryEntry[] = [
     tag: "NEW",
     component: lazy(() => import("./FortuneLuck/FortuneLuckGame").then((m) => ({ default: m.FortuneLuckGame }))),
     portrait: true,
+  },
+  {
+    slug: gemTempleMeta.slug,
+    name: gemTempleMeta.name,
+    description: gemTempleMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./GemTemple/GemTempleGame").then((m) => ({ default: m.GemTempleGame }))),
   },
   {
     slug: vegasHitsMeta.slug,
@@ -343,6 +353,18 @@ export const gameRegistry: GameRegistryEntry[] = [
     tag: "NEW",
     component: lazy(() =>
       import("./SuperNovaKeno/SuperNovaKenoGame").then((m) => ({ default: m.SuperNovaKenoGame }))
+    ),
+  },
+  {
+    slug: ultimateKenoMeta.slug,
+    name: ultimateKenoMeta.name,
+    description: ultimateKenoMeta.description,
+    category: "keno",
+    tag: "NEW",
+    // upright on a phone; on a computer the game lays itself out wide
+    portrait: true,
+    component: lazy(() =>
+      import("./UltimateKeno/UltimateKenoGame").then((m) => ({ default: m.UltimateKenoGame }))
     ),
   },
   // ---- coming soon: locked preview cards, always last (art: public/symbols/comingSoon/) ----
