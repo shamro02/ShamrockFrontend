@@ -258,7 +258,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                     autoCapitalize="characters"
                     autoCorrect="off"
                     spellCheck={false}
-                    maxLength={8}
+                    maxLength={12}
                     required
                     value={captchaCode}
                     onChange={(e) => setCaptchaCode(e.target.value.toUpperCase())}
@@ -268,7 +268,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                   />
                   <span
                     id="login-captcha-picture"
-                    className="flex h-[max(34px,4.6cqw)] w-[max(96px,14cqw)] shrink-0 items-center justify-center overflow-hidden rounded-[1.1cqw] border border-sky-400/60 bg-[#f3efe2]"
+                    className="flex h-[max(34px,4.6cqw)] w-[max(96px,14cqw)] shrink-0 items-center justify-center overflow-hidden rounded-[1.1cqw] border border-sky-400/60 bg-[#1e3a8a]"
                   >
                     {captcha ? (
                       <img
@@ -278,7 +278,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                         className="h-full w-full select-none object-fill"
                       />
                     ) : (
-                      <span className="text-[max(11px,1.8cqw)] font-semibold text-slate-600">{captchaLoading ? "…" : "No code"}</span>
+                      <span className="text-[max(11px,1.8cqw)] font-semibold text-white">{captchaLoading ? "…" : "No code"}</span>
                     )}
                   </span>
                   <button

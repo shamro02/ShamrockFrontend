@@ -53,14 +53,16 @@ const useTick = () => useSyncExternalStore(subscribe, () => tick);
 /** The gold border, outermost layer first — used for BOTH the card frame and the jackpot sign's rim,
  * so the two always match (plus the same thin cream shine line, `SHINE`). Total thickness 8 (was 12
  * on the card / 7 on the sign). */
+// (crisper: a darker outer edge and a narrower, brighter centre line give the layers more contrast
+// against each other, so the frame's edges read sharp)
 const tube = [
-  ["#6a3400", 8],
-  ["#c87800", 6.3],
-  ["#ffbf1a", 4.3],
-  ["#ffe27a", 2],
+  ["#3d2200", 8],
+  ["#c89b2a", 6.4],
+  ["#ffd700", 4.4],
+  ["#fff6c4", 1.6],
 ] as const;
 /** the thin cream highlight drawn on top of the gold layers, nudged up-left */
-const SHINE = { color: "#fffbe0", width: 1 } as const;
+const SHINE = { color: "#fffbe0", width: 0.8 } as const;
 
 /* ---------- the jackpot badge: a wide red plaque with cut corners in a raised gold frame ---------- */
 /** the badge's outline on the 360×640 stage: x 42–318, y 50–152 (its bottom just above the card's
@@ -130,10 +132,25 @@ export function SlotFrame({
         <div className="absolute left-[35px] top-[162px] h-[444px] w-[290px] overflow-hidden rounded-b-[22px] rounded-t-[26px]">
           {children}
         </div>
-        <svg viewBox="0 0 360 640" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+        <svg viewBox="0 0 360 640" shapeRendering="geometricPrecision" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
           <defs>
             {/* closed tube: the arch on top, sides down, rounded corners and a bottom edge */}
             <path id={id("f")} d="M35,188Q35,162 61,162H299Q325,162 325,188V584Q325,606 303,606H57Q35,606 35,584Z" fill="none" pathLength={1000} />
+            {/* polished metallic gold: light bands sweeping diagonally across the tube */}
+            <linearGradient id={id("gold")} x1="35" y1="162" x2="325" y2="606" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stopColor="#FFF0A3" />
+              <stop offset=".18" stopColor="#FFD700" />
+              <stop offset=".38" stopColor="#D4AF37" />
+              <stop offset=".55" stopColor="#FFE680" />
+              <stop offset=".72" stopColor="#D4AF37" />
+              <stop offset=".88" stopColor="#FFD700" />
+              <stop offset="1" stopColor="#B8860B" />
+            </linearGradient>
+            <linearGradient id={id("goldDeep")} x1="35" y1="162" x2="325" y2="606" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stopColor="#D4AF37" />
+              <stop offset=".5" stopColor="#9A6B00" />
+              <stop offset="1" stopColor="#C89B2A" />
+            </linearGradient>
 
             {/* ---- jackpot badge ---- */}
             <path id={id("b")} d={BADGE_PATH} />
@@ -181,8 +198,12 @@ export function SlotFrame({
 
           {/* gold tube frame */}
           <g fill="none" strokeLinejoin="round">
-            {tube.map(([c, w]) => (
-              <use key={c} href={`#${id("f")}`} stroke={c} strokeWidth={w} />
+            {/* a soft golden inner highlight just inside the tube (the wider stroke shows past its inner edge) */}
+            {/* (a tight band just inside the tube — a wide faint one blurred the inner edge) */}
+            <use href={`#${id("f")}`} stroke="#FFF0A3" strokeOpacity=".6" strokeWidth={9.2} />
+            {/* the same layers as before, with the two middle ones in metallic gradients */}
+            {tube.map(([c, w], i) => (
+              <use key={c} href={`#${id("f")}`} stroke={i === 1 ? `url(#${id("goldDeep")})` : i === 2 ? `url(#${id("gold")})` : c} strokeWidth={w} />
             ))}
             <use href={`#${id("f")}`} stroke={SHINE.color} strokeWidth={SHINE.width} transform="translate(-1,-1)" />
             {/* (the green hover border + white centre line were removed — the frame stays gold on hover) */}

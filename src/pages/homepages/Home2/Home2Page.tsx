@@ -82,6 +82,103 @@ type HomeGame = ReturnType<typeof toHomeGames>[number];
 
 const LOGO_URL = "/logo/logo2.webp";
 
+/* The header's bottom border: one continuous glowing cyan line, straight across, dipping in a smooth U
+ * around the part of the logo that hangs below the header. Drawn in the logo picture's own coordinates
+ * (437 × 208 — the logo box has exactly that shape), so it scales with the logo. y 145 = the header's
+ * bottom edge (about 70% down the logo). The dip follows the logo's sloping sides closely and runs flat
+ * under the "Spin" plaque (whose bottom is at y 203), a few units clear of the logo's outline; the
+ * straight parts run far out to each side (the page's own box clips them at the screen edges). */
+// (closer to the logo's sides: it leaves the straight line just outside where the logo crosses it,
+// x 66 / 362, and keeps about 7–12 units from the logo's measured outline all the way round)
+const CONTOUR_DIP =
+  "M40,145 C70,145 78,183 112,187 C140,190 146,210 172,210 H265 C290,210 300,196 325,190 C352,184 360,145 392,145";
+const CONTOUR_LINE = `M-4000,145 H40 ${CONTOUR_DIP.slice("M40,145 ".length)} H4437`;
+
+/** The logo's box in the header (the header backdrop is drawn in the same box): centred, 6px clear of
+ * the header's top edge (the visible logo, picture rows 3–203, starts 6px down) and the header's bottom
+ * edge at picture row 145: height = (header − 6px) × 208/142, top = 6px − 3 rows of that height. */
+const LOGO_BOX =
+  "absolute left-1/2 top-[calc(6px_-_(100%_-_6px)*0.021127)] h-[calc((100%_-_6px)*1.464789)] -translate-x-1/2 [aspect-ratio:437/208]";
+
+/** the header + the dip under the logo: everything above the cyan line */
+// (the same dip as CONTOUR_DIP, run right to left)
+const HEADER_SHAPE =
+  "M-4000,-600 H4437 V145 H392 C360,145 352,184 325,190 C300,196 290,210 265,210 H172 C146,210 140,190 112,187 C78,183 70,145 40,145 H-4000 Z";
+
+/** The header's whole background as ONE shape (the full header plus the dip under the logo) with ONE
+ * see-through fill: the colour runs on without a seam from the header into the dip, and the page's
+ * background picture shows through both. Sits behind the header's buttons (z -1 inside the header).
+ * The shape reaches far up and out; the page's own box clips it at the screen edges. */
+function HeaderBackdrop() {
+  return (
+    <div aria-hidden className={`pointer-events-none -z-10 ${LOGO_BOX}`}>
+      <svg viewBox="0 0 437 208" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
+        <defs>
+          {/* midnight navy, a little lighter toward the bottom, see-through */}
+          <linearGradient id="hdr-bg-base" x1="0" y1="-10" x2="0" y2="210" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#020617" stopOpacity="0.8" />
+            <stop offset=".55" stopColor="#030b24" stopOpacity="0.72" />
+            <stop offset="1" stopColor="#061a4a" stopOpacity="0.66" />
+          </linearGradient>
+          {/* the light sapphire glow behind the logo, reaching into the dip in the same colour */}
+          <radialGradient id="hdr-bg-glow" cx="218.5" cy="115" r="300" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#0a2a66" stopOpacity="0.7" />
+            <stop offset=".55" stopColor="#08245c" stopOpacity="0.3" />
+            <stop offset="1" stopColor="#08245c" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <path d={HEADER_SHAPE} fill="url(#hdr-bg-base)" />
+        <path d={HEADER_SHAPE} fill="url(#hdr-bg-glow)" />
+      </svg>
+    </div>
+  );
+}
+
+/** The cyan line itself (in the logo's box, over the backdrop). */
+function HeaderContour() {
+  return (
+    <svg
+      viewBox="0 0 437 208"
+      preserveAspectRatio="none"
+      aria-hidden
+      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+    >
+      <defs>
+        <filter id="hdr-line-glow" filterUnits="userSpaceOnUse" x="-4100" y="80" width="8700" height="200">
+          <feGaussianBlur stdDeviation="7" />
+        </filter>
+        {/* everything below the line (outside the header): the glow shows only there, never inside */}
+        <clipPath id="hdr-glow-outside" clipPathUnits="userSpaceOnUse">
+          <path d={`${CONTOUR_LINE} V600 H-4000 Z`} />
+        </clipPath>
+      </defs>
+      {/* the same border as the footer's top (index.css .lobby-footer): a soft blue glow — on the
+          line's outer side only — and a 1px blue line, rgb(59 130 246) at 55% */}
+      <g clipPath="url(#hdr-glow-outside)">
+        <path
+          d={CONTOUR_LINE}
+          fill="none"
+          stroke="rgb(30 120 255)"
+          strokeOpacity={0.3}
+          strokeWidth={6}
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+          filter="url(#hdr-line-glow)"
+        />
+      </g>
+      <path
+        d={CONTOUR_LINE}
+        fill="none"
+        stroke="rgb(59 130 246)"
+        strokeOpacity={0.55}
+        strokeWidth={1}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
 const HEADER_ICONS = [
   { src: HOME_IMAGES.bonusReward, alt: "Reward", dot: true, dailyBonus: true },
   // hidden for now — uncomment to bring the "Cash prize" (BONUS) icon back
@@ -146,6 +243,27 @@ const CARD_SLOT =
 // Now the frame is the gold tube alone (SlotFrame showJackpot={false}): a 150:227 shape, no width cap.
 const CARD_BOX = "relative aspect-[150/227] w-[min(100%,calc(100cqh*150/227))] min-w-0";
 
+/** Richer thumbnails: a touch brighter, more contrast and colour (works on pictures and the Pixi canvas). */
+const ART_TONE = "h-full w-full [filter:brightness(1.06)_contrast(1.1)_saturate(1.2)]";
+
+/** The soft golden glow around a card's gold frame. It sits behind the frame, follows its rounded
+ * corners (the tube's outer edge fills the card box: corners ≈ 30 / 26 of its 300 × 454) and brightens
+ * on hover. A box-shadow on its own layer: drawn once, unlike a filter over the animated art. */
+function CardGlow({ hover = true, pulse = false }: { hover?: boolean; pulse?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      // pulse: the game the player just came back from — two soft golden pulses (index.css .card-recent-pulse)
+      className={`pointer-events-none absolute inset-[1px] shadow-[0_0_10px_rgba(255,215,0,0.2),0_0_1px_rgba(255,240,163,0.6)] transition-shadow duration-300 ${pulse ? "card-recent-pulse" : ""} ${
+        hover
+          ? "[@media(hover:hover)_and_(pointer:fine)]:group-hover:shadow-[0_6px_26px_rgba(255,215,0,0.55),0_0_6px_rgba(255,240,163,0.75)]"
+          : ""
+      }`}
+      style={{ borderRadius: "10% 10% 8.7% 8.7% / 6.6% 6.6% 5.7% 5.7%" }}
+    />
+  );
+}
+
 /** Each card's decorative jackpot counter starts at its own amount (stable per game).
  * Not used while the cards' jackpot sign is hidden (see GameCard) — uncomment with it. */
 // function jackpotStart(slug: string): number {
@@ -167,7 +285,13 @@ function GameCard({
   holdAnimation,
   pauseAnimation,
   onToggleFavorite,
+  onOpen,
+  recent = false,
 }: {
+  /** the card is being opened (its game is about to start) */
+  onOpen?: () => void;
+  /** the game the player just came back from: its glow pulses once */
+  recent?: boolean;
   game: HomeGame;
   /** its place in the row */
   order: number;
@@ -219,8 +343,9 @@ function GameCard({
   if (game.comingSoon) {
     return (
       <div className={`${CARD_BOX} cursor-not-allowed opacity-90`} aria-label={`${game.title} — coming soon`}>
+        <CardGlow hover={false} />
         <SlotFrame showJackpot={false} className="h-full w-full">
-          {art}
+          <div className={ART_TONE}>{art}</div>
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/55 text-white [container-type:inline-size]">
             <LuLock className="coming-soon-lock h-14 w-14 text-amber-300" />
             {/* white "COMING / SOON", sized to the card's width, with a light streak sweeping across it (index.css .coming-soon-shine) */}
@@ -236,11 +361,10 @@ function GameCard({
   }
 
   return (
-    // the wrapper carries the hover lift, so the card and its ♥ move together; with a mouse, also a
-    // soft light-yellow glow that follows the frame and the jackpot sign (slightly more below)
-    <div
-      className={`${CARD_BOX} group transition-[transform,filter] duration-200 hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:[filter:drop-shadow(0_5px_10px_rgba(255,228,130,0.45))_drop-shadow(0_0_3px_rgba(255,236,160,0.55))]`}
-    >
+    // the wrapper carries the hover lift, so the card and its ♥ move together; the golden glow
+    // around the frame (CardGlow) brightens with a mouse over it
+    <div className={`${CARD_BOX} group transition-transform duration-200 hover:-translate-y-1`}>
+      <CardGlow pulse={recent} />
       <Link
         to={gamePath(game.slug)}
         aria-label={`Play ${game.title}`}
@@ -252,6 +376,8 @@ function GameCard({
         // signed out: the login popup right here (then the game opens), instead of leaving the lobby
         // (a drag never gets here — the carousel's click guard stops it first)
         onClick={(e) => {
+          // remember where this card is, so coming back from the game lands here again
+          onOpen?.();
           if (user) return;
           e.preventDefault();
           openLogin(gamePath(game.slug));
@@ -262,7 +388,7 @@ function GameCard({
             with start={jackpotStart(game.slug)} */}
         {/* <SlotFrame start={jackpotStart(game.slug)} className="h-full w-full"> */}
         <SlotFrame showJackpot={false} className="h-full w-full">
-          <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">{art}</div>
+          <div className={`${ART_TONE} transition-transform duration-300 group-hover:scale-105`}>{art}</div>
           {badge}
         </SlotFrame>
       </Link>
@@ -318,7 +444,11 @@ function FaHeartIcon({ filled }: { filled: boolean }) {
 const SAVED_ROW_KEY = "home2.row";
 interface SavedRow {
   tab: GameTab;
+  /** the first card on screen */
   slug: string | null;
+  /** the game just opened from the row (set when a card is tapped): coming back, it's in the same
+   * place on screen and its glow pulses once — then this is cleared */
+  played?: string | null;
 }
 function readSavedRow(): SavedRow | null {
   try {
@@ -370,12 +500,20 @@ function GamesCarousel({
 
   /* Coming back: the row opens on the card it was left at. `pendingSlug` until it's been put there
    * (the row may not be laid out yet on the first try); the player touching the row first cancels it. */
-  const [startSlug] = useState(() => {
-    const saved = readSavedRow();
-    return saved && saved.tab === tab ? saved.slug : null;
+  const [saved] = useState(() => {
+    const row = readSavedRow();
+    return row && row.tab === tab ? row : null;
   });
+  const startSlug = saved?.slug ?? null;
+  /** the game the player just came back from: its glow pulses once the lobby is in */
+  const recentSlug = saved?.played ?? null;
+  // shown once: forget it, so the next visit (or a reload) doesn't pulse again
+  useEffect(() => {
+    if (saved?.played) saveRow({ tab, slug: saved.slug });
+  }, [saved, tab]);
   const startIndex = Math.max(startSlug ? games.findIndex((g) => g.slug === startSlug) : 0, 0);
-  const pendingSlug = useRef<string | null>(startIndex > 0 ? startSlug : null);
+  // (kept until the row is put there — the games may still be loading on the first render)
+  const pendingSlug = useRef<string | null>(startSlug);
   const cardLeft = (el: HTMLDivElement, card: HTMLElement) =>
     // offsetLeft: unaffected by the cards' coming-in animation (a transform)
     card.offsetLeft - el.offsetLeft - (parseFloat(getComputedStyle(el).scrollPaddingLeft) || 0);
@@ -386,6 +524,7 @@ function GamesCarousel({
       const el = scrollerRef.current;
       const slug = pendingSlug.current;
       if (!el || !slug) return;
+      if (games.length === 0) return; // games not loaded yet: this runs again when they are
       const index = games.findIndex((g) => g.slug === slug);
       const card = index >= 0 ? (el.children[index] as HTMLElement | undefined) : undefined;
       if (index < 0) {
@@ -405,6 +544,20 @@ function GamesCarousel({
   }, [games, firstOnly]);
   const cancelRestore = () => {
     pendingSlug.current = null;
+  };
+
+  /** A card was tapped to open its game: remember the tab, the game, and where its card sits on
+   * screen (1st, 2nd, 3rd… from the left), so coming back puts that game in the same place. Saved as
+   * the card that should then be first on screen — the restore above does the rest. */
+  const rememberPlayed = (index: number) => {
+    const el = scrollerRef.current;
+    const card = el?.children[index] as HTMLElement | undefined;
+    const game = games[index];
+    if (!el || !card || !game) return;
+    const slotWidth = card.offsetWidth || 1;
+    const place = Math.max(0, Math.round((cardLeft(el, card) - el.scrollLeft) / slotWidth));
+    const first = games[Math.max(0, index - place)];
+    saveRow({ tab, slug: first?.slug ?? null, played: game.slug });
   };
 
   // remember the first card on screen as the row scrolls (a moment after it stops)
@@ -538,7 +691,17 @@ function GamesCarousel({
           // --i: its turn when the cards come in, counted from the first one on screen (those off to
           // the side come with the last visible one)
           <div key={g.slug} className={`lobby-card ${CARD_SLOT}`} style={{ "--i": Math.min(Math.max(i - startIndex, 0), 5) } as CSSProperties}>
-            <GameCard game={g} order={i} holdAnimation={entering} pauseAnimation={hidden} favorite={favorites.includes(g.slug)} onToggleFavorite={() => onToggleFavorite(g.slug)} />
+            <GameCard
+              game={g}
+              order={i}
+              holdAnimation={entering}
+              pauseAnimation={hidden}
+              favorite={favorites.includes(g.slug)}
+              onToggleFavorite={() => onToggleFavorite(g.slug)}
+              onOpen={() => rememberPlayed(i)}
+              // the game just played: a short golden pulse once the cards have come in
+              recent={g.slug === recentSlug && !entering}
+            />
           </div>
         ))}
       </div>
@@ -895,13 +1058,26 @@ export function Home2Page() {
         .force-landscape-page wrapper: it positions glows at the click's viewport coordinates,
         which would land in the wrong spot inside the CSS-rotated box on phones. */}
     <ClickGlow />
+    {/* The sharpening filter the header / footer icons use (index.css .lobby-icon): a mild unsharp mask
+        — the icon pictures are 500–1000px shown at 24–44px, and shrinking them that far softens them.
+        preserveAlpha: only the colours are sharpened, so the icons' edges don't fringe. */}
+    <svg aria-hidden width="0" height="0" className="pointer-events-none absolute">
+      <filter id="lobby-icon-sharpen" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+        <feConvolveMatrix order="3" kernelMatrix="0 -0.6 0 -0.6 3.4 -0.6 0 -0.6 0" preserveAlpha="true" />
+      </filter>
+    </svg>
     <div className="force-landscape-page flex h-[100dvh] w-full justify-center overflow-hidden bg-[#050a1e] font-ui">
-      <div
-        className="relative flex h-full w-full max-w-[1800px] flex-col overflow-hidden bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url("${backgroundUrl}")` }}
-      >
-        {/* Night-city backdrop: darkened top and bottom, clearer through the middle. */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#050a1e]/85 via-[#050a1e]/45 to-[#050a1e]/85" />
+      <div className="relative flex h-full w-full max-w-[1800px] flex-col overflow-hidden">
+        {/* the background picture on its own layer, its colours a little more vivid */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat [filter:saturate(1.3)_brightness(1.12)_contrast(1.05)]"
+          style={{ backgroundImage: `url("${backgroundUrl}")` }}
+        />
+        {/* Night-city backdrop: deep midnight blue at the top and bottom (behind the header / footer),
+            clearer through the middle, with a soft dark centre so the gold cards stand out. */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#030A20]/85 via-[#030A20]/25 to-[#030A20]/85" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_45%_at_50%_52%,rgba(3,10,32,0.35),transparent_75%)]" />
 
         {loginWarm === "drawing" && !loginScreen.mounted && (
           <LoginModal screen warmUp onClose={closeLogin} onLoggedIn={homeLogin.onLoggedIn} />
@@ -930,18 +1106,29 @@ export function Home2Page() {
           {/* ---------------- Header ---------------- */}
           {/* its height = the tallest item (avatar / icon tiles) + this padding, a step taller on each
               screen size; the logo fills that height */}
-          <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-cyan-400/40 bg-[#070d24]/80 px-3 py-4 shadow-[0_2px_18px_rgba(34,211,238,0.3)] lg:px-6 lg:py-4 xl:gap-4 xl:px-8 xl:py-[18px]">
-            {/* the logo, in the exact centre of the header and as tall as it — a link to the home page */}
+          {/* glossy navy: a light sheen across the top, deep midnight below, an electric-blue edge line
+              with a soft glow beneath it */}
+          {/* max-lg:mb-3: on phones / tablets the cards sit close under the header — room for the logo's
+              hanging part, so it never covers a card */}
+          <header className="lobby-header relative z-20 flex shrink-0 items-center justify-between gap-2 px-3 py-4 max-lg:mb-4 lg:px-6 lg:py-4 xl:gap-4 xl:px-8 xl:py-[18px]">
+            {/* the logo, centred, about 140% of the header's height: 6px below the header's top, about 30%
+                of it hanging below — a link to the home page. The box has the logo's own shape (437 × 208), so the
+                header's cyan bottom border (HeaderContour, drawn in the logo's coordinates) dips around
+                its lower part at every screen size. The header's background is drawn the same way
+                (HeaderBackdrop), header and dip as one shape, so their colours always match. */}
+            <HeaderBackdrop />
             <Link
               to="/"
               aria-label="Shamrock Spin — home"
-              className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center py-0.5"
+              // LOGO_BOX: 6px clear of the header's top edge, the header's bottom edge at picture row 145
+              className={`z-10 ${LOGO_BOX}`}
             >
+              <HeaderContour />
               <img
                 src={LOGO_URL}
                 alt="Shamrock Spin"
                 draggable={false}
-                className="h-full w-auto select-none object-contain "
+                className="relative h-full w-full select-none object-contain"
               />
             </Link>
             <div className="flex items-center gap-2 xl:gap-5">
@@ -951,7 +1138,7 @@ export function Home2Page() {
                 // (also the Super Admin in the Android app, which has no dashboard)
                 onClick={requireAuth(() => (hasDashboard ? goToDashboard() : setProfileOpen(true)))}
                 aria-label={user ? (hasDashboard ? "Open dashboard" : "Open profile") : "Log in"}
-                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-sky-400/80 bg-gradient-to-b from-[#16244f] to-[#0a1230] font-title text-sm font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.55)] lg:h-11 lg:w-11 lg:text-base xl:h-14 xl:w-14 xl:rounded-xl xl:text-xl"
+                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 lobby-header-btn font-title text-sm font-bold text-white lg:h-11 lg:w-11 lg:text-base xl:h-14 xl:w-14 xl:rounded-xl xl:text-xl"
               >
                 {/* signed out: slot machine icon → login; signed in: picture or first letter → dashboard (staff) / profile popup (players) */}
                 {user ? (
@@ -964,13 +1151,13 @@ export function Home2Page() {
 
               {/* fixed size (HEADER_PILL_SIZE, shared with the level badge): the pill never grows or
                   shrinks between ***** and the balance */}
-              <div className={`flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/70 bg-[#0a1230]/80 px-1.5 lg:gap-2 lg:px-2.5 xl:gap-3 xl:rounded-xl xl:px-3 ${HEADER_PILL_SIZE}`}>
+              <div className={`flex shrink-0 items-center gap-1.5 lobby-balance rounded-lg border px-1.5 lg:gap-2 lg:px-2.5 xl:gap-3 xl:rounded-xl xl:px-3 ${HEADER_PILL_SIZE}`}>
                 <img
                   src="/images/currency-icon.webp"
                   alt=""
                   aria-hidden
                   draggable={false}
-                  className="h-6 w-6 shrink-0 object-contain lg:h-8 lg:w-8 xl:h-10 xl:w-10"
+                  className="lobby-icon h-6 w-6 shrink-0 object-contain lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                 />
                 {/* signed in: the live balance, a tap hides / shows it; signed out: masked, a tap → login */}
                 <button
@@ -1038,16 +1225,16 @@ export function Home2Page() {
                             : requireAuth()
                   }
                   aria-label={ic.alt}
-                  className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-[#0d1838]/85 transition-transform hover:scale-110 active:scale-90 lg:h-11 lg:w-11 xl:h-16 xl:w-16 xl:rounded-xl"
+                  className="relative flex h-8 w-8 shrink-0 items-center justify-center lobby-header-btn lobby-header-icon-box rounded-lg border hover:scale-110 active:scale-90 lg:h-11 lg:w-11 xl:h-16 xl:w-16 xl:rounded-xl"
                 >
                   {ic.dailyBonus && user ? (
                     <BonusClockIcon
                       src={ic.src}
                       progress={bonusTimer.progress}
-                      className="h-6 w-6 drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11"
+                      className="lobby-icon h-6 w-6 lg:h-8 lg:w-8 xl:h-11 xl:w-11"
                     />
                   ) : (
-                    <img src={ic.src} alt="" className="h-6 w-6 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
+                    <img src={ic.src} alt="" className="lobby-icon h-6 w-6 object-contain lg:h-8 lg:w-8 xl:h-11 xl:w-11" />
                   )}
                   {/* red badge: the reward icon's only while today's daily bonus isn't collected */}
                   {ic.dot && (ic.dailyBonus ? bonusNotCollected : "announcements" in ic ? announcementsUnread > 0 : true) && (
@@ -1060,8 +1247,10 @@ export function Home2Page() {
 
           {/* ---------------- Cards ---------------- */}
           {/* no padding here: the gaps above / below the cards (5% of this area's height each) are the
-              row's own padding (GamesCarousel, py-[5cqh] — cqh measured against this size container) */}
-          <main className="flex min-h-0 flex-1 items-center [container-type:size]">
+              row's own padding (GamesCarousel, py-[5cqh] — cqh measured against this size container).
+              translate-y: the row sits a little lower, for a bit more room under the header's border
+              (moved, not resized — there's room to spare above the footer) */}
+          <main className="flex min-h-0 flex-1 translate-y-1.5 items-center [container-type:size] lg:translate-y-3 xl:translate-y-4">
             {/* key: switching tabs starts the row from its first card */}
             <GamesCarousel key={tab} tab={tab} entering={!entered} hidden={!lobbyOn} firstOnly={!entered && !cameBack} games={games} favorites={favorites} onToggleFavorite={onToggleFavorite} empty={emptyMessage} />
           </main>
@@ -1069,8 +1258,9 @@ export function Home2Page() {
           {/* ---------------- Footer ---------------- */}
           {/* sits on the screen's bottom edge: no bottom margin, square bottom corners, no bottom
               border; on iPhones with a home bar the buttons stay above it (safe-area padding) */}
-          <footer className="z-20 mx-2 shrink-0 overflow-hidden rounded-t-xl border border-b-0 border-sky-400/30 bg-gradient-to-b from-[#0d1838]/95 to-[#070d24]/95 pb-[env(safe-area-inset-bottom)] shadow-[0_0_20px_rgba(56,189,248,0.2)] lg:mx-5 xl:mx-8 xl:rounded-t-2xl">
-            <nav className="flex items-stretch divide-x divide-sky-400/15">
+          {/* glossy midnight navy (index.css .lobby-footer): brighter blue at the top, a thin blue rim */}
+          <footer className="lobby-footer z-20 mx-2 shrink-0 overflow-hidden rounded-t-xl border border-b-0 pb-[env(safe-area-inset-bottom)] lg:mx-5 xl:mx-8 xl:rounded-t-2xl">
+            <nav className="flex items-stretch divide-x divide-[#3B82F6]/25">
               {FOOTER_ITEMS.map((item) => {
                 const selected = !!item.tab && item.tab === tab;
                 return (
@@ -1079,17 +1269,18 @@ export function Home2Page() {
                   type="button"
                   aria-pressed={item.tab ? selected : undefined}
                   onClick={item.dailyBonus ? openDailyBonus : item.tab ? () => selectTab(item.tab!) : requireAuth()}
-                  // the selected tab: a light #FBC227 (gold) background with a gold top line
-                  className={`flex flex-1 flex-col items-center justify-center gap-0 py-0.5 transition-[transform,background-color] hover:scale-105 active:scale-95 lg:gap-0.5 lg:py-1 xl:gap-1 xl:py-1.5 ${
-                    item.gold ? "!border-l-amber-400/60" : ""
-                  } ${selected ? "bg-[#FBC227]/20 shadow-[inset_0_2px_0_#FBC227]" : ""}`}
+                  // index.css .lobby-footer-tab: the selected tab (.is-active) is glossy dark gold with a
+                  // luminous gold top line; the others get a soft sapphire glow on hover
+                  className={`lobby-footer-tab flex flex-1 flex-col items-center justify-center gap-0 py-0.5 active:scale-95 lg:gap-0.5 lg:py-1 xl:gap-1 xl:py-1.5 ${
+                    item.gold ? "!border-l-[#D4AF37]/60" : ""
+                  } ${selected ? "is-active" : ""}`}
                 >
                   {item.dailyBonus && user ? (
                     <span className={`relative inline-flex ${bonusNudge && bonusNotCollected && !bonusOpen ? "daily-bonus-nudge" : ""}`}>
                       <BonusClockIcon
                         src={item.icon}
                         progress={bonusTimer.progress}
-                        className="h-6 w-6 drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-10 xl:w-10"
+                        className="lobby-icon h-6 w-6 lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                       />
                       {/* red badge while today's daily bonus isn't collected (then the timer shows instead) */}
                       {bonusNotCollected && (
@@ -1103,7 +1294,7 @@ export function Home2Page() {
                     <img
                       src={item.icon}
                       alt=""
-                      className="h-6 w-6 object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)] lg:h-8 lg:w-8 xl:h-10 xl:w-10"
+                      className="lobby-icon h-6 w-6 object-contain lg:h-8 lg:w-8 xl:h-10 xl:w-10"
                     />
                   )}
                   <span
@@ -1111,10 +1302,10 @@ export function Home2Page() {
                       item.dailyBonus && bonusTimer.locked
                         ? "font-stats tabular-nums text-slate-300"
                         : selected
-                          ? "text-[#FBC227]"
+                          ? "text-[#FFD447] [text-shadow:0_0_6px_rgba(255,212,71,0.4)]"
                           : item.gold
-                            ? "text-amber-300"
-                            : "text-slate-200"
+                            ? "text-[#FFD447]"
+                            : "text-white"
                     }`}
                   >
                     {/* while locked: the countdown to the next bonus instead of the name */}

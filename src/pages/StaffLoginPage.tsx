@@ -195,13 +195,13 @@ export function StaffLoginPage() {
                     autoCapitalize="characters"
                     autoCorrect="off"
                     spellCheck={false}
-                    maxLength={8}
+                    maxLength={12}
                     required
                     value={captchaCode}
                     onChange={(e) => setCaptchaCode(e.target.value.toUpperCase())}
                     className={`${INPUT} min-w-0 flex-1 uppercase tracking-[0.15em]`}
                   />
-                  <span className="flex h-12 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f3efe2]">
+                  <span className="flex h-12 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#1e3a8a]">
                     {captcha ? (
                       <img
                         src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(captcha.svg)}`}
@@ -210,7 +210,7 @@ export function StaffLoginPage() {
                         className="h-full w-full select-none object-fill"
                       />
                     ) : (
-                      <span className="text-sm text-slate-600">{captchaLoading ? "…" : "No code"}</span>
+                      <span className="text-sm text-white">{captchaLoading ? "…" : "No code"}</span>
                     )}
                   </span>
                   <button
