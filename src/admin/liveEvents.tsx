@@ -68,10 +68,10 @@ export interface LiveVisitPayload {
   exitReason: string | null;
 }
 
-/** A Vendor account changed (e.g. its password) — the Super Admin's stream only; no secrets in it. */
+/** A Vendor account changed (its password, or it was given a Vendor Reward) — the Super Admin's stream only; no secrets in it. */
 export interface LiveVendorPayload {
   vendorId: string;
-  change: "password";
+  change: "password" | "reward";
 }
 
 export type LiveEvent =

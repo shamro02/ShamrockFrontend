@@ -39,6 +39,7 @@ import {
   Power,
   type LucideIcon,
   SlidersHorizontal,
+  Gift,
 } from "lucide-react";
 import { KENO_RTP_PAGES } from "./kenoPages";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -149,6 +150,7 @@ const VENDOR_MENU: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "vendors/add", label: "Add Vendor", icon: UserPlus },
   { path: "vendors/report", label: "Vendor Report", icon: FileBarChart },
   { path: "vendors/pools", label: "Vendor Pools", icon: PieChart },
+  { path: "vendors/reward", label: "Vendor Reward", icon: Gift },
 ];
 
 /**

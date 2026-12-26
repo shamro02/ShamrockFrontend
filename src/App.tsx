@@ -51,6 +51,9 @@ const AdminPartnersPage = lazy(() =>
   import("./admin/AdminPartnersPage").then((m) => ({ default: m.AdminPartnersPage }))
 );
 const AdminTreePage = lazy(() => import("./admin/AdminTreePage").then((m) => ({ default: m.AdminTreePage })));
+const AdminVendorRewardPage = lazy(() =>
+  import("./admin/AdminVendorRewardPage").then((m) => ({ default: m.AdminVendorRewardPage }))
+);
 const AdminVendorPoolsPage = lazy(() =>
   import("./admin/AdminVendorPoolsPage").then((m) => ({ default: m.AdminVendorPoolsPage }))
 );
@@ -303,6 +306,14 @@ function AppShell() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminProfilePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="vendors/reward"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <AdminVendorRewardPage />
           </Suspense>
         }
       />

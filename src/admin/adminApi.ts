@@ -92,6 +92,36 @@ export interface Vendor {
   distributorUsername?: string | null;
 }
 
+/** Vendor → Vendor Reward (backEnd routes/admin/vendorRewards.ts). */
+export interface VendorRewardVendor {
+  vendorId: string;
+  vendor: string;
+  /** null = not under a sub-distributor. */
+  subDistributorId: string | null;
+  /** Game Hold is on: a reward can be given. */
+  holdOn: boolean;
+  /** The benchmark pool. */
+  hold: number;
+  /** The house hold pool. */
+  housePool: number;
+  /** What's left of its rewards for the players to win. */
+  rewardLeft: number;
+}
+export interface VendorRewardRow {
+  id: string;
+  vendor: string;
+  amount: number;
+  holdAfter: number;
+  housePoolAfter: number;
+  createdBy: string;
+  createdAt: string;
+}
+export interface VendorRewards {
+  subDistributors: { id: string; username: string }[];
+  vendors: VendorRewardVendor[];
+  history: VendorRewardRow[];
+}
+
 /** A distributor or sub-distributor (backEnd partnersController.ts). */
 export type PartnerKind = "distributors" | "sub-distributors";
 export interface Partner {
@@ -2315,6 +2345,12 @@ export const adminApi = {
 
   cancelPlayerReward: async (id: string): Promise<PlayerReward> =>
     (await apiClient.patch(`/api/admin/player-rewards/${id}/cancel`)).data.reward,
+
+  getVendorRewards: async (): Promise<VendorRewards> => (await apiClient.get("/api/admin/vendor-rewards")).data,
+
+  /** Moves `amount` from the vendor's house hold pool to its benchmark pool. */
+  giveVendorReward: async (vendorId: string, amount: number): Promise<{ hold: number; housePool: number }> =>
+    (await apiClient.post("/api/admin/vendor-rewards", { vendorId, amount })).data,
 
   vendorPools: async (range: FishStatsRange): Promise<VendorPools> =>
     (await apiClient.get("/api/admin/vendors/pools", { params: { range } })).data,

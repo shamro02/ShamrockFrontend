@@ -58,6 +58,8 @@ interface HoldRules {
   phase: "collect" | "pay";
   /** The benchmark pool when the current phase started (a release: after the top-up). */
   mark: number;
+  /** What's left of the Vendor Rewards in the benchmark pool: stays for the players, never to the house. */
+  reward?: number;
   rtpMin: number;
   rtpMax: number;
   targetRtp: number;
@@ -268,7 +270,10 @@ export function commitHold(gameId: string, betAmount: number, winAmount: number)
       h.house = r4((h.house ?? 0) - topUp);
       h.phase = "pay";
     } else {
-      const keep = r4((Math.max(h.pool, 0) * (st.percent ?? 0)) / 100);
+      // a Vendor Reward is paid first by the release; what's left of it carries on
+      const reward = r4(Math.min(Math.max((h.reward ?? 0) - amount, 0), Math.max(h.pool, 0)));
+      h.reward = reward;
+      const keep = r4(((Math.max(h.pool, 0) - reward) * (st.percent ?? 0)) / 100);
       h.pool = r4(h.pool - keep);
       h.house = r4((h.house ?? 0) + keep);
       h.phase = "collect";
