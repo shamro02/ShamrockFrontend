@@ -185,6 +185,32 @@ export const ULTIMATE_KENO_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Golden Dragon — its royal-blue control bar with gold trim and the lanterns' amber and red. */
+export const GOLDEN_DRAGON_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(19,52,92,0.97) 0%, rgba(11,37,69,0.97) 50%, rgba(4,16,36,0.98) 100%)",
+  panelBorder: "rgba(212,160,55,0.9)",
+  faceBorder: "rgba(255,236,190,0.9)",
+  iconShadow: "rgba(4,16,36,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #f5b742 30%, #c07a10 65%, #6b3f05 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #d6e8ff 0%, #4f93e6 30%, #1d4f9e 65%, #0b2545 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd0c4 0%, #e0432f 30%, #a01616 65%, #450808 100%)",
+  },
+};
+
+/** Hot 7 — its flames: ember red with gold trim. */
+export const HOT7_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(92,18,12,0.97) 0%, rgba(58,8,8,0.97) 50%, rgba(24,3,5,0.98) 100%)",
+  panelBorder: "rgba(255,200,58,0.9)",
+  faceBorder: "rgba(255,236,190,0.9)",
+  iconShadow: "rgba(36,4,4,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffb41a 30%, #d2560a 65%, #6b1c05 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #ead6ff 0%, #a45bff 30%, #5a1fa8 65%, #260a4d 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd0c4 0%, #e0432f 30%, #a01616 65%, #450808 100%)",
+  },
+};
+
 /** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
 export const SHAMROCK_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",

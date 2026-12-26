@@ -11,11 +11,11 @@ import { adminApi, Vendor } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
 
 /** Every game for the filter: the lobby's games (one entry per id — two Vegas Hits versions share
- * one) plus the Fish Game, which has its own route. */
+ * one) plus Tiger Strike, which has its own route. */
 const GAME_OPTIONS: { slug: string; name: string }[] = (() => {
   const seen = new Set<string>();
   const list: { slug: string; name: string }[] = [];
-  for (const g of [...playableGames, { slug: "fish-game", name: "Fish Game" }]) {
+  for (const g of [...playableGames, { slug: "tiger-strike", name: "Tiger Strike" }]) {
     if (seen.has(g.slug)) continue;
     seen.add(g.slug);
     list.push({ slug: g.slug, name: g.name });
@@ -26,14 +26,14 @@ const gameName = (slug: string) => GAME_OPTIONS.find((g) => g.slug === slug)?.na
 
 const TAG = "ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide";
 
-/** The small labels next to a player: free spin, reward, fish visit, jackpot. */
+/** The small labels next to a player: free spin, reward, Tiger Strike visit, jackpot. */
 function Tags({ s }: { s: LiveSpinEvent }) {
   return (
     <>
       {s.kind === "jackpot" && <span className={`${TAG} bg-amber-100 text-amber-800`}>jackpot{s.jackpotLabel ? ` · ${s.jackpotLabel}` : ""}</span>}
-      {s.kind === "fish" && (
+      {s.kind === "tiger-strike" && (
         <span className={`${TAG} bg-cyan-100 text-cyan-800`}>
-          fish · {s.shots ?? 0} shot{s.shots === 1 ? "" : "s"}
+          Tiger Strike · {s.shots ?? 0} shot{s.shots === 1 ? "" : "s"}
           {s.active ? " · playing" : ""}
         </span>
       )}
@@ -376,8 +376,8 @@ export function AdminLiveFeedPage() {
         title="Live Feed"
         description={
           isVendor
-            ? "Every spin by your players, streamed in real time — plus Fish Game visits and jackpot payouts."
-            : "Every spin across every player, streamed in real time — plus Fish Game visits and jackpot payouts."
+            ? "Every spin by your players, streamed in real time — plus Tiger Strike visits and jackpot payouts."
+            : "Every spin across every player, streamed in real time — plus Tiger Strike visits and jackpot payouts."
         }
         actions={
           <span className={`flex items-center gap-1.5 text-xs ${connected ? "text-emerald-600" : "text-slate-500"}`}>
@@ -578,7 +578,7 @@ export function AdminLiveFeedPage() {
         <Pager page={shownPage} pages={pages} more={canLoadMore} onPage={setPage} />
       </div>
       <p className="mt-2 text-xs text-slate-400">
-        Tier: BIG WIN from 15x the bet, MEGA WIN from 35x · a Fish row is one visit (all its shots) · Exited: left the game, moved to another one, or
+        Tier: BIG WIN from 15x the bet, MEGA WIN from 35x · a Tiger Strike row is one visit (all its shots) · Exited: left the game, moved to another one, or
         no spin for 2 minutes
       </p>
     </div>

@@ -6,7 +6,7 @@ import { formatCount } from "./format";
 
 /**
  * Super Admin → Overview → "Danger zone": Reset data. Sets balances to 0 and deletes spin / balance /
- * daily bonus / fish / jackpot / reward / forced-outcome history — every account (Super Admin,
+ * daily bonus / Tiger Strike / jackpot / reward / forced-outcome history — every account (Super Admin,
  * Vendors, players) is kept. Can't be undone: it asks for "RESET" and the admin's password (the
  * server checks both again).
  *
@@ -19,7 +19,7 @@ const ERASED = [
   "All spin history — every bet, win, wagered and won",
   "All balance history — money added / removed, starting balances",
   "Daily bonus history (everyone can collect a bonus again)",
-  "Fish game sessions",
+  "Tiger Strike sessions",
   "Jackpot pools → 0 and the jackpot winners list",
   "Rewards (pending ones too)",
   "Withdrawal requests (pending ones too)",
@@ -36,7 +36,7 @@ function vendorErased(name: string | null): string[] {
     `Spin history played under ${name ?? "no vendor"} — every bet, win, wagered and won`,
     `Balance history of ${name ? `${name} and its players` : players} — money added / removed, starting balances`,
     `Daily bonus history of ${players} (they can collect a bonus again)`,
-    `Fish game sessions played under ${name ?? "no vendor"}`,
+    `Tiger Strike sessions played under ${name ?? "no vendor"}`,
     `Rewards and withdrawal requests of ${players} (pending ones too)`,
     `Game Hold: the benchmark pool and house hold pool of ${name ?? "the players without a vendor"} → 0 (back at segment 1) and its Hold Report history`,
   ];
@@ -122,7 +122,7 @@ export function ResetDataPanel({ onDone }: { onDone?: () => void }) {
         ["Spins deleted", summary.spinsDeleted],
         ["Balance changes deleted", summary.balanceChangesDeleted],
         ["Daily bonuses deleted", summary.dailyBonusesDeleted],
-        ["Fish sessions deleted", summary.fishSessionsDeleted],
+        ["Tiger Strike sessions deleted", summary.tigerStrikeSessionsDeleted],
         ...(all ? ([["Jackpot hits deleted", summary.jackpotHitsDeleted]] as [string, number][]) : []),
         ["Rewards deleted", summary.playerRewardsDeleted],
         ["Old rewards deleted", summary.forcedOutcomesDeleted],
@@ -155,7 +155,7 @@ export function ResetDataPanel({ onDone }: { onDone?: () => void }) {
           <div>
             <h2 className="text-sm font-semibold text-rose-800">Danger zone — Reset data</h2>
             <p className="mt-1 max-w-2xl text-xs text-rose-700/90">
-              Sets balances to 0 and deletes spin, balance, daily bonus, fish and reward history — for everyone, or for one vendor
+              Sets balances to 0 and deletes spin, balance, daily bonus, Tiger Strike and reward history — for everyone, or for one vendor
               only (its players, its own balance and its Game Hold pools). Every account is kept. This cannot be undone — make a
               database backup first.
             </p>

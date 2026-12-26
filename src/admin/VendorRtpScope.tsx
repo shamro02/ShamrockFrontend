@@ -27,7 +27,7 @@ export interface VendorScopeHandlers {
  * The picked Vendor is kept in the URL (?vendor=<id>) so the Vendors page can link straight to it.
  *
  * `gameId` is the backend RTP config id ("keno" for every Keno page). `handlers` replaces the status /
- * reset: the fish game stores its settings differently, and the Keno games share one document.
+ * reset: Tiger Strike stores its settings differently, and the Keno games share one document.
  */
 export function VendorRtpScope({
   gameId,

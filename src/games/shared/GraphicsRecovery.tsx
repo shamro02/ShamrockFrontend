@@ -21,7 +21,7 @@ import { reportConnectionIssue } from "../../api/connectionWatch";
  * after GIVE_UP_MS, the "Internet connection issue / Please reload" card takes over. The game is never restarted automatically — that could
  * cut a spin or a free-spins round short — reloading is the player's choice.
  *
- * Render one <GraphicsRecovery /> on each game page (GamePage, the Fish game route).
+ * Render one <GraphicsRecovery /> on each game page (GamePage, Tiger Strike route).
  */
 
 /** how long to wait for the browser to give the context back before offering a reload */

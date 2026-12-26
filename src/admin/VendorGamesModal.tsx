@@ -8,17 +8,17 @@ import { useDashboard } from "./dashboardContext";
 import { getVendorRtpOverview } from "../games/shared/serverRtpConfig";
 import { useDisabledGames } from "../api/lobbyApi";
 
-/** Every game a Vendor can be given: the lobby's playable games plus the Fish Game (not in the
+/** Every game a Vendor can be given: the lobby's playable games plus Tiger Strike (not in the
  * registry list — it has its own route). */
 const GAMES: { slug: string; name: string }[] = [
   ...playableGames.map((g) => ({ slug: g.slug, name: g.name })),
-  ...(playableGames.some((g) => g.slug === "fish-game") ? [] : [{ slug: "fish-game", name: "Fish Game" }]),
+  ...(playableGames.some((g) => g.slug === "tiger-strike") ? [] : [{ slug: "tiger-strike", name: "Tiger Strike" }]),
 ];
 
 /** Each game's RTP page (admin dashboard) and the RTP config it plays on. */
 const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "buffalo-777": { path: "buffalo-rtp", configId: "buffalo-777" },
-  "fish-game": { path: "fish-game", configId: "fish-game" },
+  "tiger-strike": { path: "tiger-strike", configId: "tiger-strike" },
   "sizzling-7s": { path: "sizzling-rtp", configId: "sizzling-7s" },
   "life-of-luxury": { path: "life-of-luxury-rtp", configId: "life-of-luxury" },
   "the-finer-thing": { path: "the-finer-thing-rtp", configId: "the-finer-thing" },
@@ -40,6 +40,8 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "top-dollar": { path: "top-dollar-rtp", configId: "top-dollar" },
   "zeus-vs-hades": { path: "zeus-vs-hades-rtp", configId: "zeus-vs-hades" },
   "gem-temple": { path: "gem-temple-rtp", configId: "gem-temple" },
+  "golden-dragon": { path: "golden-dragon-rtp", configId: "golden-dragon" },
+  "hot-7": { path: "hot-7-rtp", configId: "hot-7" },
   "hexa-keno": { path: "hexa-keno-rtp", configId: "keno" },
   "super-keno-balls": { path: "super-keno-balls-rtp", configId: "keno" },
   "supernova-keno": { path: "supernova-keno-rtp", configId: "keno" },

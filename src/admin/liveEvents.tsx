@@ -32,8 +32,8 @@ export interface LiveSpinPayload {
   /** Null when not known (a jackpot payout). */
   balanceAfter: number | null;
   createdAt: string;
-  /** spin (default) · fish = a Fish Game visit's running totals · jackpot = a jackpot payout. */
-  kind?: "spin" | "fish" | "jackpot";
+  /** spin (default) · tiger-strike = a Tiger Strike visit's running totals · jackpot = a jackpot payout. */
+  kind?: "spin" | "tiger-strike" | "jackpot";
   /** A Player Reward's free spin. */
   rewardId?: string | null;
   sessionId?: string;

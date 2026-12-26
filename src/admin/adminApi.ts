@@ -3,7 +3,7 @@ import { UserRole } from "../api/authApi";
 import { RTP_TABLE_SAVED_EVENT, getAdminRtpVendor } from "../games/shared/serverRtpConfig";
 import { X2_CHANCE as TOP_DOLLAR_X2_CHANCE } from "../games/TopDollar/api";
 
-/** The Vendor picked on an RTP / fish page ("Settings for"), as query params. */
+/** The Vendor picked on an RTP / Tiger Strike page ("Settings for"), as query params. */
 const vendorScope = () => {
   const vendorId = getAdminRtpVendor();
   return vendorId ? { vendorId } : {};
@@ -385,7 +385,7 @@ export interface FeedCandles {
   totals: { bet: number; paid: number; net: number };
 }
 
-/** One Live Feed row: a spin, a Fish Game visit (its totals) or a jackpot payout. */
+/** One Live Feed row: a spin, a Tiger Strike visit (its totals) or a jackpot payout. */
 export interface FeedEntry {
   _id: string;
   userId: string | { _id: string; username: string; fullName?: string | null } | null;
@@ -397,10 +397,10 @@ export interface FeedEntry {
   /** Null when not known (a jackpot payout). */
   balanceAfter: number | null;
   createdAt: string;
-  kind: "spin" | "fish" | "jackpot";
+  kind: "spin" | "tiger-strike" | "jackpot";
   /** A Player Reward's free spin. */
   rewardId: string | null;
-  /** Fish: the visit, shots fired, whether it's still going. */
+  /** Tiger Strike: the visit, shots fired, whether it's still going. */
   sessionId?: string;
   shots?: number;
   active?: boolean;
@@ -475,7 +475,7 @@ export interface DataResetResult {
     spinsDeleted: number;
     balanceChangesDeleted: number;
     dailyBonusesDeleted: number;
-    fishSessionsDeleted: number;
+    tigerStrikeSessionsDeleted: number;
     jackpotHitsDeleted: number;
     playerRewardsDeleted: number;
     forcedOutcomesDeleted: number;
@@ -2247,7 +2247,7 @@ export const adminApi = {
   getEarnings: async (range: EarningsRange, gameId?: string): Promise<EarningsResponse> =>
     (await apiClient.get("/api/admin/earnings", { params: { range, gameId } })).data,
 
-  /** Live Feed history, newest first: spins, Fish Game visits and jackpot payouts. `before` = the
+  /** Live Feed history, newest first: spins, Tiger Strike visits and jackpot payouts. `before` = the
    * oldest row's time (next page); from / to = ISO dates. */
   recentSpins: async (filter?: {
     username?: string;
@@ -2305,27 +2305,27 @@ export const adminApi = {
   ): Promise<{ config: PaytableConfig; computedRtpPercent: number; valid: boolean }> =>
     (await apiClient.put(`/api/admin/paytable/${gameId}`, config)).data,
 
-  /** The picked Vendor's fish settings (VendorRtpScope), or the shared ones. */
-  getFishGameConfig: async (): Promise<FishGameAdminConfig> =>
-    (await apiClient.get("/api/admin/fish-game/config", { params: vendorScope() })).data,
+  /** The picked Vendor's Tiger Strike settings (VendorRtpScope), or the shared ones. */
+  getTigerStrikeConfig: async (): Promise<TigerStrikeAdminConfig> =>
+    (await apiClient.get("/api/admin/tiger-strike/config", { params: vendorScope() })).data,
 
-  updateFishGameConfig: async (
+  updateTigerStrikeConfig: async (
     rtpPercent: number,
     speciesMultipliers: Record<string, number>
-  ): Promise<FishGameAdminConfig> =>
+  ): Promise<TigerStrikeAdminConfig> =>
   {
-    const data = (await apiClient.put("/api/admin/fish-game/config", { rtpPercent, speciesMultipliers }, { params: vendorScope() })).data;
+    const data = (await apiClient.put("/api/admin/tiger-strike/config", { rtpPercent, speciesMultipliers }, { params: vendorScope() })).data;
     window.dispatchEvent(new Event(RTP_TABLE_SAVED_EVENT)); // the "Settings for" badge refreshes
     return data;
   },
 
-  /** Whether a Vendor has its own fish settings. */
-  vendorHasOwnFishConfig: async (vendorId: string): Promise<boolean> =>
-    Boolean((await apiClient.get("/api/admin/fish-game/config", { params: { vendorId } })).data?.custom),
+  /** Whether a Vendor has its own Tiger Strike settings. */
+  vendorHasOwnTigerStrikeConfig: async (vendorId: string): Promise<boolean> =>
+    Boolean((await apiClient.get("/api/admin/tiger-strike/config", { params: { vendorId } })).data?.custom),
 
-  /** "Back to default" for a Vendor's fish settings. */
-  resetVendorFishConfig: async (vendorId: string): Promise<void> => {
-    await apiClient.delete("/api/admin/fish-game/config", { params: { vendorId } });
+  /** "Back to default" for a Vendor's Tiger Strike settings. */
+  resetVendorTigerStrikeConfig: async (vendorId: string): Promise<void> => {
+    await apiClient.delete("/api/admin/tiger-strike/config", { params: { vendorId } });
   },
 
   getVendorGames: async (vendorId: string): Promise<string[]> =>
@@ -2352,14 +2352,14 @@ export const adminApi = {
   giveVendorReward: async (vendorId: string, amount: number): Promise<{ hold: number; housePool: number }> =>
     (await apiClient.post("/api/admin/vendor-rewards", { vendorId, amount })).data,
 
-  vendorPools: async (range: FishStatsRange): Promise<VendorPools> =>
+  vendorPools: async (range: TigerStrikeStatsRange): Promise<VendorPools> =>
     (await apiClient.get("/api/admin/vendors/pools", { params: { range } })).data,
 
-  getFishGameStats: async (range: FishStatsRange): Promise<FishGameStats> =>
-    (await apiClient.get("/api/admin/fish-game/stats", { params: { range } })).data,
+  getTigerStrikeStats: async (range: TigerStrikeStatsRange): Promise<TigerStrikeStats> =>
+    (await apiClient.get("/api/admin/tiger-strike/stats", { params: { range } })).data,
 
-  listFishGameSessions: async (range: FishStatsRange, limit = 50): Promise<FishGameSessionRow[]> =>
-    (await apiClient.get("/api/admin/fish-game/sessions", { params: { range, limit } })).data.sessions,
+  listTigerStrikeSessions: async (range: TigerStrikeStatsRange, limit = 50): Promise<TigerStrikeSessionRow[]> =>
+    (await apiClient.get("/api/admin/tiger-strike/sessions", { params: { range, limit } })).data.sessions,
 
   getJackpotOverview: async (): Promise<JackpotOverview> => (await apiClient.get("/api/admin/jackpot")).data,
 
@@ -2471,7 +2471,7 @@ export interface JackpotHistoryEntry {
   attempts: { at: string; gameId: string | null; ok: boolean; amount: number | null; reason: string | null }[];
 }
 
-export interface FishGameSessionRow {
+export interface TigerStrikeSessionRow {
   id: string;
   userId: string | null;
   username: string;
@@ -2555,7 +2555,7 @@ export interface VendorPool {
 }
 
 export interface VendorPools {
-  range: FishStatsRange;
+  range: TigerStrikeStatsRange;
   vendors: (VendorPool & {
     vendorId: string;
     username: string;
@@ -2570,18 +2570,18 @@ export interface VendorPools {
   totals: PoolNumbers;
 }
 
-export interface FishGameAdminConfig {
-  /** Editing a Vendor: true when it has its own fish settings. */
+export interface TigerStrikeAdminConfig {
+  /** Editing a Vendor: true when it has its own Tiger Strike settings. */
   custom?: boolean;
   rtpPercent: number;
   species: { id: string; name: string; multiplier: number; defaultMultiplier: number }[];
   limits: { minRtpPercent: number; maxRtpPercent: number; minMultiplier: number; maxMultiplier: number };
 }
 
-export type FishStatsRange = "today" | "week" | "month" | "all";
+export type TigerStrikeStatsRange = "today" | "week" | "month" | "all";
 
-export interface FishGameStats {
-  range: FishStatsRange;
+export interface TigerStrikeStats {
+  range: TigerStrikeStatsRange;
   totals: {
     hits: number;
     kills: number;

@@ -7,7 +7,7 @@
  *  - "solve" games only check the target; their weights are found by simulation (the same solver
  *    as the "Solve for target" button on their RTP page). About a minute each.
  *  - "own" games keep a different kind of settings (Keno's per-pick paytables, Zeus vs Hades'
- *    tuning, Fish has none) — they're shown on the page but set on their own pages.
+ *    tuning, Tiger Strike has none) — they're shown on the page but set on their own pages.
  *
  * Everything runs in the admin's browser, with the game's own code, so what's saved is exactly
  * what the game itself would accept.
@@ -24,6 +24,8 @@ import { getRubberDuckRtpConfig, getRubberDuckDefaultConfig } from "../../games/
 import { getShamrockRtpConfig, getShamrockDefaultConfig } from "../../games/ShamrockSpin/api";
 import { getTopDollarRtpConfig, getTopDollarDefaultConfig } from "../../games/TopDollar/api";
 import { getGemTempleRtpConfig, getGemTempleDefaultConfig } from "../../games/GemTemple/api";
+import { getGoldenDragonRtpConfig, getGoldenDragonDefaultConfig, solveGoldenDragonTarget } from "../../games/GoldenDragon/api";
+import { HOT7_RTP_STORAGE_KEY, getHot7RtpConfig, getHot7DefaultConfig, solveHot7Target } from "../../games/Hot7/api";
 import { getLifeOfLuxuryRtpConfig, getLifeOfLuxuryDefaultConfig, solveLifeOfLuxuryWeights } from "../../games/LifeOfLuxury/api";
 import { getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights } from "../../games/TheFinerThing/api";
 import { getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights } from "../../games/SizzlingSevens/api";
@@ -110,10 +112,14 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("fortune-luck", "Fortune Luck", "/admin/fortune-luck-rtp", "texas-slots-fortuneluck-rtp-config", getFortuneLuckRtpConfig, getFortuneLuckDefaultConfig, solveFortuneLuckLoss),
   // Pancnck's Gold, like Gold Bar 7s: its target is met with the losing share.
   solve("pancncks-gold", "Pancnck's Gold", "/admin/pancncks-gold-rtp", "texas-slots-pancncksgold-rtp-config", getPancncksGoldRtpConfig, getPancncksGoldDefaultConfig, solvePancncksGoldLoss),
+  // Golden Dragon: its target is met with the losing share too, worked out exactly (instant).
+  solve("golden-dragon", "Golden Dragon", "/admin/golden-dragon-rtp", "texas-slots-goldendragon-rtp-config", getGoldenDragonRtpConfig, getGoldenDragonDefaultConfig, solveGoldenDragonTarget),
+  // Hot 7, like Golden Dragon. Its Buy Bonus prices follow the target too.
+  solve("hot-7", "Hot 7", "/admin/hot-7-rtp", HOT7_RTP_STORAGE_KEY, getHot7RtpConfig, getHot7DefaultConfig, solveHot7Target),
   { gameId: "keno", name: "Hexa Keno + Super Keno Balls + SuperNova Keno", kind: "own", spinIds: KENO_RTP_PAGES.map((k) => k.id), page: `/admin/${KENO_RTP_PAGES[0].path}`, pages: KENO_RTP_PAGES.map((k) => ({ name: k.name, page: `/admin/${k.path}` })) },
   { gameId: "ultimate-keno", name: "Ultimate Keno", kind: "own", spinIds: ["ultimate-keno"], page: "/admin/ultimate-keno-rtp" },
   { gameId: "zeus-vs-hades", name: "Zeus vs Hades", kind: "own", spinIds: ["zeus-vs-hades"], page: "/admin/zeus-vs-hades-rtp" },
-  { gameId: "fish-game", name: "Fish Game", kind: "own", spinIds: ["fish-game"], page: "/admin/fish-game" },
+  { gameId: "tiger-strike", name: "Tiger Strike", kind: "own", spinIds: ["tiger-strike"], page: "/admin/tiger-strike" },
 ];
 
 /** The target a game plays when nothing has been saved for it. */

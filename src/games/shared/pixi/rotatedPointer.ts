@@ -6,9 +6,12 @@ import { USES_ROTATE_SCREEN } from "../../../platform";
  * On portrait touch devices GamePage rotates the whole page 90deg with CSS (see
  * `.force-landscape-wrapper` in index.css). Pixi's default pointer mapping only accounts for
  * scale, not rotation, so taps would land on the wrong spot — this remaps them for any scene
- * that takes input inside the canvas. `width`/`height` are the canvas' logical size.
+ * that takes input inside the canvas. `width`/`height` are the canvas' logical size (`size`: read at
+ * each tap, for a canvas that follows the screen).
  */
-export function fixPointerMappingWhenRotated(app: Application, width: number, height: number) {
+export function fixPointerMappingWhenRotated(app: Application, width: number, height: number): void;
+export function fixPointerMappingWhenRotated(app: Application, size: () => { width: number; height: number }): void;
+export function fixPointerMappingWhenRotated(app: Application, a: number | (() => { width: number; height: number }), b = 0) {
   const rotated = window.matchMedia(FORCE_LANDSCAPE_QUERY);
   const events = app.renderer.events;
   const baseMap = events.mapPositionToPoint.bind(events);
@@ -19,6 +22,7 @@ export function fixPointerMappingWhenRotated(app: Application, width: number, he
     }
     // rotate(90deg) clockwise: canvas +x runs screen-down, canvas +y runs screen-left.
     const rect = app.canvas.getBoundingClientRect();
+    const { width, height } = typeof a === "function" ? a() : { width: a, height: b };
     point.x = ((y - rect.top) / rect.height) * width;
     point.y = ((rect.right - x) / rect.width) * height;
   };
