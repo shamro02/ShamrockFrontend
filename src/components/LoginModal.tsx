@@ -4,6 +4,12 @@ import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 import { getCaptchaRequest, type AuthUser, type LoginPortal } from "../api/authApi";
 import { GooeySpinner } from "./GooeySpinner";
+import { ElectricOutline } from "./ElectricOutline";
+// (switched off) the rectangle electric border — was around the login box, then the logo:
+// import ElectricBorder from "./ElectricBorder";
+// /** a mouse (not touch): the electric border reacts to it — on a phone the page may be turned 90°,
+//  * where its pointer maths would put the sparks in the wrong place */
+// const FINE_POINTER = typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches;
 
 /**
  * The login panel: a wide, low box — on the left the rows (Account = username or email, Password with
@@ -96,6 +102,20 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
   }, [needCaptcha, newCaptcha]);
 
   const frameRef = useRef<HTMLDivElement>(null);
+  // the electric line: home login screen only (around the logo's own outline)
+  const electric = screen && !warmUp;
+  // (switched off) the electric border around the login box needed the box's width for its corners
+  // const panelRef = useRef<HTMLDivElement>(null);
+  // const [panelWidth, setPanelWidth] = useState(0);
+  // useEffect(() => {
+  //   const el = panelRef.current;
+  //   if (!electric || !el) return;
+  //   const measure = () => setPanelWidth(el.offsetWidth);
+  //   measure();
+  //   const observer = new ResizeObserver(measure);
+  //   observer.observe(el);
+  //   return () => observer.disconnect();
+  // }, [electric]);
   const pressStartedOutside = useRef(false);
 
   // Esc closes
@@ -139,9 +159,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
 
   const labelClass = `${SERIF} whitespace-nowrap text-right text-[max(13px,2.7cqw)] uppercase leading-none tracking-[0.04em] text-sky-200 [text-shadow:0_0.25cqw_0_rgba(0,0,0,0.6)]`;
 
-  const panel = (
-    // sizing box: its width is the unit (cqw) for everything inside
-    <div className="login-panel w-[min(94cqw,1000px,max(560px,min(72cqw,150cqh)))] shrink-0 [container-type:inline-size]">
+  const frame = (
       <div
         ref={frameRef}
         role={screen ? "region" : "dialog"}
@@ -240,7 +258,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                     autoCapitalize="characters"
                     autoCorrect="off"
                     spellCheck={false}
-                    maxLength={8}
+                    maxLength={12}
                     required
                     value={captchaCode}
                     onChange={(e) => setCaptchaCode(e.target.value.toUpperCase())}
@@ -250,7 +268,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                   />
                   <span
                     id="login-captcha-picture"
-                    className="flex h-[max(34px,4.6cqw)] w-[max(96px,14cqw)] shrink-0 items-center justify-center overflow-hidden rounded-[1.1cqw] border border-sky-400/60 bg-[#f3efe2]"
+                    className="flex h-[max(34px,4.6cqw)] w-[max(96px,14cqw)] shrink-0 items-center justify-center overflow-hidden rounded-[1.1cqw] border border-sky-400/60 bg-[#1e3a8a]"
                   >
                     {captcha ? (
                       <img
@@ -260,7 +278,7 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                         className="h-full w-full select-none object-fill"
                       />
                     ) : (
-                      <span className="text-[max(11px,1.8cqw)] font-semibold text-slate-600">{captchaLoading ? "…" : "No code"}</span>
+                      <span className="text-[max(11px,1.8cqw)] font-semibold text-white">{captchaLoading ? "…" : "No code"}</span>
                     )}
                   </span>
                   <button
@@ -309,6 +327,20 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
           </p>
         </form>
       </div>
+  );
+  const panel = (
+    // sizing box: its width is the unit (cqw) for everything inside
+    <div className="login-panel w-[min(94cqw,1000px,max(560px,min(72cqw,150cqh)))] shrink-0 [container-type:inline-size]">
+      {/* (switched off — the electric line is around the logo now) the moving electric line around
+          the box, home login screen only; to bring it back, uncomment this, the ElectricBorder import and panelRef/panelWidth above:
+      {electric ? (
+        <ElectricBorder color="#7df9ff" speed={1} chaos={0.5} spread={0.6} strands={3} thickness={1.5} borderRadius={panelWidth * 0.022} interactive={FINE_POINTER}>
+          {frame}
+        </ElectricBorder>
+      ) : (
+        frame
+      )} */}
+      {frame}
     </div>
   );
 
@@ -327,12 +359,17 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
         aria-hidden={leaving || warmUp || undefined}
       >
         {spinner}
-        <div className={`${formClass} flex min-h-full flex-col items-center justify-center gap-[3.5cqh] p-3 pb-[max(12px,4cqh)]`}>
-          <img
+        {/* overflow-hidden: the electric border's glow reaches past the box — no scrollbars for it */}
+        <div className={`${formClass} flex min-h-full flex-col items-center justify-center gap-[3.5cqh] overflow-hidden p-3 pb-[max(12px,4cqh)]`}>
+          {/* the logo, with a moving electric line along its own curved outline (normal speed) */}
+          <ElectricOutline
             src="/logo/logo2.webp"
             alt="Shamrock Spin"
-            draggable={false}
-            className="login-logo h-[min(38cqh,300px)] w-auto shrink-0 select-none object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)] [@container_(max-height:230px)]:hidden"
+            color="#7df9ff"
+            speed={1}
+            active={electric}
+            className="login-logo shrink-0 [@container_(max-height:230px)]:hidden"
+            imgClassName="block h-[min(38cqh,300px)] w-auto select-none object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
           />
           {panel}
         </div>

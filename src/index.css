@@ -284,6 +284,16 @@ body {
 /* drawn but unseen (any fainter and Chrome skips the drawing) */
 .login-screen-warm { pointer-events: none; opacity: 0.01; }
 .login-logo, .login-panel { will-change: transform, opacity; }
+/* the electric line round the login screen's logo (components/ElectricOutline): hidden for
+   --eo-delay, then drawn in from the top, clockwise, all the way round back to the top (--eo-draw) */
+@property --eo-sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+/* ends past a full turn (370deg) so the soft front edge is fully gone — no gap left at the top */
+@keyframes eo-sweep { from { --eo-sweep: 0deg; } to { --eo-sweep: 370deg; } }
+.electric-outline-sweep {
+  -webkit-mask-image: conic-gradient(from 0deg at 50% 50%, #000 calc(var(--eo-sweep) - 2deg), transparent var(--eo-sweep));
+  mask-image: conic-gradient(from 0deg at 50% 50%, #000 calc(var(--eo-sweep) - 2deg), transparent var(--eo-sweep));
+  animation: eo-sweep var(--eo-draw, 2.5s) linear var(--eo-delay, 2s) both;
+}
 /* logging in: the form makes way for the spinner (and comes back if the login is refused) */
 .login-form { transition: opacity 0.25s ease, visibility 0s; }
 .login-form-away { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s 0.25s; }
@@ -349,4 +359,179 @@ body {
 }
 .admin-tables div[class*="overflow-x-auto"]:has(> table)::-webkit-scrollbar {
   display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Lobby header (Home2Page): glossy midnight navy, sapphire lighting  */
+/* ------------------------------------------------------------------ */
+/* the header is its own stacking context (relative z-20), so the ::before light layer and HeaderBackdrop
+   (z-index -1) sit over its background and under its logo, buttons and balance */
+.lobby-header {
+  /* The header's colour (see-through navy + the light glow behind the logo) is drawn by HeaderBackdrop
+     (Home2Page) as one shape with the dip under the logo, so the two always match. Here only a faint
+     glass sheen and slightly darker corners, both see-through. No borders: the cyan bottom line is
+     HeaderContour; no shadow (it would show as a straight band across the dip). */
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.05) 0%, rgb(255 255 255 / 0.012) 46%, transparent 50%),
+    radial-gradient(ellipse 38% 140% at 0% 0%, rgb(2 6 23 / 0.45), transparent 70%),
+    radial-gradient(ellipse 38% 140% at 100% 0%, rgb(2 6 23 / 0.45), transparent 70%);
+}
+/* a soft sapphire light from the top (no line along the top edge) */
+.lobby-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 45%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 60% 100% at 50% 0%, rgb(0 102 255 / 0.14), transparent 75%);
+}
+
+/* header buttons (avatar + icon tiles): dark navy glass, thin sapphire rim, inner highlight, blue glow.
+   Border widths stay as the buttons' own classes set them. */
+.lobby-header-btn {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.1) 0%, rgb(255 255 255 / 0.025) 48%, transparent 52%),
+    radial-gradient(ellipse 80% 60% at 50% 100%, rgb(37 99 235 / 0.2), transparent 70%),
+    linear-gradient(180deg, #061d49 0%, #04102d 45%, #020617 100%);
+  border-color: rgb(59 130 246 / 0.75);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 -2px 4px rgb(2 6 23 / 0.6),
+    0 0 10px rgb(14 165 233 / 0.35),
+    0 3px 8px rgb(2 6 23 / 0.6);
+  transition: transform 0.2s, box-shadow 0.25s, border-color 0.25s, filter 0.25s;
+}
+.lobby-header-btn:hover {
+  border-color: rgb(56 189 248 / 0.95);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 -2px 4px rgb(2 6 23 / 0.6),
+    0 0 18px rgb(56 189 248 / 0.6),
+    0 3px 8px rgb(2 6 23 / 0.6);
+}
+/* the three icon boxes on the right: the same border colour as the header's bottom line (HeaderContour,
+   rgb(59 130 246) at 55%), a little brighter of the same blue on hover */
+.lobby-header-btn.lobby-header-icon-box {
+  border-color: rgb(59 130 246 / 0.55);
+}
+.lobby-header-btn.lobby-header-icon-box:hover {
+  border-color: rgb(59 130 246 / 0.85);
+}
+
+/* the balance pill: same dark navy inside, a metallic gold gradient border (same 1px width), inner
+   shadow and a polished gold highlight on top */
+.lobby-balance {
+  border-color: transparent;
+  background:
+    linear-gradient(180deg, rgb(255 240 163 / 0.08), transparent 45%) padding-box,
+    linear-gradient(180deg, rgb(6 22 56 / 0.95), rgb(2 6 23 / 0.95)) padding-box,
+    linear-gradient(135deg, #fff0a3 0%, #ffd700 22%, #b8860b 45%, #ffe680 62%, #d4af37 80%, #8a6508 100%) border-box;
+  box-shadow:
+    inset 0 1px 0 rgb(255 240 163 / 0.35),
+    inset 0 2px 8px rgb(2 6 23 / 0.75),
+    0 0 10px rgb(255 215 0 / 0.22),
+    0 3px 8px rgb(2 6 23 / 0.5);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Lobby footer nav (Home2Page): midnight navy glass, gold active tab */
+/* ------------------------------------------------------------------ */
+.lobby-footer {
+  position: relative;
+  /* the header's colour scheme (HeaderBackdrop in Home2Page), mirrored: its lighter side faces the
+     cards, the dark side the screen edge — same colours, same see-through levels (66–80%), so the
+     page's background picture shows through just as in the header */
+  background:
+    /* the same faint glass sheen as the header */
+    linear-gradient(180deg, rgb(255 255 255 / 0.05) 0%, rgb(255 255 255 / 0.012) 46%, transparent 50%),
+    /* the header's light sapphire glow (#0a2a66 → #08245c), here from the top centre */
+    radial-gradient(ellipse 55% 140% at 50% 0%, rgb(10 42 102 / 0.7) 0%, rgb(8 36 92 / 0.3) 55%, transparent 100%),
+    /* slightly darker outer corners, as in the header */
+    radial-gradient(ellipse 38% 140% at 0% 100%, rgb(2 6 23 / 0.45), transparent 70%),
+    radial-gradient(ellipse 38% 140% at 100% 100%, rgb(2 6 23 / 0.45), transparent 70%),
+    /* the header's base: #061a4a 66% → #030b24 72% → #020617 80% */
+    linear-gradient(180deg, rgb(6 26 74 / 0.66) 0%, rgb(3 11 36 / 0.72) 45%, rgb(2 6 23 / 0.8) 100%);
+  border-color: rgb(59 130 246 / 0.55);
+  box-shadow:
+    0 0 14px rgb(30 120 255 / 0.22),
+    inset 0 1px 0 rgb(147 197 253 / 0.22);
+}
+/* subtle sapphire light along the upper edge */
+.lobby-footer::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  z-index: 0; /* under the tabs (they come later), so the active tab's gold line shows on top */
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 2%, rgb(59 130 246 / 0.55) 25%, rgb(125 190 255 / 0.7) 50%, rgb(59 130 246 / 0.55) 75%, transparent 98%);
+}
+
+/* each item: a soft inner highlight; a gentle sapphire glow on hover (no size / position change) */
+.lobby-footer-tab {
+  position: relative;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+.lobby-footer-tab:not(.is-active):hover {
+  background-color: rgb(37 99 235 / 0.1);
+  box-shadow:
+    inset 0 1px 0 rgb(96 165 250 / 0.45),
+    inset 0 0 16px rgb(37 99 235 / 0.22);
+}
+/* header + footer icons (not the logo): sharpened (the #lobby-icon-sharpen unsharp mask in Home2Page),
+   a touch more contrast / colour, and a tight shadow that outlines the edge instead of blurring it */
+.lobby-icon {
+  filter: url(#lobby-icon-sharpen) contrast(1.06) saturate(1.1) drop-shadow(0 1px 1.2px rgb(0 0 0 / 0.7));
+  transition: filter 0.2s ease;
+}
+.lobby-footer-tab:not(.is-active):hover .lobby-icon {
+  filter: url(#lobby-icon-sharpen) contrast(1.06) saturate(1.1) brightness(1.08) drop-shadow(0 1px 1.2px rgb(0 0 0 / 0.7))
+    drop-shadow(0 0 6px rgb(59 130 246 / 0.45));
+}
+
+/* the selected tab: glossy dark gold, a luminous metallic gold top line, a soft golden inner glow */
+.lobby-footer-tab.is-active {
+  background:
+    linear-gradient(180deg, rgb(255 229 138 / 0.14) 0%, rgb(255 229 138 / 0.03) 45%, transparent 50%),
+    linear-gradient(180deg, #594721 0%, #3b3222 55%, #211c15 100%);
+  box-shadow:
+    inset 0 12px 18px -8px rgb(255 215 0 / 0.35),
+    inset 0 0 14px rgb(255 215 0 / 0.1);
+}
+.lobby-footer-tab.is-active::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, #ffd700 0%, #ffe58a 50%, #ffd700 100%);
+  box-shadow: 0 0 10px rgb(255 215 0 / 0.75), 0 2px 6px rgb(255 229 138 / 0.55);
+}
+.lobby-footer-tab.is-active .lobby-icon {
+  filter: url(#lobby-icon-sharpen) contrast(1.06) saturate(1.1) drop-shadow(0 1px 1.2px rgb(0 0 0 / 0.7))
+    drop-shadow(0 0 5px rgb(255 215 0 / 0.35));
+}
+
+/* Home2Page: the game card the player just came back from — two soft golden pulses of its glow, once
+   the lobby has come in, so the eye lands on where they left off (a box-shadow: cheap to animate) */
+@keyframes card-recent-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 10px rgb(255 215 0 / 0.2), 0 0 1px rgb(255 240 163 / 0.6);
+  }
+  50% {
+    box-shadow: 0 0 28px rgb(255 215 0 / 0.75), 0 0 7px rgb(255 240 163 / 0.95);
+  }
+}
+.card-recent-pulse {
+  animation: card-recent-pulse 0.75s ease-in-out 0.2s 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-recent-pulse {
+    animation: none;
+  }
 }
