@@ -96,7 +96,7 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
       { key: "rtp_control.manage", label: "RTP Control", description: "Paytables and RTP of the games", siteWide: true },
       { key: "general_rtp.manage", label: "General RTP", description: "The site's general RTP setting", siteWide: true },
       { key: "game_rtp.manage", label: "Game RTP pages", description: "Buffalo 777, Sizzling 7s, Shamrock … RTP pages", siteWide: true },
-      { key: "fish_game.manage", label: "Fish Game", description: "Fish game RTP and multipliers", siteWide: true },
+      { key: "tiger_strike.manage", label: "Tiger Strike", description: "Tiger Strike RTP and multipliers", siteWide: true },
     ],
   },
 ];

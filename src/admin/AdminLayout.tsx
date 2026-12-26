@@ -138,10 +138,12 @@ const NAV: NavItem[] = [
   { path: "top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge, games: ["top-dollar"], group: "slots", perm: "game_rtp.manage" },
   { path: "zeus-vs-hades-rtp", label: "Zeus vs Hades RTP", icon: Gauge, games: ["zeus-vs-hades"], group: "slots", perm: "game_rtp.manage" },
   { path: "gem-temple-rtp", label: "Gem Temple RTP", icon: Gauge, games: ["gem-temple"], group: "slots", perm: "game_rtp.manage" },
+  { path: "golden-dragon-rtp", label: "Golden Dragon RTP", icon: Gauge, games: ["golden-dragon"], group: "slots", perm: "game_rtp.manage" },
+  { path: "hot-7-rtp", label: "Hot 7 RTP", icon: Gauge, games: ["hot-7"], group: "slots", perm: "game_rtp.manage" },
   ...KENO_RTP_PAGES.map(({ id, name, path }): NavItem => ({ path, label: `${name} RTP`, icon: Gauge, games: [id], group: "keno", perm: "game_rtp.manage" })),
   { path: "ultimate-keno-rtp", label: "Ultimate Keno RTP", icon: Gauge, games: ["ultimate-keno"], group: "keno", perm: "game_rtp.manage" },
   // neither a slot nor a Keno game: its own entry
-  { path: "fish-game", label: "Fish Game", icon: Fish, perm: "fish_game.manage" },
+  { path: "tiger-strike", label: "Tiger Strike", icon: Fish, perm: "tiger_strike.manage" },
   { path: "live-feed", label: "Live Feed", icon: Radio, perm: "live_feed.view" },
 ];
 

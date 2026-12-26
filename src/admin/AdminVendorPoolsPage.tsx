@@ -4,7 +4,7 @@ import { ChevronDown, Percent, Store, TrendingUp, Wallet } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { useDashboard } from "./dashboardContext";
 import { StatTile } from "./StatTile";
-import { adminApi, type FishStatsRange, type PoolNumbers, type VendorPool, type VendorPools } from "./adminApi";
+import { adminApi, type TigerStrikeStatsRange, type PoolNumbers, type VendorPool, type VendorPools } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
 import { useLiveRefresh } from "./liveEvents";
 import { gameName, vendorRtpLink } from "./VendorGamesModal";
@@ -16,7 +16,7 @@ import { gameName, vendorRtpLink } from "./VendorGamesModal";
  * Spins count under the Vendor the player was under when they played.
  */
 
-const RANGES: { id: FishStatsRange; label: string }[] = [
+const RANGES: { id: TigerStrikeStatsRange; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "week", label: "7 days" },
   { id: "month", label: "30 days" },
@@ -93,12 +93,12 @@ function PoolGames({ pool, vendorId }: { pool: VendorPool; vendorId: string | nu
 }
 
 export function AdminVendorPoolsPage() {
-  const [range, setRange] = useState<FishStatsRange>("today");
+  const [range, setRange] = useState<TigerStrikeStatsRange>("today");
   const [pools, setPools] = useState<VendorPools | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
-  const load = (r: FishStatsRange) =>
+  const load = (r: TigerStrikeStatsRange) =>
     adminApi
       .vendorPools(r)
       .then((p) => {

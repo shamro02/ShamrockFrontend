@@ -30,18 +30,17 @@ import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
 import superNovaKenoThumbnail from "/symbols/superNovaKeno/thumbnail.webp";
 import ultimateKenoThumbnail from "/symbols/ultimateKeno/thumbnail.webp";
 
-// Fish game: its locked "Coming soon" card (the game itself isn't playable yet)
-import fishGameThumbanail from "/symbols/fishGame/banner.webp";
+import tigerStrikeThumbnail from "/symbols/tigerStrike/thumbnail.webp";
 import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
 // placeholder card art (an SVG drawn for it) until real art comes
 import gemTempleThumbnail from "/symbols/gemTemple/thumbnail.webp";
+import goldenDragonThumbnail from "/symbols/goldenDragon/thumbnail.webp";
+import hot7Thumbnail from "/symbols/hot7/thumbnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
 import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
 import mexicoHotThumbnail from "/symbols/comingSoon/mexico-hot.webp";
-import hot7Thumbnail from "/symbols/comingSoon/hot-7.webp";
 import goldDragonThumbnail from "/symbols/comingSoon/gold-dragon.webp";
-import tigerStrikeThumbnail from "/symbols/comingSoon/tiger-strike.webp";
 import crabAvengersThumbnail from "/symbols/comingSoon/crab-avengers.webp";
 import megalodonStrikeThumbnail from "/symbols/comingSoon/megalodon-strike.webp";
 
@@ -72,14 +71,14 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "super-keno-balls": superKenoBallsThumbnail,
   "supernova-keno": superNovaKenoThumbnail,
   "ultimate-keno": ultimateKenoThumbnail,
-  "fish-game": fishGameThumbanail,
   "zeus-vs-hades": zeusVsHadesThumbnail,
   "gem-temple": gemTempleThumbnail,
+  "golden-dragon": goldenDragonThumbnail,
+  "hot-7": hot7Thumbnail,
 
   "lucky-shamrock": luckyShamrockThumbnail,
   "lucky-irish": luckyIrishThumbnail,
   "mexico-hot": mexicoHotThumbnail,
-  "hot-7": hot7Thumbnail,
   "gold-dragon": goldDragonThumbnail,
   "tiger-strike": tigerStrikeThumbnail,
   "crab-avengers": crabAvengersThumbnail,

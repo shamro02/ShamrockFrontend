@@ -115,7 +115,10 @@ export const GAME_LOADING_IMAGES: Record<string, string> = {
   "crazy-777": "/symbols/carzy777/loadingImage.webp",
   "the-finer-thing": "/symbols/theFinerThing/loadingImage.webp",
   "gem-temple": "/symbols/gemTemple/loadingImage.webp",
+  "golden-dragon": "/symbols/goldenDragon/loadingImage.webp",
+  "hot-7": "/symbols/hot7/loadingImage.webp",
   "ultimate-keno": "/symbols/ultimateKeno/loadingImage.webp",
+  "tiger-strike": "/symbols/tigerStrike/loadingImage.webp",
 };
 
 /** The picture for the page being opened: the game's own one on its /games/... address, else LOADING_IMAGE. */

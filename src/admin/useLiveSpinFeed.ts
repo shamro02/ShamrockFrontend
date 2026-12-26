@@ -3,10 +3,10 @@ import { useAuth } from "../context/AuthContext";
 import { adminApi, FeedEntry } from "./adminApi";
 import { useLiveConnected, useLiveEvent, useOfflinePoll } from "./liveEvents";
 
-/** One Live Feed row: a spin, a Fish Game visit (one row per visit, its running totals) or a
+/** One Live Feed row: a spin, a Tiger Strike visit (one row per visit, its running totals) or a
  * jackpot payout. */
 export interface LiveSpinEvent {
-  /** Stable row id: a Fish visit keeps the same id while its totals grow. */
+  /** Stable row id: a Tiger Strike visit keeps the same id while its totals grow. */
   id: string;
   userId: string;
   username: string;
@@ -20,7 +20,7 @@ export interface LiveSpinEvent {
   tier: string | null;
   balanceAfter: number | null;
   createdAt: string;
-  kind: "spin" | "fish" | "jackpot";
+  kind: "spin" | "tiger-strike" | "jackpot";
   rewardId: string | null;
   sessionId?: string;
   shots?: number;
@@ -30,7 +30,7 @@ export interface LiveSpinEvent {
   vendor?: string | null;
 }
 
-/** The player's balance just before this row: before the spin (a Fish visit: when it started; a
+/** The player's balance just before this row: before the spin (a Tiger Strike visit: when it started; a
  * jackpot payout: not known). */
 export function balanceBefore(s: LiveSpinEvent): number | null {
   if (s.balanceAfter === null || s.kind === "jackpot") return null;
@@ -97,7 +97,7 @@ function matchesFilter(s: LiveSpinEvent, filter: LiveSpinFilter): boolean {
   return true;
 }
 
-/** Newest first; a row with an id already in the list replaces it (a Fish visit's new totals). */
+/** Newest first; a row with an id already in the list replaces it (a Tiger Strike visit's new totals). */
 function merge(list: LiveSpinEvent[], rows: LiveSpinEvent[]): LiveSpinEvent[] {
   const byId = new Map(list.map((r) => [r.id, r]));
   for (const r of rows) byId.set(r.id, r);
@@ -109,7 +109,7 @@ let liveSeq = 0;
 /**
  * Loads rows matching `filter` from the server (so search / game / date filters see the full
  * history, not just the live window), then keeps the list live — new rows are added in time order
- * if they match the filter, and a Fish visit's row is updated in place. `loadMore` fetches the next
+ * if they match the filter, and a Tiger Strike visit's row is updated in place. `loadMore` fetches the next
  * older page.
  */
 export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
@@ -201,9 +201,9 @@ export function useLiveSpinFeed(filter: LiveSpinFilter = {}) {
       vendor: p.vendor ?? null,
       kind,
       rewardId: p.rewardId ?? null,
-      // A Fish visit keeps one row (same id as its history row); everything else is a new row.
-      id: kind === "fish" && p.sessionId ? `fish-${p.sessionId}` : `live-${Date.now()}-${liveSeq++}`,
-      active: kind === "fish" ? true : undefined,
+      // A Tiger Strike visit keeps one row (same id as its history row); everything else is a new row.
+      id: kind === "tiger-strike" && p.sessionId ? `tiger-strike-${p.sessionId}` : `live-${Date.now()}-${liveSeq++}`,
+      active: kind === "tiger-strike" ? true : undefined,
     };
     // A Vendor's feed: its own players only (the server already sends only those — a second guard)
     const me = meRef.current;

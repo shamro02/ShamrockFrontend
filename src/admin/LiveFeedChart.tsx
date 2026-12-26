@@ -50,7 +50,7 @@ function rangeStart(days: number): string {
 const dayStart = (d?: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
 const dayEnd = (d?: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
 
-const gameName = (slug: string) => (slug === "fish-game" ? "Fish Game" : (playableGames.find((g) => g.slug === slug)?.name ?? slug));
+const gameName = (slug: string) => (slug === "tiger-strike" ? "Tiger Strike" : (playableGames.find((g) => g.slug === slug)?.name ?? slug));
 const fmtTime = (at: number, withDate: boolean) =>
   new Date(at * 1000).toLocaleString(undefined, {
     ...(withDate ? { month: "short", day: "numeric" } : {}),
@@ -219,7 +219,7 @@ export function LiveFeedChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range, custom, gameId, username, vendorId, from, to]);
 
-  // Live: every spin / jackpot that matches adds its point at the end. Fish visits come in with the
+  // Live: every spin / jackpot that matches adds its point at the end. Tiger Strike visits come in with the
   // minute refresh (their live events carry running totals, not single plays).
   useLiveEvent((event) => {
     if (event.type !== "spin") return;
@@ -228,7 +228,7 @@ export function LiveFeedChart({
     const d = dataRef.current;
     if (!d || f.to) return; // a chart that ends in the past doesn't move
     const kind = p.kind ?? "spin";
-    if (kind === "fish") return;
+    if (kind === "tiger-strike") return;
     if (f.gameId !== "all" && p.gameId !== f.gameId) return;
     // a Vendor's chart: its own players only (the server already sends only those — a second guard)
     if (meRef.current?.role === "vendor" && p.vendorId !== undefined && p.vendorId !== meRef.current.id) return;

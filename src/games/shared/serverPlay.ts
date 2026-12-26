@@ -37,6 +37,8 @@ export const SERVER_PLAY_GAMES: ReadonlySet<string> = new Set([
   "vegas-hits",
   "zeus-vs-hades",
   "gem-temple",
+  "golden-dragon",
+  "hot-7",
   "hexa-keno",
   "super-keno-balls",
   "supernova-keno",

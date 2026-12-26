@@ -18,21 +18,17 @@ import { STAFF_LOGIN_PATH, firstSegment, isStaffPage, looksLikeVendorSlug, vendo
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
 import { GamePage } from "./pages/GamePage";
-// (only the Fish game route used it here — switched off; GamePage has its own)
-// import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
+import { GraphicsRecovery } from "./games/shared/GraphicsRecovery";
 import { IdleLogout } from "./auth/IdleLogout";
 import { DesktopFullscreen } from "./components/DesktopFullscreen";
 import { SessionGuard } from "./auth/SessionGuard";
 import { LogoutSpinner } from "./components/LogoutSpinner";
 import { MaintenanceGate } from "./components/MaintenanceGate";
 import { GameAccessGate } from "./components/GameAccessGate";
-// Fish game: switched off while it is not finalized — not loaded anywhere for players; its address
-// sends them to the home page (GamePage: no playable game by that name) and the lobby shows it as a
-// locked "Coming soon" card (games/registry.ts). To bring it back, uncomment these lines and its
-// route below. Loaded only when opened, like every other game (imported up front it put the whole
-// Fish game and PixiJS into the main script every visitor downloads first).
-// import { GameLoadingFallback } from "./games/shared/LoadingScreen";
-// const FishGameGame = lazy(() => import("./games/FishGame/FishGameGame").then((m) => ({ default: m.FishGameGame })));
+// Tiger Strike: loaded only when opened, like every other game (imported up front it put the whole
+// game and PixiJS into the main script every visitor downloads first).
+import { GameLoadingFallback } from "./games/shared/LoadingScreen";
+const TigerStrikeGame = lazy(() => import("./games/TigerStrike/TigerStrikeGame").then((m) => ({ default: m.TigerStrikeGame })));
 import { hasOwnDashboard } from "./auth/roles";
 
 const AdminLayout = lazy(() => import("./admin/AdminLayout").then((m) => ({ default: m.AdminLayout })));
@@ -97,17 +93,17 @@ const AdminForceOutcomePage = lazy(() =>
 );
 const RtpTableSwitcher = lazy(() => import("./admin/RtpTableSwitcher").then((m) => ({ default: m.RtpTableSwitcher })));
 const VendorRtpScope = lazy(() => import("./admin/VendorRtpScope").then((m) => ({ default: m.VendorRtpScope })));
-/** The fish game keeps its per-Vendor settings on its own admin routes. */
-const FISH_VENDOR_SCOPE = {
-  isCustom: (vendorId: string) => import("./admin/adminApi").then((m) => m.adminApi.vendorHasOwnFishConfig(vendorId)),
-  reset: (vendorId: string) => import("./admin/adminApi").then((m) => m.adminApi.resetVendorFishConfig(vendorId)),
+/** Tiger Strike keeps its per-Vendor settings on its own admin routes. */
+const TIGER_STRIKE_VENDOR_SCOPE = {
+  isCustom: (vendorId: string) => import("./admin/adminApi").then((m) => m.adminApi.vendorHasOwnTigerStrikeConfig(vendorId)),
+  reset: (vendorId: string) => import("./admin/adminApi").then((m) => m.adminApi.resetVendorTigerStrikeConfig(vendorId)),
 };
 const AdminRtpPage = lazy(() => import("./admin/AdminRtpPage").then((m) => ({ default: m.AdminRtpPage })));
 const AdminBuffaloRtpPage = lazy(() =>
   import("./admin/AdminBuffaloRtpPage").then((m) => ({ default: m.AdminBuffaloRtpPage }))
 );
-const AdminFishGamePage = lazy(() =>
-  import("./admin/AdminFishGamePage").then((m) => ({ default: m.AdminFishGamePage }))
+const AdminTigerStrikePage = lazy(() =>
+  import("./admin/AdminTigerStrikePage").then((m) => ({ default: m.AdminTigerStrikePage }))
 );
 const AdminSizzlingRtpPage = lazy(() =>
   import("./admin/AdminSizzlingRtpPage").then((m) => ({ default: m.AdminSizzlingRtpPage }))
@@ -141,6 +137,12 @@ const AdminFiveXRtpPage = lazy(() =>
 );
 const AdminGemTempleRtpPage = lazy(() =>
   import("./admin/AdminGemTempleRtpPage").then((m) => ({ default: m.AdminGemTempleRtpPage }))
+);
+const AdminGoldenDragonRtpPage = lazy(() =>
+  import("./admin/AdminGoldenDragonRtpPage").then((m) => ({ default: m.AdminGoldenDragonRtpPage }))
+);
+const AdminHot7RtpPage = lazy(() =>
+  import("./admin/AdminHot7RtpPage").then((m) => ({ default: m.AdminHot7RtpPage }))
 );
 const AdminCashMachineRtpPage = lazy(() =>
   import("./admin/AdminCashMachineRtpPage").then((m) => ({ default: m.AdminCashMachineRtpPage }))
@@ -436,11 +438,11 @@ function AppShell() {
         }
       />
       <Route
-        path="fish-game"
+        path="tiger-strike"
         element={
           <Suspense fallback={<AdminFallback />}>
-            <VendorRtpScope gameId="fish-game" handlers={FISH_VENDOR_SCOPE}>
-              <AdminFishGamePage />
+            <VendorRtpScope gameId="tiger-strike" handlers={TIGER_STRIKE_VENDOR_SCOPE}>
+              <AdminTigerStrikePage />
             </VendorRtpScope>
           </Suspense>
         }
@@ -592,6 +594,30 @@ function AppShell() {
             <VendorRtpScope gameId="gem-temple">
               <RtpTableSwitcher gameId="gem-temple">
                 <AdminGemTempleRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="golden-dragon-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="golden-dragon">
+              <RtpTableSwitcher gameId="golden-dragon">
+                <AdminGoldenDragonRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="hot-7-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="hot-7">
+              <RtpTableSwitcher gameId="hot-7">
+                <AdminHot7RtpPage />
               </RtpTableSwitcher>
             </VendorRtpScope>
           </Suspense>
@@ -794,25 +820,23 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          {/* Fish game route — switched off while the game is not finalized (see the note at the top).
-          {/* Rendered directly rather than via GamePage (which resolves its game from a ":slug"
+          {/* Tiger Strike. Rendered directly rather than via GamePage (which resolves its game from a ":slug"
               route param this literal path doesn't have) — but protected like every other game,
-              since every hit now spends the player's real balance. *\/}
+              since every hit now spends the player's real balance. */}
           <Route
-            path="/games/fish-game"
+            path="/games/tiger-strike"
             element={
               <ProtectedRoute>
-                <GameAccessGate slug="fish-game">
-                  <Suspense fallback={<GameLoadingFallback />}>
-                    <FishGameGame />
+                <GameAccessGate slug="tiger-strike">
+                  <Suspense fallback={<GameLoadingFallback title="Tiger Strike" />}>
+                    <TigerStrikeGame />
                   </Suspense>
-                  {/* same lost-graphics recovery as every GamePage game *\/}
+                  {/* same lost-graphics recovery as every GamePage game */}
                   <GraphicsRecovery />
                 </GameAccessGate>
               </ProtectedRoute>
             }
           />
-          */}
           <Route
             path="/games/:slug"
             element={

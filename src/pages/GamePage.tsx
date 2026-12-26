@@ -33,10 +33,10 @@ export function GamePage() {
    * The game's Game Hold data (shared/houseHold.ts) is fetched as soon as the game opens, while it
    * loads — the first spin used to wait for it (a server round trip plus several database reads),
    * which is what made a game's first spin slow, most of all on the live server. Later spins
-   * refresh it in the background. (The game's address is its server id; the Fish game has none.)
+   * refresh it in the background. (The game's address is its server id; Tiger Strike has none.)
    */
   useEffect(() => {
-    if (!slug || !signedIn || slug === "fish-game") return;
+    if (!slug || !signedIn || slug === "tiger-strike") return;
     if (!SERVER_PLAY_GAMES.has(slug)) void ensureHold(slug).catch(() => {});
   }, [slug, signedIn]);
 

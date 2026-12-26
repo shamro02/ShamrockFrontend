@@ -47,6 +47,14 @@ const STYLES = `
 .game-info-panel { animation: game-info-pop .18s ease-out both; }
 .game-info-body { zoom: ${INFO_BODY_ZOOM.phone}; }
 @media (min-width: 640px) { .game-info-body { zoom: ${INFO_BODY_ZOOM.desktop}; } }
+@media (max-height: 480px) and (min-width: 560px) {
+  .game-info-compact { padding: 8px 20px 10px; }
+  .game-info-compact .game-info-step-name { display: none; }
+  .game-info-compact .game-info-title { margin-top: 2px; font-size: 22px; }
+  .game-info-compact .game-info-rule { margin-bottom: 6px; }
+  .game-info-compact .game-info-body { zoom: 1.1; }
+  .game-info-compact .game-info-footer { margin-top: 6px; }
+}
 `;
 
 export function GameInfoPopup({
@@ -54,12 +62,15 @@ export function GameInfoPopup({
   theme,
   steps,
   onClose,
+  compact = false,
 }: {
   /** Accessible name, e.g. "Buffalo 777 rules". */
   label: string;
   theme: InfoTheme;
   steps: InfoStep[];
   onClose: () => void;
+  /** Phones in landscape: small header without the step names, for a popup with many steps. */
+  compact?: boolean;
 }) {
   const [step, setStep] = useState(0);
   const go = useCallback((delta: number) => setStep((p) => Math.min(Math.max(p + delta, 0), steps.length - 1)), [steps.length]);
@@ -86,7 +97,7 @@ export function GameInfoPopup({
         aria-modal="true"
         aria-label={label}
         onClick={(e) => e.stopPropagation()}
-        className="game-info-panel relative flex flex-col rounded-[18px] border-[3px] px-3 pb-3 pt-3 text-white sm:rounded-[24px] sm:px-9 sm:pb-5 sm:pt-5"
+        className={`${compact ? "game-info-compact " : ""}game-info-panel relative flex flex-col rounded-[18px] border-[3px] px-3 pb-3 pt-3 text-white sm:rounded-[24px] sm:px-9 sm:pb-5 sm:pt-5`}
         style={
           {
             width: "min(1280px, 97vw)",
@@ -133,7 +144,7 @@ export function GameInfoPopup({
                   {i + 1}
                 </span>
                 <span
-                  className="hidden text-[16px] font-bold uppercase tracking-wider md:inline"
+                  className="game-info-step-name hidden text-[16px] font-bold uppercase tracking-wider md:inline"
                   style={{ color: i === step ? theme.accent : "rgba(255,255,255,.5)" }}
                 >
                   {s.tab}
@@ -143,20 +154,21 @@ export function GameInfoPopup({
           ))}
         </div>
 
-        <div className="mt-3 text-center text-[20px] font-black leading-tight tracking-wide sm:mt-4 sm:text-[32px]" style={titleStyle}>
+        <div className="game-info-title mt-3 text-center text-[20px] font-black leading-tight tracking-wide sm:mt-4 sm:text-[32px]" style={titleStyle}>
           {current.title}
         </div>
         <div
-          className="mx-auto mb-3 mt-1 h-[2px] w-[min(380px,70%)] sm:mb-4"
+          className="game-info-rule mx-auto mb-3 mt-1 h-[2px] w-[min(380px,70%)] sm:mb-4"
           style={{ background: `linear-gradient(90deg, transparent, ${theme.accent}, transparent)` }}
         />
 
-        <div className="game-info-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1 text-[14px] leading-[21px] text-white/85 sm:text-[16px] sm:leading-[24px]">
+        {/* key: every page opens at its top */}
+        <div key={step} className="game-info-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1 text-[14px] leading-[21px] text-white/85 sm:text-[16px] sm:leading-[24px]">
           {current.body}
         </div>
 
         {/* Footer nav */}
-        <div className="mt-3 flex items-center justify-between gap-2 sm:mt-4">
+        <div className="game-info-footer mt-3 flex items-center justify-between gap-2 sm:mt-4">
           <button
             onClick={() => go(-1)}
             disabled={step === 0}

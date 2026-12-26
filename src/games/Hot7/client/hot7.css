@@ -1,0 +1,810 @@
+/* Hot 7: ported from the delivered game (src/style.css), everything kept inside .hot7. The stage uses fixed
+   design pixels and is scaled to the page (Stage.ts). Sizes come from the game's own box, never the window:
+   on a phone held upright the whole page is turned sideways (index.css .force-landscape-wrapper). */
+@font-face { font-family: 'Michroma'; src: url('/fonts/hot7/michroma.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Orbitron'; src: url('/fonts/hot7/orbitron.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+@font-face { font-family: 'Alfa Slab One'; src: url('/fonts/hot7/alfa-slab-one.woff2') format('woff2'); font-display: swap; }
+
+.hot7 {
+  --gold: #ffe08a;
+  --hud: 'Michroma', 'Arial Black', sans-serif;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #1c0503;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+  outline: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hot7 .bg,
+.hot7 .embers,
+.hot7 .coins {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hot7 .bg {
+  background: #1c0503 url('/symbols/hot7/game-bg.webp') center bottom / cover no-repeat;
+}
+.hot7 .coins {
+  z-index: 20;
+}
+.hot7 .reels {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--cw));
+  height: calc(var(--ch) * 3);
+}
+.hot7 .reel {
+  position: relative;
+  overflow: hidden;
+  height: calc(var(--ch) * 3);
+  background: #fbfbfd;
+  transition: opacity .2s;
+}
+/* The turning reel is drawn here, over its three resting cells. */
+.hot7 .reel canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+.hot7 .reel canvas.on {
+  visibility: visible;
+}
+.hot7 .reels.focus .reel:not(.spinning) {
+  opacity: .8;
+}
+.hot7 .reel.tense canvas {
+  animation: hot7-shake .11s linear infinite;
+}
+@keyframes hot7-shake { 0%, 100% { transform: none; } 25% { transform: translateX(2.5px); } 75% { transform: translateX(-2.5px); } }
+.hot7 .suspense img {
+  position: absolute;
+  left: -21.3%;
+  top: -9.5%;
+  width: 140%;
+  height: 116.2%;
+  max-width: none;
+  animation: hot7-suspense-pulse .3s ease-in-out infinite alternate;
+}
+.hot7 .lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hot7 .lines path {
+  fill: none;
+  stroke-linejoin: round;
+}
+/* The Jackpot Wheel's top prize at this bet. */
+.hot7 .jp {
+  position: absolute;
+  right: 4px;
+  top: 60px;
+  min-width: 108px;
+  padding: 7px 10px 8px;
+  border-radius: 14px;
+  background: #1b0a22;
+  box-shadow: 0 0 0 2px #6b3a86;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font: 11px var(--hud);
+}
+.hot7 .jp b {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--gold);
+}
+/* The soft dark patch keeps the text readable over bright flames. */
+.hot7 .message {
+  position: absolute;
+  left: 200px;
+  right: 200px;
+  top: 525px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  white-space: nowrap;
+  text-shadow: 0 2px 4px #000, 0 0 10px #000;
+  background: radial-gradient(closest-side, #1a0202b8, #1a020280 45%, #1a020200) center / 620px 100% no-repeat;
+}
+.hot7 .big-win {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(.3);
+  opacity: 0;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  padding: 34px 110px;
+  background: radial-gradient(closest-side, #000d, #0009 60%, #0000);
+  font-family: 'Alfa Slab One', Impact, sans-serif;
+  white-space: nowrap;
+  transition: transform .35s cubic-bezier(.2, 1.6, .4, 1), opacity .2s;
+}
+/* The Fire Reels cover the whole game; their own stage (.fv-stage) is scaled inside. */
+.hot7 .feature {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  cursor: pointer;
+  background: radial-gradient(circle at 50% 50%, var(--accent-dark) 0, #14020aF5 45%), #14020a;
+}
+.hot7 .fv-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 690px;
+  transform-origin: 0 0;
+  font-family: var(--hud);
+  display: grid;
+  grid: 'title table' 86px 'machine table' 1fr 'foot foot' 76px / 1fr 410px;
+  gap: 8px 26px;
+  padding: 6px 40px 10px;
+}
+.hot7 .dlg-back {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  background: #000b;
+}
+.hot7 .dlg {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 880px;
+  max-height: 100%;
+  min-height: 0;
+  border: 3px solid #ffc83a;
+  border-radius: 16px;
+  background: linear-gradient(#3d0a0c, #17040a);
+  overflow: hidden;
+}
+.hot7 [hidden] {
+  display: none !important;
+}
+.hot7 button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.hot7 button:disabled {
+  cursor: default;
+}
+.hot7 :focus-visible {
+  outline: 3px solid #7fe3ff;
+  outline-offset: 2px;
+}
+.hot7 img {
+  display: block;
+  -webkit-user-drag: none;
+}
+.hot7 .bg::after {
+  content: '';
+  position: absolute;
+  inset: 40% 0 0;
+  background: linear-gradient(#ff6a0000, #ff8a0055);
+  animation: hot7-firelight 3.2s ease-in-out infinite alternate;
+}
+@keyframes hot7-firelight { from { opacity: .1; } to { opacity: .8; } }
+.hot7 .stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.hot7 .cabinet {
+  position: absolute;
+  left: 128px;
+  top: 43px;
+  width: 1020px;
+  height: 480px;
+}
+.hot7 .frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hot7 .window {
+  position: absolute;
+  left: 75px;
+  top: 50px;
+  width: 870px;
+  height: 420px;
+  background: #14161f;
+}
+.hot7 .cell {
+  height: var(--ch);
+  padding: 8px 13px;
+  position: relative;
+}
+.hot7 .cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.hot7 .cell::before,
+.hot7 .cell::after {
+  content: '';
+  position: absolute;
+  border-radius: 10px;
+  opacity: 0;
+  pointer-events: none;
+}
+.hot7 .cell::before {
+  inset: 2px 3px;
+  background: #fff;
+  border: 3px solid #39ff14;
+}
+.hot7 .cell::after {
+  inset: 0;
+  border-radius: 0;
+  background: #000;
+}
+.hot7 .cell img {
+  position: relative;
+}
+.hot7 .marked .cell::before,
+.hot7 .marked .cell::after {
+  transition: opacity .18s;
+}
+.hot7 .marked .cell:not(.win)::after {
+  opacity: .52;
+}
+.hot7 .marked .cell.win::before {
+  opacity: 1;
+}
+.hot7 .marked .cell.win::after {
+  inset: 2px 3px;
+  border-radius: 10px;
+  background: none;
+  opacity: 1;
+  box-shadow: 0 0 3px 1px #22ff22, inset 0 0 12px 4px #22ff2299;
+  animation: hot7-win-glow .75s ease-in-out infinite alternate;
+}
+.hot7 .marked .cell.win img {
+  filter: brightness(1.05);
+  animation: hot7-win-pop .75s ease-in-out infinite alternate;
+}
+@keyframes hot7-win-glow { from { opacity: .45; } }
+@keyframes hot7-win-pop { to { transform: scale(1.025); } }
+.hot7 .marked ~ .glass {
+  opacity: 0;
+}
+.hot7 .cell[data-symbol^=feature] {
+  padding: 4px 10px;
+}
+.hot7 .cell.landed img {
+  animation: hot7-registered .3s ease-in-out 4 alternate;
+}
+@keyframes hot7-registered { to { transform: scale(1.06); filter: brightness(1.15) drop-shadow(0 0 9px #ffc21c); } }
+@keyframes hot7-pulse { to { transform: scale(1.055); } }
+@keyframes hot7-blink { to { opacity: .35; } }
+.hot7 .suspense {
+  position: absolute;
+  z-index: 2;
+  left: calc(75px + 174px * var(--reel, 0));
+  top: 50px;
+  width: 174px;
+  height: 420px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .2s, visibility 0s .2s;
+}
+.hot7 .suspense.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .15s;
+}
+.hot7 .suspense i {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2);
+  background: radial-gradient(#fff 18%, var(--tint) 45%);
+  clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%);
+  animation: hot7-twinkle .9s ease-in-out infinite;
+}
+.hot7 .suspense:not(.on) > * {
+  animation-play-state: paused;
+}
+@keyframes hot7-suspense-pulse { from { opacity: .72; } }
+@keyframes hot7-twinkle { 0%, 100% { transform: scale(0) rotate(0deg); } 50% { transform: scale(1.15) rotate(35deg); } }
+.hot7 .glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#0b0f1fb8, #0b0f1f2e 11%, #fff0 26%, #fff0 74%, #0b0f1f2e 89%, #0b0f1fb8);
+}
+.hot7 .banner-left,
+.hot7 .banner-right {
+  position: absolute;
+  top: 158px;
+  width: 42px;
+  height: 210px;
+}
+.hot7 .banner-left {
+  left: 26px;
+}
+.hot7 .banner-right {
+  right: 26px;
+}
+.hot7 .meter {
+  position: absolute;
+  left: calc(80px + 174px * var(--reel));
+  top: 17px;
+  width: 164px;
+  height: 25px;
+}
+.hot7 .meter-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 13px;
+  width: 140px;
+  height: 71px;
+  object-fit: contain;
+  object-position: bottom;
+  filter: drop-shadow(0 2px 3px #000a);
+}
+.hot7 .meter-value {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: linear-gradient(#4a0008, #120003);
+  box-shadow: inset 0 0 0 1px #000, 0 0 0 3px #aab4c4, 0 0 0 4px #1c2230;
+  display: grid;
+  place-items: center;
+  font: 800 18px Orbitron, monospace;
+  letter-spacing: 1px;
+  color: #ff6a5c;
+  text-shadow: 0 0 8px #ff2a1a;
+}
+.hot7 .meter.lit .meter-badge {
+  animation: hot7-pulse .3s infinite alternate;
+  filter: brightness(1.35) drop-shadow(0 0 8px #ffd23c);
+}
+.hot7 .meter.lit .meter-value {
+  color: #fff;
+  animation: hot7-blink .3s infinite alternate;
+}
+.hot7 .lever {
+  --s: 1;
+  --near: 0;
+  position: absolute;
+  left: 1147px;
+  top: 198px;
+  width: 67px;
+  height: 210px;
+  touch-action: none;
+  cursor: grab;
+  z-index: 1;
+}
+.hot7 .lever:active {
+  cursor: grabbing;
+}
+.hot7 .lever img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hot7 .lever-base {
+  clip-path: polygon(0.0% 60.1%, 31.2% 60.1%, 33.5% 69.0%, 36.1% 70.5%, 36.4% 73.8%, 40.9% 74.8%, 46.5% 75.0%, 52.0% 74.8%, 56.5% 74.0%, 57.6% 71.7%, 100.0% 71.7%, 100.0% 100.0%, 0.0% 100.0%);
+}
+.hot7 .lever-rod {
+  clip-path: polygon(57.6% 17.4%, 76.2% 18.3%, 56.1% 73.9%, 52.0% 74.6%, 46.5% 74.9%, 40.9% 74.6%, 36.8% 73.7%);
+  transform-origin: 46.5% 74.0%;
+  transform: matrix(1, 0, calc(.1197 * (1 - var(--s))), var(--s), 0, 0);
+}
+.hot7 .lever-ball {
+  clip-path: polygon(0.0% 0.0%, 100.0% 0.0%, 100.0% 20.2%, 75.8% 19.0%, 58.0% 18.1%, 0.0% 18.1%);
+  transform-origin: 70.6% 9.4%;
+  transform: translate(calc(24.16% * (var(--s) - 1)), calc(-64.64% * (var(--s) - 1))) scale(calc(1 + .16 * var(--near)));
+}
+.hot7 .logo {
+  position: absolute;
+  left: 6px;
+  top: 58px;
+  width: 122px;
+}
+.hot7 .img-btn {
+  position: absolute;
+  transition: transform .08s, filter .15s;
+}
+.hot7 .img-btn > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.hot7 .img-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.hot7 .img-btn:active:not(:disabled) {
+  transform: scale(.94);
+}
+.hot7 .img-btn:disabled {
+  filter: grayscale(.7) brightness(.7);
+}
+.hot7 .btn-buy {
+  right: 0;
+  top: 411px;
+  width: 146px;
+  height: 146px;
+  border-radius: 50%;
+}
+.hot7 .btn-buy:not(:disabled) img {
+  animation: hot7-glow 1.4s ease-in-out infinite alternate;
+}
+@keyframes hot7-glow { to { transform: scale(1.05); filter: brightness(1.12); } }
+.hot7 .num {
+  font-variant-numeric: tabular-nums;
+}
+.hot7 .big-win.show {
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 1;
+}
+.hot7 .big-win span {
+  font-size: 96px;
+  line-height: 1;
+  color: #ffc21f;
+  -webkit-text-stroke: 3px #5a0d00;
+}
+.hot7 .big-win b {
+  font-weight: 400;
+  font-size: 88px;
+  line-height: 1.15;
+}
+.hot7 .fv-stage > * {
+  position: relative;
+}
+.hot7 .fv-title {
+  grid-area: title;
+  display: grid;
+  place-items: center;
+}
+.hot7 .fv-title img {
+  height: 86px;
+}
+.hot7 .fv-machine {
+  grid-area: machine;
+  display: grid;
+  place-items: center;
+}
+.hot7 .fv-window {
+  position: relative;
+  width: 618px;
+  height: 468px;
+  background: #14161f;
+  box-shadow: 0 0 0 4px #14161f, 0 0 0 14px #cfd7e3, 0 0 0 18px var(--accent), 0 0 50px var(--accent);
+  border-radius: 4px;
+  transform: scale(.93);
+}
+.hot7 .fv-window .cell {
+  padding: 8px 14px;
+}
+.hot7 .fv-line {
+  stroke: #ffd23c;
+  stroke-width: 5;
+  opacity: .5;
+}
+.hot7 .fv-line.ruby {
+  stroke: #e0111f;
+}
+.hot7 .fv-line.on {
+  opacity: 1;
+  stroke-width: 9;
+  animation: hot7-blink .3s infinite alternate;
+}
+.hot7 .fv-table {
+  grid-area: table;
+  align-self: center;
+  padding: 14px;
+  border-radius: 16px;
+  background: #0d0208e0;
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.hot7 .fv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 47px;
+  padding: 0 10px;
+  font-size: 15px;
+  border-radius: 8px;
+}
+.hot7 .fv-row + .fv-row {
+  border-top: 1px solid #ffffff1c;
+}
+.hot7 .fv-row.hit {
+  background: var(--accent-dark);
+  box-shadow: 0 0 0 2px var(--accent);
+  color: #fff;
+  animation: hot7-row-hit .35s 6 alternate;
+}
+@keyframes hot7-row-hit { to { filter: brightness(1.3); } }
+.hot7 .fv-icons {
+  width: 92px;
+  display: flex;
+  justify-content: center;
+}
+.hot7 .fv-icons img {
+  width: 50px;
+  height: 38px;
+  object-fit: contain;
+}
+.hot7 .fv-icons img + img {
+  margin-left: -12px;
+}
+.hot7 .fv-icons img:nth-last-child(n + 3),
+.hot7 .fv-icons img:nth-last-child(n + 3) ~ img {
+  width: 38px;
+}
+.hot7 .fv-label {
+  flex: 1;
+  line-height: 1.25;
+}
+.hot7 .fv-row b {
+  font-weight: 400;
+  font-size: 18px;
+  color: var(--gold);
+}
+.hot7 .fv-row b.wide {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.hot7 .fv-table p {
+  margin: 10px 0 0;
+  font-size: 14px;
+  text-align: center;
+  color: #fff;
+}
+.hot7 .fv-foot {
+  grid-area: foot;
+  display: grid;
+  grid-template-columns: 220px 1fr 300px;
+  align-items: center;
+  padding: 0 22px;
+  border-radius: 16px;
+  background: #0d0208e0;
+  box-shadow: 0 0 0 3px #ffc83a;
+}
+.hot7 .fv-count {
+  font-size: 20px;
+  color: var(--gold);
+}
+.hot7 .fv-status {
+  text-align: center;
+  font-size: 20px;
+  line-height: 1.3;
+}
+.hot7 .fv-total {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  gap: 16px;
+}
+.hot7 .fv-total .label {
+  font-size: 15px;
+  color: var(--gold);
+}
+.hot7 .fv-total .num {
+  font-size: 27px;
+}
+.hot7 .fv-splash {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 22px;
+  background: radial-gradient(closest-side, #000e, #000b 70%, #0000);
+  opacity: 0;
+  transition: opacity .25s;
+  pointer-events: none;
+  font-size: 30px;
+  color: var(--gold);
+}
+.hot7 .fv-splash.show {
+  opacity: 1;
+}
+.hot7 .fv-splash img {
+  width: 430px;
+}
+.hot7 .fv-splash b {
+  font-weight: 400;
+}
+.hot7 .fv-splash .big {
+  font: 120px/1 'Alfa Slab One', Impact, sans-serif;
+  color: #fff;
+}
+.hot7 .jackpot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+}
+.hot7 .jackpot::before {
+  content: '';
+  position: absolute;
+  inset: -100vmax;
+  background: radial-gradient(circle, #5a0d00 0, #14020a 40%);
+}
+.hot7 .jackpot > * {
+  position: relative;
+}
+.hot7 .jw-title {
+  font: 50px/1 'Alfa Slab One', Impact, sans-serif;
+  color: #ffc21f;
+}
+.hot7 .jw-wheel {
+  position: relative;
+  width: 510px;
+  height: 510px;
+}
+.hot7 .jw-disc {
+  position: absolute;
+  inset: 7%;
+  width: 86%;
+  height: 86%;
+}
+.hot7 .jw-disc text {
+  font: 25px var(--hud);
+  fill: #fff;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.hot7 .jw-disc text.top {
+  fill: #a3000f;
+}
+.hot7 .jw-rim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hot7 .jw-pointer {
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  width: 48px;
+  height: 58px;
+  margin-left: -24px;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.hot7 .jw-pointer::after {
+  content: '';
+  position: absolute;
+  inset: 5px 9px 15px;
+  background: #e0111f;
+  clip-path: inherit;
+}
+.hot7 .jw-result {
+  font-size: 26px;
+}
+.hot7 .dlg header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 20px;
+  background: #0005;
+}
+.hot7 .dlg h2 {
+  margin: 0;
+  font: 22px 'Alfa Slab One', Impact, sans-serif;
+  color: #ffc83a;
+}
+.hot7 .dlg p {
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.hot7 .close {
+  width: 44px;
+  height: 44px;
+  font-size: 30px;
+  line-height: 1;
+  border-radius: 10px;
+}
+.hot7 .close:hover {
+  background: #fff2;
+}
+.hot7 .content {
+  padding: 6px 20px 24px;
+  overflow-y: auto;
+  user-select: text;
+}
+.hot7 .cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+.hot7 .card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  padding: 14px 8px;
+  border-radius: 14px;
+  border: 3px solid var(--accent-dark);
+  background: #0006;
+  font-size: 17px;
+}
+.hot7 .card img {
+  width: 100%;
+  height: 100px;
+  object-fit: contain;
+}
+.hot7 .card strong {
+  font-size: 20px;
+  color: #fff;
+}
+.hot7 .card b {
+  font-size: 30px;
+  color: var(--gold);
+}
+.hot7 .card[aria-pressed='true'] {
+  border-color: #fff;
+  background: var(--accent-dark);
+}
+.hot7 .card:disabled {
+  opacity: .5;
+}
+.hot7 .confirm {
+  width: 100%;
+  height: 54px;
+  border-radius: 14px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(#16a03a, #04651a);
+}
+.hot7 .confirm:disabled {
+  background: #4a3a3e;
+  color: #d5c8c8;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hot7 .bg::after, .hot7 .btn-buy img { animation: none !important; }
+}
+/* Phones: the page is about 360 px high there, so the dialogs are packed closer. */
+.hot7.small .dlg header { padding: 2px 6px 2px 14px; }
+.hot7.small .dlg h2 { font-size: 18px; }
+.hot7.small .content { padding: 2px 14px 14px; }
+.hot7.small .dlg p { font-size: 15px; margin: 4px 0; }
+.hot7.small .cards { gap: 8px; margin: 8px 0; }
+.hot7.small .card { padding: 6px; gap: 3px; }
+.hot7.small .card img { height: 50px; }
+.hot7.small .card { font-size: 15px; }
+.hot7.small .card strong { font-size: 16px; }
+.hot7.small .card b { font-size: 21px; }
+.hot7.small .confirm { height: 44px; }

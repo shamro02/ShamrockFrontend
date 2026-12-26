@@ -29,10 +29,11 @@ import { hexaKenoMeta } from "./HexaKeno/meta";
 import { superKenoBallsMeta } from "./SuperKenoBalls/meta";
 import { superNovaKenoMeta } from "./SuperNovaKeno/meta";
 import { ultimateKenoMeta } from "./UltimateKeno/meta";
-// Fish game: not playable while it is not finalized — only its locked card at the end of the list shows
-// import { fishGameMeta } from "./FishGame/meta";
+import { tigerStrikeMeta } from "./TigerStrike/meta";
 import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 import { gemTempleMeta } from "./GemTemple/meta";
+import { goldenDragonMeta } from "./GoldenDragon/meta";
+import { hot7Meta } from "./Hot7/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -148,6 +149,22 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     tag: "NEW",
     component: lazy(() => import("./GemTemple/GemTempleGame").then((m) => ({ default: m.GemTempleGame }))),
+  },
+  {
+    slug: goldenDragonMeta.slug,
+    name: goldenDragonMeta.name,
+    description: goldenDragonMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./GoldenDragon/GoldenDragonGame").then((m) => ({ default: m.GoldenDragonGame }))),
+  },
+  {
+    slug: hot7Meta.slug,
+    name: hot7Meta.name,
+    description: hot7Meta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./Hot7/Hot7Game").then((m) => ({ default: m.Hot7Game }))),
   },
   {
     slug: vegasHitsMeta.slug,
@@ -285,16 +302,17 @@ export const gameRegistry: GameRegistryEntry[] = [
       import("./Mega10XPay/Mega10XPayGame").then((m) => ({ default: m.Mega10XPayGame }))
     ),
   },
-  // {
-  //   slug: fishGameMeta.slug,
-  //   name: fishGameMeta.name,
-  //   description: fishGameMeta.description,
-  //   category: "fishing",
-  //   tag: "NEW",
-  //   component: lazy(() =>
-  //     import("./FishGame/FishGameGame").then((m) => ({ default: m.FishGameGame }))
-  //   ),
-  // },
+  // has its own route in App.tsx (its address isn't opened through GamePage)
+  {
+    slug: tigerStrikeMeta.slug,
+    name: tigerStrikeMeta.name,
+    description: tigerStrikeMeta.description,
+    category: "fishing",
+    tag: "NEW",
+    component: lazy(() =>
+      import("./TigerStrike/TigerStrikeGame").then((m) => ({ default: m.TigerStrikeGame }))
+    ),
+  },
   // Fishing games are still in development — these are placeholder cards (no
   // component, no route) so the category isn't empty in the lobby while they're built.
   // {
@@ -389,29 +407,15 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     status: "coming-soon",
   },
-  {
-    slug: "hot-7",
-    name: "Hot 7",
-    description: "Coming soon.",
-    category: "slots",
-    status: "coming-soon",
-  },
-  {
-    slug: "gold-dragon",
-    name: "Gold Dragon",
-    description: "Coming soon.",
-    category: "slots",
-    status: "coming-soon",
-  },
-  // a fish game of its own (not the Fish game being built above)
-  {
-    slug: "tiger-strike",
-    name: "Tiger Strike",
-    description: "Coming soon.",
-    category: "fishing",
-    status: "coming-soon",
-  },
-  // two more fish games of their own (not the Fish game being built above)
+  // switched off 2026-12-26: Golden Dragon (above) is out, so its near-namesake isn't "coming soon"
+  // {
+  //   slug: "gold-dragon",
+  //   name: "Gold Dragon",
+  //   description: "Coming soon.",
+  //   category: "slots",
+  //   status: "coming-soon",
+  // },
+  // two more fishing games of their own
   {
     slug: "crab-avengers",
     name: "Crab Avengers",
@@ -426,15 +430,6 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "fishing",
     status: "coming-soon",
   },
-  // The fish game is still being built (its playable entry above is commented out): its locked
-  // "Coming soon" card shows meanwhile.
-  // {
-  //   slug: fishGameMeta.slug,
-  //   name: fishGameMeta.name,
-  //   description: "Coming soon.",
-  //   category: "fishing",
-  //   status: "coming-soon",
-  // },
 ];
 
 export function getGameBySlug(slug: string): GameRegistryEntry | undefined {
@@ -468,5 +463,5 @@ export function isPortraitGamePath(pathname: string): boolean {
 export const playableGames: GameRegistryEntry[] = gameRegistry.filter((g) => g.status !== "coming-soon");
 
 /** Playable games that use the slot-style paytable/force-outcome admin tools. Fishing games are
- * managed separately on their own admin page (admin/AdminFishGamePage.tsx). */
+ * managed separately on their own admin page (admin/AdminTigerStrikePage.tsx). */
 export const slotGames: GameRegistryEntry[] = playableGames.filter((g) => g.category !== "fishing");

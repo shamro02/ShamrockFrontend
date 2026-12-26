@@ -41,7 +41,7 @@ export interface FeedVisit {
 
 export interface FeedRow {
   key: string;
-  /** spin = one spin (fish / jackpot rows too) · enter / exit = a visit's start / end ·
+  /** spin = one spin (Tiger Strike / jackpot rows too) · enter / exit = a visit's start / end ·
    * window = the paid spins of one time window · free = a run of free spins. */
   type: "spin" | "enter" | "exit" | "window" | "free";
   status: FeedStatus | null;
@@ -345,9 +345,9 @@ const ORDER: Record<FeedRow["type"], number> = { exit: 0, window: 1, free: 1, sp
 export function buildFeedRows(spins: LiveSpinEvent[], visits: FeedVisit[], windowSec: number | null, now: number, cutoff: number | null): FeedRow[] {
   const rows: FeedRow[] = [];
   for (const session of sessionsOf(spins, visits, now)) rows.push(...rowsOf(session, windowSec, now));
-  // Fish Game visits and jackpot payouts: one row each, as before
+  // Tiger Strike visits and jackpot payouts: one row each, as before
   for (const s of spins) {
-    if (s.kind === "fish") rows.push(spinRow(s, s.active ? "playing" : "exited"));
+    if (s.kind === "tiger-strike") rows.push(spinRow(s, s.active ? "playing" : "exited"));
     else if (s.kind === "jackpot") rows.push(spinRow(s, null));
   }
   return rows

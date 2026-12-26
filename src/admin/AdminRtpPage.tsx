@@ -428,7 +428,9 @@ const OFFLINE_GAME_SLUGS = new Set([
   "ultimate-keno",
   "zeus-vs-hades",
   "gem-temple",
-  "fish-game",
+  "golden-dragon",
+  "hot-7",
+  "tiger-strike",
 ]);
 const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => g.status !== "coming-soon" && !OFFLINE_GAME_SLUGS.has(g.slug));
 
