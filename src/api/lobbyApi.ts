@@ -79,6 +79,29 @@ export async function updateLobbyGameRequest(slug: string, visible: boolean, tag
   await apiClient.put(`/api/admin/lobby/${slug}`, { visible, tag });
 }
 
+/** A Vendor as Lobby Games → "Choose vendors" lists it. */
+export interface LobbyVendor {
+  id: string;
+  username: string;
+  fullName: string | null;
+  /** its dashboard login is switched off (its players still play) */
+  disabled: boolean;
+}
+
+/** Super Admin: every Vendor, and per game the Vendors it's hidden for (each Vendor's own game list —
+ * the same list Vendors → Games edits). */
+export async function fetchVendorVisibility(): Promise<{ vendors: LobbyVendor[]; hiddenFor: Record<string, string[]> }> {
+  const { data } = await apiClient.get<{ vendors: LobbyVendor[]; hiddenFor: Record<string, string[]> }>("/api/admin/lobby/vendor-visibility");
+  return { vendors: data.vendors ?? [], hiddenFor: data.hiddenFor ?? {} };
+}
+
+/** Super Admin: hides a game for exactly these Vendors (shown again for every other one). Returns the
+ * Vendors it's now hidden for. */
+export async function setGameHiddenForRequest(slug: string, vendorIds: string[]): Promise<string[]> {
+  const { data } = await apiClient.put<{ vendorIds: string[] }>(`/api/admin/lobby/${slug}/hidden-for`, { vendorIds });
+  return data.vendorIds ?? [];
+}
+
 /** Super Admin: switches a game on or off for the whole site. */
 export async function updateGameEnabledRequest(slug: string, enabled: boolean): Promise<void> {
   await apiClient.put(`/api/admin/lobby/${slug}/enabled`, { enabled });
