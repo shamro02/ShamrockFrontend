@@ -89,7 +89,13 @@ export const GAME_THUMBNAILS: Record<string, string> = {
  * "… main card sprite" folder). Add a game here once it has a mainCardSprite folder, then run
  * `npm run pack:cards`: it joins the frames into one file (`pack`), so a card is one download, not 16.
  */
-const CARD_SPRITES: Record<string, { folder: string; prefix: string; frames?: number }> = {
+interface SpriteConfig {
+  folder: string;
+  prefix: string;
+  frames?: number;
+  first?: number;
+}
+const CARD_SPRITES: Record<string, SpriteConfig> = {
   "shamrock-spin": { folder: "shamrockSpin", prefix: "shamrock-spin" },
   "5x-rewind": { folder: "5xRewind", prefix: "5x-rewind" },
   "buffalo-777": { folder: "buffalo777", prefix: "buffalo" },
@@ -117,8 +123,9 @@ const SPRITE_FRAMES = 16;
 /** playback speed for every card animation: 10 fps → one loop every 1.6 s (relaxed) */
 const SPRITE_FPS = 10;
 
-const spriteFrames = ({ folder, prefix, frames = SPRITE_FRAMES }: { folder: string; prefix: string; frames?: number }) =>
-  Array.from({ length: frames }, (_, i) => `/symbols/${folder}/mainCardSprite/${prefix}-${String(i).padStart(2, "0")}.webp`);
+/** `first`: the number on the first frame file (0 → -00, the usual; 1 → -01) */
+const spriteFrames = ({ folder, prefix, frames = SPRITE_FRAMES, first = 0 }: SpriteConfig) =>
+  Array.from({ length: frames }, (_, i) => `/symbols/${folder}/mainCardSprite/${prefix}-${String(first + i).padStart(2, "0")}.webp`);
 
 export const HOME_CARD_ANIMATIONS: Record<string, { frames: string[]; pack: string; fps: number }> = Object.fromEntries(
   Object.entries(CARD_SPRITES).map(([slug, s]) => [slug, { frames: spriteFrames(s), pack: `/symbols/${s.folder}/mainCardSprite/${s.prefix}-all.webp`, fps: SPRITE_FPS }])

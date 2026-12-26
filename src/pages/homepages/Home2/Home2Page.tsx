@@ -1259,7 +1259,7 @@ export function Home2Page() {
           {/* sits on the screen's bottom edge: no bottom margin, square bottom corners, no bottom
               border; on iPhones with a home bar the buttons stay above it (safe-area padding) */}
           {/* glossy midnight navy (index.css .lobby-footer): brighter blue at the top, a thin blue rim */}
-          <footer className="lobby-footer z-20 mx-2 shrink-0 overflow-hidden rounded-t-xl border border-b-0 pb-[env(safe-area-inset-bottom)] lg:mx-5 xl:mx-8 xl:rounded-t-2xl">
+          <footer className="lobby-footer z-20 mx-12 shrink-0 overflow-hidden rounded-t-xl border border-b-0 pb-[env(safe-area-inset-bottom)] lg:mx-16 xl:mx-24 xl:rounded-t-2xl">
             <nav className="flex items-stretch divide-x divide-[#3B82F6]/25">
               {FOOTER_ITEMS.map((item) => {
                 const selected = !!item.tab && item.tab === tab;
@@ -1271,7 +1271,7 @@ export function Home2Page() {
                   onClick={item.dailyBonus ? openDailyBonus : item.tab ? () => selectTab(item.tab!) : requireAuth()}
                   // index.css .lobby-footer-tab: the selected tab (.is-active) is glossy dark gold with a
                   // luminous gold top line; the others get a soft sapphire glow on hover
-                  className={`lobby-footer-tab flex flex-1 flex-col items-center justify-center gap-0 py-0.5 active:scale-95 lg:gap-0.5 lg:py-1 xl:gap-1 xl:py-1.5 ${
+                  className={`lobby-footer-tab flex flex-1 flex-col items-center justify-center gap-0 py-1.5 active:scale-95 lg:py-2 xl:py-2.5 ${
                     item.gold ? "!border-l-[#D4AF37]/60" : ""
                   } ${selected ? "is-active" : ""}`}
                 >
@@ -1280,7 +1280,7 @@ export function Home2Page() {
                       <BonusClockIcon
                         src={item.icon}
                         progress={bonusTimer.progress}
-                        className="lobby-icon h-6 w-6 lg:h-8 lg:w-8 xl:h-10 xl:w-10"
+                        className="lobby-icon h-10 w-10 lg:h-16 lg:w-16 xl:h-[72px] xl:w-[72px]"
                       />
                       {/* red badge while today's daily bonus isn't collected (then the timer shows instead) */}
                       {bonusNotCollected && (
@@ -1294,11 +1294,11 @@ export function Home2Page() {
                     <img
                       src={item.icon}
                       alt=""
-                      className="lobby-icon h-6 w-6 object-contain lg:h-8 lg:w-8 xl:h-10 xl:w-10"
+                      className="lobby-icon h-10 w-10 object-contain lg:h-16 lg:w-16 xl:h-[72px] xl:w-[72px]"
                     />
                   )}
                   <span
-                    className={`whitespace-nowrap text-[8px] font-semibold leading-tight lg:text-[13px] xl:text-base ${
+                    className={`-mt-0.5 whitespace-nowrap text-[8px] font-semibold leading-tight lg:-mt-1 xl:-mt-1.5 lg:text-[13px] xl:text-base ${
                       item.dailyBonus && bonusTimer.locked
                         ? "font-stats tabular-nums text-slate-300"
                         : selected

@@ -55,14 +55,16 @@ const useTick = () => useSyncExternalStore(subscribe, () => tick);
  * on the card / 7 on the sign). */
 // (crisper: a darker outer edge and a narrower, brighter centre line give the layers more contrast
 // against each other, so the frame's edges read sharp)
+// Pure, slightly dark gold: solid gold tones with only a soft gold (not cream / pale-yellow) centre line.
 const tube = [
-  ["#3d2200", 8],
-  ["#c89b2a", 6.4],
-  ["#ffd700", 4.4],
-  ["#fff6c4", 1.6],
+  ["#2b1a00", 8],
+  ["#8f6a0a", 6.4],
+  ["#c9a227", 4.4],
+  ["#e2c160", 1.6],
 ] as const;
-/** the thin cream highlight drawn on top of the gold layers, nudged up-left */
-const SHINE = { color: "#fffbe0", width: 0.8 } as const;
+/** the thin highlight drawn on top of the gold layers, nudged up-left (a soft gold, so the frame reads
+ * as solid dark gold rather than shiny yellow) */
+const SHINE = { color: "#ecd27f", width: 0.8 } as const;
 
 /* ---------- the jackpot badge: a wide red plaque with cut corners in a raised gold frame ---------- */
 /** the badge's outline on the 360×640 stage: x 42–318, y 50–152 (its bottom just above the card's
@@ -136,20 +138,18 @@ export function SlotFrame({
           <defs>
             {/* closed tube: the arch on top, sides down, rounded corners and a bottom edge */}
             <path id={id("f")} d="M35,188Q35,162 61,162H299Q325,162 325,188V584Q325,606 303,606H57Q35,606 35,584Z" fill="none" pathLength={1000} />
-            {/* polished metallic gold: light bands sweeping diagonally across the tube */}
+            {/* pure dark gold: an even, solid gold with only gentle tone changes along the tube */}
             <linearGradient id={id("gold")} x1="35" y1="162" x2="325" y2="606" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stopColor="#FFF0A3" />
-              <stop offset=".18" stopColor="#FFD700" />
-              <stop offset=".38" stopColor="#D4AF37" />
-              <stop offset=".55" stopColor="#FFE680" />
-              <stop offset=".72" stopColor="#D4AF37" />
-              <stop offset=".88" stopColor="#FFD700" />
-              <stop offset="1" stopColor="#B8860B" />
+              <stop offset="0" stopColor="#D4AF37" />
+              <stop offset=".3" stopColor="#C9A227" />
+              <stop offset=".55" stopColor="#B8860B" />
+              <stop offset=".8" stopColor="#C9A227" />
+              <stop offset="1" stopColor="#A67C00" />
             </linearGradient>
             <linearGradient id={id("goldDeep")} x1="35" y1="162" x2="325" y2="606" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stopColor="#D4AF37" />
-              <stop offset=".5" stopColor="#9A6B00" />
-              <stop offset="1" stopColor="#C89B2A" />
+              <stop offset="0" stopColor="#9A7209" />
+              <stop offset=".5" stopColor="#7A5600" />
+              <stop offset="1" stopColor="#8F6A0A" />
             </linearGradient>
 
             {/* ---- jackpot badge ---- */}
@@ -200,7 +200,7 @@ export function SlotFrame({
           <g fill="none" strokeLinejoin="round">
             {/* a soft golden inner highlight just inside the tube (the wider stroke shows past its inner edge) */}
             {/* (a tight band just inside the tube — a wide faint one blurred the inner edge) */}
-            <use href={`#${id("f")}`} stroke="#FFF0A3" strokeOpacity=".6" strokeWidth={9.2} />
+            <use href={`#${id("f")}`} stroke="#D4AF37" strokeOpacity=".45" strokeWidth={9.2} />
             {/* the same layers as before, with the two middle ones in metallic gradients */}
             {tube.map(([c, w], i) => (
               <use key={c} href={`#${id("f")}`} stroke={i === 1 ? `url(#${id("goldDeep")})` : i === 2 ? `url(#${id("gold")})` : c} strokeWidth={w} />
