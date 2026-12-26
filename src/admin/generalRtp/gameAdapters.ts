@@ -23,6 +23,7 @@ import { getMega10xRtpConfig, getMega10xDefaultConfig } from "../../games/Mega10
 import { getRubberDuckRtpConfig, getRubberDuckDefaultConfig } from "../../games/RubberDuck/api";
 import { getShamrockRtpConfig, getShamrockDefaultConfig } from "../../games/ShamrockSpin/api";
 import { getTopDollarRtpConfig, getTopDollarDefaultConfig } from "../../games/TopDollar/api";
+import { getGemTempleRtpConfig, getGemTempleDefaultConfig } from "../../games/GemTemple/api";
 import { getLifeOfLuxuryRtpConfig, getLifeOfLuxuryDefaultConfig, solveLifeOfLuxuryWeights } from "../../games/LifeOfLuxury/api";
 import { getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights } from "../../games/TheFinerThing/api";
 import { getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights } from "../../games/SizzlingSevens/api";
@@ -95,6 +96,7 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   fit("rubber-duck", "Rubber Duck", "/admin/rubber-duck-rtp", "texas-slots-rubberduck-rtp-config", getRubberDuckRtpConfig, getRubberDuckDefaultConfig),
   fit("shamrock-spin", "Shamrock Spin", "/admin/shamrock-rtp", "texas-slots-shamrockspin-rtp-config", getShamrockRtpConfig, getShamrockDefaultConfig),
   fit("top-dollar", "Top Dollar", "/admin/top-dollar-rtp", "texas-slots-topdollar-rtp-config", getTopDollarRtpConfig, getTopDollarDefaultConfig),
+  fit("gem-temple", "Gem Temple", "/admin/gem-temple-rtp", "texas-slots-gemtemple-rtp-config", getGemTempleRtpConfig, getGemTempleDefaultConfig),
   solve("life-of-luxury", "Life of Luxury", "/admin/life-of-luxury-rtp", "texas-slots-lifeofluxury-rtp-config", getLifeOfLuxuryRtpConfig, getLifeOfLuxuryDefaultConfig, solveLifeOfLuxuryWeights),
   solve("the-finer-thing", "Final Thing", "/admin/the-finer-thing-rtp", "texas-slots-thefinerthing-rtp-config", getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights),
   solve("sizzling-7s", "Sizzling 7s", "/admin/sizzling-rtp", "texas-slots-sizzling7s-rtp-config", getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights),
@@ -109,6 +111,7 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   // Pancnck's Gold, like Gold Bar 7s: its target is met with the losing share.
   solve("pancncks-gold", "Pancnck's Gold", "/admin/pancncks-gold-rtp", "texas-slots-pancncksgold-rtp-config", getPancncksGoldRtpConfig, getPancncksGoldDefaultConfig, solvePancncksGoldLoss),
   { gameId: "keno", name: "Hexa Keno + Super Keno Balls + SuperNova Keno", kind: "own", spinIds: KENO_RTP_PAGES.map((k) => k.id), page: `/admin/${KENO_RTP_PAGES[0].path}`, pages: KENO_RTP_PAGES.map((k) => ({ name: k.name, page: `/admin/${k.path}` })) },
+  { gameId: "ultimate-keno", name: "Ultimate Keno", kind: "own", spinIds: ["ultimate-keno"], page: "/admin/ultimate-keno-rtp" },
   { gameId: "zeus-vs-hades", name: "Zeus vs Hades", kind: "own", spinIds: ["zeus-vs-hades"], page: "/admin/zeus-vs-hades-rtp" },
   { gameId: "fish-game", name: "Fish Game", kind: "own", spinIds: ["fish-game"], page: "/admin/fish-game" },
 ];

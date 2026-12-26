@@ -39,9 +39,11 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "vegas-hits": { path: "vegas-hits-rtp", configId: "vegas-hits" },
   "top-dollar": { path: "top-dollar-rtp", configId: "top-dollar" },
   "zeus-vs-hades": { path: "zeus-vs-hades-rtp", configId: "zeus-vs-hades" },
+  "gem-temple": { path: "gem-temple-rtp", configId: "gem-temple" },
   "hexa-keno": { path: "hexa-keno-rtp", configId: "keno" },
   "super-keno-balls": { path: "super-keno-balls-rtp", configId: "keno" },
   "supernova-keno": { path: "supernova-keno-rtp", configId: "keno" },
+  "ultimate-keno": { path: "ultimate-keno-rtp", configId: "ultimate-keno" },
 };
 
 /** The admin page a game's RTP is set on — with ?vendor= to open it on that Vendor. */

@@ -36,9 +36,11 @@ export const SERVER_PLAY_GAMES: ReadonlySet<string> = new Set([
   "the-finer-thing",
   "vegas-hits",
   "zeus-vs-hades",
+  "gem-temple",
   "hexa-keno",
   "super-keno-balls",
   "supernova-keno",
+  "ultimate-keno",
 ]);
 
 /** Waits between tries (ms). */

@@ -39,6 +39,7 @@ import {
   Power,
   type LucideIcon,
   SlidersHorizontal,
+  Gift,
 } from "lucide-react";
 import { KENO_RTP_PAGES } from "./kenoPages";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -136,7 +137,9 @@ const NAV: NavItem[] = [
   { path: "vegas-hits-rtp", label: "Vegas Hits RTP", icon: Gauge, games: ["vegas-hits"], group: "slots", perm: "game_rtp.manage" },
   { path: "top-dollar-rtp", label: "Top Dollar RTP", icon: Gauge, games: ["top-dollar"], group: "slots", perm: "game_rtp.manage" },
   { path: "zeus-vs-hades-rtp", label: "Zeus vs Hades RTP", icon: Gauge, games: ["zeus-vs-hades"], group: "slots", perm: "game_rtp.manage" },
+  { path: "gem-temple-rtp", label: "Gem Temple RTP", icon: Gauge, games: ["gem-temple"], group: "slots", perm: "game_rtp.manage" },
   ...KENO_RTP_PAGES.map(({ id, name, path }): NavItem => ({ path, label: `${name} RTP`, icon: Gauge, games: [id], group: "keno", perm: "game_rtp.manage" })),
+  { path: "ultimate-keno-rtp", label: "Ultimate Keno RTP", icon: Gauge, games: ["ultimate-keno"], group: "keno", perm: "game_rtp.manage" },
   // neither a slot nor a Keno game: its own entry
   { path: "fish-game", label: "Fish Game", icon: Fish, perm: "fish_game.manage" },
   { path: "live-feed", label: "Live Feed", icon: Radio, perm: "live_feed.view" },
@@ -147,6 +150,7 @@ const VENDOR_MENU: { path: string; label: string; icon: LucideIcon }[] = [
   { path: "vendors/add", label: "Add Vendor", icon: UserPlus },
   { path: "vendors/report", label: "Vendor Report", icon: FileBarChart },
   { path: "vendors/pools", label: "Vendor Pools", icon: PieChart },
+  { path: "vendors/reward", label: "Vendor Reward", icon: Gift },
 ];
 
 /**

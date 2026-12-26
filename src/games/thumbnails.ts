@@ -28,10 +28,13 @@ import gemsDeluxeThumbnail from "/symbols/gemsDeluxe/thumbnail.webp";
 import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.png";
 import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
 import superNovaKenoThumbnail from "/symbols/superNovaKeno/thumbnail.webp";
+import ultimateKenoThumbnail from "/symbols/ultimateKeno/thumbnail.webp";
 
 // Fish game: its locked "Coming soon" card (the game itself isn't playable yet)
 import fishGameThumbanail from "/symbols/fishGame/banner.webp";
 import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
+// placeholder card art (an SVG drawn for it) until real art comes
+import gemTempleThumbnail from "/symbols/gemTemple/thumbnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
 import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
@@ -68,8 +71,10 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "hexa-keno": hexaKenoThumbnail,
   "super-keno-balls": superKenoBallsThumbnail,
   "supernova-keno": superNovaKenoThumbnail,
+  "ultimate-keno": ultimateKenoThumbnail,
   "fish-game": fishGameThumbanail,
   "zeus-vs-hades": zeusVsHadesThumbnail,
+  "gem-temple": gemTempleThumbnail,
 
   "lucky-shamrock": luckyShamrockThumbnail,
   "lucky-irish": luckyIrishThumbnail,

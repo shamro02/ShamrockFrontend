@@ -129,7 +129,7 @@ export function AdminAddVendorPage() {
   // live: a Vendor changed its own password (Profile → Change password) → re-fetch quietly so the
   // Password column shows the new one straight away (the event itself carries no password)
   useLiveEvent((e) => {
-    if (e.type !== "vendor" || !isAdmin) return;
+    if (e.type !== "vendor" || e.data.change !== "password" || !isAdmin) return;
     adminApi
       .listVendors(status, subFilter ? { subDistributorId: subFilter } : {})
       .then((list) => {

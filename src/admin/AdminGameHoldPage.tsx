@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLiveRefresh } from "./liveEvents";
 import Swal from "sweetalert2";
 import { Save } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
@@ -94,10 +95,14 @@ export function AdminGameHoldPage() {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // only the newest load counts (a slower, older answer never puts old numbers back)
+  const latest = useRef(0);
   const load = useCallback(() => {
+    const mine = ++latest.current;
     adminApi
       .getGameHold()
       .then((d) => {
+        if (mine !== latest.current) return;
         setData(d);
         setDrafts(Object.fromEntries(d.vendors.map((v) => [v.vendorKey, toDraft(v.setting)])));
         setError(null);
@@ -105,6 +110,22 @@ export function AdminGameHoldPage() {
       .catch(() => setError("Couldn't load the game hold settings."));
   }, []);
   useEffect(load, [load]);
+
+  // live: the pools and segments follow the players' spins and Vendor Rewards; what's being typed in
+  // the settings is never touched. Not while saving: the load after it brings the saved settings.
+  const refreshPools = () => {
+    if (saving || !data) return;
+    const mine = ++latest.current;
+    adminApi
+      .getGameHold()
+      .then((d) => {
+        if (mine !== latest.current) return;
+        setData(d);
+        setDrafts((old) => ({ ...Object.fromEntries(d.vendors.map((v) => [v.vendorKey, toDraft(v.setting)])), ...old }));
+      })
+      .catch(() => {});
+  };
+  useLiveRefresh(refreshPools, { delayMs: 1500, types: ["spin", "balance", "vendor"] });
 
   const change = (key: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [key]: { ...d[key], ...patch } }));
   const changeStage = (key: string, i: number, patch: Partial<StageDraft>) =>
@@ -170,7 +191,8 @@ export function AdminGameHoldPage() {
             below $0 (the house pays it in advance and gets it back from the next segments' %).
           </li>
           <li>
-            After the release, <b>all</b> that's left goes to the house hold pool, and the next segment starts from $0.
+            After the release, <b>all</b> that's left goes to the house hold pool, and the next segment starts from $0. Only what's
+            left of a <b>Vendor Reward</b> stays: it carries on to the next segments until the players have won it.
           </li>
           <li>
             <b>House %</b> is the house's share of a whole cycle. The releases you type set the <b>shape</b>; they're scaled so all 7 total

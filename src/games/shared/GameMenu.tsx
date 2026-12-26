@@ -172,6 +172,19 @@ export const SUPERNOVA_KENO_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Ultimate Keno — its deep navy with the pulse cyan trim and the cards' yellow and pink. */
+export const ULTIMATE_KENO_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(38,44,72,0.97) 0%, rgba(22,24,52,0.97) 50%, rgba(10,10,28,0.98) 100%)",
+  panelBorder: "rgba(47,211,255,0.85)",
+  faceBorder: "rgba(224,246,255,0.9)",
+  iconShadow: "rgba(8,8,30,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff7c2 0%, #ffd600 30%, #c79a00 65%, #5c4600 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #cffafe 0%, #2fd3ff 30%, #0e7ba8 65%, #0b2f4a 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd2ea 0%, #ff4fa3 30%, #b3126a 65%, #4a0428 100%)",
+  },
+};
+
 /** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
 export const SHAMROCK_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",
