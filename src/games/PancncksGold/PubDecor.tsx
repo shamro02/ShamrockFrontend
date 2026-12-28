@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 /**
  * Pancnck's Gold's look-only extras: the living pub behind the cabinet, the shine across the wooden
@@ -32,7 +32,7 @@ export function PubKeyframes() {
 
 /** Behind the cabinet (inside the fixed page background): a flickering fireplace glow at the
  * bottom corners, two warm lantern lights drifting slowly, and fireflies wandering about. */
-export function AnimatedPubBackground() {
+export const AnimatedPubBackground = memo(function AnimatedPubBackground() {
   const flies = useMemo(
     () =>
       Array.from({ length: 22 }, (_, i) => ({
@@ -47,6 +47,7 @@ export function AnimatedPubBackground() {
       })),
     []
   );
+  // memo: the game re-renders on every spin, this doesn't
   return (
     <div className="absolute inset-0">
       {/* fireplace glow, both bottom corners */}
@@ -101,7 +102,7 @@ export function AnimatedPubBackground() {
       ))}
     </div>
   );
-}
+});
 
 /** A gold shine that sweeps across the wooden frame every few seconds — masked to the frame art so
  * only the wood catches the light. Give it the same box as the frame. */

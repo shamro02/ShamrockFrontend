@@ -1,5 +1,5 @@
-import { ReactNode, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Outlet, Link, useLocation } from "react-router-dom";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { NavLink, Navigate, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   TrendingUp,
@@ -25,9 +25,8 @@ import {
   Gamepad2,
   Grid3x3,
   Lock,
-  PanelLeftClose,
-  PanelLeftOpen,
   UserCircle,
+  UserRound,
   Megaphone,
   Banknote,
   Wallet,
@@ -40,6 +39,12 @@ import {
   type LucideIcon,
   SlidersHorizontal,
   Gift,
+  Clover,
+  Coins,
+  Search,
+  House,
+  Menu,
+  X,
 } from "lucide-react";
 import { KENO_RTP_PAGES } from "./kenoPages";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
@@ -170,68 +175,57 @@ const NETWORK_MENU: { path: string; label: string; icon: LucideIcon; roles: Dash
   { path: "vendors/add", label: "Vendors", icon: Store, roles: ["distributor", "sub_distributor"] },
 ];
 
-/** Colours: the admin's sky blue; a Vendor's dashboard the same in emerald. */
-interface Theme {
+/**
+ * The sidebar's sections, top to bottom. An entry is a NAV path, or one of the accordions:
+ * "#network" (the staff tree), "#vendor" (the admin's Vendor menu), "#slots" / "#keno" (the game
+ * RTP pages). Each section shows only the pages this account may open, and is left out when it has
+ * none. A page missing here is added to the last section (never lost).
+ */
+const SECTIONS: { title: string; entries: string[] }[] = [
+  { title: "Overview", entries: [""] },
+  { title: "Operations", entries: ["#network", "earnings", "game-hold", "house-tester", "hold-report", "vendor-earnings"] },
+  { title: "Management", entries: ["users", "#vendor", "announcements"] },
+  { title: "Finance and reports", entries: ["transactions", "withdrawals", "jackpot-records", "balance-report", "reward", "jackpot"] },
+  {
+    title: "Games",
+    entries: ["games-on-off", "lobby-games", "rtp", "general-rtp", "#slots", "#keno", "tiger-strike", "live-feed"],
+  },
+];
+
+/** Each dashboard's colour: the active menu item and the "… dashboard" badge. */
+interface RoleStyle {
   title: string;
-  crumbBar: string;
-  sidebar: string;
   active: string;
-  idle: string;
-  accordionActive: string;
-  accordionLine: string;
-  footerHover: string;
+  badge: string;
 }
 
-const ADMIN_THEME: Theme = {
-  title: "Admin",
-  crumbBar: "border-slate-300 bg-[#D9D9D9] text-slate-700",
-  sidebar: "border-slate-200 bg-sky-50",
-  active: "bg-sky-200 font-medium text-sky-800",
-  idle: "text-slate-600 hover:bg-sky-100 hover:text-slate-800",
-  accordionActive: "font-medium text-sky-800",
-  accordionLine: "border-sky-200",
-  footerHover: "hover:bg-sky-100",
+const ROLE_STYLES: Record<DashRole, RoleStyle> = {
+  admin: {
+    title: "Admin",
+    active: "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-lg shadow-sky-950/40",
+    badge: "bg-sky-600",
+  },
+  distributor: {
+    title: "Distributor",
+    active: "bg-gradient-to-r from-violet-500 to-purple-600 text-white shadow-lg shadow-violet-950/40",
+    badge: "bg-violet-600",
+  },
+  sub_distributor: {
+    title: "Sub-distributor",
+    active: "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-lg shadow-amber-950/40",
+    badge: "bg-amber-600",
+  },
+  vendor: {
+    title: "Vendor",
+    active: "bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-950/40",
+    badge: "bg-emerald-600",
+  },
 };
 
-const VENDOR_THEME: Theme = {
-  title: "Vendor",
-  crumbBar: "border-emerald-200 bg-emerald-100 text-emerald-900",
-  sidebar: "border-emerald-200 bg-emerald-50",
-  active: "bg-emerald-200 font-medium text-emerald-900",
-  idle: "text-slate-600 hover:bg-emerald-100 hover:text-slate-800",
-  accordionActive: "font-medium text-emerald-900",
-  accordionLine: "border-emerald-200",
-  footerHover: "hover:bg-emerald-100",
-};
-
-const DISTRIBUTOR_THEME: Theme = {
-  title: "Distributor",
-  crumbBar: "border-violet-200 bg-violet-100 text-violet-900",
-  sidebar: "border-violet-200 bg-violet-50",
-  active: "bg-violet-200 font-medium text-violet-900",
-  idle: "text-slate-600 hover:bg-violet-100 hover:text-slate-800",
-  accordionActive: "font-medium text-violet-900",
-  accordionLine: "border-violet-200",
-  footerHover: "hover:bg-violet-100",
-};
-
-const SUB_DISTRIBUTOR_THEME: Theme = {
-  title: "Sub-distributor",
-  crumbBar: "border-amber-200 bg-amber-100 text-amber-900",
-  sidebar: "border-amber-200 bg-amber-50",
-  active: "bg-amber-200 font-medium text-amber-900",
-  idle: "text-slate-600 hover:bg-amber-100 hover:text-slate-800",
-  accordionActive: "font-medium text-amber-900",
-  accordionLine: "border-amber-200",
-  footerHover: "hover:bg-amber-100",
-};
-
-const THEMES: Record<DashRole, Theme> = {
-  admin: ADMIN_THEME,
-  distributor: DISTRIBUTOR_THEME,
-  sub_distributor: SUB_DISTRIBUTOR_THEME,
-  vendor: VENDOR_THEME,
-};
+/** A menu item that isn't the current page. */
+const IDLE = "text-slate-200 hover:bg-white/10 hover:text-white";
+/** The navy sidebar (and the phone / tablet top bar). */
+const SIDEBAR_BG = "bg-gradient-to-b from-[#0e2546] via-[#0b1f3c] to-[#091a33]";
 
 /** The page's path inside the dashboard ("/jhon-6dd9/users/123" → "users/123"). */
 function innerPath(pathname: string, base: string): string {
@@ -259,16 +253,12 @@ function currentSectionLabel(inner: string, role: DashRole): string {
 }
 
 /** A sidebar accordion: a header that opens / closes its submenu. It opens by itself while one of
- * its pages is shown. With the sidebar collapsed (icons only) it's just its icon: a click widens the
- * sidebar and opens the submenu. */
+ * its pages is shown. */
 function SidebarAccordion({
   id,
   label,
   icon: Icon,
   inside,
-  theme,
-  collapsed,
-  onExpandSidebar,
   children,
 }: {
   id: string;
@@ -276,33 +266,12 @@ function SidebarAccordion({
   icon: LucideIcon;
   /** One of its pages is the current page. */
   inside: boolean;
-  theme: Theme;
-  /** The sidebar shows icons only. */
-  collapsed: boolean;
-  onExpandSidebar: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(inside);
   useEffect(() => {
     if (inside) setOpen(true);
   }, [inside]);
-
-  if (collapsed) {
-    return (
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        onClick={() => {
-          setOpen(true);
-          onExpandSidebar();
-        }}
-        className={`mx-auto flex h-9 w-10 items-center justify-center rounded-lg ${inside ? theme.active : theme.idle}`}
-      >
-        <Icon size={18} />
-      </button>
-    );
-  }
 
   return (
     <div>
@@ -311,14 +280,16 @@ function SidebarAccordion({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={id}
-        className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm ${inside ? theme.accordionActive : theme.idle}`}
+        className={`flex w-full items-center gap-3 rounded-lg px-3 py-[7px] text-left text-[14px] font-medium transition ${
+          inside ? "text-white" : IDLE
+        }`}
       >
-        <Icon size={16} className="flex-shrink-0" />
+        <Icon size={18} className="flex-shrink-0" />
         <span className="flex-1 truncate">{label}</span>
-        <ChevronDown size={15} className={`flex-shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+        <ChevronDown size={16} className={`flex-shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div id={id} className={`ml-4 mt-0.5 flex flex-col gap-0.5 border-l pl-2 ${theme.accordionLine}`}>
+        <div id={id} className="ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-white/15 pl-2">
           {children}
         </div>
       )}
@@ -327,18 +298,8 @@ function SidebarAccordion({
 }
 
 /** Desktop = 1024px and wider (Tailwind's `lg`): the sidebar sits beside the page. Narrower (tablet,
- * phone): it starts as icons only and opens over the page. */
+ * phone): a navy top bar with a menu button, and the sidebar slides in over the page. */
 const DESKTOP_QUERY = "(min-width: 1024px)";
-/** The desktop choice (open / icons only) is remembered in this browser. */
-const SIDEBAR_KEY = "texas-dashboard-sidebar";
-
-function readDesktopPref(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_KEY) !== "collapsed";
-  } catch {
-    return true;
-  }
-}
 
 function useIsDesktop(): boolean {
   const [desktop, setDesktop] = useState(() => typeof window !== "undefined" && window.matchMedia(DESKTOP_QUERY).matches);
@@ -351,11 +312,233 @@ function useIsDesktop(): boolean {
   return desktop;
 }
 
+/** One page the search can open. */
+interface SearchPage {
+  label: string;
+  /** Where it sits in the menu (shown under the name). */
+  section: string;
+  to: string;
+}
+
+/** The top bar's search: finds a dashboard page by name and opens it. Ctrl+K (⌘K) jumps here. */
+function DashboardSearch({ pages, hotkey, dark, className = "" }: { pages: SearchPage[]; hotkey?: boolean; dark?: boolean; className?: string }) {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!hotkey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.focus();
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hotkey]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const term = query.trim().toLowerCase();
+  const results = (term ? pages.filter((p) => `${p.label} ${p.section}`.toLowerCase().includes(term)) : pages).slice(0, 8);
+  useEffect(() => setSelected(0), [term]);
+
+  const go = (page: SearchPage | undefined) => {
+    if (!page) return;
+    navigate(page.to);
+    setQuery("");
+    setOpen(false);
+    inputRef.current?.blur();
+  };
+
+  return (
+    <div ref={boxRef} className={`relative ${className}`}>
+      <div
+        className={`flex items-center gap-2.5 rounded-full border px-3.5 py-2 transition focus-within:ring-2 ${
+          dark
+            ? "border-white/15 bg-white/5 text-slate-300 focus-within:ring-sky-500/50"
+            : "border-slate-200 bg-white text-slate-500 shadow-sm focus-within:border-sky-300 focus-within:ring-sky-100"
+        }`}
+      >
+        <Search size={18} className="flex-shrink-0" />
+        <input
+          ref={inputRef}
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setSelected((s) => Math.min(s + 1, results.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setSelected((s) => Math.max(s - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              go(results[selected]);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+              inputRef.current?.blur();
+            }
+          }}
+          placeholder="Search..."
+          aria-label="Search dashboard pages"
+          className={`min-w-0 flex-1 bg-transparent text-sm outline-none [&::-webkit-search-cancel-button]:hidden ${
+            dark ? "text-white placeholder:text-slate-400" : "text-slate-800 placeholder:text-slate-500"
+          }`}
+        />
+        {hotkey && (
+          <kbd className={`flex-shrink-0 rounded-md border px-1.5 py-0.5 font-plex text-[11px] font-medium ${dark ? "border-white/20 bg-white/10 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
+            Ctrl K
+          </kbd>
+        )}
+      </div>
+      {open && (
+        <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-slate-800 shadow-xl">
+          {results.length === 0 ? (
+            <div className="px-4 py-3 text-sm text-slate-500">No page matches “{query.trim()}”.</div>
+          ) : (
+            results.map((p, i) => (
+              <button
+                key={p.to}
+                type="button"
+                onMouseEnter={() => setSelected(i)}
+                onClick={() => go(p)}
+                className={`flex w-full flex-col items-start px-4 py-2 text-left ${i === selected ? "bg-sky-50" : ""}`}
+              >
+                <span className="text-sm font-medium">{p.label}</span>
+                <span className="text-[11px] uppercase tracking-wide text-slate-400">{p.section}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The account button (picture + "Admin") and its menu: Profile, Back to lobby, Sign out. */
+function AccountMenu({
+  avatarUrl,
+  username,
+  title,
+  profileHref,
+  onLogout,
+  dark,
+}: {
+  avatarUrl?: string | null;
+  username: string;
+  title: string;
+  profileHref: string;
+  onLogout: () => void;
+  dark?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const item = "flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50";
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm font-semibold transition ${
+          dark ? "text-white hover:bg-white/10" : "text-slate-800 hover:bg-slate-100"
+        }`}
+      >
+        {avatarUrl ? (
+          <img src={avatarUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+        ) : (
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-b from-slate-200 to-slate-300 text-slate-500">
+            <UserRound size={20} />
+          </span>
+        )}
+        <span className="max-w-[9rem] truncate">{title}</span>
+        <ChevronDown size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl">
+          <div className="border-b border-slate-100 px-4 py-2.5">
+            <div className="truncate text-sm font-semibold text-slate-800">{username}</div>
+            <div className="text-xs text-slate-500">{title} account</div>
+          </div>
+          <Link role="menuitem" to={profileHref} className={item}>
+            <UserCircle size={16} /> Profile
+          </Link>
+          <Link role="menuitem" to="/" className={item}>
+            <ArrowLeft size={16} /> Back to lobby
+          </Link>
+          <button role="menuitem" type="button" onClick={onLogout} className={`${item} text-rose-600`}>
+            <LogOut size={16} /> Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The gold coin balance pill. Clickable (a vendor / distributor: its balance history). */
+function BalancePill({ value, title, onClick, dark }: { value: string; title: string; onClick?: () => void; dark?: boolean }) {
+  const cls = `flex flex-shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold text-amber-400 sm:px-3.5 ${
+    dark ? "bg-black/30 ring-1 ring-amber-400/25" : "bg-[#0b1a33] shadow-sm"
+  }`;
+  const body = (
+    <>
+      <Coins size={16} className="flex-shrink-0" />
+      <span className="tabular-nums">{value}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} title={title} className={`${cls} hover:brightness-125`}>
+      {body}
+    </button>
+  ) : (
+    <span title={title} className={cls}>
+      {body}
+    </span>
+  );
+}
+
 function GameThumbs({ games }: { games: string[] }) {
   return (
     <span className="flex flex-shrink-0 -space-x-1.5">
       {games.map((slug) => (
-        <img key={slug} src={GAME_THUMBNAILS[slug]} alt="" className="h-6 w-6 rounded-md border border-white bg-slate-800 object-cover" />
+        <img key={slug} src={GAME_THUMBNAILS[slug]} alt="" className="h-6 w-6 rounded-md border border-[#0d2342] bg-slate-800 object-cover" />
       ))}
     </span>
   );
@@ -364,7 +547,7 @@ function GameThumbs({ games }: { games: string[] }) {
 /** Shown in place of a page the Vendor wasn't given. */
 function NoAccess({ hasAny }: { hasAny: boolean }) {
   return (
-    <div className="mx-auto mt-16 max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+    <div className="mx-auto mt-16 max-w-md rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm">
       <Lock className="mx-auto mb-3 text-slate-400" size={32} />
       <h1 className="text-lg font-semibold text-slate-800">{hasAny ? "No access to this page" : "No access yet"}</h1>
       <p className="mt-1 text-sm text-slate-500">
@@ -389,7 +572,7 @@ export function AdminLayout() {
   const [balanceOpen, setBalanceOpen] = useState(false);
   // everyone's own address: /<first 4 of the username>-<last 4 of the id> (admin/vendorPath.ts)
   const base = user ? vendorBase(user) : "/admin";
-  const theme = THEMES[role];
+  const style = ROLE_STYLES[role];
   const permissions = user?.permissions ?? [];
   const networkMenu = NETWORK_MENU.filter((m) => m.roles.includes(role));
 
@@ -405,38 +588,27 @@ export function AdminLayout() {
     [base, role, isAdmin, isPartner, isVendor, permissions]
   );
 
-  // ---- sidebar drawer: open (icons + names) or collapsed (icons only) ----
+  // IBM Plex Sans (self-hosted, src/fonts.css) for the whole dashboard — also on <body> while it is
+  // open, so popups added outside this layout (SweetAlert dialogs, modals) use it too
+  useEffect(() => {
+    document.body.classList.add("font-plex");
+    return () => document.body.classList.remove("font-plex");
+  }, []);
+
+  // ---- desktop: the sidebar beside the page; tablet / phone: a drawer over the page ----
   const isDesktop = useIsDesktop();
-  const [sidebarOpen, setSidebarOpen] = useState(() => isDesktop && readDesktopPref());
-  // crossing the desktop breakpoint: desktop → the remembered choice; tablet / phone → icons only
+  const [drawerOpen, setDrawerOpen] = useState(false);
   useEffect(() => {
-    setSidebarOpen(isDesktop && readDesktopPref());
-  }, [isDesktop]);
-  const toggleSidebar = (next: boolean) => {
-    setSidebarOpen(next);
-    if (isDesktop) {
-      try {
-        localStorage.setItem(SIDEBAR_KEY, next ? "open" : "collapsed");
-      } catch {
-        /* storage blocked — just not remembered */
-      }
-    }
-  };
-  // tablet / phone: the open menu floats over the page — it closes after picking a page, or on Esc
-  const overlay = !isDesktop && sidebarOpen;
+    setDrawerOpen(false);
+  }, [location.pathname, isDesktop]);
   useEffect(() => {
-    if (!isDesktop) setSidebarOpen(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname]);
-  useEffect(() => {
-    if (!overlay) return;
+    if (!drawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSidebarOpen(false);
+      if (e.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [overlay]);
-  const collapsed = !sidebarOpen;
+  }, [drawerOpen]);
 
   const allowed = (perm: string) => perm === ALL_STAFF || dashboard.can(perm);
   const visible = NAV.filter((item) => allowed(item.perm));
@@ -444,9 +616,9 @@ export function AdminLayout() {
   const current = itemFor(inner);
   const href = (path: string) => (path ? `${base}/${path}` : base);
   const navClass = ({ isActive }: { isActive: boolean }) =>
-    collapsed
-      ? `mx-auto flex h-9 w-10 items-center justify-center rounded-lg ${isActive ? theme.active : theme.idle}`
-      : `flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${isActive ? theme.active : theme.idle}`;
+    `flex items-center gap-3 rounded-lg px-3 py-[7px] text-[14px] font-medium transition ${isActive ? style.active : IDLE}`;
+  const subNavClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${isActive ? style.active : IDLE}`;
 
   // Anyone below the Super Admin may only open the pages it was given (its own Profile always; the
   // Network pages its role has; the admin's Vendor pages never — partners have their own Vendors).
@@ -462,26 +634,187 @@ export function AdminLayout() {
     if (first) return <Navigate to={href(first)} replace />;
   }
 
-  const networkAccordion =
-    networkMenu.length > 0 ? (
-      <SidebarAccordion
-        key="network-accordion"
-        id="dashboard-network-menu"
-        label="Network"
-        icon={Network}
-        inside={networkPage}
-        theme={theme}
-        collapsed={collapsed}
-        onExpandSidebar={() => toggleSidebar(true)}
-      >
-        {networkMenu.map((m) => (
-          <NavLink key={m.path} to={href(m.path)} className={navClass}>
-            <m.icon size={15} className="flex-shrink-0" />
-            <span className="truncate">{m.label}</span>
-          </NavLink>
+  /** One sidebar entry: a page link, or an accordion (null when this account has none of it). */
+  const renderEntry = (entry: string): ReactNode => {
+    if (entry === "#network") {
+      if (networkMenu.length === 0) return null;
+      return (
+        <SidebarAccordion key={entry} id="dashboard-network-menu" label="Network" icon={Network} inside={networkPage}>
+          {networkMenu.map((m) => (
+            <NavLink key={m.path} to={href(m.path)} className={subNavClass}>
+              <m.icon size={15} className="flex-shrink-0" />
+              <span className="truncate">{m.label}</span>
+            </NavLink>
+          ))}
+        </SidebarAccordion>
+      );
+    }
+    if (entry === "#vendor") {
+      if (!isAdmin) return null;
+      return (
+        <SidebarAccordion key={entry} id="admin-vendor-menu" label="Vendor" icon={Store} inside={inner.startsWith("vendors")}>
+          {VENDOR_MENU.map((m) => (
+            <NavLink key={m.path} to={href(m.path)} className={subNavClass}>
+              <m.icon size={15} className="flex-shrink-0" />
+              <span className="truncate">{m.label}</span>
+            </NavLink>
+          ))}
+        </SidebarAccordion>
+      );
+    }
+    if (entry === "#slots" || entry === "#keno") {
+      const group = entry.slice(1) as GameGroup;
+      const games = visible.filter((item) => item.group === group);
+      if (games.length === 0) return null;
+      return (
+        <SidebarAccordion
+          key={entry}
+          id={`admin-${group}-menu`}
+          label={GAME_GROUPS[group].label}
+          icon={GAME_GROUPS[group].icon}
+          inside={current?.group === group}
+        >
+          {games.map((g) => (
+            <NavLink key={g.path} to={href(g.path)} className={subNavClass}>
+              <GameThumbs games={g.games!} />
+              <span className="truncate">{g.label}</span>
+            </NavLink>
+          ))}
+        </SidebarAccordion>
+      );
+    }
+    const item = visible.find((i) => !i.group && i.path === entry);
+    if (!item) return null;
+    return (
+      <NavLink key={item.path || "overview"} to={href(item.path)} end={item.end} className={navClass}>
+        <item.icon size={18} className="flex-shrink-0" />
+        <span className="truncate">{item.label}</span>
+      </NavLink>
+    );
+  };
+
+  // a page not listed in SECTIONS still shows (at the end of the last section)
+  const placed = new Set(SECTIONS.flatMap((s) => s.entries));
+  const extra = visible.filter((i) => !i.group && !placed.has(i.path)).map((i) => i.path);
+  const sections = SECTIONS.map((s, i) => ({
+    title: s.title,
+    items: [...s.entries, ...(i === SECTIONS.length - 1 ? extra : [])].map(renderEntry).filter(Boolean),
+  })).filter((s) => s.items.length > 0);
+
+  // every page the search can open
+  const searchPages: SearchPage[] = [
+    ...visible.map((i) => ({
+      label: i.label,
+      section: i.group ? GAME_GROUPS[i.group].label : SECTIONS.find((s) => s.entries.includes(i.path))?.title ?? "Games",
+      to: href(i.path),
+    })),
+    ...networkMenu.map((m) => ({ label: m.label, section: "Network", to: href(m.path) })),
+    ...(isAdmin ? VENDOR_MENU.map((m) => ({ label: m.label, section: "Vendor", to: href(m.path) })) : []),
+    { label: "Profile", section: "Account", to: href(PROFILE_PATH) },
+  ].filter((p, i, all) => all.findIndex((q) => q.to === p.to) === i);
+
+  const sectionLabel = currentSectionLabel(inner, role);
+  // the Super Admin: its own coin balance; everyone else: the balance it can give (click: history)
+  const balance =
+    isVendor || isPartner
+      ? {
+          value: myBalance ? formatBalance(myBalance.vendorBalance) : "…",
+          title: "Balance to give — click for the history",
+          onClick: () => setBalanceOpen(true),
+        }
+      : { value: (user?.balance ?? 0).toFixed(2), title: "Your balance" };
+  // the Super Admin: the logo opens the lobby in a new tab, so the dashboard stays open
+  const logoTarget = isAdmin ? { target: "_blank", rel: "noopener noreferrer" } : {};
+  const roleBadge = !isAdmin && (
+    <span className={`hidden flex-shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold text-white sm:inline ${style.badge}`}>
+      {style.title} dashboard
+    </span>
+  );
+  const footerLink = `flex items-center gap-3 rounded-lg px-3 py-2 text-[15px] font-medium transition ${IDLE}`;
+
+  const sidebar = (
+    <aside
+      aria-label="Dashboard menu"
+      aria-hidden={!isDesktop && !drawerOpen ? true : undefined}
+      className={`flex flex-col text-white ${SIDEBAR_BG} ${
+        isDesktop
+          ? "w-[236px] flex-shrink-0 overflow-hidden border-r border-white/10"
+          : `fixed inset-y-0 left-0 z-50 w-[272px] max-w-[85vw] shadow-2xl transition-[transform,visibility] duration-200 ease-out ${
+              drawerOpen ? "visible translate-x-0" : "invisible -translate-x-full"
+            }`
+      }`}
+    >
+      <div className={`flex flex-shrink-0 items-center justify-between gap-2 px-5 ${isDesktop ? "mb-2 h-16 border-b border-white/10" : "pb-3 pt-5"}`}>
+        <Link to="/" {...logoTarget} className="flex min-w-0 items-center gap-2.5">
+          <Clover size={30} strokeWidth={2.2} className="flex-shrink-0 text-amber-400" />
+          <span className="truncate text-[21px] font-bold tracking-tight">Shamrock Spin</span>
+        </Link>
+        {!isDesktop && (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close menu"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"
+          >
+            <X size={20} />
+          </button>
+        )}
+      </div>
+
+      {/* tablet / phone: the search lives in the menu */}
+      {!isDesktop && (
+        <div className="flex-shrink-0 px-4 pb-2">
+          <DashboardSearch dark pages={searchPages} />
+        </div>
+      )}
+
+      <nav className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden px-3 pb-3 [scrollbar-color:rgba(255,255,255,0.18)_transparent] [scrollbar-width:thin]">
+        {sections.map((s) => (
+          <div key={s.title} className="mt-3 first:mt-1">
+            <div className="mb-1.5 flex items-center gap-3 px-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-white/95">{s.title}</span>
+              <span className="h-px flex-1 bg-sky-500/60" />
+            </div>
+            <div className="flex flex-col gap-0.5">{s.items}</div>
+          </div>
         ))}
-      </SidebarAccordion>
-    ) : null;
+        {sections.length === 0 && <p className="px-3 py-2 text-xs text-slate-400">No dashboard features yet.</p>}
+      </nav>
+
+      <div className="mx-3 flex flex-shrink-0 flex-col gap-0.5 border-t border-white/15 py-3">
+        {/* the Super Admin and Vendors both get it (the lobby's avatar brings them back here) */}
+        <Link to="/" className={footerLink}>
+          <ArrowLeft size={19} className="flex-shrink-0" />
+          Back to lobby
+        </Link>
+        {/* the account's own Profile page — its picture as the icon */}
+        <NavLink to={href(PROFILE_PATH)} className={({ isActive }) => (isActive ? `${footerLink} ${style.active}` : footerLink)}>
+          {user?.avatarUrl ? (
+            <img src={user.avatarUrl} alt="" className="h-[19px] w-[19px] flex-shrink-0 rounded-full object-cover" />
+          ) : (
+            <UserCircle size={19} className="flex-shrink-0" />
+          )}
+          Profile
+        </NavLink>
+        <button type="button" onClick={logoutWithSpinner} className={`${footerLink} text-left`}>
+          <LogOut size={19} className="flex-shrink-0" />
+          Log out
+        </button>
+      </div>
+    </aside>
+  );
+
+  const crumb = (
+    <>
+      <Link to={base} aria-label="Overview" className="flex-shrink-0 text-slate-300 hover:text-white">
+        <House size={isDesktop ? 20 : 17} />
+      </Link>
+      <span className="min-w-0 truncate">
+        {style.title} / {sectionLabel}
+      </span>
+      {roleBadge}
+    </>
+  );
 
   return (
     <DashboardContext.Provider value={dashboard}>
@@ -489,203 +822,87 @@ export function AdminLayout() {
       {/* keyed by the account: logging in as someone else opens a new stream with THEIR scope (a
        * Vendor must never keep receiving the previous account's events) */}
       <LiveEventsProvider key={user?.id ?? "signed-out"}>
-      <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-100">
-        <div className={`flex flex-shrink-0 items-center justify-between gap-2 border-b px-4 py-2 text-sm font-medium sm:px-6 ${theme.crumbBar}`}>
-          <span>
-            {theme.title} / {currentSectionLabel(inner, role)}
-          </span>
-          {isVendor && (
-            <span className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBalanceOpen(true)}
-                title="The money you can give your players — click for the history"
-                className="rounded-full border border-emerald-600 bg-white px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-              >
-                Balance to give: {myBalance ? formatBalance(myBalance.vendorBalance) : "…"}
-              </button>
-              <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">Vendor dashboard</span>
-            </span>
+        <div className="flex h-[100dvh] overflow-hidden bg-[#e9eef6] font-plex text-slate-800">
+          {/* tablet / phone with the menu open: a tap on the dimmed page closes it */}
+          {!isDesktop && drawerOpen && (
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={() => setDrawerOpen(false)}
+              className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px]"
+            />
           )}
-          {isPartner && (
-            <span className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBalanceOpen(true)}
-                title="The money you can give the accounts under you — click for the history"
-                className="rounded-full border border-emerald-600 bg-white px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-              >
-                Balance to give: {myBalance ? formatBalance(myBalance.vendorBalance) : "…"}
-              </button>
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold text-white ${role === "distributor" ? "bg-violet-600" : "bg-amber-600"}`}>
-                {theme.title} dashboard
-              </span>
-            </span>
-          )}
-          {(isVendor || isPartner) && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
-        </div>
+          {sidebar}
 
-        <div className="relative flex flex-1 overflow-hidden">
-          {/* tablet / phone with the menu open: the icon strip keeps its place, the menu floats over
-              the page, and a tap on the dimmed page closes it */}
-          {overlay && (
-            <>
-              <div className="w-16 flex-shrink-0" aria-hidden="true" />
-              <button
-                type="button"
-                aria-label="Close menu"
-                onClick={() => setSidebarOpen(false)}
-                className="absolute inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px]"
-              />
-            </>
-          )}
-
-          <aside
-            aria-label="Dashboard menu"
-            className={`flex flex-shrink-0 flex-col border-r transition-[width] duration-200 ease-out ${theme.sidebar} ${
-              sidebarOpen ? "w-60" : "w-16"
-            } ${overlay ? "absolute inset-y-0 left-0 z-40 shadow-2xl" : "relative"}`}
-          >
-            {/* the drawer button */}
-            <div className={`flex flex-shrink-0 items-center border-b px-3 py-2 ${theme.accordionLine} ${collapsed ? "justify-center" : "justify-between"}`}>
-              {!collapsed && <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Menu</span>}
-              <button
-                type="button"
-                onClick={() => toggleSidebar(!sidebarOpen)}
-                aria-expanded={sidebarOpen}
-                aria-label={sidebarOpen ? "Collapse menu" : "Expand menu"}
-                title={sidebarOpen ? "Collapse menu" : "Expand menu"}
-                className={`flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 ${theme.footerHover}`}
-              >
-                {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-              </button>
-            </div>
-
-            <nav className={`flex flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? "px-1" : "px-3"}`}>
-              {visible.length === 0 && networkAccordion}
-              {visible.flatMap(({ path, label, icon: Icon, end, group }, index) => {
-                // game pages live in their group's accordion, shown where its first one was
-                if (group) {
-                  const games = visible.filter((item) => item.group === group);
-                  return path === games[0]?.path
-                    ? [
-                        <SidebarAccordion
-                          key={`${group}-accordion`}
-                          id={`admin-${group}-menu`}
-                          label={GAME_GROUPS[group].label}
-                          icon={GAME_GROUPS[group].icon}
-                          inside={current?.group === group}
-                          theme={theme}
-                          collapsed={collapsed}
-                          onExpandSidebar={() => toggleSidebar(true)}
-                        >
-                          {games.map((g) => (
-                            <NavLink key={g.path} to={href(g.path)} className={navClass}>
-                              <GameThumbs games={g.games!} />
-                              <span className="truncate">{g.label}</span>
-                            </NavLink>
-                          ))}
-                        </SidebarAccordion>,
-                      ]
-                    : [];
-                }
-                return [
-                  <NavLink
-                    key={path || "overview"}
-                    to={href(path)}
-                    end={end}
-                    className={navClass}
-                    title={collapsed ? label : undefined}
-                    aria-label={collapsed ? label : undefined}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {isDesktop ? (
+              <header className="flex h-16 flex-shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-[#0e2546] px-6 text-white shadow-md shadow-slate-900/10">
+                <div className="flex min-w-0 items-center gap-3 text-[15px] font-semibold text-white">{crumb}</div>
+                <div className="flex flex-shrink-0 items-center gap-3 xl:gap-4">
+                  <DashboardSearch dark hotkey pages={searchPages} className="w-52 xl:w-64" />
+                  <BalancePill dark {...balance} />
+                  <AccountMenu
+                    dark
+                    avatarUrl={user?.avatarUrl}
+                    username={user?.username ?? ""}
+                    title={style.title}
+                    profileHref={href(PROFILE_PATH)}
+                    onLogout={logoutWithSpinner}
+                  />
+                  <span className="h-7 w-px bg-white/15" />
+                  <button
+                    type="button"
+                    onClick={logoutWithSpinner}
+                    className="flex items-center gap-2 rounded-lg px-2 py-1 text-[15px] font-semibold text-white hover:bg-white/10"
                   >
-                    <Icon size={collapsed ? 18 : 16} className="flex-shrink-0" />
-                    {!collapsed && <span className="truncate">{label}</span>}
-                  </NavLink>,
-                  // the Network accordion (the staff tree) right after the first entry
-                  ...(index === 0 && networkAccordion ? [networkAccordion] : []),
-                  // the Vendor accordion (admin only) sits right after "Players"
-                  ...(path === "users" && isAdmin
-                    ? [
-                        <SidebarAccordion
-                          key="vendor-accordion"
-                          id="admin-vendor-menu"
-                          label="Vendor"
-                          icon={Store}
-                          inside={inner.startsWith("vendors")}
-                          theme={theme}
-                          collapsed={collapsed}
-                          onExpandSidebar={() => toggleSidebar(true)}
-                        >
-                          {VENDOR_MENU.map((m) => (
-                            <NavLink key={m.path} to={href(m.path)} className={navClass}>
-                              <m.icon size={15} className="flex-shrink-0" />
-                              <span className="truncate">{m.label}</span>
-                            </NavLink>
-                          ))}
-                        </SidebarAccordion>,
-                      ]
-                    : []),
-                ];
-              })}
-              {visible.length === 0 && !networkAccordion && !collapsed && <p className="px-3 py-2 text-xs text-slate-500">No dashboard features yet.</p>}
-            </nav>
-
-            <div className={`flex flex-shrink-0 flex-col gap-0.5 border-t py-3 ${theme.accordionLine} ${collapsed ? "items-center px-1" : "px-3"}`}>
-              {/* the Super Admin and Vendors both get it (the lobby's avatar brings them back here) */}
-              <Link
-                to="/"
-                title={collapsed ? "Back to lobby" : undefined}
-                aria-label={collapsed ? "Back to lobby" : undefined}
-                className={`flex items-center gap-2 rounded-lg text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${
-                  collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
-                }`}
-              >
-                <ArrowLeft size={collapsed ? 18 : 16} className="flex-shrink-0" />
-                {!collapsed && "Back to lobby"}
-              </Link>
-              {!collapsed && (
-                <div className="truncate px-3 py-1 text-xs text-slate-500">
-                  {user?.username}
-                  {!isAdmin && <span className="ml-1 text-slate-600">({theme.title.toLowerCase()})</span>}
+                    <LogOut size={19} />
+                    Sign out
+                  </button>
                 </div>
-              )}
-              {/* the account's own Profile page — its picture (or first letter) as the icon */}
-              <NavLink
-                to={href(PROFILE_PATH)}
-                title={collapsed ? `Profile — ${user?.username ?? ""}` : undefined}
-                aria-label={collapsed ? "Profile" : undefined}
-                className={({ isActive }) =>
-                  `flex items-center gap-2 rounded-lg text-sm ${isActive ? theme.active : `text-slate-600 hover:text-slate-800 ${theme.footerHover}`} ${
-                    collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
-                  }`
-                }
-              >
-                {user?.avatarUrl ? (
-                  <img src={user.avatarUrl} alt="" className="h-6 w-6 flex-shrink-0 rounded-full object-cover" />
-                ) : (
-                  <UserCircle size={collapsed ? 20 : 18} className="flex-shrink-0" />
-                )}
-                {!collapsed && "Profile"}
-              </NavLink>
-              <button
-                onClick={logoutWithSpinner}
-                title={collapsed ? "Log out" : undefined}
-                aria-label={collapsed ? "Log out" : undefined}
-                className={`flex items-center gap-2 rounded-lg text-left text-sm text-slate-600 hover:text-slate-800 ${theme.footerHover} ${
-                  collapsed ? "h-9 w-10 justify-center" : "px-3 py-1.5"
-                }`}
-              >
-                <LogOut size={collapsed ? 18 : 16} className="flex-shrink-0" />
-                {!collapsed && "Log out"}
-              </button>
-            </div>
-          </aside>
+              </header>
+            ) : (
+              <>
+                <header className={`flex h-14 flex-shrink-0 items-center gap-1.5 px-2 text-white sm:px-4 ${SIDEBAR_BG}`}>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(true)}
+                    aria-label="Open menu"
+                    aria-expanded={drawerOpen}
+                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg hover:bg-white/10"
+                  >
+                    <Menu size={22} />
+                  </button>
+                  <Link to="/" {...logoTarget} className="flex min-w-0 items-center gap-2">
+                    <Clover size={22} strokeWidth={2.2} className="flex-shrink-0 text-amber-400" />
+                    <span className="truncate text-[17px] font-bold tracking-tight">Shamrock Spin</span>
+                  </Link>
+                  <div className="ml-auto flex flex-shrink-0 items-center gap-2">
+                    <BalancePill dark {...balance} />
+                    {/* tablet: the account menu too (on a phone it's in the side menu) */}
+                    <div className="hidden md:block">
+                      <AccountMenu
+                        dark
+                        avatarUrl={user?.avatarUrl}
+                        username={user?.username ?? ""}
+                        title={style.title}
+                        profileHref={href(PROFILE_PATH)}
+                        onLogout={logoutWithSpinner}
+                      />
+                    </div>
+                  </div>
+                </header>
+                <div className="flex flex-shrink-0 items-center gap-2.5 border-y border-white/10 bg-[#0b1f3c] px-4 py-2.5 text-[13px] font-semibold text-white sm:px-5">
+                  {crumb}
+                </div>
+              </>
+            )}
 
-          <main className="admin-tables min-w-0 flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-6">
-            {vendorBlocked ? <NoAccess hasAny={visible.length > 0} /> : <Outlet />}
-          </main>
+            <main className="admin-tables min-w-0 flex-1 overflow-y-auto overflow-x-auto p-2 sm:p-3 lg:p-4">
+              {vendorBlocked ? <NoAccess hasAny={visible.length > 0} /> : <Outlet />}
+            </main>
+          </div>
         </div>
-      </div>
+        {(isVendor || isPartner) && balanceOpen && myBalance && <VendorBalanceModal own={myBalance} onClose={() => setBalanceOpen(false)} />}
       </LiveEventsProvider>
     </DashboardContext.Provider>
   );

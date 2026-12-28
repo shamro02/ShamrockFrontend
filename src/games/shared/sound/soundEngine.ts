@@ -193,6 +193,15 @@ document.addEventListener("visibilitychange", () => {
  * creation happens outside a user gesture and browsers leave it suspended until something
  * like this resumes it from an actual click. */
 export function resumeAudio(): void {
+  // Sound already works (unlocked earlier this visit): only wake the context if it fell asleep and
+  // restart a paused track — the full unlock (silent sound, music element priming) is not needed
+  // again, and doing it on every SPIN tap cost time right when the reels and spin sound start.
+  if (audioUnlocked()) {
+    getContext(); // resumes it if suspended (and the tab is visible)
+    startWaitingMusic();
+    if (streamingMusic?.paused && !document.hidden) streamingMusic.play().catch(() => {});
+    return;
+  }
   // also retries a streamed track the autoplay policy blocked (see startStreamingMusic)
   unlockAudio();
 }

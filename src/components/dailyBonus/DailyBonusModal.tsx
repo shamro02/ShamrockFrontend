@@ -131,12 +131,81 @@ function HowItWorks() {
   );
 }
 
-function formatCountdown(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
+const DEFAULT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/** Hours, minutes and seconds left, each two digits ("05", "12", "44"). */
+function countdownParts(ms: number): [string, string, string] {
+  const total = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":");
+  return [h, m, s].map((v) => String(v).padStart(2, "0")) as [string, string, string];
+}
+
+/** When the next bonus unlocks, in the player's own time: "today at 9:42 PM", "tomorrow at 9:42 PM"
+ * (or the weekday for anything further off). */
+function unlockTimeText(at: number, now: number): string {
+  const when = new Date(at);
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((dayStart(when) - dayStart(new Date(now))) / 86_400_000);
+  if (days <= 0) return `today at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  return `${when.toLocaleDateString([], { weekday: "long" })} at ${time}`;
+}
+
+/** Today's bonus is already collected: when the next one unlocks, and how far through the wait the
+ * player is (a gold bar that fills up). Sits where "How it works" sits while choosing. */
+function CooldownInfo({ nextAt, now, cooldownMs }: { nextAt: number | null; now: number; cooldownMs: number }) {
+  const left = nextAt ? Math.max(0, nextAt - now) : cooldownMs;
+  const progress = Math.min(Math.max(1 - left / cooldownMs, 0), 1);
+  return (
+    <div className="db-wait" role="status">
+      <div className="db-wait-line">
+        {/* a small clock */}
+        <svg className="db-wait-clock" viewBox="0 0 24 24" aria-hidden>
+          <circle cx="12" cy="12" r="9.2" fill="#0c1a45" stroke="#e2ad3c" strokeWidth="2" />
+          <path d="M12 6.8V12l3.6 2.2" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span>
+          Your next bonus unlocks <b>{nextAt ? unlockTimeText(nextAt, now) : "soon"}</b>
+        </span>
+      </div>
+      <div
+        className="db-wait-bar"
+        role="progressbar"
+        aria-label="Time until your next bonus"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress * 100)}
+      >
+        <span style={{ width: `${progress * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** The big HH : MM : SS countdown to the next bonus, each part in its own labelled tile. */
+function CountdownTiles({ ms }: { ms: number }) {
+  const [h, m, s] = countdownParts(ms);
+  const tiles: [string, string][] = [
+    [h, "HOURS"],
+    [m, "MINUTES"],
+    [s, "SECONDS"],
+  ];
+  return (
+    <div className="db-tiles" aria-label={`Next bonus in ${Number(h)} hours ${Number(m)} minutes ${Number(s)} seconds`}>
+      {tiles.map(([value, label], i) => (
+        <div key={label} className="db-tile-wrap">
+          <div className="db-tile">
+            <span className="db-tile-value">{value}</span>
+            <span className="db-tile-label">{label}</span>
+          </div>
+          {i < tiles.length - 1 && <span className="db-tile-colon" aria-hidden>:</span>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function Confetti() {
@@ -213,12 +282,13 @@ export function DailyBonusModal({
   const [phase, setPhase] = useState<Phase>("loading");
   const [revealed, setRevealed] = useState<(Revealed | null)[]>(() => Array(BOX_COUNT).fill(null));
   const [shaking, setShaking] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ text: string; tone: "" | "is-retry" | "is-win" | "is-empty" }>({
+  const [message, setMessage] = useState<{ text: string; tone: "" | "is-retry" | "is-win" | "is-empty" | "is-done" }>({
     text: "Select any box to open it and claim your daily bonus!",
     tone: "",
   });
   const [result, setResult] = useState<{ kind: DailyBonusKind; amount: number } | null>(null);
   const [nextAt, setNextAt] = useState<number | null>(null);
+  const [cooldownMs, setCooldownMs] = useState(DEFAULT_COOLDOWN_MS);
   const [now, setNow] = useState(() => Date.now());
   const [showConfetti, setShowConfetti] = useState(false);
   const timers = useRef<number[]>([]);
@@ -240,48 +310,71 @@ export function DailyBonusModal({
     setPhase("done");
   }, []);
 
-  // Load today's round (and any "try again" boxes already opened in it).
+  /** Today's bonus is already collected: say so, and count down to the next one. */
+  const showCooldown = useCallback((nextIso: string | null | undefined) => {
+    setNextAt(nextIso ? Date.parse(nextIso) : null);
+    setNow(Date.now());
+    setMessage({ text: "Today's bonus has been collected", tone: "is-done" });
+    setPhase("cooldown");
+  }, []);
+
+  // Load today's round (and any "try again" boxes already opened in it). Run again when the wait for
+  // the next bonus runs out while the popup is open.
+  const aliveRef = useRef(true);
   useEffect(() => {
-    let cancelled = false;
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+  const load = useCallback(() => {
     getDailyBonusRequest()
       .then((status) => {
-        if (cancelled) return;
+        if (!aliveRef.current) return;
+        if (status.cooldownMs > 0) setCooldownMs(status.cooldownMs);
         if (status.pending) {
           showPending(status.pending);
           return;
         }
         if (!status.available) {
-          setNextAt(status.nextAvailableAt ? Date.parse(status.nextAvailableAt) : null);
-          setMessage({ text: "You've already opened today's bonus", tone: "" });
-          setPhase("cooldown");
+          showCooldown(status.nextAvailableAt);
           return;
         }
-        if (status.opened.length) {
-          setRevealed((prev) => {
-            const next = [...prev];
-            status.opened.forEach((o) => (next[o.index] = { kind: o.kind, amount: o.amount, picked: true }));
-            return next;
-          });
-          setMessage({ text: "Try again! Pick another box", tone: "is-retry" });
-        }
+        setRevealed(() => {
+          const next: (Revealed | null)[] = Array(BOX_COUNT).fill(null);
+          status.opened.forEach((o) => (next[o.index] = { kind: o.kind, amount: o.amount, picked: true }));
+          return next;
+        });
+        setMessage(
+          status.opened.length
+            ? { text: "Try again! Pick another box", tone: "is-retry" }
+            : { text: "Select any box to open it and claim your daily bonus!", tone: "" }
+        );
         setPhase("pick");
       })
       .catch(() => {
-        if (cancelled) return;
+        if (!aliveRef.current) return;
         setMessage({ text: "Couldn't load the bonus. Please try again later.", tone: "is-empty" });
         setPhase("error");
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [showPending]);
+  }, [showPending, showCooldown]);
+  useEffect(load, [load]);
 
-  // Countdown tick while waiting for tomorrow's round.
+  // Countdown tick while waiting for the next round; when it runs out, the boxes unlock right here.
   useEffect(() => {
     if (phase !== "cooldown") return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [phase]);
+  const lastReloadRef = useRef(0);
+  useEffect(() => {
+    if (phase !== "cooldown" || nextAt === null || now < nextAt) return;
+    // at most every 5s: if this device's clock runs ahead of the server's, the server may still say
+    // "not yet" for a moment
+    if (now - lastReloadRef.current < 5000) return;
+    lastReloadRef.current = now;
+    load();
+  }, [phase, nextAt, now, load]);
 
   /** COLLECT / CLOSE at the end of a round: only now is the prize paid into the balance; the popup
    * stays open until the server confirms it. */
@@ -325,9 +418,7 @@ export function DailyBonusModal({
         if (data?.pending) {
           showPending(data.pending);
         } else if (nextIso) {
-          setNextAt(Date.parse(nextIso));
-          setMessage({ text: "You've already opened today's bonus", tone: "" });
-          setPhase("cooldown");
+          showCooldown(nextIso);
         } else {
           setMessage({ text: "Something went wrong — pick again", tone: "is-empty" });
           setPhase("pick");
@@ -380,7 +471,7 @@ export function DailyBonusModal({
         later(() => setPhase("done"), REVEAL_OTHERS_DELAY_MS + step * REVEAL_OTHERS_STEP_MS + 200);
       }, wait);
     },
-    [phase, revealed, later, showPending]
+    [phase, revealed, later, showPending, showCooldown]
   );
 
   const roundOver = phase === "done" || phase === "collecting" || (phase === "busy" && result !== null);
@@ -426,12 +517,20 @@ export function DailyBonusModal({
         <div className="db-banner-wrap">
           <div className={`db-subtitle ${message.tone}`}>
             <span key={message.text} className="db-subtitle-anim">
+              {message.tone === "is-done" && phase !== "loading" && (
+                <svg className="db-done-check" viewBox="0 0 24 24" aria-hidden>
+                  <circle cx="12" cy="12" r="11" fill="#16a34a" stroke="#bbf7d0" strokeWidth="1.5" />
+                  <path d="M6.8 12.4l3.4 3.4 7-7.4" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
               {phase === "loading" ? "Loading…" : message.text}
             </span>
           </div>
         </div>
         {/* while choosing: tap a box → see your prize → press COLLECT */}
         {phase === "pick" && <HowItWorks />}
+        {/* already collected today: when the next one unlocks, and a bar filling up towards it */}
+        {locked && <CooldownInfo nextAt={nextAt} now={now} cooldownMs={cooldownMs} />}
 
         <div className="db-grid">
           {Array.from({ length: BOX_COUNT }, (_, i) => {
@@ -486,9 +585,14 @@ export function DailyBonusModal({
             </button>
           )}
           {locked && (
-            <div className="db-countdown">
-              Next bonus in
-              <strong>{nextAt ? formatCountdown(nextAt - now) : "--:--:--"}</strong>
+            <div className="db-wait-footer">
+              <div className="db-countdown">
+                <span className="db-countdown-title">NEXT BONUS IN</span>
+                <CountdownTiles ms={nextAt ? nextAt - now : 0} />
+              </div>
+              <button type="button" className="db-button is-plain" onClick={onClose}>
+                GOT IT
+              </button>
             </div>
           )}
           {phase === "error" && (

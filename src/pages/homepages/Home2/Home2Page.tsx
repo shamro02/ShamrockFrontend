@@ -856,11 +856,11 @@ export function Home2Page() {
   // const showRedeem = !user || user.role === "user";
   const [bonusOpen, setBonusOpen] = useState(false);
   const [bonusGain, setBonusGain] = useState<{ amount: number; key: number } | null>(null);
-  // The daily bonus clock: while it's locked the button shows the countdown and doesn't open.
+  // The daily bonus clock: while it's locked the footer button shows the countdown. The header's reward
+  // icon and the footer's Daily Bonus open the same popup either way — once today's bonus is collected
+  // it says so and counts down to the next one (DailyBonusModal's "cooldown" view).
   const bonusTimer = useDailyBonusTimer(user?.id);
-  const openDailyBonus = requireAuth(() => {
-    if (!bonusTimer.locked) setBonusOpen(true);
-  });
+  const openDailyBonus = requireAuth(() => setBonusOpen(true));
   const closeDailyBonus = useCallback(() => {
     setBonusOpen(false);
     bonusTimer.refresh();

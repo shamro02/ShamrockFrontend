@@ -25,6 +25,8 @@ export default {
         title: ['"Space Grotesk"', "ui-sans-serif", "system-ui", "sans-serif"],
         stats: ['"Rajdhani"', "ui-sans-serif", "system-ui", "sans-serif"],
         jackpot: ['"Orbitron"', "ui-sans-serif", "system-ui", "sans-serif"],
+        // the Super Admin / staff dashboards (admin/AdminLayout.tsx) — self-hosted, src/fonts.css
+        plex: ['"IBM Plex Sans"', "ui-sans-serif", "system-ui", "sans-serif"],
       },
       // The source GameFun project runs Tailwind v4, whose default spacing/max-width scales are
       // denser than v3's — these fill in the specific extra steps its home page markup uses (v3's
