@@ -235,7 +235,7 @@ function WeekChart({ data, theme }: { data: EarningsResponse | null; theme: Them
                 />
               ))}
               <div className="absolute inset-0 flex items-end gap-2 px-1.5 sm:gap-4 sm:px-3">
-                {days.map((d) => {
+                {days.map((d, i) => {
                   const pct = (d.wagered / top) * 100;
                   return (
                     <div key={d.date.toISOString()} className="group relative flex h-full flex-1 items-end justify-center">
@@ -243,8 +243,13 @@ function WeekChart({ data, theme }: { data: EarningsResponse | null; theme: Them
                         className={`w-full max-w-[40px] rounded-t-md bg-gradient-to-t transition-[filter] group-hover:brightness-110 ${theme.bar}`}
                         style={{ height: d.wagered > 0 ? `max(${pct}%, 4px)` : 0 }}
                       />
-                      {/* tooltip */}
-                      <div className="pointer-events-none absolute bottom-full z-10 mb-2 hidden w-44 -translate-y-1 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-xl group-hover:block">
+                      {/* tooltip: inside the chart (the card clips anything above it), at the top of the
+                          day; the first / last days line it up with that edge so it never runs off the side */}
+                      <div
+                        className={`pointer-events-none absolute top-1 z-20 hidden w-44 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-xl group-hover:block ${
+                          i < 2 ? "left-0" : i > 4 ? "right-0" : "left-1/2 -translate-x-1/2"
+                        }`}
+                      >
                         <div className="mb-1 font-semibold">{d.date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</div>
                         <div className="flex justify-between"><span className="text-slate-400">Wagered</span><span>{formatBalance(d.wagered)}</span></div>
                         <div className="flex justify-between"><span className="text-slate-400">Paid out</span><span>{formatBalance(d.paid)}</span></div>
