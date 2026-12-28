@@ -192,14 +192,16 @@ export function StaffLoginPage() {
                     id="staff-captcha"
                     type="text"
                     autoComplete="off"
-                    autoCapitalize="characters"
+                    autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
                     maxLength={12}
                     required
                     value={captchaCode}
-                    onChange={(e) => setCaptchaCode(e.target.value.toUpperCase())}
-                    className={`${INPUT} min-w-0 flex-1 uppercase tracking-[0.15em]`}
+                    // typed as it is: the server ignores capital / small letters (a shown "A" may be typed "a")
+                    onChange={(e) => setCaptchaCode(e.target.value)}
+                    aria-describedby="staff-captcha-hint"
+                    className={`${INPUT} min-w-0 flex-1 tracking-[0.15em]`}
                   />
                   <span className="flex h-12 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#1e3a8a]">
                     {captcha ? (
@@ -224,6 +226,9 @@ export function StaffLoginPage() {
                     <RefreshCw size={18} className={captchaLoading ? "animate-spin" : ""} />
                   </button>
                 </div>
+                <p id="staff-captcha-hint" className="mt-1.5 text-xs text-slate-300">
+                  Small or capital letters — both work.
+                </p>
               </div>
             )}
 

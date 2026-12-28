@@ -255,16 +255,18 @@ export function LoginModal({ onClose, onLoggedIn, portal = "player", notice, req
                     id="login-captcha"
                     type="text"
                     autoComplete="off"
-                    autoCapitalize="characters"
+                    autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
                     maxLength={12}
                     required
                     value={captchaCode}
-                    onChange={(e) => setCaptchaCode(e.target.value.toUpperCase())}
+                    // typed as it is: the server ignores capital / small letters (a shown "A" may be typed "a")
+                    onChange={(e) => setCaptchaCode(e.target.value)}
                     placeholder="Type code"
+                    title="Small or capital letters — both work"
                     aria-describedby="login-captcha-picture"
-                    className={`${INPUT} min-w-0 flex-1 uppercase tracking-[0.15em]`}
+                    className={`${INPUT} min-w-0 flex-1 tracking-[0.15em]`}
                   />
                   <span
                     id="login-captcha-picture"
