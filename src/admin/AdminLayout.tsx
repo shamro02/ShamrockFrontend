@@ -39,7 +39,6 @@ import {
   type LucideIcon,
   SlidersHorizontal,
   Gift,
-  Clover,
   Coins,
   Search,
   House,
@@ -225,6 +224,10 @@ const ROLE_STYLES: Record<DashRole, RoleStyle> = {
 /** A menu item that isn't the current page. */
 const IDLE = "text-slate-200 hover:bg-white/10 hover:text-white";
 /** The navy sidebar (and the phone / tablet top bar). */
+/** The dashboard's brand: "SHAMROCK SPIN" in bold capitals with a gold gradient. */
+const GOLD_WORDMARK =
+  "truncate whitespace-nowrap bg-gradient-to-b from-[#fff3b0] via-[#f5c542] to-[#c8891a] bg-clip-text font-extrabold tracking-[0.06em] text-transparent drop-shadow-[0_1px_1px_rgba(0,0,0,0.5)]";
+
 const SIDEBAR_BG = "bg-gradient-to-b from-[#0e2546] via-[#0b1f3c] to-[#091a33]";
 
 /** The page's path inside the dashboard ("/jhon-6dd9/users/123" → "users/123"). */
@@ -745,9 +748,8 @@ export function AdminLayout() {
       }`}
     >
       <div className={`flex flex-shrink-0 items-center justify-between gap-2 px-5 ${isDesktop ? "mb-2 h-16 border-b border-white/10" : "pb-3 pt-5"}`}>
-        <Link to="/" {...logoTarget} className="flex min-w-0 items-center gap-2.5">
-          <Clover size={30} strokeWidth={2.2} className="flex-shrink-0 text-amber-400" />
-          <span className="truncate text-[21px] font-bold tracking-tight">Shamrock Spin</span>
+        <Link to="/" {...logoTarget} aria-label="Shamrock Spin — home" className="flex min-w-0 items-center">
+          <span className={`${GOLD_WORDMARK} text-[19px]`}>SHAMROCK SPIN</span>
         </Link>
         {!isDesktop && (
           <button
@@ -872,9 +874,8 @@ export function AdminLayout() {
                   >
                     <Menu size={22} />
                   </button>
-                  <Link to="/" {...logoTarget} className="flex min-w-0 items-center gap-2">
-                    <Clover size={22} strokeWidth={2.2} className="flex-shrink-0 text-amber-400" />
-                    <span className="truncate text-[17px] font-bold tracking-tight">Shamrock Spin</span>
+                  <Link to="/" {...logoTarget} aria-label="Shamrock Spin — home" className="flex min-w-0 items-center">
+                    <span className={`${GOLD_WORDMARK} text-[17px] sm:text-lg`}>SHAMROCK SPIN</span>
                   </Link>
                   <div className="ml-auto flex flex-shrink-0 items-center gap-2">
                     <BalancePill dark {...balance} />

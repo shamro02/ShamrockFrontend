@@ -229,9 +229,9 @@ function KenoRtpEditor({ id }: { id: KenoGameId }) {
             <p className="mt-3 text-sm font-medium text-emerald-600">Every pick count pays back the target RTP ✓</p>
           )}
 
-          <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <div className="mt-4 overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
                 <tr>
                   <th className="px-2 py-2">Picks</th>
                   {MATCH_COLUMNS.map((m) => (

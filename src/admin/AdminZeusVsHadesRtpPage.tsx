@@ -518,9 +518,9 @@ export function AdminZeusVsHadesRtpPage() {
               </button>
             ))}
           </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
                 <tr>
                   <th className="px-3 py-2">Symbol</th>
                   <th className="px-3 py-2">3 of a kind</th>
@@ -577,9 +577,9 @@ export function AdminZeusVsHadesRtpPage() {
         </Card>
 
         <Card title="RTP per feature">
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
                 <tr>
                   <th className="px-3 py-2">Feature</th>
                   <th className="px-3 py-2">Price (x bet)</th>

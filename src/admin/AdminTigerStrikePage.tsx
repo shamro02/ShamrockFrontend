@@ -4,19 +4,13 @@ import { Coins, Crosshair, Percent, TrendingUp } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { useDashboard } from "./dashboardContext";
 import { StatTile } from "./StatTile";
-import { adminApi, TigerStrikeAdminConfig, TigerStrikeSessionRow, TigerStrikeStats, TigerStrikeStatsRange } from "./adminApi";
+import { adminApi, TigerStrikeAdminConfig, TigerStrikeSessionRow, TigerStrikeStats } from "./adminApi";
+import { PERIODS, periodDays, type Period } from "./tableUi";
 import { formatBalance, formatCount, formatDateTime } from "./format";
 import { SPECIES, speciesPreviewPath } from "../games/TigerStrike/pixi/species";
 
 /** Server species ids are the same as the game's asset folder names. */
 const PREVIEW_BY_ID = new Map(SPECIES.map((s) => [s.folder, speciesPreviewPath(s)]));
-
-const RANGES: { value: TigerStrikeStatsRange; label: string }[] = [
-  { value: "today", label: "Today" },
-  { value: "week", label: "Week" },
-  { value: "month", label: "Month" },
-  { value: "all", label: "All time" },
-];
 
 function inputClass(invalid = false): string {
   return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
@@ -40,7 +34,7 @@ export function AdminTigerStrikePage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
 
-  const [range, setRange] = useState<TigerStrikeStatsRange>("today");
+  const [range, setRange] = useState<Period>("today");
   const [stats, setStats] = useState<TigerStrikeStats | null>(null);
   const [sessions, setSessions] = useState<TigerStrikeSessionRow[]>([]);
 
@@ -55,8 +49,9 @@ export function AdminTigerStrikePage() {
   }, []);
 
   useEffect(() => {
-    adminApi.getTigerStrikeStats(range).then(setStats);
-    adminApi.listTigerStrikeSessions(range).then(setSessions);
+    const days = periodDays(range);
+    adminApi.getTigerStrikeStats("all", days).then(setStats);
+    adminApi.listTigerStrikeSessions("all", 50, days).then(setSessions);
   }, [range]);
 
   if (!config) return <div className="p-8 text-center text-slate-500">Loading Tiger Strike settings...</div>;
@@ -108,12 +103,14 @@ export function AdminTigerStrikePage() {
         description="Target RTP and the ×multiplier each creature pays when caught. Changes apply to the very next shot."
         actions={
           <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
-            {RANGES.map((r) => (
+            {PERIODS.map((r) => (
               <button
-                key={r.value}
-                onClick={() => setRange(r.value)}
-                className={`rounded-md px-3 py-1 text-xs font-medium ${
-                  range === r.value ? "bg-indigo-500 text-white" : "text-slate-500 hover:text-slate-700"
+                key={r.id}
+                type="button"
+                aria-pressed={range === r.id}
+                onClick={() => setRange(r.id)}
+                className={`whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium ${
+                  range === r.id ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm" : "text-slate-500 hover:text-slate-700"
                 }`}
               >
                 {r.label}
@@ -177,9 +174,9 @@ export function AdminTigerStrikePage() {
         {savedOk && <div className="w-full text-sm text-emerald-600">Saved — live on the next shot.</div>}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
             <tr>
               <th className="px-4 py-3">Creature</th>
               <th className="px-4 py-3">Multiplier (×)</th>
@@ -253,9 +250,9 @@ export function AdminTigerStrikePage() {
         {formatCount(stats?.totals.activeSessions ?? 0)} playing now. "Result" is won − bet in this game;
         the balance change can differ if the player used other games at the same time.
       </p>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
             <tr>
               <th className="px-4 py-3">Player</th>
               <th className="px-4 py-3">Started</th>

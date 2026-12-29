@@ -80,9 +80,9 @@ export const balanceTypeLabel = (h: VendorBalanceEntry) => TYPE_LABEL[h.type] ??
 export function VendorBalanceHistory({ history }: { history: VendorBalanceEntry[] }) {
   if (history.length === 0) return <p className="py-6 text-center text-sm text-slate-500">No balance moves yet.</p>;
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200">
+    <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
       <table className="w-full text-sm">
-        <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+        <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
           <tr>
             <th className="px-3 py-2">When</th>
             <th className="px-3 py-2">What</th>

@@ -34,6 +34,7 @@ import { ResetDataPanel } from "./ResetDataPanel";
 import { useAuth } from "../context/AuthContext";
 import { GAME_THUMBNAILS } from "../games/thumbnails";
 import { slotGames } from "../games/registry";
+import { Skel } from "./tableUi";
 
 const gameName = (slug: string) => slotGames.find((g) => g.slug === slug)?.name ?? slug;
 
@@ -109,8 +110,8 @@ function KpiCard({
         <Icon className="h-4 w-4 sm:h-[18px] sm:w-[18px] 2xl:h-5 2xl:w-5" />
       </div>
       <div className="min-w-0">
-        <div title={value} className="truncate text-base font-extrabold leading-tight tracking-tight text-slate-900 sm:text-xl xl:text-lg 2xl:text-[22px]">
-          {value}
+        <div title={value === "…" ? undefined : value} className="truncate text-base font-extrabold leading-tight tracking-tight text-slate-900 sm:text-xl xl:text-lg 2xl:text-[22px]">
+          {value === "…" ? <Skel className="w-20 sm:w-24" /> : value}
         </div>
         <div title={label} className="mt-0.5 truncate whitespace-nowrap text-[9.5px] font-semibold uppercase leading-tight text-slate-500 sm:text-[11px] sm:tracking-wide xl:text-[10px] xl:tracking-normal 2xl:text-[11px] 2xl:tracking-wide">
           {label}
@@ -209,7 +210,31 @@ function WeekChart({ data, theme }: { data: EarningsResponse | null; theme: Them
       </div>
 
       {!data ? (
-        <div className={`m-3 flex items-center justify-center text-sm text-slate-400 sm:m-4 ${PLOT_H}`}>Loading…</div>
+        // loading: grey bars where the week's 7 days will draw
+        // (the same boxes as the chart: value axis, plot, day labels, so the card keeps its height)
+        <div aria-hidden className="m-3 flex flex-1 gap-2 sm:m-4 sm:gap-3">
+          <div className={`flex w-8 flex-shrink-0 flex-col justify-between py-0.5 sm:w-11 ${PLOT_H}`}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skel key={i} className="ml-auto w-6 text-[10px] sm:w-8 sm:text-[13px]" />
+            ))}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className={`flex items-end gap-2 border-b border-l border-slate-200 px-1.5 sm:gap-4 sm:px-3 ${PLOT_H}`}>
+              {[55, 75, 40, 85, 60, 70, 50].map((h, i) => (
+                <div key={i} className="flex h-full flex-1 items-end justify-center">
+                  <div className="w-full max-w-[40px] animate-pulse rounded-t-md bg-slate-200/90" style={{ height: `${h}%` }} />
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 flex gap-2 px-1.5 sm:gap-4 sm:px-3">
+              {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+                <div key={i} className="flex flex-1 justify-center text-[10px] sm:text-[13px]">
+                  <Skel className="w-full max-w-[44px]" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="m-3 flex flex-1 gap-2 sm:m-4 sm:gap-3">
           {/* the value axis */}
@@ -315,7 +340,7 @@ function QuickActions({ base, can }: { base: string; can: (...p: string[]) => bo
 
 /** The latest spins, live (needs the live feed — a Vendor sees only its own players'). */
 function RecentActivity({ base }: { base: string }) {
-  const { spins, connected } = useLiveSpinFeed();
+  const { spins, connected, loading } = useLiveSpinFeed();
   // the columns: user · game · bet · result · time (the table scrolls sideways on a phone)
   const cols = "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.8fr)_5.5rem_8.5rem_6.5rem] items-center gap-4 px-4 sm:px-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_7rem_11rem_8rem]";
   return (
@@ -388,7 +413,30 @@ function RecentActivity({ base }: { base: string }) {
               );
             })}
           </div>
-          {spins.length === 0 && <div className="px-5 py-8 text-center text-sm text-slate-500">No spins yet.</div>}
+          {loading && spins.length === 0 && (
+            <div aria-hidden className="divide-y divide-slate-200/80">
+              {Array.from({ length: 8 }, (_, i) => (
+                <div key={i} className={`${cols} py-1.5 sm:py-[7px] ${i % 2 ? "bg-slate-50/80" : "bg-white"}`}>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="h-7 w-7 flex-shrink-0 animate-pulse rounded-full bg-slate-200/90 sm:h-8 sm:w-8" />
+                    <Skel className={`text-sm sm:text-base ${i % 2 ? "w-16" : "w-24"}`} />
+                  </div>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="h-7 w-7 flex-shrink-0 animate-pulse rounded-md bg-slate-200/90 sm:h-8 sm:w-8" />
+                    <Skel className={`text-sm sm:text-base ${i % 3 ? "w-28" : "w-36"}`} />
+                  </div>
+                  <div className="text-right">
+                    <Skel className="w-14 text-sm sm:text-base" />
+                  </div>
+                  <div className="flex justify-center">
+                    <Skel className="w-20 rounded-full text-xs sm:text-[13px]" />
+                  </div>
+                  <Skel className="w-20 text-sm sm:text-base" />
+                </div>
+              ))}
+            </div>
+          )}
+          {!loading && spins.length === 0 && <div className="px-5 py-8 text-center text-sm text-slate-500">No spins yet.</div>}
         </div>
       </div>
     </section>
@@ -447,6 +495,25 @@ export function AdminOverviewPage() {
           </div>
         )}
       </div>
+
+      {/* first load: grey cards in the same grid, so nothing moves when the numbers come */}
+      {!stats && (
+        <div aria-hidden className="mt-2 grid grid-cols-2 gap-2 sm:mt-3 sm:gap-3 md:grid-cols-3 xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none [&>*:last-child:nth-child(odd)]:col-span-2 md:[&>*:last-child:nth-child(odd)]:col-span-1">
+          {Array.from({ length: isAdmin ? 5 : 4 }, (_, i) => (
+            <div key={i} className={`flex h-full items-center gap-2.5 border-l-4 border-l-slate-200 px-2.5 py-2 sm:px-3 sm:py-2.5 2xl:gap-3 2xl:px-4 ${CARD}`}>
+              <span className="h-8 w-8 flex-shrink-0 animate-pulse rounded-lg bg-slate-200/90 sm:h-9 sm:w-9 2xl:h-10 2xl:w-10" />
+              <div className="min-w-0 flex-1">
+                <div className="text-base font-extrabold leading-tight sm:text-xl xl:text-lg 2xl:text-[22px]">
+                  <Skel className="w-20 sm:w-24" />
+                </div>
+                <div className="mt-0.5 text-[9.5px] leading-tight sm:text-[11px] xl:text-[10px] 2xl:text-[11px]">
+                  <Skel className="w-24 sm:w-28" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {stats && (
         // phone: 2 a row (an odd last card takes the whole row); tablet: 3; wide desktop: all in one row
