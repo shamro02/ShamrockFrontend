@@ -1881,7 +1881,7 @@ export interface GameHoldSettingValues {
   enabled: boolean;
   /** The house's share of a cycle (%): the releases are scaled to total (100 − this)% of the collects. */
   housePercent: number;
-  /** 7 segments, played in turn, then from segment 1 again. */
+  /** The 7 standard segments plus any added ones, played in turn, then from segment 1 again. */
   stages: GameHoldStage[];
 }
 
@@ -2006,6 +2006,8 @@ export interface GameHoldData {
   paySpinMinBetX: number;
   /** What the Default button fills in. */
   defaults: GameHoldSettingValues;
+  /** The most segments a setting can have. */
+  maxSegments?: number;
   vendors: VendorHoldRow[];
 }
 

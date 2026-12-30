@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useLiveRefresh } from "./liveEvents";
 import Swal from "sweetalert2";
-import { ChevronRight, Info, Save, Search, Store, TriangleAlert, X } from "lucide-react";
+import { ChevronRight, Info, Plus, Save, Search, Store, Trash2, TriangleAlert, X } from "lucide-react";
 import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel } from "./tableUi";
 import { Modal } from "./accountUi";
 import { AdminPageHeader } from "./AdminPageHeader";
@@ -10,15 +10,19 @@ import { formatBalance } from "./format";
 
 /**
  * Game Hold (Super Admin only): EACH vendor has its own setting for its benchmark pool (all its
- * games; every game keeps its own RTP). In hold mode the benchmark pool runs through 7 segments: each
+ * games; every game keeps its own RTP). In hold mode the benchmark pool runs through 7 segments (more can be added): each
  * collects up to its amount at about its collect RTP, releases exactly its release amount at about
- * its release RTP, then sends all that's left to the house hold pool; after segment 7, segment 1
+ * its release RTP, then sends all that's left to the house hold pool; after the last one, segment 1
  * again. The house % on top scales the releases (keeping their shape) so they total (100 − it)% of
  * the collects. backEnd routes/admin/gameHold.ts and
  * services/houseHold.ts.
  */
 
 type StageDraft = { collect: string; release: string; collectRtp: string; releaseRtp: string; percent: string };
+/** The standard segments (always there); the ones added after them can be deleted. */
+const BASE_SEGMENTS = 7;
+/** A new segment: its amounts are left for the admin to fill in. */
+const NEW_SEGMENT: StageDraft = { collect: "", release: "", collectRtp: "60", releaseRtp: "100", percent: "100" };
 type Draft = { enabled: boolean; housePercent: string; stages: StageDraft[] };
 
 const toDraft = (s: GameHoldSettingValues): Draft => ({
@@ -140,6 +144,9 @@ export function AdminGameHoldPage() {
   const change = (key: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [key]: { ...d[key], ...patch } }));
   const changeStage = (key: string, i: number, patch: Partial<StageDraft>) =>
     setDrafts((d) => ({ ...d, [key]: { ...d[key], stages: d[key].stages.map((st, j) => (j === i ? { ...st, ...patch } : st)) } }));
+  const addStage = (key: string) => setDrafts((d) => ({ ...d, [key]: { ...d[key], stages: [...d[key].stages, { ...NEW_SEGMENT }] } }));
+  const removeStage = (key: string, i: number) =>
+    setDrafts((d) => ({ ...d, [key]: { ...d[key], stages: d[key].stages.filter((_, j) => j !== i) } }));
 
   const save = async (row: VendorHoldRow) => {
     const d = drafts[row.vendorKey];
@@ -174,6 +181,7 @@ export function AdminGameHoldPage() {
   const capPercent = data?.paySpinCapPercent ?? 20;
   /** The "How it works" popup (Info button, top right). */
   const [showInfo, setShowInfo] = useState(false);
+  const maxSegments = data?.maxSegments ?? 20;
   const minBetX = data?.paySpinMinBetX ?? 3;
 
   // filters, and the vendor whose settings are open in the popup
@@ -215,7 +223,7 @@ export function AdminGameHoldPage() {
       {showInfo && (
         <Modal
           title="How it works"
-          subtitle="Game Hold: the benchmark pool, the house hold pool and the 7 segments."
+          subtitle="Game Hold: the benchmark pool, the house hold pool and the segments."
           wide
           onClose={() => setShowInfo(false)}
           footer={
@@ -240,7 +248,7 @@ export function AdminGameHoldPage() {
             <b>Normal:</b> that vendor's games play their own RTP (set on each game's RTP page).
           </li>
           <li>
-            <b>Hold:</b> the benchmark pool goes through <b>7 segments</b>, each with its own RTPs. A segment <b>collects</b> until the pool holds its
+            <b>Hold:</b> the benchmark pool goes through <b>7 segments</b> (plus any you add), each with its own RTPs. A segment <b>collects</b> until the pool holds its
             collect amount (what was carried in counts, so if it already holds that much it skips straight on). Then it <b>releases exactly</b> its
             release amount, never more.
           </li>
@@ -253,8 +261,8 @@ export function AdminGameHoldPage() {
             left of a <b>Vendor Reward</b> stays: it carries on to the next segments until the players have won it.
           </li>
           <li>
-            <b>House %</b> is the house's share of a whole cycle. The releases you type set the <b>shape</b>; they're scaled so all 7 total
-            (100 − house %) of all 7 collects. E.g. collects totalling $1,000 at 30%: the releases total $700. <b>Default</b> fills in the
+            <b>House %</b> is the house's share of a whole cycle. The releases you type set the <b>shape</b>; they're scaled so together they
+            total (100 − house %) of all the collects. E.g. collects totalling $1,000 at 30%: the releases total $700. <b>Default</b> fills in the
             standard segments at 30% (then Save).
           </li>
           <li>
@@ -262,7 +270,7 @@ export function AdminGameHoldPage() {
             so the money spreads over many players. Every spin stays random.
           </li>
           <li>
-            Switching hold on, or changing the collect / release amounts, starts over at <b>segment 1</b> with the benchmark pool as it is now.
+            Switching hold on, changing the collect / release amounts, or adding / deleting a segment starts over at <b>segment 1</b> with the benchmark pool as it is now.
             Changing only RTPs or percentages keeps the segment it's in, and they apply from the next spin. To start everything from 0, use{" "}
             <b>Reset all data</b> on the Overview page (it keeps these settings).
           </li>
@@ -336,6 +344,8 @@ export function AdminGameHoldPage() {
           const totalCollect = d.stages.reduce((a, st) => a + (Number(st.collect) || 0), 0);
           const totalRelease = played.reduce((a, r) => a + r, 0);
           const c = v.cycle;
+          const hasAdded = d.stages.length > BASE_SEGMENTS;
+          const savedCount = v.setting.savedSegments ?? d.stages.length;
           const isOpen = selected === v.vendorKey;
           const noVendor = v.vendorKey === "none";
           const status = (dark: boolean) =>
@@ -488,6 +498,7 @@ export function AdminGameHoldPage() {
                         {["Seg #", "Collect to ($)", "Collect RTP (%)", "Release ($)", "Release RTP (%)", "% to house", "Players lose in collect", "From house pool", "To house pool", "Carries on"].map((h) => (
                           <th key={h}>{h}</th>
                         ))}
+                        {hasAdded && <th aria-label="Delete" />}
                       </tr>
                     </thead>
                     <tbody className="[&>tr>td]:border-slate-200/80 [&>tr:not(:first-child)>td]:border-t">
@@ -546,17 +557,41 @@ export function AdminGameHoldPage() {
                             </td>
                             <td className="whitespace-nowrap px-2 py-1 font-semibold tabular-nums text-indigo-700">{pv.toHouse > 0 ? money(pv.toHouse) : "—"}</td>
                             <td className="whitespace-nowrap px-2 py-1 font-semibold tabular-nums text-emerald-700">{money(pv.carriesOn)}</td>
+                            {hasAdded && (
+                              <td className="py-1 pl-2 pr-4 text-right">
+                                {i >= BASE_SEGMENTS && d.enabled && (
+                                  <button
+                                    type="button"
+                                    onClick={() => removeStage(v.vendorKey, i)}
+                                    aria-label={`Delete segment ${i + 1}`}
+                                    title="Delete"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-100"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
-                {v.setting.enabled && (v.setting.savedSegments ?? d.stages.length) < d.stages.length && (
+                <button
+                  type="button"
+                  disabled={!d.enabled || d.stages.length >= maxSegments}
+                  onClick={() => addStage(v.vendorKey)}
+                  title={d.stages.length >= maxSegments ? `Up to ${maxSegments} segments` : undefined}
+                  className={`flex items-center gap-1.5 px-4 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${CONTROL}`}
+                >
+                  <Plus size={16} /> Add new Segment
+                </button>
+                {v.setting.enabled && savedCount < d.stages.length && (
                   <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
                     <TriangleAlert size={15} className="mt-0.5 flex-shrink-0" />
-                    This vendor still plays the {v.setting.savedSegments} segments saved before. Segments {(v.setting.savedSegments ?? 0) + 1}–{d.stages.length} are new: set them and
-                    Save to play all {d.stages.length} (it starts again at segment 1).
+                    This vendor still plays the {savedCount} segments saved before.{" "}
+                    {savedCount + 1 === d.stages.length ? `Segment ${d.stages.length} is new: set it` : `Segments ${savedCount + 1}–${d.stages.length} are new: set them`} and Save to play all {d.stages.length} (it starts again at segment 1).
                   </p>
                 )}
 
