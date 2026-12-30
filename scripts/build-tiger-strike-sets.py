@@ -10,12 +10,14 @@ the frames into ONE sheet:
 
 The source frames (public/symbols/tigerStrike/<folder>/frame_0000.webp ...) are only read, never changed.
 
-Usage, from frontEnd/ (needs Python with Pillow), after changing any creature's art, `size` or frame count:
+Usage, from frontEnd/ (needs Python with Pillow and numpy), after changing any creature's art, `size` or frame count:
   python scripts/build-tiger-strike-sets.py            builds both sets
   python scripts/build-tiger-strike-sets.py report     only prints the sizes
+  python scripts/build-tiger-strike-sets.py only=wave,background2   builds just these, keeps the rest
 """
-import hashlib, io, json, os, re, sys
+import hashlib, io, json, os, random, re, sys
 from concurrent.futures import ThreadPoolExecutor
+import numpy as np
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -41,6 +43,84 @@ BULLET_SCALE = 0.05
 GLOW_SIGMA = 19.4
 GLOW_GROW = 1.01  # drawn this much bigger than the creature
 GLOW_DETAIL = 0.13  # stored px per design px: a blur has no fine detail
+# The backgrounds of the rounds after the first: bg2.png / bg3.png when there is one, else bg.png turned
+# around with its colours moved (hue in degrees, saturation, brightness).
+ROUND_BACKGROUNDS = {
+    "background2": ("bg2.png", Image.Transpose.FLIP_LEFT_RIGHT, 48, 1.05, 0.95),
+    "background3": ("bg3.png", Image.Transpose.ROTATE_180, 112, 0.8, 0.95),
+}
+# The wave that washes over the screen between rounds, moving left. In design px: wider than the screen
+# (1920), so for a moment it hides everything while the background changes.
+WAVE_SIZE = (2800, 1080)
+WAVE_SCALE = {"phone": 0.4, "desktop": 0.6}
+
+
+def round_background(file, turn, hue, saturation, brightness):
+    if os.path.exists(os.path.join(ART, file)):
+        return Image.open(os.path.join(ART, file)).convert("RGB")
+    image = Image.open(os.path.join(ART, "bg.png")).convert("RGB").transpose(turn)
+    h, s, v = image.convert("HSV").split()
+    h = h.point(lambda x: (x + round(hue * 256 / 360)) % 256)
+    s = s.point(lambda x: min(255, round(x * saturation)))
+    v = v.point(lambda x: round(x * brightness))
+    return Image.merge("HSV", (h, s, v)).convert("RGB")
+
+
+def wave_picture():
+    """Foam and water: thick white puffs along the front (left), solid water behind them, and a tail (right)
+    that breaks up into bubbles. Drawn at the desktop set's size."""
+    k = WAVE_SCALE["desktop"]
+    w, h = round(WAVE_SIZE[0] * k), round(WAVE_SIZE[1] * k)
+    rnd, nrnd = random.Random(7), np.random.default_rng(7)
+
+    def noise(cell):
+        small = nrnd.random((max(2, h // cell + 2), max(2, w // cell + 2))) * 255
+        return np.asarray(Image.fromarray(small.astype("uint8")).resize((w, h), Image.BICUBIC), dtype=float) / 255
+
+    n = 0.5 * noise(90) + 0.3 * noise(34) + 0.2 * noise(12)
+    x = np.arange(w)[None, :] / k
+    lobes = [(rnd.uniform(0.7, 1.1) * 150, (i + 0.5) * WAVE_SIZE[1] / 5 + rnd.uniform(-25, 25)) for i in range(5)]
+    ys = np.arange(h) / k
+    front = 230 - np.max([size * np.sqrt(np.clip(1 - ((ys - at) / 118) ** 2, 0, 1)) for size, at in lobes], axis=0)
+
+    solid = np.clip((x - front[:, None] - 30) / 60, 0, 1)
+    tail = np.clip((WAVE_SIZE[0] - 60 - x) / 620, 0, 1)
+    alpha = solid * np.clip((tail * 1.9 - n) / 0.16, 0, 1)
+    deep, light = np.array([52, 128, 214.0]), np.array([196, 232, 255.0])
+    mix = np.clip((n - 0.3) * 2.0 + 0.35 * np.exp(-(x - front[:, None]) / 420), 0, 1)[..., None]
+    rgb = deep * (1 - mix) + light * mix
+    image = Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype("uint8"), "RGBA")
+
+    size = 128
+    yy, xx = np.mgrid[0:size, 0:size] / (size / 2) - 1
+    d = np.hypot(xx, yy)
+    lit = np.clip(1 - np.hypot(xx + 0.3, yy + 0.35) / 1.35, 0, 1)[..., None] ** 0.7
+    puff = np.array([112, 178, 240.0]) * (1 - lit) + np.array([255, 255, 255.0]) * lit
+    puff = Image.fromarray(np.dstack([puff, np.clip((1 - d) / 0.25, 0, 1) * 255]).astype("uint8"), "RGBA")
+
+    def dab(cx, cy, radius, strength):
+        px = max(2, round(radius * 2 * k))
+        dot = puff.resize((px, px), Image.LANCZOS)
+        dot.putalpha(dot.getchannel("A").point(lambda a: round(a * strength)))
+        spot = (round(cx * k - px / 2), round(cy * k - px / 2))
+        full = Image.new("RGBA", (px, px))
+        full.paste(image.crop((spot[0], spot[1], spot[0] + px, spot[1] + px)))
+        image.paste(Image.alpha_composite(full, dot), spot)
+
+    for _ in range(1500):  # froth all over, smaller and thinner towards the tail
+        t = rnd.random()
+        dab(260 + t * (WAVE_SIZE[0] - 330), rnd.uniform(-10, WAVE_SIZE[1] + 10), rnd.uniform(5, 30) * (1.15 - 0.65 * t), rnd.uniform(0.25, 0.7))
+    for i in range(900):  # the thick front, painted back to front
+        back = (1 - i / 900) ** 1.3 * 330
+        cy = rnd.uniform(-20, WAVE_SIZE[1] + 20)
+        edge = front[min(h - 1, max(0, round(cy * k)))]
+        dab(edge + 34 + back + rnd.uniform(0, 40), cy, rnd.uniform(16, 46), rnd.uniform(0.6, 0.95))
+    for _ in range(170):  # drops thrown ahead of it, and bubbles left behind
+        cy = rnd.uniform(0, WAVE_SIZE[1])
+        ahead = rnd.random() < 0.4
+        cx = front[min(h - 1, round(cy * k))] - rnd.uniform(0, 70) if ahead else WAVE_SIZE[0] - rnd.uniform(10, 420)
+        dab(max(12, cx), cy, rnd.uniform(3, 10), rnd.uniform(0.6, 0.95))
+    return image
 
 
 def species():
@@ -138,7 +218,7 @@ def glow_sheet(frames, size):
     return data.getvalue(), dict(scale=round(w / full[0], 5), size=list(full), sheet=[width, height], frames=spots)
 
 
-def build(name, write):
+def build(name, write, only=None):
     s = SETS[name]
     jobs = {}
     for folder, count, size, rare, glow in species():
@@ -175,8 +255,8 @@ def build(name, write):
         data, info = sheet([image], BULLET_SCALE * 1.5)
         return data, dict(info, speed=1), False
 
-    def background():
-        image = Image.open(os.path.join(ART, "bg.png")).convert("RGB")
+    def background(image=None):
+        image = image or Image.open(os.path.join(ART, "bg.png")).convert("RGB")
         full = image.size
         if s["bg"]:
             image = image.resize(s["bg"], Image.LANCZOS)
@@ -185,14 +265,23 @@ def build(name, write):
         frame = [0, 0, image.width, image.height, 0, 0]
         return data.getvalue(), dict(scale=image.width / full[0], size=list(full), sheet=list(image.size), frames=[frame], speed=1), False
 
-    jobs.update({"gunHead": head, "gunBase": base, "bullet": bullet, "background": background})
+    def wave():
+        data, info = sheet([wave_picture()], WAVE_SCALE[name] / WAVE_SCALE["desktop"], quality=80)
+        return data, dict(info, speed=1), False
+
+    jobs.update({"gunHead": head, "gunBase": base, "bullet": bullet, "background": background, "wave": wave})
+    for key, look in ROUND_BACKGROUNDS.items():
+        jobs[key] = lambda look=look: background(round_background(*look))
+    if only:
+        jobs = {key: job for key, job in jobs.items() if key in only}
     with ThreadPoolExecutor(4) as pool:
         done = dict(zip(jobs, pool.map(lambda job: job(), jobs.values())))
 
     out = os.path.join(ART, "sets", name)
     if write:
         os.makedirs(out, exist_ok=True)
-    manifest, always, visitors, files = {}, 0, {}, 0
+    index = os.path.join(CODE, "art", name + ".json")
+    manifest, always, visitors, files = json.load(open(index, encoding="utf8")) if only else {}, 0, {}, 0
     for key, (data, info, rare) in done.items():
         manifest[key] = dict(info, v=hashlib.md5(data).hexdigest()[:8])
         mb = info["sheet"][0] * info["sheet"][1] * 4 / 1048576
@@ -206,14 +295,17 @@ def build(name, write):
         if write:
             open(os.path.join(out, key + ".webp"), "wb").write(data)
     if write:
-        with open(os.path.join(CODE, "art", name + ".json"), "w", encoding="utf8", newline="\n") as f:
+        with open(index, "w", encoding="utf8", newline="\n") as f:
             json.dump(manifest, f, separators=(",", ":"))
+    if only:
+        return
     one = max(v for k, v in visitors.items() if k.startswith("tiger")) + max(v for k, v in visitors.items() if k.startswith("crab"))
     print(f"{name}: always {always:.1f} MB, all visitors {sum(visitors.values()):.1f} MB, one tiger + one crab {one:.1f} MB; files {files / 1048576:.1f} MB")
 
 
 if __name__ == "__main__":
     write = "report" not in sys.argv
+    only = next((a[5:].split(",") for a in sys.argv if a.startswith("only=")), None)
     for name in SETS:
-        if len(sys.argv) < 2 or not write or name in sys.argv:
-            build(name, write)
+        if only or len(sys.argv) < 2 or not write or name in sys.argv:
+            build(name, write, only)

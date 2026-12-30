@@ -15,8 +15,7 @@ import {
   type MultiplierSymbol,
 } from "./api";
 import { TieredBigWin, bigWinTier, type BigWinTier, type BigWinTheme } from "../shared/TieredBigWin";
-import { MarqueeLights } from "../shared/MarqueeLights";
-import { AnimatedPubBackground, CoinFountain, FrameShine, PubKeyframes, useCountTo } from "./PubDecor";
+import { CoinFountain, PubKeyframes, PubLights, useCountTo } from "./PubDecor";
 import { InfoScreen } from "./InfoScreen";
 import * as sound from "../shared/sound/soundEngine";
 import { LoadingScreen } from "../shared/LoadingScreen";
@@ -244,9 +243,7 @@ export function PancncksGoldGame() {
           // every image the game loaded goes to the graphics card now, under the loading screen — the
           // first spin no longer stutters drawing them for the first time
           void warmGameTextures(appRef.current).finally(() => {
-            // the spin blur and win glow are built now too, not on the first SPIN
-            if (!cancelled && appRef.current) scene.warmEffects(appRef.current);
-            setReady(true);
+            if (!cancelled) setReady(true);
           });
         } catch (err) {
           app.canvas.remove();
@@ -391,8 +388,6 @@ export function PancncksGoldGame() {
     <>
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden bg-[#0b2414]">
         <img src={BG_SRC} alt="" draggable={false} className="block h-full w-full select-none object-cover" />
-        {/* the living pub: fireplace glow, drifting lantern light, fireflies */}
-        <AnimatedPubBackground />
       </div>
       <PubKeyframes />
 
@@ -441,9 +436,6 @@ export function PancncksGoldGame() {
               backgroundRepeat: "no-repeat",
             }}
           />
-          {/* light catching the polished wood now and then (the reels cover the window part) */}
-          <FrameShine src={FRAME_SRC} style={{ left: FRAME_X, top: FRAME_Y, width: FRAME_WIDTH, height: FRAME_HEIGHT }} />
-
           {/* Solid navy behind each reel — frame.webp's window has a checkerboard baked into it. */}
           {Array.from({ length: 5 }, (_, i) => (
             <div
@@ -458,6 +450,9 @@ export function PancncksGoldGame() {
               }}
             />
           ))}
+
+          {/* Pub atmosphere: chasing lights round the reel window. */}
+          <PubLights box={WINDOW_BOX} gap={58} fast={spinning} bulbSize={16} />
 
           <div className="absolute" style={{ left: GRID_LEFT, top: GRID_TOP, width: GRID_WIDTH, height: GRID_HEIGHT }}>
             <div ref={canvasHostRef} style={{ width: GRID_WIDTH, height: GRID_HEIGHT }} />
@@ -478,9 +473,6 @@ export function PancncksGoldGame() {
               animation: wildsLanded > 0 ? "pgWildGlow 1.1s ease-in-out infinite" : undefined,
             }}
           />
-
-          {/* Pub atmosphere: chasing marquee lights round the reel window. */}
-          <MarqueeLights box={WINDOW_BOX} gap={58} fast={spinning} bulbSize={16} />
 
           {/* How many lines the game plays — a box on each wooden side rail. */}
           <LinesBox centerX={RAIL_RIGHT_CX} centerY={RAIL_CY} />

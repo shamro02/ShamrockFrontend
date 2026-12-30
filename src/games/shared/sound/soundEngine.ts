@@ -1364,6 +1364,14 @@ export function playSweepDown(): void {
   cascade.forEach((freq, i) => tone(freq, t + 0.08 + i * 0.09, 0.12, "triangle", 0.14));
 }
 
+/** A sound a game makes by itself: `build` connects its nodes to `out` (the "Sound" volume) from `now`
+ * on. It isn't called while effects can't be heard. */
+export function playEffect(build: (ctx: AudioContext, out: AudioNode, now: number) => void): void {
+  if (effectsSilent()) return;
+  const ctx = getContext();
+  build(ctx, soundGain!, ctx.currentTime);
+}
+
 /** Small/regular win chime (no celebration tier). */
 /** One coin landing in the balance: a short metallic tick that climbs in pitch with `index`, so a
  * run of coins builds up. */

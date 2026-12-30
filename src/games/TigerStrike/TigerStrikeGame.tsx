@@ -7,10 +7,11 @@ import { artSetForDevice, canvasResolution } from "./pixi/art";
 import { TigerStrikeScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/TigerStrikeScene";
 import { useFitScale } from "../shared/useFitScale";
 import { useAuth } from "../../context/AuthContext";
-import { getTigerStrikeConfig, type TigerStrikeSessionSummary } from "./api";
+import { getTigerStrikeConfig, type TigerStrikeConfigResponse, type TigerStrikeSessionSummary } from "./api";
+import { InfoScreen } from "./InfoScreen";
+import { SideMenu } from "./SideMenu";
 import { useTigerStrikeSession } from "./useTigerStrikeSession";
 import { GAME_EXIT_PATH } from "../shared/gameExit";
-import { GameHomeButton } from "../shared/GameHomeButton";
 import { LoadingScreen } from "../shared/LoadingScreen";
 import { useGameMusic } from "../shared/sound/useGameMusic";
 
@@ -63,6 +64,7 @@ export function TigerStrikeGame() {
   const [autoTarget, setAutoTargetState] = useState(false);
   const [betLevels, setBetLevels] = useState<number[]>([0.1]);
   const [betIndex, setBetIndex] = useState(0);
+  const [species, setSpecies] = useState<TigerStrikeConfigResponse["species"]>([]);
   const [configError, setConfigError] = useState<string | null>(null);
   const bet = betLevels[betIndex];
   const betRef = useRef(bet);
@@ -88,9 +90,23 @@ export function TigerStrikeGame() {
 
   useEffect(() => {
     getTigerStrikeConfig()
-      .then((config) => setBetLevels(config.betLevels))
+      .then((config) => {
+        setBetLevels(config.betLevels);
+        setSpecies(config.species);
+      })
       .catch(() => setConfigError("Couldn't load game settings"));
   }, []);
+
+  // The info page covers the pond, so the gun holds its fire (no bets are spent) while it's open. It
+  // makes way for the "still playing?" countdown and the other boxes, which it would hide.
+  const [infoOpen, setInfoOpen] = useState(false);
+  const closeInfo = useCallback(() => setInfoOpen(false), []);
+  useEffect(() => {
+    sceneRef.current?.setHoldFire(infoOpen);
+  }, [infoOpen, ready]);
+  useEffect(() => {
+    if (phase !== "starting" && phase !== "playing") setInfoOpen(false);
+  }, [phase]);
 
   const lowerBet = () => setBetIndex((i) => Math.max(0, i - 1));
   const raiseBet = () => setBetIndex((i) => Math.min(betLevels.length - 1, i + 1));
@@ -210,12 +226,10 @@ export function TigerStrikeGame() {
             transformOrigin: "top left",
           }}
         >
-          <div className="absolute top-0 z-10 flex items-center justify-between px-3 py-2">
-            <GameHomeButton size={81} ariaLabel="Leave game" onClick={leaveGame} />
-          </div>
-
           <div className="relative overflow-hidden">
             <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
+
+            <SideMenu onHome={leaveGame} onInfo={() => setInfoOpen(true)} />
 
             <div className="absolute right-4 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-6">
               <ToggleImageButton
@@ -338,6 +352,7 @@ export function TigerStrikeGame() {
           </div>
         </div>
       </div>
+      {infoOpen && <InfoScreen bet={bet} species={species} onClose={closeInfo} />}
       {showLoadingScreen && (
         <LoadingScreen title="Tiger Strike" ready={ready} error={initError} onRetry={retryInit} onDone={finishLoading} />
       )}

@@ -18,9 +18,9 @@ const TIER_CONFIG: Record<WinTierName, { countUpMs: number; holdMs: number; part
 };
 
 const TIER_IMAGES: Record<WinTierName, string> = {
-  "BIG WIN": "/images/bigwin.png",
-  "MEGA WIN": "/images/megaWin.png",
-  JACKPOT: "/images/jackpot.png",
+  "BIG WIN": "/images/bigwin.webp",
+  "MEGA WIN": "/images/megaWin.webp",
+  JACKPOT: "/images/jackpot.webp",
 };
 
 const PARTICLE_COLORS = ["#ffe066", "#ff9f1c", "#ff5ec4", "#66d9ff", "#9dff8f", "#ffe066", "#ff9f1c"];
