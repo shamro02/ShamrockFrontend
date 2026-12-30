@@ -249,9 +249,9 @@ export function AdminJackpotPage() {
       </div>
 
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Payout report</h2>
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
+      <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
         <table className="w-full text-sm">
-          <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+          <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
             <tr>
               <th className="px-3 py-2">Tier</th>
               <th className="px-3 py-2">Winner</th>
@@ -266,7 +266,7 @@ export function AdminJackpotPage() {
           </thead>
           <tbody className="bg-white">
             {history.map((h) => (
-              <tr key={h._id} className="border-t border-slate-200 even:bg-slate-50 hover:bg-sky-50">
+              <tr key={h._id} className="border-t border-slate-200 even:bg-slate-50/80 transition-colors hover:bg-sky-50/60">
                 <td className="px-3 py-2 font-medium text-amber-600">{h.label}</td>
                 <td className="px-3 py-2 text-slate-700">{h.username ?? h.userId}</td>
                 <td className="px-3 py-2 text-slate-500">{h.gameId ? gameNameFor(h.gameId) : "—"}</td>

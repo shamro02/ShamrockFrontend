@@ -148,7 +148,7 @@ export function ResetDataPanel({ onDone }: { onDone?: () => void }) {
   };
 
   return (
-    <section className="mt-8 rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+    <section className="mt-2 rounded-lg sm:mt-3 border border-rose-200 bg-rose-50/60 p-3">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <AlertTriangle size={20} className="mt-0.5 flex-shrink-0 text-rose-600" />

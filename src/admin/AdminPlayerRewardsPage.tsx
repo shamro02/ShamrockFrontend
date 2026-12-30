@@ -628,9 +628,9 @@ export function AdminPlayerRewardsPage() {
 
       {loadError && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{loadError}</p>}
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
+      <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
         <table className="w-full text-sm">
-          <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+          <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
             <tr>
               {["Player", "Reward", "Won so far", "Player keeps", "Recovered", "Status", "Played in", "Given on", "Finished on", ""].map((h, i) => (
                 <th key={i} className="whitespace-nowrap px-3 py-2">

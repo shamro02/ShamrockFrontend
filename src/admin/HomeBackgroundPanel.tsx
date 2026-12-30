@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Swal from "sweetalert2";
-import { ImageIcon, Upload, RotateCcw, X } from "lucide-react";
+import { ImageIcon, Upload, RotateCcw, X, Info, ChevronRight } from "lucide-react";
 import { adminApi, type HomeBackgroundInfo } from "./adminApi";
 import { homeBackgroundUrl } from "../api/homeBackgroundApi";
 import { HOME_IMAGES } from "../pages/homepages/shared/images";
@@ -142,15 +142,19 @@ export function HomeBackgroundPanel() {
   const liveUrl = info?.uploaded && info.version ? homeBackgroundUrl(info.version) : HOME_IMAGES.backgroundBody;
   const previewUrl = picked?.url ?? liveUrl;
 
+  const choose = () => inputRef.current?.click();
+
   return (
-    <section className="h-full rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-500">
-          <ImageIcon size={20} />
+    // h-full: beside the Wagered chart (wide screens) it takes the chart's height, never more
+    <section className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+      {/* the title bar: dark gray, like the Overview's other cards */}
+      <div className="flex flex-shrink-0 items-center gap-3 bg-gradient-to-r from-zinc-800 to-zinc-700 px-3 py-2.5 text-white sm:h-[60px] sm:px-4 sm:py-0">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-white/10 text-sky-300 ring-1 ring-white/10">
+          <ImageIcon size={19} />
         </span>
-        <div className="leading-tight">
-          <h2 className="text-base font-semibold text-slate-800">Home page background</h2>
-          <p className={`text-xs ${loadError ? "text-rose-600" : "text-slate-500"}`}>
+        <div className="min-w-0 leading-tight">
+          <h2 className="truncate text-base font-bold leading-tight text-white sm:text-lg">Home page background</h2>
+          <p className={`truncate text-[13px] ${loadError ? "text-rose-300" : "text-slate-300"}`}>
             {loadError
               ? "Couldn't load"
               : !info
@@ -162,68 +166,112 @@ export function HomeBackgroundPanel() {
         </div>
       </div>
 
-      {/* one row, always side by side and the same height: the preview on the left, the
-          recommendations on the right (40% / 60% of the width) */}
-      <div className="mt-4 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-stretch gap-4">
-        {/* preview: what the home page shows now — or the picked picture before it's uploaded. Click it
-            to choose a new picture; closing the file window without choosing one changes nothing
-            (the same picture stays). */}
-        <div className="min-w-0">
+      <div className="flex min-h-0 flex-1 flex-col justify-center gap-3 p-3 sm:p-4">
+        {/* the preview and the requirements side by side (any width — the card never grows taller) */}
+        <div className="grid grid-cols-2 items-center gap-3 sm:grid-cols-[minmax(0,300px)_minmax(0,1fr)] xl:grid-cols-2">
+          {/* preview: what the home page shows now — or the picked picture before it's uploaded. Click it
+              to choose a new picture; closing the file window without choosing one changes nothing
+              (the same picture stays). */}
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={choose}
             disabled={busy || !info}
             title="Click to choose a new background image"
             aria-label="Choose a new home page background image"
-            className="group relative block aspect-video h-full w-full cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:cursor-not-allowed"
+            className="group relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg bg-slate-900 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed"
           >
             <img src={previewUrl} alt="Home page background preview" className="h-full w-full object-cover" />
             {/* on hover: a hint that the picture is clickable */}
             <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/45 group-hover:opacity-100 group-focus-visible:bg-black/45 group-focus-visible:opacity-100">
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow">
-                <Upload size={14} /> Click to choose an image
-              </span>
+              <Upload size={20} className="text-white" />
             </span>
             <span
-              className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow ${
+              className={`absolute left-1.5 top-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow sm:left-2 sm:top-2 sm:text-[11px] ${
                 picked ? "bg-amber-500" : "bg-emerald-600"
               }`}
             >
-              {picked ? "New — not uploaded yet" : "Live now"}
+              {picked ? "Not uploaded yet" : "Live now"}
             </span>
           </button>
+
+          {/* the requirements — the full rules are checked when a picture is picked */}
+          <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-800 sm:text-[13px]">
+              <Info size={15} className="flex-shrink-0 text-slate-600" />
+              Requirements
+            </div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] leading-snug text-slate-700 sm:text-xs">
+              <li>
+                <b>WebP</b> only, max <b>1 MB</b>
+              </li>
+              <li>
+                <b>{RECOMMENDED}</b> (16:9)
+              </li>
+              <li>
+                Min {MIN_W} × {MIN_H}
+              </li>
+              <li>Keep key content centred</li>
+            </ul>
+          </div>
         </div>
 
-        {/* the recommendations */}
-        <div className="rounded-lg border border-indigo-100 bg-indigo-50/60 p-3 text-xs text-slate-600">
-          <p className="font-semibold text-slate-700">Recommended</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4">
-            <li>
-              <b>WebP</b> images only
-            </li>
-            <li>
-              <b>{RECOMMENDED}</b> pixels (16:9 landscape)
-            </li>
-            <li>
-              At most <b>1 MB</b>
-            </li>
-            <li>
-              At least {MIN_W} × {MIN_H}
-            </li>
-            <li>Keep the important part in the middle — the edges can be cut off on some screens</li>
-          </ul>
+        {/* one short line under the row: the picked file, or why it can't be used */}
+        {(pickError || picked) && (
+          <p
+            className={`truncate rounded-md px-2.5 py-1 text-[11px] sm:text-xs ${
+              pickError ? "bg-rose-50 text-rose-600" : picked?.warning ? "bg-amber-50 text-amber-700" : "text-slate-500"
+            }`}
+            title={pickError ?? picked?.warning ?? undefined}
+          >
+            {pickError ?? picked?.warning ?? `${picked!.file.name} · ${picked!.width} × ${picked!.height} · ${kb(picked!.file.size)}`}
+          </p>
+        )}
+
+        {/* the buttons */}
+        <div className="flex flex-wrap items-center gap-2">
+          {picked ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setPicked(null)}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <X size={14} /> Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void upload()}
+                disabled={busy}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Upload size={14} /> {busy ? "Uploading…" : "Upload"}
+              </button>
+            </>
+          ) : (
+            <>
+              {info?.uploaded && (
+                <button
+                  type="button"
+                  onClick={() => void reset()}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <RotateCcw size={14} /> Reset to default
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={choose}
+                disabled={busy || !info}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-3 py-1.5 text-[13px] font-semibold text-sky-700 transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Change picture <ChevronRight size={16} />
+              </button>
+            </>
+          )}
         </div>
       </div>
-
-      {/* the picked file's details, under the row (so the picture and the notice stay level) */}
-      {picked && (
-        <p className="mt-2 truncate text-xs text-slate-500">
-          {picked.file.name} · {picked.width} × {picked.height} · {kb(picked.file.size)}
-        </p>
-      )}
-
-      {pickError && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{pickError}</p>}
-      {picked?.warning && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">{picked.warning}</p>}
 
       <input
         ref={inputRef}
@@ -232,41 +280,6 @@ export function HomeBackgroundPanel() {
         className="hidden"
         onChange={(e) => void onPick(e.target.files?.[0])}
       />
-      {(picked || info?.uploaded) && (
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-        {info?.uploaded && !picked && (
-          <button
-            type="button"
-            onClick={() => void reset()}
-            disabled={busy}
-            className="mr-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <RotateCcw size={14} /> Reset to default
-          </button>
-        )}
-        {/* (no separate "Choose image" button — clicking the picture chooses one) */}
-        {picked && (
-          <>
-            <button
-              type="button"
-              onClick={() => setPicked(null)}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-            >
-              <X size={14} /> Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void upload()}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Upload size={14} /> {busy ? "Uploading…" : "Upload"}
-            </button>
-          </>
-        )}
-      </div>
-      )}
     </section>
   );
 }

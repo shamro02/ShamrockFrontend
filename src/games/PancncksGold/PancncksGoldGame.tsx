@@ -243,7 +243,11 @@ export function PancncksGoldGame() {
           sceneRef.current = scene;
           // every image the game loaded goes to the graphics card now, under the loading screen — the
           // first spin no longer stutters drawing them for the first time
-          void warmGameTextures(appRef.current).finally(() => setReady(true));
+          void warmGameTextures(appRef.current).finally(() => {
+            // the spin blur and win glow are built now too, not on the first SPIN
+            if (!cancelled && appRef.current) scene.warmEffects(appRef.current);
+            setReady(true);
+          });
         } catch (err) {
           app.canvas.remove();
           app.destroy(true, { children: true });
@@ -285,9 +289,12 @@ export function PancncksGoldGame() {
       return;
     }
 
+    // The spin sound starts first, before the screen updates and the reels start, so it is heard
+    // the moment SPIN is pressed — not after that work (on a slow phone, a few hundred ms).
+    sound.resumeAudio();
+    sound.startReelSpinLoop();
     setError(null);
     setSpinning(true);
-    sound.resumeAudio();
     spinLockRef.current = true;
     const balanceBefore = balanceRef.current;
     let spinResolved = false;
@@ -299,7 +306,6 @@ export function PancncksGoldGame() {
     try {
       // the reels start at once — the result is still on its way (shared/pixi/freeScroll.ts)
       sceneRef.current.startSpin(fast);
-      sound.startReelSpinLoop();
       const result = await spinRequest(bet, balanceBefore);
       spinResolved = true;
       await sceneRef.current.spin(result.landed, fast, sound.reelStopSounds(5));

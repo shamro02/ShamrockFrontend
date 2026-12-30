@@ -215,9 +215,9 @@ export function AdminCrystalCloverRtpPage() {
           )}
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <table className="w-full text-sm">
-            <thead className="bg-sky-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+            <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
               <tr>
                 <th className="px-3 py-2">Outcome</th>
                 <th className="px-3 py-2">Frequency %</th>
@@ -263,9 +263,9 @@ export function AdminCrystalCloverRtpPage() {
             Fully independent from the table above — rolled every spin regardless of win/loss, applied as a flat
             multiplier on top of whatever the table above pays. Frequencies here must separately sum to 100%.
           </p>
-          <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
+          <div className="mt-3 overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-indigo-700 text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
                 <tr>
                   <th className="px-3 py-2">Outcome</th>
                   <th className="px-3 py-2">Frequency %</th>

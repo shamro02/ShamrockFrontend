@@ -233,7 +233,9 @@ function AppShell() {
     location.pathname === "/" ||
     location.pathname.startsWith("/games/") ||
     location.pathname === "/home2" ||
-    segment === STAFF_LOGIN_PATH.slice(1);
+    segment === STAFF_LOGIN_PATH.slice(1) ||
+    // a staff dashboard (/<username start>-<id end>): AdminLayout has its own top bar
+    looksLikeVendorSlug(segment);
 
   // The dashboard pages — the same for every staff account, each shown only what it may see.
   const dashboardPages = (

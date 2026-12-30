@@ -1,4 +1,4 @@
-import { Application, BlurFilter, Container, Graphics, Text } from "pixi.js";
+import { Application, BlurFilter, Container, Graphics, Rectangle, Text } from "pixi.js";
 import { FILLER_AHEAD, Reel } from "./Reel";
 import { loadSymbolTextures } from "./symbols";
 import { MULTIPLIER_VALUE, type Grid, type MultiplierSymbol, type PGSymbol, type ReelSymbol } from "../engine";
@@ -37,6 +37,12 @@ const WILD_LABEL_RISE_PX = 70;
 
 /** Vertical motion blur on a reel while it spins (cleared as it lands). */
 const SPIN_BLUR = 10;
+/** The spin blur is drawn at this fraction of the screen's resolution — it is a blur, so half
+ * resolution looks the same and costs a quarter of the pixels. */
+const SPIN_BLUR_RESOLUTION = 0.5;
+/** Phones and tablets (touch screens) spin without the motion blur: at spin speed it is hardly
+ * seen, and drawing five blurred, masked reels every frame is what froze slower phones on SPIN. */
+const SPIN_BLUR_ON = typeof window === "undefined" || !window.matchMedia?.("(pointer: coarse)").matches;
 
 // --- Idle life: between spins, one premium symbol at a time does a little move ---------------
 const IDLE_EVERY_MS = 2600;
@@ -88,6 +94,7 @@ export class PancncksGoldScene {
   private flipFrames: number[] = [];
   private reelWindows: Container[] = [];
   private blurs: BlurFilter[] = [];
+  private glowBlur = new BlurFilter({ strength: 8 });
   private spinning = false;
   private lastSpinEnd = 0;
   private idleTimer = 0;
@@ -109,14 +116,16 @@ export class PancncksGoldScene {
       this.root.addChild(reelWindow);
       this.reels.push(reel);
       this.reelWindows.push(reelWindow);
-      const blur = new BlurFilter({ strength: 0, quality: 2 });
+      // a fixed area to blur (the reel window): Pixi doesn't measure the whole reel strip every frame
+      reelWindow.filterArea = new Rectangle(0, 0, CELL_WIDTH, GRID_HEIGHT);
+      const blur = new BlurFilter({ strength: 0, quality: 2, resolution: SPIN_BLUR_RESOLUTION });
       blur.strengthX = 0;
       blur.strengthY = SPIN_BLUR;
       this.blurs.push(blur);
     }
 
     this.boxGlow = new Graphics();
-    this.boxGlow.filters = [new BlurFilter({ strength: 8 })];
+    this.boxGlow.filters = [this.glowBlur];
     this.boxes = new Graphics();
     this.root.addChild(this.boxGlow, this.boxes);
     this.idleTimer = window.setInterval(() => this.idleMove(), IDLE_EVERY_MS);
@@ -195,6 +204,22 @@ export class PancncksGoldScene {
     sprite.y = 0;
   }
 
+  /** Draws one hidden frame with the spin blur and the win-box glow switched on, then switches them
+   * off — call under the loading screen, so their shaders are built now and the first SPIN doesn't
+   * stall while the device builds them. Never throws. */
+  warmEffects(app: Application): void {
+    try {
+      if (SPIN_BLUR_ON) this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
+      this.boxGlow.rect(0, 0, 4, 4).stroke({ color: BOX_COLOR, width: 1, alpha: 0.01 });
+      app.renderer.render(app.stage);
+    } catch {
+      /* the effects are built on first use instead, as before */
+    } finally {
+      this.reelWindows.forEach((w) => (w.filters = []));
+      this.boxGlow.clear();
+    }
+  }
+
   static async create(app: Application): Promise<PancncksGoldScene> {
     return new PancncksGoldScene(app, await loadSymbolTextures());
   }
@@ -223,8 +248,8 @@ export class PancncksGoldScene {
     this.spinning = true;
     const speed = SCROLL_SPEED * (turbo ? TURBO_SPEED_MULTIPLIER : 1);
     const startTime = performance.now();
-    // Motion blur on every reel while it scrolls; each one sharpens as it lands.
-    this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
+    // Motion blur on every reel while it scrolls (not on touch screens); each one sharpens as it lands.
+    if (SPIN_BLUR_ON) this.reelWindows.forEach((w, i) => (w.filters = [this.blurs[i]]));
     const run: NonNullable<PancncksGoldScene["running"]> = { speed, startTime, plan: this.reels.map(() => null), done: Promise.resolve() };
     run.done = Promise.all(
       this.reels.map((reel, i) =>

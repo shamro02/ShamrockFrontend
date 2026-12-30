@@ -473,20 +473,113 @@
   box-shadow: 0 calc(var(--u) * 0.7) 0 #0f1f5c, 0 0 calc(var(--u) * 2) rgba(59, 130, 246, 0.6);
   animation: db-text-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
 }
-.db-countdown {
-  text-align: center;
-  color: #e9d5ff;
-  font-size: calc(var(--u) * 2.4);
-  font-weight: 700;
+/* ---------------- Already collected today (cooldown view) ---------------- */
+
+/* the green tick before "Today's bonus has been collected" */
+.db-subtitle.is-done { color: #bbf7d0; text-shadow: 0 0 calc(var(--u) * 1) rgba(34, 197, 94, 0.75); }
+.db-done-check {
+  display: inline-block;
+  width: calc(var(--u) * 2.7);
+  height: calc(var(--u) * 2.7);
+  margin-right: calc(var(--u) * 1);
+  vertical-align: middle;
+  position: relative;
+  top: calc(var(--u) * -0.15);
+  filter: drop-shadow(0 0 calc(var(--u) * 0.6) rgba(34, 197, 94, 0.8));
 }
-.db-countdown strong {
-  display: block;
-  margin-top: calc(var(--u) * 0.4);
-  font-size: calc(var(--u) * 4.6);
+
+/* under the banner: "Your next bonus unlocks tomorrow at 9:42 PM" and a gold bar filling up */
+.db-wait {
+  position: relative;
+  z-index: 3;
+  width: calc(var(--u) * 62);
+  margin: calc(var(--u) * 1.6) auto 0;
+  animation: db-text-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.db-wait-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 0.9);
+  font-size: calc(var(--u) * 1.95);
+  font-weight: 700;
+  color: #dbe6ff;
+  white-space: nowrap;
+  text-shadow: 0 calc(var(--u) * 0.2) 0 rgba(0, 0, 0, 0.6);
+}
+.db-wait-line b { color: #fde047; font-weight: 800; }
+.db-wait-clock { width: calc(var(--u) * 2.8); height: calc(var(--u) * 2.8); flex-shrink: 0; }
+.db-wait-bar {
+  position: relative;
+  height: calc(var(--u) * 1.2);
+  margin-top: calc(var(--u) * 1);
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(5, 12, 35, 0.9);
+  border: calc(var(--u) * 0.18) solid rgba(226, 173, 60, 0.75);
+  box-shadow: inset 0 calc(var(--u) * 0.2) calc(var(--u) * 0.4) rgba(0, 0, 0, 0.7);
+}
+.db-wait-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, #fff3a3 0%, #ffcc33 50%, #e08a00 100%);
+  box-shadow: 0 0 calc(var(--u) * 1) rgba(255, 200, 40, 0.8);
+  transition: width 1s linear;
+}
+
+/* footer: the countdown tiles beside the GOT IT button */
+.db-wait-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 5);
+}
+.db-countdown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 0.6);
+}
+.db-countdown-title {
+  font-size: calc(var(--u) * 1.6);
+  font-weight: 800;
+  letter-spacing: calc(var(--u) * 0.35);
+  color: #c7d6ff;
+}
+.db-tiles { display: flex; align-items: center; }
+.db-tile-wrap { display: flex; align-items: center; }
+.db-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: calc(var(--u) * 8.6);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 0.8) calc(var(--u) * 0.45);
+  border-radius: calc(var(--u) * 1);
+  background: linear-gradient(180deg, #1b2f6e 0%, #0c1a45 60%, #08122f 100%);
+  border: calc(var(--u) * 0.25) solid #e2ad3c;
+  box-shadow: inset 0 0 calc(var(--u) * 1) rgba(80, 150, 255, 0.45), 0 calc(var(--u) * 0.4) calc(var(--u) * 0.8) rgba(0, 0, 0, 0.55);
+}
+.db-tile-value {
+  font-size: calc(var(--u) * 3.6);
+  line-height: 1.05;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
   color: #fde047;
-  text-shadow: 0 0 calc(var(--u) * 1.4) rgba(250, 204, 21, 0.8);
-  letter-spacing: calc(var(--u) * 0.3);
+  text-shadow: 0 0 calc(var(--u) * 1.2) rgba(250, 204, 21, 0.75);
+}
+.db-tile-label {
+  font-size: calc(var(--u) * 1.05);
+  font-weight: 800;
+  letter-spacing: calc(var(--u) * 0.2);
+  color: #9fb4e8;
+}
+.db-tile-colon {
+  margin: 0 calc(var(--u) * 0.7);
+  padding-bottom: calc(var(--u) * 1.4);
+  font-size: calc(var(--u) * 3.2);
+  font-weight: 900;
+  color: #e2ad3c;
 }
 .db-lock {
   position: absolute;

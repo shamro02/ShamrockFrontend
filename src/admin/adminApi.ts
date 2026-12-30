@@ -531,6 +531,13 @@ export type EarningsRange = "today" | "week" | "month" | "year";
 
 export interface EarningsResponse {
   range: EarningsRange;
+  /** Set when a custom range ("YYYY-MM-DD") was asked for. */
+  from?: string;
+  to?: string;
+  /** The period (ISO) and the size of each point in `series`. */
+  start?: string;
+  end?: string;
+  bucketUnit?: "hour" | "day" | "month";
   series: Array<{ bucket: string; wagered: number; totalWin: number; net: number; spinCount: number }>;
   summary: {
     wagered: number;
@@ -1849,6 +1856,9 @@ export interface VendorEarningsRow {
 
 export interface VendorEarningsResponse {
   range: VendorEarningsRange;
+  /** Set when a custom date range was asked for. */
+  from?: string;
+  to?: string;
   totals: { wagered: number; won: number; rewards: number; net: number };
   vendors: VendorEarningsRow[];
 }
@@ -2004,16 +2014,21 @@ export const adminApi = {
   /** Reward page: the vendors a reward can be given for (a vendor: only itself) and their pools. */
   getRewardPools: async (): Promise<RewardPoolRow[]> => (await apiClient.get("/api/admin/player-rewards/pools")).data.vendors,
 
-  getHoldReport: async (vendor: string | null, range: HoldReportRange): Promise<HoldReportData> =>
-    (await apiClient.get("/api/admin/hold-report", { params: { ...(vendor ? { vendor } : {}), range } })).data,
+  /** `custom` (YYYY-MM-DD, both days included) overrides `range`. */
+  getHoldReport: async (vendor: string | null, range: HoldReportRange, custom?: { from: string; to: string } | null): Promise<HoldReportData> =>
+    (await apiClient.get("/api/admin/hold-report", { params: { ...(vendor ? { vendor } : {}), range, ...(custom ?? {}) } })).data,
 
   /** Saves one Vendor's own Game Hold setting ("none" = players without a Vendor). */
   saveGameHold: async (vendorKey: string, values: GameHoldSettingValues): Promise<void> => {
     await apiClient.put(`/api/admin/game-hold/${vendorKey}`, values);
   },
 
-  getVendorEarnings: async (range: VendorEarningsRange): Promise<VendorEarningsResponse> =>
-    (await apiClient.get("/api/admin/earnings/vendors", { params: { range } })).data,
+  /** A preset range, or a custom one (from/to = "YYYY-MM-DD", both days included). */
+  getVendorEarnings: async (
+    range: VendorEarningsRange,
+    custom?: { from: string; to: string }
+  ): Promise<VendorEarningsResponse> =>
+    (await apiClient.get("/api/admin/earnings/vendors", { params: custom ? { range, ...custom } : { range } })).data,
 
   listWithdrawals: async (status: WithdrawalStatus | "all" = "pending"): Promise<AdminWithdrawalList> =>
     (await apiClient.get("/api/admin/withdrawals", { params: { status } })).data,
@@ -2149,7 +2164,20 @@ export const adminApi = {
   /** One page of the Players page (deleted players never): `onlyActive` true = active players only,
    * false = active and switched-off (disabled) players; `q` = part of the
    * username. The server sorts newest first. */
-  listUsersPage: async (params: { onlyActive: boolean; page: number; q?: string; vendorId?: string }): Promise<PlayersPage> =>
+  listUsersPage: async (params: {
+    onlyActive: boolean;
+    page: number;
+    q?: string;
+    vendorId?: string;
+    /** Rows per page (server default 10, at most 200). */
+    limit?: number;
+    online?: "online" | "offline";
+    /** Joined between these days ("YYYY-MM-DD", both included). */
+    from?: string;
+    to?: string;
+    sort?: "username" | "nickname" | "balance" | "status" | "joined";
+    dir?: "asc" | "desc";
+  }): Promise<PlayersPage> =>
     (
       await apiClient.get("/api/admin/users", {
         params: {
@@ -2157,6 +2185,11 @@ export const adminApi = {
           page: params.page,
           ...(params.q ? { q: params.q } : {}),
           ...(params.vendorId ? { vendorId: params.vendorId } : {}),
+          ...(params.limit ? { limit: params.limit } : {}),
+          ...(params.online ? { online: params.online } : {}),
+          ...(params.from ? { from: params.from } : {}),
+          ...(params.to ? { to: params.to } : {}),
+          ...(params.sort ? { sort: params.sort, dir: params.dir ?? "asc" } : {}),
         },
       })
     ).data,
@@ -2244,8 +2277,9 @@ export const adminApi = {
   ): Promise<{ gameId: string; rtpMultiplier: number }> =>
     (await apiClient.patch(`/api/admin/game-settings/${gameId}`, { rtpMultiplier })).data,
 
-  getEarnings: async (range: EarningsRange, gameId?: string): Promise<EarningsResponse> =>
-    (await apiClient.get("/api/admin/earnings", { params: { range, gameId } })).data,
+  /** A preset range, or a custom one (from / to = "YYYY-MM-DD", both days included). */
+  getEarnings: async (range: EarningsRange, gameId?: string, custom?: { from: string; to: string }): Promise<EarningsResponse> =>
+    (await apiClient.get("/api/admin/earnings", { params: { range, gameId, ...(custom ?? {}) } })).data,
 
   /** Live Feed history, newest first: spins, Tiger Strike visits and jackpot payouts. `before` = the
    * oldest row's time (next page); from / to = ISO dates. */
@@ -2352,14 +2386,16 @@ export const adminApi = {
   giveVendorReward: async (vendorId: string, amount: number): Promise<{ hold: number; housePool: number }> =>
     (await apiClient.post("/api/admin/vendor-rewards", { vendorId, amount })).data,
 
-  vendorPools: async (range: TigerStrikeStatsRange): Promise<VendorPools> =>
-    (await apiClient.get("/api/admin/vendors/pools", { params: { range } })).data,
+  /** `custom` (YYYY-MM-DD, both days included) overrides `range`. */
+  vendorPools: async (range: TigerStrikeStatsRange, custom?: { from: string; to: string } | null): Promise<VendorPools> =>
+    (await apiClient.get("/api/admin/vendors/pools", { params: custom ? { range, from: custom.from, to: custom.to } : { range } })).data,
 
-  getTigerStrikeStats: async (range: TigerStrikeStatsRange): Promise<TigerStrikeStats> =>
-    (await apiClient.get("/api/admin/tiger-strike/stats", { params: { range } })).data,
+  /** `custom` (YYYY-MM-DD, both days included) overrides `range`. */
+  getTigerStrikeStats: async (range: TigerStrikeStatsRange, custom?: { from: string; to: string } | null): Promise<TigerStrikeStats> =>
+    (await apiClient.get("/api/admin/tiger-strike/stats", { params: { range, ...(custom ?? {}) } })).data,
 
-  listTigerStrikeSessions: async (range: TigerStrikeStatsRange, limit = 50): Promise<TigerStrikeSessionRow[]> =>
-    (await apiClient.get("/api/admin/tiger-strike/sessions", { params: { range, limit } })).data.sessions,
+  listTigerStrikeSessions: async (range: TigerStrikeStatsRange, limit = 50, custom?: { from: string; to: string } | null): Promise<TigerStrikeSessionRow[]> =>
+    (await apiClient.get("/api/admin/tiger-strike/sessions", { params: { range, limit, ...(custom ?? {}) } })).data.sessions,
 
   getJackpotOverview: async (): Promise<JackpotOverview> => (await apiClient.get("/api/admin/jackpot")).data,
 
@@ -2556,6 +2592,9 @@ export interface VendorPool {
 
 export interface VendorPools {
   range: TigerStrikeStatsRange;
+  /** Set when a custom date range was used. */
+  from?: string;
+  to?: string;
   vendors: (VendorPool & {
     vendorId: string;
     username: string;
