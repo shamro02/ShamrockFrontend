@@ -43,6 +43,7 @@ const RTP_PAGE: Record<string, { path: string; configId: string }> = {
   "golden-dragon": { path: "golden-dragon-rtp", configId: "golden-dragon" },
   "hot-7": { path: "hot-7-rtp", configId: "hot-7" },
   "milky-moolah": { path: "milky-moolah-rtp", configId: "milky-moolah" },
+  "luck-shamrock": { path: "luck-shamrock-rtp", configId: "luck-shamrock" },
   "hexa-keno": { path: "hexa-keno-rtp", configId: "keno" },
   "super-keno-balls": { path: "super-keno-balls-rtp", configId: "keno" },
   "supernova-keno": { path: "supernova-keno-rtp", configId: "keno" },

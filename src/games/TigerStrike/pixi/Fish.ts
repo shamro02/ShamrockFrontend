@@ -1,4 +1,6 @@
 import { Container, Sprite, Texture } from "pixi.js";
+import type { Lane } from "./formations";
+import { Electricity, type ElectricArt } from "./electric";
 
 export interface FishBounds {
   width: number;
@@ -6,6 +8,8 @@ export interface FishBounds {
 }
 
 export interface FishOptions {
+  /** Whether frame `i` is drawn at a spot of the full frame (art.ts) — what a bullet can hit. */
+  solidAt?: (i: number, x: number, y: number) => boolean;
   scale?: number;
   speed?: number;
   fps?: number;
@@ -71,14 +75,11 @@ const EXIT_OVERSHOOT_MIN = 250; // how far past the edge an exit target sits, so
 const EXIT_OVERSHOOT_MAX = 450;
 const OFFSCREEN_RESPAWN_MARGIN = 400; // how far past the edge counts as "gone" — triggers re-entry from a (possibly different) random edge
 const ENTRY_SPAWN_MARGIN = 180; // how far outside the edge a re-entering fish appears
-// Swimming straight across (crossRightToLeft): the target is so far past the left edge that the fish is gone
-// before it gets there, and at most this much higher or lower than where it came in.
-const CROSSING_OVERSHOOT = 1000;
-const CROSSING_DRIFT = 120;
-/** In a bonus round a creature swims at this part of its normal speed. */
-const CROSSING_SPEED = 0.6;
+// Swimming straight (swimStraight): the target is so far ahead that the fish is gone before it gets there.
+const STRAIGHT_AHEAD = 4000;
 const HIT_FLASH_MS = 160; // how long a creature stays tinted red after a bullet hits it
 const HIT_FLASH_TINT = 0xff3b3b;
+const ELECTRIC_TINT = 0x7d9cff; // its own colours turn blue in the light of the current
 const FROZEN_TINT = 0x9fdcff; // icy blue while a freeze is active
 // Death animation: a small upward hop, then it tumbles and falls under gravity while fading out.
 const DEATH_DURATION_MS = 1300;
@@ -117,6 +118,10 @@ export class Fish extends Container {
   private glowSprite: Sprite | null = null;
   private glowFrames: Texture[] = [];
   private frameTime: number;
+  private frameIndex = 0;
+  private solidAt: FishOptions["solidAt"];
+  /** Nothing of the creature is farther from its middle than this. */
+  private reach: number;
   private fps: number;
   private loopMode: "pingpong" | "forward";
 
@@ -133,12 +138,17 @@ export class Fish extends Container {
   private exited = false;
   private entering = false; // still on its way in from enterFromSide: can't count as "gone" yet
   private exitProbability: number;
+  /** Set for a fish of a pattern: it follows this line instead of wandering. */
+  private lane: Lane | null = null;
+  private electricity: Electricity | null = null;
   private dying: { elapsed: number; vx: number; vy: number; spin: number } | null = null;
 
   constructor(private frames: Texture[], private bounds: FishBounds, options: FishOptions = {}) {
     super();
 
     const scale = options.scale ?? 1;
+    this.solidAt = options.solidAt;
+    this.reach = (Math.hypot(frames[0].width, frames[0].height) / 2) * scale;
     this.baseScale = scale;
     this.preventUpsideDown = options.preventUpsideDown ?? false;
     this.xAxisOnly = options.xAxisOnly ?? false;
@@ -237,32 +247,36 @@ export class Fish extends Container {
     this.entering = true;
   }
 
-  /** Puts the fish outside the right edge, to swim across to the left and out — how the creatures move
-   * in a bonus round. It keeps its belly down (straight left would be upside down). */
-  crossRightToLeft(y: number): void {
-    const { width, height } = this.bounds;
+  /** Swims from outside the right edge to the left and out, exactly along `lane`, belly down. */
+  crossRightToLeft(lane: Lane, speed: number): void {
     const outside = (Math.max(this.frames[0].width, this.frames[0].height) * this.baseScale) / 2;
-    this.swimSpeed *= CROSSING_SPEED;
-    this.x = width + outside;
-    this.y = y;
-    this.targetX = -CROSSING_OVERSHOOT;
-    this.targetY = Math.min(height - MARGIN, Math.max(MARGIN, this.y + (Math.random() * 2 - 1) * CROSSING_DRIFT));
-    this.heading = this.xAxisOnly ? Math.PI : Math.atan2(this.targetY - this.y, this.targetX - this.x);
+    this.lane = lane;
+    this.swimSpeed = speed;
     this.preventUpsideDown = true;
     this.entering = true;
+    this.x = this.bounds.width + outside;
+    this.keepToLane(lane);
   }
 
-  /** Swims straight across from right to left at a fixed speed, `behind` px after the front of its group
-   * (formations.ts). */
-  swimInFormation(behind: number, y: number, speed: number): void {
-    this.swimSpeed = speed;
-    this.x = this.bounds.width + ENTRY_SPAWN_MARGIN + behind;
+  private keepToLane(lane: Lane): void {
+    const { y, slope } = lane(this.x);
     this.y = y;
-    this.targetX = -CROSSING_OVERSHOOT;
-    this.targetY = y;
-    this.heading = Math.PI;
+    this.heading = Math.atan2(-slope, -1); // nose along the line, going left
+  }
+
+  /** Swims in a straight line from this spot until it's off screen. */
+  swimOutFrom(x: number, y: number, heading: number, speed: number): void {
+    this.x = x;
+    this.y = y;
+    this.swimStraight(heading, speed);
+  }
+
+  private swimStraight(heading: number, speed: number): void {
+    this.swimSpeed = speed;
+    this.heading = heading;
+    this.targetX = this.x + Math.cos(heading) * STRAIGHT_AHEAD;
+    this.targetY = this.y + Math.sin(heading) * STRAIGHT_AHEAD;
     this.preventUpsideDown = true;
-    this.entering = true;
   }
 
   /** Places the fish just outside a random edge, aimed at an interior point, so it swims in from
@@ -298,10 +312,55 @@ export class Fish extends Container {
     this.heading = Math.atan2(this.targetY - this.y, this.targetX - this.x);
   }
 
+  /** Whether any drawn part of the creature, as it looks right now, is at this spot of the pond: head, fins
+   * and tail count, the empty space around them doesn't. */
+  covers(x: number, y: number): boolean {
+    if (!this.solidAt || !this.parent || Math.hypot(x - this.x, y - this.y) > this.reach) return false;
+    const { width, height } = this.frames[this.frameIndex];
+    const at = this.sprite.toLocal({ x, y }, this.parent);
+    return this.solidAt(this.frameIndex, at.x + width / 2, at.y + height / 2);
+  }
+
   /** Tints the creature red for a moment so it's obvious the bullet landed on it. */
   flashHit(): void {
     this.hitFlashRemaining = HIT_FLASH_MS;
     this.sprite.tint = HIT_FLASH_TINT;
+  }
+
+  /** Current runs over the creature from now on: all the time for the electric fish, or because lightning
+   * struck it. */
+  electrify(art: ElectricArt, power = 1, tint?: number): void {
+    if (this.electricity) return;
+    const { width, height } = this.frames[0];
+    this.electricity = new Electricity(art, { width, height }, (angle) => this.edge(angle), power, tint);
+    const { back, front } = this.electricity;
+    for (const part of [back, front]) {
+      part.scale.copyFrom(this.sprite.scale); // they lie exactly on the picture
+      part.rotation = this.sprite.rotation;
+    }
+    this.addChildAt(back, 0);
+    this.addChild(front);
+    if (this.hitFlashRemaining <= 0) this.sprite.tint = this.baseTint();
+    this.electricity.update(0, this.sprite.texture);
+  }
+
+  /** Held by lightning: it only shakes until it dies. */
+  convulse(deltaMS: number): void {
+    this.electricity?.update(deltaMS, this.sprite.texture);
+    this.sprite.position.set((Math.random() * 2 - 1) * 5, (Math.random() * 2 - 1) * 5);
+  }
+
+  /** The outermost drawn spot in this direction from the middle, in px of the picture. */
+  private edge(angle: number): { x: number; y: number } {
+    const { width, height } = this.frames[this.frameIndex];
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    let r = Math.min(width / 2 / Math.max(0.001, Math.abs(dx)), height / 2 / Math.max(0.001, Math.abs(dy)));
+    const step = r / 24;
+    if (this.solidAt) {
+      while (r > step * 5 && !this.solidAt(this.frameIndex, width / 2 + dx * r, height / 2 + dy * r)) r -= step;
+    }
+    return { x: dx * r, y: dy * r };
   }
 
   /** While frozen the creature stays exactly where it is (no swimming, no turning) but its own
@@ -312,7 +371,8 @@ export class Fish extends Container {
   }
 
   private baseTint(): number {
-    return this.frozen ? FROZEN_TINT : 0xffffff;
+    if (this.frozen) return FROZEN_TINT;
+    return this.electricity ? ELECTRIC_TINT : 0xffffff;
   }
 
   /** Switches from swimming to the death animation — update() then drives the hop, spin and
@@ -341,8 +401,10 @@ export class Fish extends Container {
 
     this.frameTime += dt * DEATH_ANIM_SPEEDUP;
     const frameIndex = Math.floor(this.frameTime * this.fps) % this.frames.length;
+    this.frameIndex = frameIndex;
     this.sprite.texture = this.frames[frameIndex];
     if (this.glowSprite) this.glowSprite.texture = this.glowFrames[frameIndex];
+    this.electricity?.update(deltaMS, this.sprite.texture);
 
     d.vy += DEATH_GRAVITY * dt;
     this.x += d.vx * dt;
@@ -351,7 +413,7 @@ export class Fish extends Container {
 
     // Red fades back to its own colors in the first moment, then the whole thing fades out.
     const redFade = Math.min(1, t * 4);
-    this.sprite.tint = lerpColor(HIT_FLASH_TINT, 0xffffff, redFade);
+    this.sprite.tint = lerpColor(HIT_FLASH_TINT, this.electricity ? ELECTRIC_TINT : 0xffffff, redFade);
     this.alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
     const shrink = 1 - t * 0.25;
     this.scale.set(Math.sign(this.scale.x || 1) * this.baseScale * shrink, this.baseScale * shrink);
@@ -385,17 +447,23 @@ export class Fish extends Container {
       const t = (this.frameTime * this.fps) % cycleLen;
       frameIndex = t < frameCount ? Math.floor(t) : cycleLen - Math.floor(t);
     }
+    this.frameIndex = frameIndex;
     this.sprite.texture = this.frames[frameIndex];
     if (this.glowSprite) this.glowSprite.texture = this.glowFrames[frameIndex];
+    this.electricity?.update(deltaMS, this.sprite.texture);
 
     if (this.frozen) return;
 
     const dx = this.targetX - this.x;
     const dy = this.xAxisOnly ? 0 : this.targetY - this.y;
     const dist = Math.hypot(dx, dy) || 1;
-    if (dist < ARRIVE_RADIUS) this.pickNewTarget();
+    if (dist < ARRIVE_RADIUS && !this.lane) this.pickNewTarget();
 
-    if (this.xAxisOnly) {
+    if (this.lane) {
+      // the same speed to the left for all of a pattern, however steep: they stay evenly spaced
+      this.x -= this.swimSpeed * dt;
+      this.keepToLane(this.lane);
+    } else if (this.xAxisOnly) {
       // No arc, no rotation — just snap to facing whichever way the target is and walk straight
       // there along a fixed y.
       this.heading = dx >= 0 ? 0 : Math.PI;

@@ -65,6 +65,7 @@ export function TigerStrikeGame() {
   const [betLevels, setBetLevels] = useState<number[]>([0.1]);
   const [betIndex, setBetIndex] = useState(0);
   const [species, setSpecies] = useState<TigerStrikeConfigResponse["species"]>([]);
+  const [clearedShare, setClearedShare] = useState<number>();
   const [configError, setConfigError] = useState<string | null>(null);
   const bet = betLevels[betIndex];
   const betRef = useRef(bet);
@@ -74,7 +75,7 @@ export function TigerStrikeGame() {
   const { wallet, credits, phase } = session;
   const error = session.error ?? configError;
 
-  // Home button: the last shots are sent and the session closed, then straight to the lobby with no
+  // Exit button: the last shots are sent and the session closed, then straight to the lobby with no
   // "Game over" box. "Saving your game..." only shows if the server takes long to answer.
   const [leaving, setLeaving] = useState<"no" | "yes" | "slow">("no");
   const leaveGame = async () => {
@@ -93,6 +94,7 @@ export function TigerStrikeGame() {
       .then((config) => {
         setBetLevels(config.betLevels);
         setSpecies(config.species);
+        setClearedShare(config.clearedShare);
       })
       .catch(() => setConfigError("Couldn't load game settings"));
   }, []);
@@ -147,6 +149,23 @@ export function TigerStrikeGame() {
     setAutoTargetState(next);
     sceneRef.current?.setAutoTarget(next);
   };
+
+  useEffect(() => {
+    if (ready && species.length > 0) sceneRef.current?.setPays(species, clearedShare);
+  }, [ready, species, clearedShare]);
+
+  // The laser: tapping its button when it's full arms it, the next tap on the pond fires it.
+  const [laserArmed, setLaserArmed] = useState(false);
+  const armLaser = (armed: boolean) => {
+    setLaserArmed(armed);
+    sceneRef.current?.armLaser(armed, () => setLaserArmed(false));
+  };
+  const laserFull = session.laser !== null && session.laser.charge >= session.laser.needed;
+  useEffect(() => {
+    if (laserFull && phase !== "ended" && phase !== "failed") return;
+    setLaserArmed(false);
+    sceneRef.current?.armLaser(false, () => {});
+  }, [laserFull, phase]);
 
   // No fullscreen request here (nor in GamePage): entering fullscreen makes Chrome on Android
   // show its "to exit full screen, drag from the top…" banner every time, which players found
@@ -229,9 +248,16 @@ export function TigerStrikeGame() {
           <div className="relative overflow-hidden">
             <div ref={canvasHostRef} className="mx-auto" style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }} />
 
-            <SideMenu onHome={leaveGame} onInfo={() => setInfoOpen(true)} />
+            <SideMenu onExit={leaveGame} onHelp={() => setInfoOpen(true)} />
 
             <div className="absolute right-4 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-6">
+              {session.laser && (
+                <LaserButton
+                  filled={Math.min(1, session.laser.charge / session.laser.needed)}
+                  armed={laserArmed}
+                  onClick={() => armLaser(!laserArmed)}
+                />
+              )}
               <ToggleImageButton
                 src="/symbols/tigerStrike/sets/auto.webp"
                 label="Toggle auto fire"
@@ -297,6 +323,15 @@ export function TigerStrikeGame() {
                 {bet.toFixed(2)}
               </span>
             </div>
+
+            {laserArmed && (
+              <div
+                className="pointer-events-none absolute left-1/2 top-10 z-10 -translate-x-1/2 animate-pulse rounded-2xl border-4 border-fuchsia-400 bg-black/75 px-10 py-4 font-black text-fuchsia-200"
+                style={{ fontSize: 40 }}
+              >
+                Tap where the laser should shoot
+              </div>
+            )}
 
             {phase === "idle-warning" && (
               <GameDialog title="Are you still playing?">
@@ -467,6 +502,43 @@ function SessionSummary({ summary }: { summary: TigerStrikeSessionSummary }) {
         </span>
       </div>
     </div>
+  );
+}
+
+/** The LASER button: a ring around it fills up with every hit; full, it glows and can be tapped. */
+function LaserButton({ filled, armed, onClick }: { filled: number; armed: boolean; onClick: () => void }) {
+  const full = filled >= 1;
+  const around = 2 * Math.PI * 46;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!full}
+      aria-label={full ? "Fire the laser" : `Laser ${Math.floor(filled * 100)}% charged`}
+      aria-pressed={armed}
+      className={`relative h-36 w-36 rounded-full transition-all duration-200 ${full ? "hover:scale-105 active:scale-95" : ""} ${
+        armed ? "bg-fuchsia-700/80" : "bg-black/55"
+      }`}
+      style={{ boxShadow: full ? "0 0 30px 8px rgba(217, 70, 239, 0.8)" : undefined }}
+    >
+      <svg viewBox="0 0 100 100" className="h-full w-full" aria-hidden>
+        <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="5" />
+        <circle
+          cx="50"
+          cy="50"
+          r="46"
+          fill="none"
+          stroke={full ? "#f0abfc" : "#c026d3"}
+          strokeWidth="6"
+          strokeDasharray={`${around * filled} ${around}`}
+          transform="rotate(-90 50 50)"
+        />
+        <path d="M56 13 31 47h15l-7 23 28-34H51z" fill={full ? "#fde047" : "#d4d4d8"} stroke="#3b0764" strokeWidth="2" strokeLinejoin="round" />
+        <text x="50" y="84" textAnchor="middle" fontSize="16" fontWeight="900" fontFamily="Arial Black, Arial, sans-serif" fill="#fff">
+          LASER
+        </text>
+      </svg>
+    </button>
   );
 }
 

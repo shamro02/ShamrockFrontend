@@ -127,6 +127,8 @@ def species():
     text = open(os.path.join(CODE, "pixi", "species.ts"), encoding="utf8").read()
     out = []
     for block in re.split(r"\n  \{\n", text[text.index("export const SPECIES") :])[1:]:
+        if re.search(r'^    art: "', block, re.M):  # draws another one's sheet
+            continue
         get = lambda key: re.search(rf"^    {key}: ([\d.]+)", block, re.M).group(1)
         folder = re.search(r'folder: "([^"]+)"', block).group(1)
         rare = bool(re.search(r"\.\.\.RARITY\.(tiger|crab)\b", block))

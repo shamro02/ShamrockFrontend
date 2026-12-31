@@ -1,8 +1,14 @@
 // Pure data (no Pixi imports) so non-game code like the admin panel can use it cheaply.
 
+import type { BlastKind } from "./blastEffects";
+
 export interface SpeciesConfig {
   /** Folder name under public/symbols/tigerStrike/. */
   folder: string;
+  /** Draws another species' pictures (its folder) instead of its own sheet. */
+  art?: string;
+  /** Current runs over its body (electric.ts). */
+  electric?: boolean;
   /** How many frames that folder has. */
   frameCount: number;
   /** Filename (not full path) for frame index i (0-based) inside `folder`. */
@@ -52,8 +58,9 @@ export interface SpeciesConfig {
   /** Overrides HIT_RADIUS_FRACTION (see TigerStrikeScene) — for art that fills most of its canvas,
    * where the default fraction would make the hit area much smaller than what you see. */
   hitRadiusFraction?: number;
-  /** Special power when caught. "freeze": every creature on screen stops moving for a while. */
-  effect?: "freeze";
+  /** Special power when caught. "freeze": every creature on screen stops moving for a while. The others go
+   * off and catch more creatures (TigerStrikeScene.startBlast). */
+  effect?: "freeze" | Exclude<BlastKind, "laser">;
   /** Rare visitors: how long (ms, random in [min, max]) this species stays away after being caught
    * or leaving the screen. Species with this set also start the game away (their first visit comes
    * after one such wait), so they come and go instead of always being on screen. Omit for normal
@@ -75,6 +82,9 @@ const RARITY = {
   pot: { absentMs: [60_000, 120_000], exitChance: 0.8 },
   frozenIce: { absentMs: [40_000, 70_000], exitChance: 0.8 },
   tiger: { rareGroup: "tiger", absentMs: [25_000, 45_000], exitChance: 0.75 },
+  missile: { absentMs: [45_000, 75_000], exitChance: 0.75 },
+  whirlwind: { absentMs: [35_000, 60_000], exitChance: 0.7 },
+  lightning: { absentMs: [30_000, 50_000], exitChance: 0.7 },
   crab: { rareGroup: "crab", absentMs: [15_000, 30_000], exitChance: 0.7 },
 } satisfies Record<string, Pick<SpeciesConfig, "absentMs" | "exitChance" | "rareGroup">>;
 
@@ -92,8 +102,8 @@ function paddedFrames(prefix: string, pad: number, ext = "png", start = 1): (i: 
 // Every species below has been through that script: frames are cropped, stored at ~1.25× their
 // on-screen size as frame_0000.webp.., and long sequences keep every 2nd frame (fps halved to
 // match). So `size` is now ~0.8 for most (was the scale of the original oversized export) and some
-// notes below describing the original files' names/sizes refer to the backups in
-// texasSlots/tigerStrike-originals/, not what's in public/ now.
+// notes below describing the original files' names/sizes refer to those first
+// exports (deleted since), not what's in public/ now.
 //
 // The game itself draws packed sheets made from these frames (pixi/art.ts). After changing a species' art,
 // `size` or `frameCount`, or adding one, run `python scripts/build-tiger-strike-sets.py`.
@@ -121,21 +131,6 @@ export const SPECIES: SpeciesConfig[] = [
     speedMax: 100,
     fpsMin: 30,
     fpsMax: 40,
-    loop: "forward",
-  },
-  {
-    // New species. Source was "fish_1(1).png".."fish_1(77).png" (2314x1283 PNGs, 43MB), trimmed
-    // + re-encoded as WebP down to ~5.5MB, renamed to frame_0000.webp.. A fancy pink/magenta
-    // fish with a cube-shaped head, faces left (head/eyes clearly on the left, fins trail right).
-    folder: "fish1",    payoutMultiplier: 5,
-    frameCount: 39,
-    frameFile: paddedFrames("frame_", 4, "webp", 0),
-    size: 0.8,
-    speedMin: 80,
-    speedMax: 150,
-    fpsMin: 15,
-    fpsMax: 24,
-    facesRight: false,
     loop: "forward",
   },
   {
@@ -278,23 +273,9 @@ export const SPECIES: SpeciesConfig[] = [
     loop: "forward",
   },
   {
-    // Same story again — source was "fish12(1).png".."fish12(47).png" (2132x1288 PNGs, 49MB),
-    // trimmed + re-encoded as WebP, renamed to frame_0000.webp.. A gold/tan spotted fish with a
-    // long ribbon dorsal fin, faces right by default.
-    folder: "fish12",    payoutMultiplier: 30,
-    frameCount: 47,
-    frameFile: paddedFrames("frame_", 4, "webp", 0),
-    size: 0.8,
-    speedMin: 90,
-    speedMax: 170,
-    fpsMin: 12,
-    fpsMax: 18,
-    loop: "forward",
-  },
-  {
     // Re-added with a new 100-frame set — "fish13(1).png".."fish13(100).png" (2314x1283 PNGs,
     // 69MB), trimmed + re-encoded as WebP, renamed to frame_0000.webp.. Same creature family as
-    // fish11/fish12 (spotted body, long ribbon dorsal fin) but this pose faces left, not right.
+    // fish11 (spotted body, long ribbon dorsal fin) but this pose faces left, not right.
     // loop: "pingpong" plays it 1..100..1..100.. (back and forth) rather than snapping from
     // frame 100 back to frame 1, per how this set was asked to play.
     folder: "fish13",    payoutMultiplier: 35,
@@ -502,6 +483,7 @@ export const SPECIES: SpeciesConfig[] = [
     fpsMin: 15,
     fpsMax: 30,
     loop: "pingpong",
+    effect: "current", // waves of electric current run out from it and shock a few creatures nearby
   },
   {
     // New species. Source was "crab2_00000.png".."crab2_00091.png" (2488x1547 PNGs, 256MB),
@@ -535,6 +517,7 @@ export const SPECIES: SpeciesConfig[] = [
     fpsMin: 20,
     fpsMax: 30,
     loop: "pingpong",
+    effect: "bomb", // the bombs on its back go off and take the creatures around it along
   },
   {
     // New species. Source was "wheel_00000.png".."wheel_00121.png" (1394x867 PNGs, 115MB),
@@ -550,6 +533,7 @@ export const SPECIES: SpeciesConfig[] = [
     fpsMin: 25,
     fpsMax: 30,
     loop: "forward",
+    effect: "wheel", // everything on screen is caught with it
   },
   {
     // Special: a single still image (1394x1128 PNG) of a blue ice crystal. Catching it freezes
@@ -589,6 +573,62 @@ export const SPECIES: SpeciesConfig[] = [
     loop: "forward",
     xAxisOnly: false,
     hitRadiusFraction: 0.6,
+  },
+  {
+    // Special: sends small missiles after the big creatures. Drawn by scripts/draw-tiger-strike-specials.py.
+    folder: "missile",
+    ...RARITY.missile,
+    count: 1,
+    payoutMultiplier: 80, // on average
+    frameCount: 8,
+    frameFile: paddedFrames("frame_", 4, "webp", 0),
+    size: 0.72,
+    speedMin: 150,
+    speedMax: 200,
+    fpsMin: 16,
+    fpsMax: 16,
+    loop: "forward",
+    preventUpsideDown: true,
+    hitRadiusFraction: 0.6,
+    effect: "missile",
+  },
+  {
+    // Special: a fish with current running all over it (pixi/electric.ts); lightning jumps from it to one
+    // creature after another. Its picture for the help and admin pages is a photo of it from the game.
+    folder: "lightning",
+    art: "fish11",
+    electric: true,
+    ...RARITY.lightning,
+    count: 1,
+    payoutMultiplier: 50, // on average
+    frameCount: 43,
+    frameFile: () => "preview.webp",
+    size: 0.95,
+    speedMin: 90,
+    speedMax: 130,
+    fpsMin: 32,
+    fpsMax: 42,
+    loop: "forward",
+    preventUpsideDown: true,
+    effect: "lightning",
+  },
+  {
+    // Special: pulls the creatures around it in. Drawn by scripts/draw-tiger-strike-specials.py.
+    folder: "whirlwind",
+    ...RARITY.whirlwind,
+    count: 1,
+    payoutMultiplier: 60, // on average
+    frameCount: 12,
+    frameFile: paddedFrames("frame_", 4, "webp", 0),
+    size: 0.72,
+    speedMin: 70,
+    speedMax: 100,
+    fpsMin: 20,
+    fpsMax: 20,
+    loop: "forward",
+    preventUpsideDown: true,
+    hitRadiusFraction: 0.6,
+    effect: "whirlwind",
   },
 ];
 

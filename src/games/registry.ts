@@ -35,6 +35,7 @@ import { gemTempleMeta } from "./GemTemple/meta";
 import { goldenDragonMeta } from "./GoldenDragon/meta";
 import { hot7Meta } from "./Hot7/meta";
 import { milkyMoolahMeta } from "./MilkyMoolah/meta";
+import { luckShamrockMeta } from "./LuckShamrock/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -174,6 +175,14 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     tag: "NEW",
     component: lazy(() => import("./MilkyMoolah/MilkyMoolahGame").then((m) => ({ default: m.MilkyMoolahGame }))),
+  },
+  {
+    slug: luckShamrockMeta.slug,
+    name: luckShamrockMeta.name,
+    description: luckShamrockMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./LuckShamrock/LuckShamrockGame").then((m) => ({ default: m.LuckShamrockGame }))),
   },
   {
     slug: vegasHitsMeta.slug,
@@ -395,13 +404,14 @@ export const gameRegistry: GameRegistryEntry[] = [
     ),
   },
   // ---- coming soon: locked preview cards, always last (art: public/symbols/comingSoon/) ----
-  {
-    slug: "lucky-shamrock",
-    name: "Lucky Shamrock",
-    description: "Coming soon.",
-    category: "slots",
-    status: "coming-soon",
-  },
+  // switched off 2026-12-31: Luck Shamrock (above) is out, so its near-namesake isn't "coming soon"
+  // {
+  //   slug: "lucky-shamrock",
+  //   name: "Lucky Shamrock",
+  //   description: "Coming soon.",
+  //   category: "slots",
+  //   status: "coming-soon",
+  // },
   {
     slug: "lucky-irish",
     name: "Lucky Irish",

@@ -147,6 +147,9 @@ const AdminHot7RtpPage = lazy(() =>
 const AdminMilkyMoolahRtpPage = lazy(() =>
   import("./admin/AdminMilkyMoolahRtpPage").then((m) => ({ default: m.AdminMilkyMoolahRtpPage }))
 );
+const AdminLuckShamrockRtpPage = lazy(() =>
+  import("./admin/AdminLuckShamrockRtpPage").then((m) => ({ default: m.AdminLuckShamrockRtpPage }))
+);
 const AdminCashMachineRtpPage = lazy(() =>
   import("./admin/AdminCashMachineRtpPage").then((m) => ({ default: m.AdminCashMachineRtpPage }))
 );
@@ -635,6 +638,18 @@ function AppShell() {
             <VendorRtpScope gameId="milky-moolah">
               <RtpTableSwitcher gameId="milky-moolah">
                 <AdminMilkyMoolahRtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="luck-shamrock-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="luck-shamrock">
+              <RtpTableSwitcher gameId="luck-shamrock">
+                <AdminLuckShamrockRtpPage />
               </RtpTableSwitcher>
             </VendorRtpScope>
           </Suspense>

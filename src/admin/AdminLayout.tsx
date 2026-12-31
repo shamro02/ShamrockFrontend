@@ -146,6 +146,7 @@ const NAV: NavItem[] = [
   { path: "golden-dragon-rtp", label: "Golden Dragon RTP", icon: Gauge, games: ["golden-dragon"], group: "slots", perm: "game_rtp.manage" },
   { path: "hot-7-rtp", label: "Hot 7 RTP", icon: Gauge, games: ["hot-7"], group: "slots", perm: "game_rtp.manage" },
   { path: "milky-moolah-rtp", label: "Milky Moolah RTP", icon: Gauge, games: ["milky-moolah"], group: "slots", perm: "game_rtp.manage" },
+  { path: "luck-shamrock-rtp", label: "Luck Shamrock RTP", icon: Gauge, games: ["luck-shamrock"], group: "slots", perm: "game_rtp.manage" },
   ...KENO_RTP_PAGES.map(({ id, name, path }): NavItem => ({ path, label: `${name} RTP`, icon: Gauge, games: [id], group: "keno", perm: "game_rtp.manage" })),
   { path: "ultimate-keno-rtp", label: "Ultimate Keno RTP", icon: Gauge, games: ["ultimate-keno"], group: "keno", perm: "game_rtp.manage" },
   // neither a slot nor a Keno game: its own entry

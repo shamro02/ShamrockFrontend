@@ -6,6 +6,11 @@ const BULLET_SPEED = 1500; // px/sec
  * whichever comes first — its bet is released, so it costs the player nothing. */
 const MAX_BOUNCES = 8;
 const MAX_LIFETIME_MS = 8000;
+/** From the bullet's middle to its nose, and to its sides (canvas px). */
+const NOSE = 42;
+const HALF_WIDTH = 9;
+/** Spots checked along the way are this far apart, so it can't jump over a thin tail. */
+const TOUCH_STEP = 10;
 
 /**
  * A single fired shot — travels in a straight line from where the gun fired it, in the
@@ -72,6 +77,21 @@ export class Bullet extends Container {
       this.bounces += 1;
       this.faceVelocity();
     }
+  }
+
+  /** The spots its nose passed over in the last `deltaMS`, first to last. */
+  touched(deltaMS: number): { x: number; y: number }[] {
+    const dx = this.vx / BULLET_SPEED;
+    const dy = this.vy / BULLET_SPEED;
+    const spots: { x: number; y: number }[] = [];
+    const steps = Math.ceil((BULLET_SPEED * deltaMS) / 1000 / TOUCH_STEP);
+    for (let i = steps - 1; i >= 0; i--) {
+      const along = NOSE - i * TOUCH_STEP;
+      for (const side of [0, -HALF_WIDTH, HALF_WIDTH]) {
+        spots.push({ x: this.x + dx * along - dy * side, y: this.y + dy * along + dx * side });
+      }
+    }
+    return spots;
   }
 
   isExpired(): boolean {
