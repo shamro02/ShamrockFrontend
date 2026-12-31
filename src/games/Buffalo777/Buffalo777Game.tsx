@@ -35,7 +35,7 @@ const BONUS_COIN_ANIM_MS = 2500;
 /** Pause after each free spin so its result can be read — longer when it won. */
 const FREE_SPIN_PAUSE_MS = 600;
 const FREE_SPIN_WIN_PAUSE_MS = 1600;
-const WINNING_BOARD_URL = "/symbols/buffalo777/winningBoard.jpg";
+const WINNING_BOARD_URL = "/symbols/buffalo777/winningBoard.webp";
 /** Jackpot result sequence on the winning board: the tier win and the bonus win each show this
  * long (or until tapped), then the total stays until tapped. */
 const JACKPOT_STEP_MS = 2800;

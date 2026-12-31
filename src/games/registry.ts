@@ -34,6 +34,7 @@ import { zeusVsHadesMeta } from "./ZeusVsHades/meta";
 import { gemTempleMeta } from "./GemTemple/meta";
 import { goldenDragonMeta } from "./GoldenDragon/meta";
 import { hot7Meta } from "./Hot7/meta";
+import { milkyMoolahMeta } from "./MilkyMoolah/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -165,6 +166,14 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     tag: "NEW",
     component: lazy(() => import("./Hot7/Hot7Game").then((m) => ({ default: m.Hot7Game }))),
+  },
+  {
+    slug: milkyMoolahMeta.slug,
+    name: milkyMoolahMeta.name,
+    description: milkyMoolahMeta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./MilkyMoolah/MilkyMoolahGame").then((m) => ({ default: m.MilkyMoolahGame }))),
   },
   {
     slug: vegasHitsMeta.slug,

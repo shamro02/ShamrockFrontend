@@ -62,6 +62,8 @@ export interface SpeciesConfig {
   /** Rare visitors of the same group: on phones only one of the group is in the game (and in memory) at
    * a time, the others wait their turn (TigerStrikeScene.letVisitorsIn). */
   rareGroup?: "tiger" | "crab";
+  /** Stays away during bonus rounds. */
+  skipsBonus?: boolean;
   /** Chance (0–1) that each new wander target sends it off screen instead of somewhere inside —
    * higher means it passes through and leaves sooner. Defaults to Fish.ts's EXIT_PROBABILITY. */
   exitChance?: number;
@@ -574,6 +576,7 @@ export const SPECIES: SpeciesConfig[] = [
     // baked in. Moves only left/right so the chest never tilts or turns upside down.
     folder: "pot",
     ...RARITY.pot,
+    skipsBonus: true, // so big that it would hide the slow fish behind it
     count: 1,
     payoutMultiplier: 60,
     frameCount: 1,

@@ -144,6 +144,9 @@ const AdminGoldenDragonRtpPage = lazy(() =>
 const AdminHot7RtpPage = lazy(() =>
   import("./admin/AdminHot7RtpPage").then((m) => ({ default: m.AdminHot7RtpPage }))
 );
+const AdminMilkyMoolahRtpPage = lazy(() =>
+  import("./admin/AdminMilkyMoolahRtpPage").then((m) => ({ default: m.AdminMilkyMoolahRtpPage }))
+);
 const AdminCashMachineRtpPage = lazy(() =>
   import("./admin/AdminCashMachineRtpPage").then((m) => ({ default: m.AdminCashMachineRtpPage }))
 );
@@ -620,6 +623,18 @@ function AppShell() {
             <VendorRtpScope gameId="hot-7">
               <RtpTableSwitcher gameId="hot-7">
                 <AdminHot7RtpPage />
+              </RtpTableSwitcher>
+            </VendorRtpScope>
+          </Suspense>
+        }
+      />
+      <Route
+        path="milky-moolah-rtp"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <VendorRtpScope gameId="milky-moolah">
+              <RtpTableSwitcher gameId="milky-moolah">
+                <AdminMilkyMoolahRtpPage />
               </RtpTableSwitcher>
             </VendorRtpScope>
           </Suspense>

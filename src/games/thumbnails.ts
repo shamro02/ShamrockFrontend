@@ -1,7 +1,7 @@
 /** Each game's card thumbnail, by slug — used by the lobby cards and the admin RTP pages. */
 import shamrockSpinThumbnail from "/symbols/shamrockSpin/thumbnail.webp";
 import cashMachineThumbnail from "/symbols/moneyMachine/thumbnail.webp";
-import buffalo777Thumbnail from "/symbols/buffalo777/thumbnail.png";
+import buffalo777Thumbnail from "/symbols/buffalo777/thumbnail.webp";
 import crazy777Thumbnail from "/symbols/carzy777/thumnail.webp";
 import fivexRewindThumbnail from "/symbols/5xRewind/thumbnail.webp";
 import sizzlingThumbnail from "/symbols/sizzling7s/thumbnail.webp";
@@ -25,8 +25,8 @@ import topDollarThumbnail from "/symbols/dollarGame/thumbnail.webp";
 // placeholder thumbnail (frontEnd/public/symbols/gemsDeluxe/) until real gem art is provided.
 import gemsDeluxeThumbnail from "/symbols/gemsDeluxe/thumbnail.webp";
 
-import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.png";
-import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.png";
+import hexaKenoThumbnail from "/symbols/hexaKeno/thumbnail.webp";
+import superKenoBallsThumbnail from "/symbols/superKenoBall/thumbnail.webp";
 import superNovaKenoThumbnail from "/symbols/superNovaKeno/thumbnail.webp";
 import ultimateKenoThumbnail from "/symbols/ultimateKeno/thumbnail.webp";
 
@@ -36,6 +36,7 @@ import zeusVsHadesThumbnail from "/symbols/zeusVsHades/thumnail.webp";
 import gemTempleThumbnail from "/symbols/gemTemple/thumbnail.webp";
 import goldenDragonThumbnail from "/symbols/goldenDragon/thumbnail.webp";
 import hot7Thumbnail from "/symbols/hot7/thumbnail.webp";
+import milkyMoolahThumbnail from "/symbols/milkyMoolah/thumbnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
 import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
@@ -75,6 +76,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "gem-temple": gemTempleThumbnail,
   "golden-dragon": goldenDragonThumbnail,
   "hot-7": hot7Thumbnail,
+  "milky-moolah": milkyMoolahThumbnail,
 
   "lucky-shamrock": luckyShamrockThumbnail,
   "lucky-irish": luckyIrishThumbnail,
@@ -147,7 +149,7 @@ export const HOME_CARD_IMAGES: Record<string, string> = {
   // no card sprite yet → SVG card art
   // (drawn on a taller 800×1400 canvas — see HOME_CARD_IMAGE_FIT)
   "president-45": "/symbols/president47/president-47-animated.svg",
-  // (~4 MB — much heavier than the others; loads only when its card is shown)
+  // (heavier than the others; loads only when its card is shown)
   "super-keno-balls": "/symbols/superKenoBall/super-keno-ball-animated.svg",
   // sprite cards → their first frame
   ...Object.fromEntries(Object.entries(HOME_CARD_ANIMATIONS).map(([slug, a]) => [slug, a.frames[0]])),

@@ -117,6 +117,7 @@ export const GAME_LOADING_IMAGES: Record<string, string> = {
   "gem-temple": "/symbols/gemTemple/loadingImage.webp",
   "golden-dragon": "/symbols/goldenDragon/loadingImage.webp",
   "hot-7": "/symbols/hot7/loadingImage.webp",
+  "milky-moolah": "/symbols/milkyMoolah/loadingImage.webp",
   "ultimate-keno": "/symbols/ultimateKeno/loadingImage.webp",
   "tiger-strike": "/symbols/tigerStrike/loadingImage.webp",
 };
