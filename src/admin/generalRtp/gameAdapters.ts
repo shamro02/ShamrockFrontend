@@ -26,6 +26,7 @@ import { getTopDollarRtpConfig, getTopDollarDefaultConfig } from "../../games/To
 import { getGemTempleRtpConfig, getGemTempleDefaultConfig } from "../../games/GemTemple/api";
 import { getGoldenDragonRtpConfig, getGoldenDragonDefaultConfig, solveGoldenDragonTarget } from "../../games/GoldenDragon/api";
 import { HOT7_RTP_STORAGE_KEY, getHot7RtpConfig, getHot7DefaultConfig, solveHot7Target } from "../../games/Hot7/api";
+import { MILKY_MOOLAH_RTP_STORAGE_KEY, getMilkyMoolahRtpConfig, getMilkyMoolahDefaultConfig, solveMilkyMoolahTarget } from "../../games/MilkyMoolah/api";
 import { getLifeOfLuxuryRtpConfig, getLifeOfLuxuryDefaultConfig, solveLifeOfLuxuryWeights } from "../../games/LifeOfLuxury/api";
 import { getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights } from "../../games/TheFinerThing/api";
 import { getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights } from "../../games/SizzlingSevens/api";
@@ -116,6 +117,7 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("golden-dragon", "Golden Dragon", "/admin/golden-dragon-rtp", "texas-slots-goldendragon-rtp-config", getGoldenDragonRtpConfig, getGoldenDragonDefaultConfig, solveGoldenDragonTarget),
   // Hot 7, like Golden Dragon. Its Buy Bonus prices follow the target too.
   solve("hot-7", "Hot 7", "/admin/hot-7-rtp", HOT7_RTP_STORAGE_KEY, getHot7RtpConfig, getHot7DefaultConfig, solveHot7Target),
+  solve("milky-moolah", "Milky Moolah", "/admin/milky-moolah-rtp", MILKY_MOOLAH_RTP_STORAGE_KEY, getMilkyMoolahRtpConfig, getMilkyMoolahDefaultConfig, solveMilkyMoolahTarget),
   { gameId: "keno", name: "Hexa Keno + Super Keno Balls + SuperNova Keno", kind: "own", spinIds: KENO_RTP_PAGES.map((k) => k.id), page: `/admin/${KENO_RTP_PAGES[0].path}`, pages: KENO_RTP_PAGES.map((k) => ({ name: k.name, page: `/admin/${k.path}` })) },
   { gameId: "ultimate-keno", name: "Ultimate Keno", kind: "own", spinIds: ["ultimate-keno"], page: "/admin/ultimate-keno-rtp" },
   { gameId: "zeus-vs-hades", name: "Zeus vs Hades", kind: "own", spinIds: ["zeus-vs-hades"], page: "/admin/zeus-vs-hades-rtp" },

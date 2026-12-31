@@ -211,6 +211,19 @@ export const HOT7_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Milky Moolah — the farm's fence brown with gold trim, sky-blue and grass-green faces. */
+export const MILKY_MOOLAH_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(124,66,26,0.97) 0%, rgba(84,42,16,0.97) 50%, rgba(40,18,6,0.98) 100%)",
+  panelBorder: "rgba(255,210,80,0.9)",
+  faceBorder: "rgba(255,240,200,0.9)",
+  iconShadow: "rgba(40,18,6,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #dff1ff 0%, #4fb0f5 30%, #1c74cf 65%, #0b3563 100%)",
+    info: "radial-gradient(circle at 50% 28%, #efffc4 0%, #a7d51c 30%, #4f9f12 65%, #1f4a08 100%)",
+  },
+};
+
 /** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
 export const SHAMROCK_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",

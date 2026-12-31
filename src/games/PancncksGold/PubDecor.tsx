@@ -1,22 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 /**
- * Pancnck's Gold's look-only extras: the living pub behind the cabinet, the shine across the wooden
- * frame and the coin fountain into the WIN box. None of them touch the game's
+ * Pancnck's Gold's look-only extras: the chasing lights round the reels and the coin fountain into the
+ * WIN box. (The fireflies, fire and lantern glows and frame shine are gone: each was its own layer in
+ * graphics memory.) None of them touch the game's
  * result — they only react to it.
  */
 
 const PUB_KEYFRAMES = `
-  @keyframes pubFire { 0%,100% { opacity: .55 } 20% { opacity: .8 } 40% { opacity: .5 } 55% { opacity: .9 } 75% { opacity: .62 } }
-  @keyframes pubLantern { 0% { transform: translate(0,0) } 50% { transform: translate(60px,-30px) } 100% { transform: translate(0,0) } }
-  @keyframes pubFirefly {
-    0% { transform: translate(0,0); opacity: 0 } 10% { opacity: 1 }
-    50% { transform: translate(var(--fx), var(--fy)); opacity: .9 }
-    90% { opacity: 1 } 100% { transform: translate(0,0); opacity: 0 }
-  }
   @keyframes pubCharBob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
-  @keyframes pubTwinkle { 0%,100% { filter: brightness(1) } 50% { filter: brightness(1.8) } }
-  @keyframes pubShine { 0% { background-position: 160% 0 } 22%, 100% { background-position: -60% 0 } }
   @keyframes pubCoin {
     0% { transform: translate(0,0) scale(.5) rotate(0deg); opacity: 0 }
     8% { opacity: 1 }
@@ -30,102 +22,72 @@ export function PubKeyframes() {
   return <style>{PUB_KEYFRAMES}</style>;
 }
 
-/** Behind the cabinet (inside the fixed page background): a flickering fireplace glow at the
- * bottom corners, two warm lantern lights drifting slowly, and fireflies wandering about. */
-export const AnimatedPubBackground = memo(function AnimatedPubBackground() {
-  const flies = useMemo(
-    () =>
-      Array.from({ length: 22 }, (_, i) => ({
-        id: i,
-        left: Math.random() * 100,
-        top: 10 + Math.random() * 80,
-        size: 4 + Math.random() * 5,
-        dur: 7 + Math.random() * 8,
-        delay: -Math.random() * 12,
-        fx: `${(Math.random() - 0.5) * 220}px`,
-        fy: `${(Math.random() - 0.5) * 160}px`,
-      })),
-    []
-  );
-  // memo: the game re-renders on every spin, this doesn't
+/** One bulb in three is lit; the lit one moves on this often (twice as fast while spinning). */
+const CHASE_STEP_MS = 300;
+const LIGHTS_CSS = `
+  .pub-bulb { background: radial-gradient(circle at 40% 35%, rgba(255,251,224,.35) 0%, rgba(255,210,63,.35) 45%, rgba(184,110,0,.35) 100%) }
+  .pub-lights[data-lit="0"] .pub-bulb-0, .pub-lights[data-lit="1"] .pub-bulb-1, .pub-lights[data-lit="2"] .pub-bulb-2 {
+    background: radial-gradient(circle at 40% 35%, #fffbe0 0%, #ffd23f 45%, #b86e00 100%); box-shadow: 0 0 10px 3px rgba(255,214,90,.9)
+  }
+`;
+
+/** The light bulbs chasing round the reel window (the look of shared/MarqueeLights). A timer switches
+ * them instead of a CSS animation per bulb: an animated bulb gets a graphics layer of its own, and so
+ * does everything drawn above it — these are all painted together (dimmed by colour, not opacity, for the
+ * same reason). */
+export const PubLights = memo(function PubLights({
+  box,
+  gap,
+  fast,
+  bulbSize,
+}: {
+  box: { left: number; top: number; width: number; height: number };
+  gap: number;
+  fast: boolean;
+  bulbSize: number;
+}) {
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const { left, top, width, height } = box;
+  const bulbs = useMemo(() => {
+    const across = Math.max(2, Math.round(width / gap));
+    const down = Math.max(2, Math.round(height / gap));
+    const spots: { x: number; y: number }[] = [];
+    for (let i = 0; i < across; i++) spots.push({ x: (width * i) / across, y: 0 });
+    for (let i = 0; i < down; i++) spots.push({ x: width, y: (height * i) / down });
+    for (let i = 0; i < across; i++) spots.push({ x: width - (width * i) / across, y: height });
+    for (let i = 0; i < down; i++) spots.push({ x: 0, y: height - (height * i) / down });
+    return spots.map((b, i) => (
+      <span
+        key={i}
+        className={`pub-bulb pub-bulb-${i % 3} absolute rounded-full`}
+        style={{
+          left: b.x - bulbSize / 2,
+          top: b.y - bulbSize / 2,
+          width: bulbSize,
+          height: bulbSize,
+        }}
+      />
+    ));
+  }, [width, height, gap, bulbSize]);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => {
+        const row = rowRef.current;
+        if (row) row.dataset.lit = String((Number(row.dataset.lit) + 1) % 3);
+      },
+      fast ? CHASE_STEP_MS / 2 : CHASE_STEP_MS
+    );
+    return () => window.clearInterval(timer);
+  }, [fast]);
+
   return (
-    <div className="absolute inset-0">
-      {/* fireplace glow, both bottom corners */}
-      {["left", "right"].map((side) => (
-        <div
-          key={side}
-          className="absolute bottom-0 h-[70%] w-[55%]"
-          style={{
-            [side]: 0,
-            background: `radial-gradient(ellipse at ${side === "left" ? "0%" : "100%"} 100%, rgba(255,140,30,0.55) 0%, rgba(255,90,10,0.25) 35%, rgba(255,60,0,0) 70%)`,
-            mixBlendMode: "screen",
-            animation: `pubFire ${side === "left" ? 1.7 : 2.1}s ease-in-out infinite`,
-          }}
-        />
-      ))}
-      {/* drifting lantern lights */}
-      {[
-        { left: "12%", top: "8%", dur: 14 },
-        { left: "70%", top: "4%", dur: 18 },
-      ].map((l, i) => (
-        <div
-          key={i}
-          className="absolute h-[520px] w-[520px] rounded-full"
-          style={{
-            left: l.left,
-            top: l.top,
-            background: "radial-gradient(circle, rgba(255,214,120,0.35) 0%, rgba(255,190,80,0.12) 40%, rgba(255,190,80,0) 70%)",
-            mixBlendMode: "screen",
-            animation: `pubLantern ${l.dur}s ease-in-out infinite`,
-          }}
-        />
-      ))}
-      {/* fireflies */}
-      {flies.map((f) => (
-        <span
-          key={f.id}
-          className="absolute rounded-full"
-          style={
-            {
-              left: `${f.left}%`,
-              top: `${f.top}%`,
-              width: f.size,
-              height: f.size,
-              background: "radial-gradient(circle, #fffbd0 0%, #d9ff6a 45%, rgba(200,255,80,0) 75%)",
-              boxShadow: "0 0 10px 3px rgba(210,255,110,0.55)",
-              "--fx": f.fx,
-              "--fy": f.fy,
-              animation: `pubFirefly ${f.dur}s ease-in-out ${f.delay}s infinite`,
-            } as CSSProperties
-          }
-        />
-      ))}
+    <div ref={rowRef} data-lit="0" aria-hidden className="pub-lights pointer-events-none absolute z-[5]" style={{ left, top, width, height }}>
+      <style>{LIGHTS_CSS}</style>
+      {bulbs}
     </div>
   );
 });
-
-/** A gold shine that sweeps across the wooden frame every few seconds — masked to the frame art so
- * only the wood catches the light. Give it the same box as the frame. */
-export function FrameShine({ src, style }: { src: string; style: CSSProperties }) {
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute"
-      style={{
-        ...style,
-        backgroundImage: "linear-gradient(105deg, rgba(255,240,180,0) 42%, rgba(255,240,180,0.55) 50%, rgba(255,240,180,0) 58%)",
-        backgroundSize: "260% 100%",
-        backgroundRepeat: "no-repeat",
-        mixBlendMode: "screen",
-        maskImage: `url("${src}")`,
-        WebkitMaskImage: `url("${src}")`,
-        maskSize: "100% 100%",
-        WebkitMaskSize: "100% 100%",
-        animation: "pubShine 7s ease-in-out 1.5s infinite",
-      }}
-    />
-  );
-}
 
 /** A burst of gold coins from `from` that arcs into `to` (design px inside the card). `durationMs`
  * is how long the flight takes — the WIN box counts up over the same time. */

@@ -71,6 +71,12 @@ const EXIT_OVERSHOOT_MIN = 250; // how far past the edge an exit target sits, so
 const EXIT_OVERSHOOT_MAX = 450;
 const OFFSCREEN_RESPAWN_MARGIN = 400; // how far past the edge counts as "gone" — triggers re-entry from a (possibly different) random edge
 const ENTRY_SPAWN_MARGIN = 180; // how far outside the edge a re-entering fish appears
+// Swimming straight across (crossRightToLeft): the target is so far past the left edge that the fish is gone
+// before it gets there, and at most this much higher or lower than where it came in.
+const CROSSING_OVERSHOOT = 1000;
+const CROSSING_DRIFT = 120;
+/** In a bonus round a creature swims at this part of its normal speed. */
+const CROSSING_SPEED = 0.6;
 const HIT_FLASH_MS = 160; // how long a creature stays tinted red after a bullet hits it
 const HIT_FLASH_TINT = 0xff3b3b;
 const FROZEN_TINT = 0x9fdcff; // icy blue while a freeze is active
@@ -219,15 +225,43 @@ export class Fish extends Container {
 
   /** Puts the fish completely outside the left or right edge, heading across the pond — how every fish
    * arrives when the game opens. */
-  enterFromSide(side: "left" | "right"): void {
+  enterFromSide(side: "left" | "right", y: number): void {
     const { width, height } = this.bounds;
     const outside = (Math.max(this.frames[0].width, this.frames[0].height) * this.baseScale) / 2;
     const ahead = width * (0.4 + Math.random() * 0.45); // far enough in that it doesn't turn straight back
     this.x = side === "left" ? -outside : width + outside;
-    this.y = MARGIN + Math.random() * (height - MARGIN * 2);
+    this.y = y;
     this.targetX = side === "left" ? ahead : width - ahead;
     this.targetY = MARGIN + Math.random() * (height - MARGIN * 2);
     this.heading = Math.atan2(this.xAxisOnly ? 0 : this.targetY - this.y, this.targetX - this.x);
+    this.entering = true;
+  }
+
+  /** Puts the fish outside the right edge, to swim across to the left and out — how the creatures move
+   * in a bonus round. It keeps its belly down (straight left would be upside down). */
+  crossRightToLeft(y: number): void {
+    const { width, height } = this.bounds;
+    const outside = (Math.max(this.frames[0].width, this.frames[0].height) * this.baseScale) / 2;
+    this.swimSpeed *= CROSSING_SPEED;
+    this.x = width + outside;
+    this.y = y;
+    this.targetX = -CROSSING_OVERSHOOT;
+    this.targetY = Math.min(height - MARGIN, Math.max(MARGIN, this.y + (Math.random() * 2 - 1) * CROSSING_DRIFT));
+    this.heading = this.xAxisOnly ? Math.PI : Math.atan2(this.targetY - this.y, this.targetX - this.x);
+    this.preventUpsideDown = true;
+    this.entering = true;
+  }
+
+  /** Swims straight across from right to left at a fixed speed, `behind` px after the front of its group
+   * (formations.ts). */
+  swimInFormation(behind: number, y: number, speed: number): void {
+    this.swimSpeed = speed;
+    this.x = this.bounds.width + ENTRY_SPAWN_MARGIN + behind;
+    this.y = y;
+    this.targetX = -CROSSING_OVERSHOOT;
+    this.targetY = y;
+    this.heading = Math.PI;
+    this.preventUpsideDown = true;
     this.entering = true;
   }
 

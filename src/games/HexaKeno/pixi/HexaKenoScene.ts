@@ -35,7 +35,7 @@ export const CANVAS_WIDTH = 1600;
 export const CANVAS_HEIGHT = 900;
 
 const FONT = "Arial, Helvetica, sans-serif";
-const PORT_URL = "/symbols/hexaKeno/shape-shape.png";
+const PORT_URL = "/symbols/hexaKeno/shape-shape.webp";
 
 // ---------- Layout (canvas px) ----------
 
@@ -55,7 +55,7 @@ const LEFT_X = 12;
 const PORT_W = 250;
 const PORT_H = (PORT_W * 1577) / 997;
 const PORT_Y = 10;
-/** Black interior of shape-shape.png, as fractions of the image. */
+/** Black interior of shape-shape.webp, as fractions of the image. */
 const PORT_INNER = { left: 0.048, right: 0.807, bottom: 0.973 };
 /** Where the chute in the port's top-right notch opens — every ball falls in from here. */
 const CHUTE = { x: LEFT_X + PORT_W * 0.86, y: PORT_Y + PORT_H * 0.06 };

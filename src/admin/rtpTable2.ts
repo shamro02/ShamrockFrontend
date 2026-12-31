@@ -13,6 +13,7 @@ import { computeTopDollarRtpPercent, getTopDollarRtpConfig } from "../games/TopD
 import { computeGemTempleTableRtpPercent, getGemTempleRtpConfig } from "../games/GemTemple/api";
 import { getGoldenDragonTable2 } from "../games/GoldenDragon/api";
 import { getHot7Table2 } from "../games/Hot7/api";
+import { getMilkyMoolahTable2 } from "../games/MilkyMoolah/api";
 import { TABLE2_PRESETS } from "./rtpTable2Presets";
 
 /**
@@ -284,6 +285,7 @@ export function buildGameTable2(gameId: string): Config | null {
 /** Golden Dragon's and Hot 7's odds are reels, not outcomes: their table 2 is a second set of reels. */
 TABLE2_PRESETS["golden-dragon"] = () => ({ ...getGoldenDragonTable2() });
 TABLE2_PRESETS["hot-7"] = () => ({ ...getHot7Table2() });
+TABLE2_PRESETS["milky-moolah"] = () => ({ ...getMilkyMoolahTable2() });
 
 /** Games that have a table 2. */
 export const TABLE2_GAMES = new Set([...Object.keys(SPECS), ...Object.keys(TABLE2_PRESETS)]);

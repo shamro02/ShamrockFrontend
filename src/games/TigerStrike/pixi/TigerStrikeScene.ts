@@ -19,6 +19,7 @@ import { FireBurst } from "./FireBurst";
 import { FlyingCoin } from "./FlyingCoin";
 import { TigerStrikeArt, type ArtSetName } from "./art";
 import { SPECIES, type SpeciesConfig } from "./species";
+import { FORMATIONS, FORMATIONS_MS, FORMATION_SPEED, type FormationFish } from "./formations";
 
 // Catching a "freeze" creature (the ice crystal) stops every creature's movement for a random
 // time in this range. Hitting another one while frozen extends it (never shortens it).
@@ -30,8 +31,36 @@ const FREEZE_MAX_MS = 15_000;
 // the same creature instantly reappearing.
 const RESPAWN_MIN_MS = 3000;
 const RESPAWN_MAX_MS = 8000;
-/** When the game opens, the fish swim in from the left and right spread over this long. */
-const OPENING_MS = 5000;
+/** Creatures come in one by one: at least this long between two of them, so they never crowd in together.
+ * In a bonus round they all come from the same side and swim slower, so longer. */
+const ENTRY_GAP_MS = 750;
+const BONUS_ENTRY_GAP_MS = 1500;
+/** The ones coming in from a side keep away from the heights the last few came in at. */
+const ENTRY_LANES_REMEMBERED = 3;
+const ENTRY_MARGIN_Y = 140;
+
+/** FOR TESTING: true = the bonus round comes after TEST_BONUS_SHOTS shots instead of after 5 minutes.
+ * Only works on the dev server (npm run dev); a built site always waits the full time. */
+const TEST_BONUS = true;
+const TEST_BONUS_SHOTS = 5;
+
+/** Normal play and bonus rounds take turns, with a wave washing over the screen at every change. In a
+ * bonus round, on another background, fish patterns (formations.ts) and then every creature swim from
+ * right to left. It looks different, but each hit costs, catches and pays the same. */
+const ROUND_MS = 5 * 60 * 1000;
+const BONUS_MS = 180 * 1000;
+/** The wave's and the next background's images are loaded this long before the round ends… */
+const ROUND_PRELOAD_MS = 15_000;
+/** …and if that fails, the round goes on for this long before the next try. */
+const ROUND_RETRY_MS = 30_000;
+const NORMAL_BACKGROUND = "background";
+/** Bonus rounds use these in turn. */
+const BONUS_BACKGROUNDS = ["background2", "background3"];
+/** The wave picture (scripts/build-tiger-strike-sets.py WAVE_SIZE), in canvas px. */
+const WAVE_WIDTH = 2800;
+const WAVE_SPEED = 1150; // px/sec, right to left
+/** With its left edge here the wave hides the whole canvas: what's behind it is changed now. */
+const WAVE_COVERS_X = -380;
 
 const FREEZE_TEXT_STYLE = new TextStyle({
   fontFamily: "Arial Black, Arial, sans-serif",
@@ -99,6 +128,8 @@ function randRange(min: number, max: number): number {
 
 interface LiveFish {
   fish: Fish;
+  /** Part of a pattern: doesn't come back after it's caught or has left. */
+  inFormation: boolean;
   speciesIndex: number;
   hitRadius: number;
   /** Where it was caught, once it has been — a second in-flight hit on the same creature can
@@ -115,6 +146,8 @@ export class TigerStrikeScene {
   private art: TigerStrikeArt;
   /** Phones: the species of each rare group that's in the game (or loading) now. */
   private visiting = new Map<string, number>();
+  /** Phones: rare ones whose images are loaded, waiting for their turn to come in. */
+  private loadedVisitors: number[] = [];
   private fishLayer: Container;
   private liveFish: LiveFish[] = [];
   /** Caught creatures playing their death fall — no longer hittable/lockable, just animating out. */
@@ -123,8 +156,23 @@ export class TigerStrikeScene {
   /** `side`: comes in from that side (the opening); otherwise from any edge. */
   private pendingRespawns: { speciesIndex: number; dueAt: number; side?: "left" | "right" }[] = [];
   private opened = false;
+  private lastEntryAt = -Infinity;
+  private lastEntryYs: number[] = [];
   private sceneTimeMs = 0;
   private bounds = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+
+  private background: Sprite;
+  private backgroundName = NORMAL_BACKGROUND;
+  private bonus = false;
+  private bonusesPlayed = 0;
+  /** Shots fired since normal play began (for TEST_BONUS). */
+  private shotsFired = 0;
+  /** What's still to come in at the start of a bonus round (waits while the pond is frozen). */
+  private bonusPlan: { inMs: number; run: () => void }[] = [];
+  private roundLeftMs = ROUND_MS;
+  /** The next round's images: "ready" once they are on the graphics card. */
+  private nextRound: "none" | "loading" | "ready" = "none";
+  private wave: Sprite | null = null;
 
   private gun: Gun;
   private bulletTexture: Texture;
@@ -133,6 +181,7 @@ export class TigerStrikeScene {
   private aimDirection: AimDirection = { x: 0, y: -1 };
   private lastFiredAt = -Infinity;
   private autoFire = false;
+  private holdingFire = false;
   private autoTarget = false;
   private lockedTarget: LiveFish | null = null;
   private lockIndicator: LockIndicator;
@@ -170,31 +219,22 @@ export class TigerStrikeScene {
     }
 
     this.sceneTimeMs += ticker.deltaMS;
+    if (this.opened) this.updateRound(ticker.deltaMS);
 
     for (let i = this.liveFish.length - 1; i >= 0; i--) {
       const entry = this.liveFish[i];
       entry.fish.update(ticker.deltaMS);
       if (entry.fish.hasExited()) {
         this.liveFish.splice(i, 1);
-        this.fishLayer.removeChild(entry.fish);
-        // a shot at it may still be waiting for the server: a win then shows at the edge where it left
-        entry.caughtAt = {
-          x: Math.min(this.bounds.width, Math.max(0, entry.fish.x)),
-          y: Math.min(this.bounds.height, Math.max(0, entry.fish.y)),
-        };
-        entry.fish.destroy();
-        this.visitorGone(entry.speciesIndex);
-        this.scheduleRespawn(entry.speciesIndex);
+        this.removeUncaught(entry);
+        if (!entry.inFormation) this.scheduleRespawn(entry.speciesIndex);
       }
     }
 
-    for (let i = this.pendingRespawns.length - 1; i >= 0; i--) {
-      const { speciesIndex, dueAt, side } = this.pendingRespawns[i];
-      if (dueAt > this.sceneTimeMs || this.takesTurns(speciesIndex)) continue;
-      this.pendingRespawns.splice(i, 1);
-      this.spawnFish(speciesIndex, side);
-    }
-    if (this.art.oneVisitorAtATime) this.letVisitorsIn();
+    // while the patterns cross, everything else waits
+    const patternsOnly = this.bonusPlan.length > 0;
+    if (!patternsOnly) this.letNextIn();
+    if (this.art.oneVisitorAtATime && !patternsOnly) this.letVisitorsIn();
 
     for (let i = this.dyingFish.length - 1; i >= 0; i--) {
       const { fish, speciesIndex } = this.dyingFish[i];
@@ -305,6 +345,7 @@ export class TigerStrikeScene {
     const bg = new Sprite(art.get("background").frames[0]);
     bg.width = CANVAS_WIDTH;
     bg.height = CANVAS_HEIGHT;
+    this.background = bg;
     this.root.addChild(bg);
 
     this.fishLayer = new Container();
@@ -370,6 +411,151 @@ export class TigerStrikeScene {
     }
   }
 
+  /** Counts the round down; when it's over, runs the wave that brings the next one. */
+  private updateRound(deltaMS: number): void {
+    if (this.freezeRemainingMs <= 0) {
+      for (const step of this.bonusPlan) step.inMs -= deltaMS;
+      while (this.bonusPlan.length > 0 && this.bonusPlan[0].inMs <= 0) this.bonusPlan.shift()!.run();
+    }
+    if (this.wave) {
+      const before = this.wave.x;
+      this.wave.x -= (WAVE_SPEED * deltaMS) / 1000;
+      if (before > WAVE_COVERS_X && this.wave.x <= WAVE_COVERS_X) this.startNextRound();
+      if (this.wave.x <= -WAVE_WIDTH) {
+        this.wave.destroy();
+        this.wave = null;
+        this.art.unload("wave");
+      }
+      return;
+    }
+
+    this.roundLeftMs -= deltaMS;
+    if (this.roundLeftMs <= ROUND_PRELOAD_MS && this.nextRound === "none") this.loadNextRound();
+    // a freeze the player won isn't cut short
+    if (this.roundLeftMs > 0 || this.nextRound !== "ready" || this.freezeRemainingMs > 0) return;
+
+    this.wave = new Sprite(this.art.get("wave").frames[0]);
+    this.wave.width = WAVE_WIDTH;
+    this.wave.height = CANVAS_HEIGHT;
+    this.wave.x = CANVAS_WIDTH;
+    this.root.addChild(this.wave);
+  }
+
+  /** The creature that has been due longest comes in, once the one before it has had its time. */
+  private letNextIn(): void {
+    if (this.sceneTimeMs - this.lastEntryAt < this.entryGapMs()) return;
+    const visitor = this.loadedVisitors.shift();
+    if (visitor !== undefined) return this.spawnFish(visitor);
+    let next: (typeof this.pendingRespawns)[number] | null = null;
+    for (const p of this.pendingRespawns) {
+      if (p.dueAt > this.sceneTimeMs || this.takesTurns(p.speciesIndex)) continue;
+      if (this.bonus && SPECIES[p.speciesIndex].skipsBonus) continue;
+      if (!next || p.dueAt < next.dueAt) next = p;
+    }
+    if (!next) return;
+    this.pendingRespawns.splice(this.pendingRespawns.indexOf(next), 1);
+    this.spawnFish(next.speciesIndex, next.side);
+  }
+
+  private entryGapMs(): number {
+    return this.bonus ? BONUS_ENTRY_GAP_MS : ENTRY_GAP_MS;
+  }
+
+  /** A height to come in at, away from the last few creatures': the freest of some random ones. */
+  private freeEntryY(): number {
+    let best = 0;
+    let bestRoom = -1;
+    for (let i = 0; i < 8; i++) {
+      const y = randRange(ENTRY_MARGIN_Y, CANVAS_HEIGHT - ENTRY_MARGIN_Y);
+      const room = Math.min(...this.lastEntryYs.map((other) => Math.abs(other - y)), CANVAS_HEIGHT);
+      if (room > bestRoom) [best, bestRoom] = [y, room];
+    }
+    this.lastEntryYs = [best, ...this.lastEntryYs].slice(0, ENTRY_LANES_REMEMBERED);
+    return best;
+  }
+
+  private nextBackground(): string {
+    return this.bonus ? NORMAL_BACKGROUND : BONUS_BACKGROUNDS[this.bonusesPlayed % BONUS_BACKGROUNDS.length];
+  }
+
+  private loadNextRound(): void {
+    this.nextRound = "loading";
+    this.art
+      .loadAll(["wave", this.nextBackground()])
+      .then(() => {
+        this.nextRound = "ready";
+      })
+      .catch((err) => {
+        if (this.destroyed) return;
+        console.error("[TigerStrike] couldn't load the next round (tries again later)", err);
+        this.nextRound = "none";
+        this.roundLeftMs = ROUND_PRELOAD_MS + ROUND_RETRY_MS;
+      });
+  }
+
+  /** Behind the wave: the old creatures are gone, the background is another one, and a bonus round — or,
+   * after one, normal play — begins. */
+  private startNextRound(): void {
+    const old = this.backgroundName;
+    this.backgroundName = this.nextBackground();
+    this.background.texture = this.art.get(this.backgroundName).frames[0];
+    this.background.width = CANVAS_WIDTH;
+    this.background.height = CANVAS_HEIGHT;
+    this.art.unload(old);
+    this.bonus = !this.bonus;
+    this.shotsFired = 0;
+    if (this.bonus) this.bonusesPlayed += 1;
+    this.roundLeftMs = this.bonus ? BONUS_MS : ROUND_MS;
+    this.nextRound = "none";
+
+    // shots still flying hit nothing any more: their bets are given back
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      this.wallet.releaseShot(this.bullets[i].bet);
+      this.removeBullet(i);
+    }
+    this.lockedTarget = null;
+    if (this.freezeRemainingMs > 0) this.updateFreeze(this.freezeRemainingMs);
+
+    for (const entry of this.liveFish.splice(0)) {
+      this.removeUncaught(entry);
+      // rare visitors keep their own waits; the others all come in again below
+      if (SPECIES[entry.speciesIndex].absentMs) this.scheduleRespawn(entry.speciesIndex);
+    }
+    this.pendingRespawns = this.pendingRespawns.filter((p) => SPECIES[p.speciesIndex].absentMs);
+    this.bonusPlan = [];
+    if (this.bonus) {
+      for (const { atMs, fish } of FORMATIONS) this.bonusPlan.push({ inMs: atMs, run: () => this.spawnFormation(fish) });
+      this.bonusPlan.push({ inMs: FORMATIONS_MS, run: () => this.sendInCreatures() });
+    } else {
+      // whoever sat out the bonus round starts a new wait, instead of all being due at once now
+      for (const { speciesIndex } of this.pendingRespawns.filter((p) => SPECIES[p.speciesIndex].skipsBonus)) {
+        this.pendingRespawns = this.pendingRespawns.filter((p) => p.speciesIndex !== speciesIndex);
+        this.scheduleRespawn(speciesIndex);
+      }
+      this.sendInCreatures(); // the same as when the game opens
+    }
+  }
+
+  private spawnFormation(group: FormationFish[]): void {
+    for (const { folder, behind, y } of group) {
+      const speciesIndex = SPECIES.findIndex((s) => s.folder === folder);
+      this.addFish(speciesIndex, true, (fish) => fish.swimInFormation(behind, y, FORMATION_SPEED));
+    }
+  }
+
+  /** Takes a creature that wasn't caught out of the game. */
+  private removeUncaught(entry: LiveFish): void {
+    this.fishLayer.removeChild(entry.fish);
+    // a shot at it may still be waiting for the server: a win then shows where it was, or at the edge
+    // where it left
+    entry.caughtAt = {
+      x: Math.min(this.bounds.width, Math.max(0, entry.fish.x)),
+      y: Math.min(this.bounds.height, Math.max(0, entry.fish.y)),
+    };
+    entry.fish.destroy();
+    this.visitorGone(entry.speciesIndex);
+  }
+
   /** On phones, tigers (and crabs) take turns: see letVisitorsIn. */
   private takesTurns(speciesIndex: number): boolean {
     return this.art.oneVisitorAtATime && !!SPECIES[speciesIndex].rareGroup;
@@ -391,7 +577,7 @@ export class TigerStrikeScene {
       this.art
         .load(SPECIES[p.speciesIndex].folder)
         .then(() => {
-          if (!this.destroyed) this.spawnFish(p.speciesIndex);
+          if (!this.destroyed) this.loadedVisitors.push(p.speciesIndex);
         })
         .catch((err) => {
           if (this.destroyed) return;
@@ -411,12 +597,16 @@ export class TigerStrikeScene {
   }
 
   private fire(): void {
+    if (this.holdingFire || this.wave) return;
     const now = performance.now();
     if (now - this.lastFiredAt < FIRE_COOLDOWN_MS) return;
 
     const bet = this.wallet.reserveShot();
     if (bet === null) return;
     this.lastFiredAt = now;
+
+    this.shotsFired += 1;
+    if (import.meta.env.DEV && TEST_BONUS && !this.bonus && this.shotsFired === TEST_BONUS_SHOTS) this.roundLeftMs = 0;
 
     const muzzle = this.gun.getMuzzlePosition(this.aimDirection);
     const bullet = new Bullet(this.bulletTexture, muzzle.x, muzzle.y, this.aimDirection, bet);
@@ -493,6 +683,11 @@ export class TigerStrikeScene {
     this.autoFire = enabled;
   }
 
+  /** While on, nothing is fired, auto fire and auto target included (the info page is open). */
+  setHoldFire(hold: boolean): void {
+    this.holdingFire = hold;
+  }
+
   /** Toggled from the on-screen "auto target" button — while on, the gun ignores the pointer and
    * continuously tracks a locked-on live fish instead (see updateAutoTarget). */
   setAutoTarget(enabled: boolean): void {
@@ -510,17 +705,32 @@ export class TigerStrikeScene {
   letFishIn(): void {
     if (this.opened) return;
     this.opened = true;
+    this.sendInCreatures();
+  }
+
+  /** Every normal creature, in a random order, one by one. */
+  private sendInCreatures(): void {
     const arriving = SPECIES.flatMap((species, speciesIndex) =>
       species.absentMs ? [] : Array.from({ length: resolvedCount(species) }, () => ({ speciesIndex, order: Math.random() }))
     ).sort((a, b) => a.order - b.order);
     arriving.forEach(({ speciesIndex }, i) => {
-      const dueAt = this.sceneTimeMs + (i / arriving.length) * OPENING_MS;
+      const dueAt = this.sceneTimeMs + i * this.entryGapMs();
       this.pendingRespawns.push({ speciesIndex, dueAt, side: i % 2 === 0 ? "left" : "right" });
     });
   }
 
-  /** Swims in from `side`, or from just outside a random edge. */
+  /** Swims in from `side`, or from just outside a random edge. In a bonus round: always from the right,
+   * straight across to the left. */
   private spawnFish(speciesIndex: number, side?: "left" | "right"): void {
+    this.lastEntryAt = this.sceneTimeMs;
+    this.addFish(speciesIndex, false, (fish) => {
+      if (this.bonus) fish.crossRightToLeft(this.freeEntryY());
+      else if (side) fish.enterFromSide(side, this.freeEntryY());
+      else fish.enterFromRandomEdge();
+    });
+  }
+
+  private addFish(speciesIndex: number, inFormation: boolean, enter: (fish: Fish) => void): void {
     const species = SPECIES[speciesIndex];
     const { frames, speed, glow } = this.art.get(species.folder);
     const fish = new Fish(frames, this.bounds, {
@@ -536,14 +746,14 @@ export class TigerStrikeScene {
       glowFrames: glow,
       exitProbability: species.exitChance,
     });
-    if (side) fish.enterFromSide(side);
-    else fish.enterFromRandomEdge();
+    enter(fish);
     if (this.freezeRemainingMs > 0) fish.setFrozen(true);
     this.fishLayer.addChild(fish);
 
     const nativeSize = (frames[0].width + frames[0].height) / 2;
     this.liveFish.push({
       fish,
+      inFormation,
       speciesIndex,
       hitRadius: (nativeSize / 2) * species.size * (species.hitRadiusFraction ?? HIT_RADIUS_FRACTION),
       caughtAt: null,
@@ -588,7 +798,7 @@ export class TigerStrikeScene {
       this.effects.push(effect);
 
       if (species.effect === "freeze") this.startFreeze();
-      this.scheduleRespawn(entry.speciesIndex);
+      if (!entry.inFormation) this.scheduleRespawn(entry.speciesIndex);
     }
 
     const popup = new WinPopup(entry.caughtAt.x, entry.caughtAt.y, winAmount);
