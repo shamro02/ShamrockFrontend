@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Coins, Download, RotateCcw, Search, Store, TrendingUp, Users, X } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Coins, Download, RotateCcw, Store, TrendingUp, Users } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { adminApi, AdminUser, VendorReport, VendorReportTotals } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
 import { patchPlayers, useLiveEvent, useLiveRefresh, useOfflinePoll } from "./liveEvents";
-import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, KpiCard, LabelSelect, Skel, SkeletonRows, useFitHeight } from "./tableUi";
+import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, KpiCard, LabelSelect, Skel, SkeletonRows, useFitHeight, SuggestSearch } from "./tableUi";
 
 /**
  * Vendor → Vendor Report (Super Admin): every Vendor and the players under it — players, balance in
@@ -238,23 +238,7 @@ export function AdminVendorReportPage() {
     <div className="space-y-2 sm:space-y-3">
       {/* Filters: one row on desktop (xl), a tidy grid below it */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-2 xl:min-w-0 xl:flex-[1.3] ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search vendors..."
-            aria-label="Search vendors by username or name"
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <SuggestSearch value={search} onChange={setSearch} options={(report?.vendors ?? []).map((v) => ({ id: v.username, label: v.username, sub: v.fullName }))} placeholder="Search vendors..." ariaLabel="Search vendors by username or name" noun="vendors" className="col-span-2 md:col-span-2 xl:min-w-0 xl:flex-[1.3]" />
         <LabelSelect label="Vendor" labelShown="never" value={vendorId} options={vendorOptions} onChange={setVendorId} className="col-span-1 md:col-span-1 xl:w-[220px] xl:flex-none" />
         <LabelSelect label="Activity" labelShown="never" value={activity} options={ACTIVITIES} onChange={setActivity} className="col-span-1 md:col-span-1 xl:w-[220px] xl:flex-none" />
         <button

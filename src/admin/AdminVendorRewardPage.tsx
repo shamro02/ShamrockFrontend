@@ -1,11 +1,11 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Gift, History, Info, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
+import { Download, Gift, History, Info, RotateCcw, TriangleAlert } from "lucide-react";
 import Swal from "sweetalert2";
 import { apiError, escapeHtml, swalStyle } from "./accountUi";
 import { adminApi, type VendorRewardRow, type VendorRewards } from "./adminApi";
 import { formatBalance, formatFullDateTime } from "./format";
 import { useLiveRefresh } from "./liveEvents";
-import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, SearchSelect, Skel, SkeletonRows, SortIcon, useFitHeight } from "./tableUi";
+import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, SearchSelect, Skel, SkeletonRows, SortIcon, useFitHeight, SuggestSearch } from "./tableUi";
 
 /**
  * Vendor → Vendor Reward (Super Admin only): choose a sub-distributor, then its vendor, and give an
@@ -280,23 +280,7 @@ export function AdminVendorRewardPage() {
 
         {/* history filters */}
         <div className="grid grid-cols-2 gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-4 md:grid-cols-4 xl:flex xl:items-stretch">
-          <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-1 xl:min-w-0 xl:flex-[1.3] ${CONTROL}`}>
-            <Search size={17} className="flex-shrink-0 text-slate-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search vendor..."
-              aria-label="Search the history by vendor"
-              autoComplete="off"
-              className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-            />
-            {search && (
-              <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-                <X size={16} />
-              </button>
-            )}
-          </label>
+          <SuggestSearch value={search} onChange={setSearch} options={history.map((h) => ({ id: h.vendor, label: h.vendor }))} placeholder="Search vendor..." ariaLabel="Search the history by vendor" noun="vendors" className="col-span-2 md:col-span-1 xl:min-w-0 xl:flex-[1.3]" />
           <DateRangePicker value={dates} onApply={setDates} onClear={() => setDates(null)} placeholder="Date range" className="col-span-1 xl:min-w-0 xl:flex-1" />
           <LabelSelect
             label="Given by"

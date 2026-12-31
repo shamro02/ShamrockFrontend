@@ -204,7 +204,7 @@ function MaintenanceMessageDialog({
         onSubmit={submit}
         className="relative w-full max-w-lg overflow-hidden rounded-t-xl bg-white shadow-2xl sm:rounded-xl"
       >
-        <div className="flex h-[60px] items-center gap-3 bg-gradient-to-r from-zinc-800 to-zinc-700 px-4 text-white">
+        <div className="flex h-[60px] items-center gap-3 bg-gradient-to-r from-[#0b1f3c] via-[#132f58] to-[#1c4078] px-4 text-white">
           <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-white/10 text-amber-300 ring-1 ring-white/10">
             <Wrench size={19} />
           </span>

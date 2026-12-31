@@ -148,7 +148,7 @@ export function HomeBackgroundPanel() {
     // h-full: beside the Wagered chart (wide screens) it takes the chart's height, never more
     <section className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
       {/* the title bar: dark gray, like the Overview's other cards */}
-      <div className="flex flex-shrink-0 items-center gap-3 bg-gradient-to-r from-zinc-800 to-zinc-700 px-3 py-2.5 text-white sm:h-[60px] sm:px-4 sm:py-0">
+      <div className="flex flex-shrink-0 items-center gap-3 bg-gradient-to-r from-[#0b1f3c] via-[#132f58] to-[#1c4078] px-3 py-2.5 text-white sm:h-[60px] sm:px-4 sm:py-0">
         <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-white/10 text-sky-300 ring-1 ring-white/10">
           <ImageIcon size={19} />
         </span>

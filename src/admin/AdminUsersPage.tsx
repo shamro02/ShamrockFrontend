@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
 import {
@@ -12,7 +12,6 @@ import {
   EyeOff,
   Maximize2,
   RotateCcw,
-  Search,
   Store,
   UserPlus,
   UserRound,
@@ -31,7 +30,7 @@ const PLAYER_PASSWORD_MIN = 6;
 import { notifyVendorBalanceChanged } from "./vendorBalance";
 import { PlayerBalanceModal, type BalanceMode } from "./PlayerBalanceModal";
 import { FormRow } from "./accountUi";
-import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, SkeletonRows, SortIcon, useFitHeight } from "./tableUi";
+import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, SkeletonRows, SortIcon, useFitHeight, SuggestSearch } from "./tableUi";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -236,6 +235,14 @@ export function AdminUsersPage() {
   const [sort, setSort] = useState<Sort>(null);
   // search by player username — on the server, a moment after typing stops
   const [search, setSearch] = useState("");
+  // the search box's list: players from the server (first ones when empty), under the Vendor picked
+  const suggestPlayers = useCallback(
+    (q: string) =>
+      adminApi
+        .listUsersPage({ onlyActive: false, page: 1, q: q || undefined, vendorId: vendorFilter || undefined, limit: 30, sort: "username", dir: "asc" })
+        .then((r) => r.users.map((u) => ({ id: u._id, label: u.username, sub: u.fullName ?? null }))),
+    [vendorFilter]
+  );
   const [query, setQuery] = useState("");
   useEffect(() => {
     const id = window.setTimeout(() => setQuery(search.trim()), 300);
@@ -726,23 +733,7 @@ export function AdminUsersPage() {
 
       {/* Filters: one row on desktop (xl), a tidy grid below it */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-3 xl:min-w-0 xl:flex-[1.4] ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search player username..."
-            aria-label="Search players by username"
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <SuggestSearch value={search} onChange={setSearch} load={suggestPlayers} placeholder="Search player username..." ariaLabel="Search players by username" noun="players" className="col-span-2 md:col-span-3 xl:min-w-0 xl:flex-[1.4]" />
 
         {/* on (the default): active players only · off: active and disabled players (never deleted ones) */}
         <button

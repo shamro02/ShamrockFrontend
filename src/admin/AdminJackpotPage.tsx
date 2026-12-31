@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Trophy, Save, CalendarClock, X, Zap, Search, RotateCcw } from "lucide-react";
-import { AdminPageHeader } from "./AdminPageHeader";
+import { Trophy, Save, CalendarClock, X, Zap, Search, RotateCcw, Info, Percent, Coins, Users, Settings2, ScrollText, Check, Shuffle, UserCheck, type LucideIcon } from "lucide-react";
+import { Modal } from "./accountUi";
+import { CARD, GRAY_HEAD, GRAY_ICON, KPI_ACCENTS, SkelBlock } from "./tableUi";
 import {
   adminApi,
   AdminUser,
@@ -21,6 +22,13 @@ const TIER_ACCENT: Record<JackpotTierKey, string> = {
   major: "bg-purple-500",
   minor: "bg-blue-500",
   mini: "bg-emerald-500",
+};
+/** Each tier's colour band and progress bar. */
+const TIER_GRAD: Record<JackpotTierKey, string> = {
+  jackpot: "from-rose-500 to-orange-500",
+  major: "from-purple-500 to-fuchsia-500",
+  minor: "from-blue-500 to-sky-500",
+  mini: "from-emerald-500 to-teal-500",
 };
 
 function apiError(err: unknown, fallback: string): string {
@@ -53,6 +61,7 @@ export function AdminJackpotPage() {
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
 
   const load = useCallback(async () => {
     const [o, h] = await Promise.all([adminApi.getJackpotOverview(), adminApi.listJackpotHistory()]);
@@ -103,200 +112,294 @@ export function AdminJackpotPage() {
   };
 
   if (!overview || !settings) {
+    // first load: the same blocks, grey
     return (
-      <div>
-        <AdminPageHeader title="Jackpot" description="Loading..." />
+      <div aria-hidden>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <SkelBlock className="h-10 w-72" />
+          <SkelBlock className="h-10 w-24" />
+        </div>
+        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+          {[0, 1, 2].map((i) => (
+            <SkelBlock key={i} className="h-[78px]" />
+          ))}
+        </div>
+        <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <SkelBlock key={i} className="h-[420px] rounded-xl" />
+          ))}
+        </div>
       </div>
     );
   }
 
   const fillingTiers = overview.tiers.filter((t) => t.fillPercent < 100).length;
+  const shares = settings.shares ?? { jackpot: 25, major: 25, minor: 25, mini: 25 };
+  const sharesSum = Math.round(Object.values(shares).reduce((a, b) => a + (Number(b) || 0), 0) * 100) / 100;
+  const sharesOk = Math.abs(sharesSum - 100) <= 0.01;
+  const c = settings.baseContributionPercent;
+  const NUM = "h-10 w-full rounded-lg border border-slate-300/80 bg-white px-3 text-sm font-semibold tabular-nums text-slate-900 shadow-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20";
+  const td = "whitespace-nowrap px-3 py-1.5";
+  const head = ["Tier", "Winner", "Game", "Amount", "Chosen by", "Trigger", "Result", "Scheduled", "Paid"];
 
   return (
     <div>
-      <AdminPageHeader
-        title="Jackpot"
-        description="Four jackpot tiers shared by the pool games. Every pool-game bet fills them equally up to each tier's max (a full tier's share goes to the others). A tier hits on its date, or in Auto mode as soon as it's full; the winner gets whatever it has collected."
-      />
-      <NowClock />
+      {/* the clock (to schedule hits against) and the help */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <NowClock />
+        <button
+          type="button"
+          onClick={() => setShowInfo(true)}
+          className="flex h-10 items-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-4 text-sm font-semibold text-white shadow-sm hover:brightness-110"
+        >
+          <Info size={17} /> Info
+        </button>
+      </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
         <StatCard
+          icon={Percent}
+          accent="indigo"
           label="Contribution right now"
           value={`${overview.contributionPercent.toFixed(2)}%`}
           note={
             fillingTiers === 0
               ? "Every tier is at its max — nothing is taken from bets"
-              : `Split equally between ${fillingTiers} filling tier${fillingTiers === 1 ? "" : "s"} (${(100 / fillingTiers).toFixed(2)}% each)`
+              : `Split between ${fillingTiers} filling tier${fillingTiers === 1 ? "" : "s"}`
           }
         />
-        <StatCard label="Pool-game bets per minute" value={formatBalance(overview.wagerPerMinute)} note="Average over the last hour" />
+        <StatCard icon={Coins} accent="amber" label="Pool-game bets per minute" value={formatBalance(overview.wagerPerMinute)} note="Average over the last hour" />
         <StatCard
+          icon={Users}
+          accent="emerald"
           label="Playing pool games now"
           value={String(overview.poolPlayers.length)}
-          note={overview.poolPlayers.map((p) => p.username).slice(0, 5).join(", ") || "Nobody"}
+          note={overview.poolPlayers.map((p) => p.username).slice(0, 5).join(", ") || "Nobody right now"}
         />
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
         {overview.tiers.map((tier) => (
-          <TierCard
-            key={tier.key}
-            tier={tier}
-            users={users}
-            onChanged={() => void load()}
-          />
+          <TierCard key={tier.key} tier={tier} users={users} onChanged={() => void load()} />
         ))}
       </div>
 
-      <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">Settings</h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-          {overview.tiers.map((t) => (
-            <label key={t.key} className="text-xs text-slate-500">
-              {t.label} max
-              <input
-                type="number"
-                min={0.01}
-                step={0.01}
-                value={settings.amounts[t.key]}
-                onChange={(e) => editSettings({ amounts: { ...settings.amounts, [t.key]: Number(e.target.value) } })}
-                className="mt-1 w-full bg-white rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"
-              />
-            </label>
-          ))}
-          <label className="text-xs text-slate-500">
-            Contribution %
-            <input
-              type="number"
-              min={0}
-              max={50}
-              step={0.1}
-              value={settings.baseContributionPercent}
-              onChange={(e) => editSettings({ baseContributionPercent: Number(e.target.value) })}
-              className="mt-1 w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-sm text-slate-800"
-            />
-          </label>
+      {/* Settings */}
+      <section className={`mb-3 overflow-hidden ${CARD}`}>
+        <div className={`flex items-center justify-between gap-3 px-3 py-2.5 sm:min-h-[52px] sm:px-4 sm:py-2 ${GRAY_HEAD}`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${GRAY_ICON}`}>
+              <Settings2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            </span>
+            <h2 className="truncate text-base font-bold text-white sm:text-lg">Jackpot settings</h2>
+            {settingsDirty && <span className="flex-shrink-0 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-semibold text-amber-200">Unsaved changes</span>}
+          </div>
         </div>
 
-        {/* How the contribution is split between the tiers */}
-        <div className="mt-4 text-xs font-medium text-slate-500">Contribution split between the tiers (must add up to 100%)</div>
-        <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-6">
-          {overview.tiers.map((t) => (
-            <label key={t.key} className="text-xs text-slate-500">
-              {t.label} share %
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step={0.1}
-                value={settings.shares?.[t.key] ?? 25}
-                onChange={(e) =>
-                  editSettings({
-                    shares: { ...(settings.shares ?? { jackpot: 25, major: 25, minor: 25, mini: 25 }), [t.key]: Number(e.target.value) },
-                  })
-                }
-                className="mt-1 w-full bg-white rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"
-              />
-            </label>
-          ))}
-          {(() => {
-            const shares = settings.shares ?? { jackpot: 25, major: 25, minor: 25, mini: 25 };
-            const sum = Math.round(Object.values(shares).reduce((a, b) => a + (Number(b) || 0), 0) * 100) / 100;
-            const c = settings.baseContributionPercent;
-            return (
-              <div className="col-span-2 self-end text-xs">
-                <div className={Math.abs(sum - 100) > 0.01 ? "font-semibold text-rose-600" : "text-emerald-700"}>Total: {sum}%</div>
-                <div className="mt-0.5 text-slate-400">
-                  Of every $100 bet ({c}% = ${c.toFixed(2)}):{" "}
-                  {overview.tiers.map((t) => `${t.label} $${((c * (Number(shares[t.key]) || 0)) / 100).toFixed(2)}`).join(" · ")}
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-        <p className="mt-1 text-[11px] text-slate-400">A full tier's share goes to the tiers still filling, in these same proportions.</p>
+        <div className="grid gap-4 px-3 py-4 sm:px-4 xl:grid-cols-2">
+          {/* the max of each tier, and the contribution */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+            <h3 className="text-sm font-bold text-slate-900">Tier max amounts</h3>
+            <p className="mb-2.5 text-xs text-slate-500">How big each tier can grow, and how much of every pool-game bet goes in.</p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+              {overview.tiers.map((t) => (
+                <label key={t.key} className="min-w-0">
+                  <span className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className={`h-2 w-2 rounded-full ${TIER_ACCENT[t.key]}`} />
+                    {t.label} max
+                  </span>
+                  <input
+                    type="number"
+                    min={0.01}
+                    step={0.01}
+                    value={settings.amounts[t.key]}
+                    onChange={(e) => editSettings({ amounts: { ...settings.amounts, [t.key]: Number(e.target.value) } })}
+                    className={NUM}
+                  />
+                </label>
+              ))}
+              <label className="col-span-2 min-w-0 sm:col-span-1">
+                <span className="mb-1 block text-xs font-semibold text-slate-700">Contribution %</span>
+                <input type="number" min={0} max={50} step={0.1} value={settings.baseContributionPercent} onChange={(e) => editSettings({ baseContributionPercent: Number(e.target.value) })} className={NUM} />
+              </label>
+            </div>
+          </div>
 
-        <div className="mt-4 text-xs font-medium text-slate-500">Pool games</div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {POOL_GAME_OPTIONS.map((g) => {
-            const on = settings.poolGames.includes(g.slug);
-            return (
-              <button
-                key={g.slug}
-                onClick={() => togglePoolGame(g.slug)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium ${
-                  on ? "border-indigo-500 bg-indigo-500 text-white" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {g.name}
-              </button>
-            );
-          })}
+          {/* how the contribution is split */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Split between the tiers</h3>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${sharesOk ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+                Total {sharesSum}% {sharesOk ? "✓" : "· must be 100%"}
+              </span>
+            </div>
+            <p className="mb-2.5 text-xs text-slate-500">A full tier's share goes to the tiers still filling, in these same proportions.</p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {overview.tiers.map((t) => (
+                <label key={t.key} className="min-w-0">
+                  <span className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className={`h-2 w-2 rounded-full ${TIER_ACCENT[t.key]}`} />
+                    {t.label} share %
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.1}
+                    value={shares[t.key] ?? 25}
+                    onChange={(e) => editSettings({ shares: { ...shares, [t.key]: Number(e.target.value) } })}
+                    className={NUM}
+                  />
+                </label>
+              ))}
+            </div>
+            {/* the split as one bar */}
+            <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-slate-200">
+              {overview.tiers.map((t) => (
+                <div key={t.key} className={TIER_ACCENT[t.key]} style={{ width: `${sharesSum > 0 ? ((Number(shares[t.key]) || 0) / Math.max(sharesSum, 100)) * 100 : 0}%` }} title={`${t.label} ${shares[t.key]}%`} />
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">
+              Of every $100 bet ({c}% = ${c.toFixed(2)}): {overview.tiers.map((t) => `${t.label} $${((c * (Number(shares[t.key]) || 0)) / 100).toFixed(2)}`).join(" · ")}
+            </p>
+          </div>
+
+          {/* the pool games */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 xl:col-span-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Pool games</h3>
+              <span className="text-xs font-semibold text-slate-500">
+                {settings.poolGames.length} of {POOL_GAME_OPTIONS.length} on
+              </span>
+            </div>
+            <p className="mb-2.5 text-xs text-slate-500">Bets in these slot games fill the jackpot, and only their players can win it. Click a game to turn it on or off.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {POOL_GAME_OPTIONS.map((g) => {
+                const on = settings.poolGames.includes(g.slug);
+                return (
+                  <button
+                    key={g.slug}
+                    type="button"
+                    onClick={() => togglePoolGame(g.slug)}
+                    aria-pressed={on}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      on ? "border-transparent bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm" : "border-slate-300 bg-white text-slate-600 hover:border-slate-400"
+                    }`}
+                  >
+                    {on && <Check size={12} />}
+                    {g.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
-        <div className="mt-4 flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-slate-50/70 px-3 py-3 sm:px-4">
+          {settingsMessage && <span className={`text-sm font-medium ${settingsMessage === "Saved" ? "text-emerald-700" : "text-rose-600"}`}>{settingsMessage}</span>}
           <button
+            type="button"
             onClick={saveSettings}
             disabled={!settingsDirty || savingSettings}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+            className="flex h-10 items-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50"
           >
             <Save size={16} />
             {savingSettings ? "Saving..." : "Save settings"}
           </button>
-          {settingsMessage && <span className="text-sm text-slate-500">{settingsMessage}</span>}
         </div>
-      </div>
+      </section>
 
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Payout report</h2>
-      <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
-            <tr>
-              <th className="px-3 py-2">Tier</th>
-              <th className="px-3 py-2">Winner</th>
-              <th className="px-3 py-2">Game</th>
-              <th className="px-3 py-2">Amount</th>
-              <th className="px-3 py-2">Chosen by</th>
-              <th className="px-3 py-2">Trigger</th>
-              <th className="px-3 py-2">Result</th>
-              <th className="px-3 py-2">Scheduled</th>
-              <th className="px-3 py-2">Paid</th>
-            </tr>
-          </thead>
-          <tbody className="bg-white">
-            {history.map((h) => (
-              <tr key={h._id} className="border-t border-slate-200 even:bg-slate-50/80 transition-colors hover:bg-sky-50/60">
-                <td className="px-3 py-2 font-medium text-amber-600">{h.label}</td>
-                <td className="px-3 py-2 text-slate-700">{h.username ?? h.userId}</td>
-                <td className="px-3 py-2 text-slate-500">{h.gameId ? gameNameFor(h.gameId) : "—"}</td>
-                <td className="px-3 py-2 text-slate-700">
-                  {formatBalance(h.amount)}
-                  {(h.seedAmount ?? 0) > 0 && (
-                    <div className="text-xs text-slate-400">
-                      {formatBalance(Math.max(h.amount - (h.seedAmount ?? 0), 0))} bets + {formatBalance(h.seedAmount ?? 0)} seed
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-slate-500">{h.winnerMode === "random" ? "Random" : "Admin"}</td>
-                <td className="px-3 py-2 text-slate-500">{h.trigger === "auto" ? "Auto (full)" : "Date"}</td>
-                <td className="px-3 py-2">
-                  <PayoutResult entry={h} onRetried={() => void load()} />
-                </td>
-                <td className="px-3 py-2 text-xs text-slate-500">{formatDateTime(h.scheduledAt)}</td>
-                <td className="px-3 py-2 text-xs text-slate-500">{h.paidAt ? formatDateTime(h.paidAt) : "—"}</td>
+      {/* Payout report */}
+      <section className={`overflow-hidden ${CARD}`}>
+        <div className={`flex items-center justify-between gap-3 px-3 py-2.5 sm:min-h-[52px] sm:px-4 sm:py-2 ${GRAY_HEAD}`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${GRAY_ICON}`}>
+              <ScrollText className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            </span>
+            <h2 className="truncate text-base font-bold text-white sm:text-lg">Payout report</h2>
+            <span className="flex-shrink-0 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-slate-200 ring-1 ring-white/10">{history.length}</span>
+          </div>
+        </div>
+        <div className="max-h-[70vh] overflow-auto overscroll-contain">
+          <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left text-sm">
+            <thead className="text-xs font-semibold uppercase tracking-wide text-slate-600 sm:text-[13px]">
+              <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:whitespace-nowrap [&>th]:bg-slate-100 [&>th]:px-3 [&>th]:py-2 [&>th]:shadow-[inset_0_-1px_0_#e2e8f0]">
+                {head.map((h, i) => (
+                  <th key={h} className={i === 0 ? "!pl-4" : i === head.length - 1 ? "!pr-4" : ""}>
+                    {h}
+                  </th>
+                ))}
               </tr>
-            ))}
-            {history.length === 0 && (
-              <tr>
-                <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
-                  No payouts yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="[&>tr>td]:border-slate-200/80 [&>tr:not(:first-child)>td]:border-t">
+              {history.map((h, i) => (
+                <tr key={h._id} className={`align-top transition-colors hover:bg-sky-50/60 ${i % 2 ? "bg-slate-50/80" : "bg-white"}`}>
+                  <td className={`${td} pl-4`}>
+                    <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold uppercase text-white ${TIER_ACCENT[h.tier as JackpotTierKey] ?? "bg-slate-400"}`}>
+                      <Trophy size={12} />
+                      {h.label}
+                    </span>
+                  </td>
+                  <td className={`${td} font-semibold text-slate-900`}>{h.username ?? h.userId}</td>
+                  <td className={`${td} text-slate-700`}>{h.gameId ? gameNameFor(h.gameId) : "—"}</td>
+                  <td className={`${td} font-bold tabular-nums text-emerald-700`}>
+                    {formatBalance(h.amount)}
+                    {(h.seedAmount ?? 0) > 0 && (
+                      <div className="text-xs font-normal text-slate-500">
+                        {formatBalance(Math.max(h.amount - (h.seedAmount ?? 0), 0))} bets + {formatBalance(h.seedAmount ?? 0)} seed
+                      </div>
+                    )}
+                  </td>
+                  <td className={`${td} text-slate-700`}>{h.winnerMode === "random" ? "Random" : "Admin"}</td>
+                  <td className={`${td} text-slate-700`}>{h.trigger === "auto" ? "Auto (full)" : "Date"}</td>
+                  <td className={td}>
+                    <PayoutResult entry={h} onRetried={() => void load()} />
+                  </td>
+                  <td className={`${td} text-[13px] tabular-nums text-slate-600`}>{formatDateTime(h.scheduledAt)}</td>
+                  <td className={`${td} pr-4 text-[13px] tabular-nums text-slate-600`}>{h.paidAt ? formatDateTime(h.paidAt) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {history.length === 0 && (
+            <div className="flex flex-col items-center gap-1.5 bg-white px-3 py-10 text-center">
+              <Trophy className="h-10 w-10 text-amber-500" strokeWidth={1.8} />
+              <p className="text-lg font-bold text-slate-900">No payouts yet</p>
+              <p className="text-sm text-slate-500">Every jackpot hit shows up here, with its winner and how it was paid.</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {showInfo && (
+        <Modal
+          title="How the jackpot works"
+          subtitle="Four tiers shared by the pool games."
+          wide
+          onClose={() => setShowInfo(false)}
+          footer={
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowInfo(false)}
+                className="h-10 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-5 text-sm font-semibold text-white shadow-sm hover:brightness-110"
+              >
+                Got it
+              </button>
+            </div>
+          }
+        >
+          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
+            <li>Four jackpot tiers (Jackpot, Major, Minor, Mini) are shared by the pool games.</li>
+            <li>Every pool-game bet fills them up to each tier's max, split by the tiers' shares. A full tier's share goes to the others.</li>
+            <li>
+              A tier hits on its <b>date</b> (schedule it on the tier's card), or in <b>Auto</b> mode as soon as it's full. The winner gets whatever it has collected.
+            </li>
+            <li>The winner is a random player playing a pool game, or a player you pick. It locks 2 minutes before a date hit.</li>
+            <li>If a payout fails, the tier keeps its money until the winner is paid — use Retry.</li>
+          </ul>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -355,12 +458,22 @@ function PayoutResult({ entry, onRetried }: { entry: JackpotHistoryEntry; onRetr
   );
 }
 
-function StatCard({ label, value, note, highlight }: { label: string; value: string; note?: string; highlight?: boolean }) {
+function StatCard({ icon: Icon, accent, label, value, note }: { icon: LucideIcon; accent: keyof typeof KPI_ACCENTS; label: string; value: string; note?: string }) {
+  const a = KPI_ACCENTS[accent];
   return (
-    <div className={`rounded-xl border bg-white p-4 ${highlight ? "border-amber-400" : "border-slate-200"}`}>
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className={`mt-1 text-2xl font-bold ${highlight ? "text-amber-600" : "text-slate-800"}`}>{value}</div>
-      {note && <div className="mt-1 truncate text-xs text-slate-400">{note}</div>}
+    <div className={`flex min-w-0 items-center gap-3 border-l-4 px-3 py-2.5 sm:px-4 ${CARD} ${a.edge}`}>
+      <span className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white shadow-md ${a.icon}`}>
+        <Icon className="h-5 w-5" />
+      </span>
+      <div className="min-w-0">
+        <div className="truncate text-xl font-extrabold leading-tight tracking-tight text-slate-900">{value}</div>
+        <div className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+        {note && (
+          <div title={note} className="truncate text-xs text-slate-500">
+            {note}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -400,11 +513,11 @@ function NowClock({ compact = false }: { compact?: boolean }) {
     );
   }
   return (
-    <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm">
-      <CalendarClock size={16} className="text-indigo-500" />
-      <span>Current time:</span>
-      <b className="font-mono tabular-nums text-slate-800">{time}</b>
-      <span className="text-slate-400">· {date}</span>
+    <div className="flex h-10 items-center gap-2 rounded-lg border border-slate-300/80 bg-white px-3 text-sm text-slate-600 shadow-sm">
+      <CalendarClock size={17} className="text-sky-600" />
+      <span className="hidden sm:inline">Current time</span>
+      <b className="font-mono tabular-nums text-slate-900">{time}</b>
+      <span className="text-slate-500">· {date}</span>
     </div>
   );
 }
@@ -427,7 +540,7 @@ function HitCountdown({ at }: { at: string }) {
   const seconds = totalSeconds % 60;
 
   return (
-    <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2">
+    <div className="mt-3 rounded-lg border border-indigo-200 bg-gradient-to-br from-indigo-50 to-sky-50 px-3 py-2">
       <div className="text-[11px] font-medium uppercase tracking-wide text-indigo-500">
         {totalSeconds > 0 ? "Hits in" : "Hit time reached"}
       </div>
@@ -455,6 +568,7 @@ function PlayerSearch({
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
 
   if (value) {
     const selected = users.find((u) => u._id === value);
@@ -474,16 +588,19 @@ function PlayerSearch({
   }
 
   const q = query.trim().toLowerCase();
-  const matches = q
-    ? users
-        .filter(
-          (u) =>
-            u.username.toLowerCase().includes(q) ||
-            u._id.toLowerCase().startsWith(q) ||
-            (u.fullName ?? "").toLowerCase().includes(q)
-        )
-        .slice(0, 8)
-    : [];
+  // every player on a click; typing narrows the list (names starting with the letters first)
+  const matches = (
+    q
+      ? users.filter((u) => u.username.toLowerCase().includes(q) || u._id.toLowerCase().startsWith(q) || (u.fullName ?? "").toLowerCase().includes(q))
+      : [...users]
+  )
+    .sort((a, b) => (q ? Number(!a.username.toLowerCase().startsWith(q)) - Number(!b.username.toLowerCase().startsWith(q)) : 0) || a.username.localeCompare(b.username))
+    .slice(0, 200);
+  const pick = (u: AdminUser) => {
+    onChange(u._id);
+    setQuery("");
+    setOpen(false);
+  };
 
   return (
     <div className="relative">
@@ -495,33 +612,55 @@ function PlayerSearch({
           setQuery(e.target.value);
           setOpen(true);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          setOpen(true);
+          setActive(-1);
+        }}
+        onClick={() => setOpen(true)}
         onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+            if (matches.length) setActive((a) => (e.key === "ArrowDown" ? (a + 1) % matches.length : a <= 0 ? matches.length - 1 : a - 1));
+          } else if (e.key === "Enter" && open && matches[active]) {
+            e.preventDefault();
+            pick(matches[active]);
+          } else if (e.key === "Escape") setOpen(false);
+        }}
+        role="combobox"
+        aria-expanded={open}
+        aria-label="Pick the winner"
+        autoComplete="off"
         placeholder="Username or user ID"
-        className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-sm text-slate-800 disabled:bg-slate-100"
+        className="h-10 w-full rounded-lg border border-slate-300/80 bg-white pl-8 pr-3 text-sm text-slate-800 shadow-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 disabled:bg-slate-100"
       />
-      {open && q && (
-        <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-          {matches.map((u) => (
+      {open && !disabled && (
+        <div role="listbox" className="absolute z-30 mt-1.5 max-h-64 w-full min-w-[14rem] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10">
+          {matches.map((u, i) => (
             <button
               key={u._id}
+              type="button"
+              role="option"
+              aria-selected={i === active}
               // onMouseDown so the pick lands before the input's blur closes the list.
               onMouseDown={(e) => {
                 e.preventDefault();
-                onChange(u._id);
-                setQuery("");
-                setOpen(false);
+                pick(u);
               }}
-              className="block w-full px-3 py-1.5 text-left hover:bg-indigo-50"
+              onMouseEnter={() => setActive(i)}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${i === active ? "bg-sky-50" : ""}`}
             >
-              <div className="text-sm text-slate-800">
-                {u.username}
-                {u.fullName ? <span className="text-slate-400"> ({u.fullName})</span> : null}
-              </div>
-              <div className="font-mono text-[11px] text-slate-400">{u._id}</div>
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 text-[10px] font-bold uppercase text-white">
+                {u.username.slice(0, 2)}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-slate-800">{u.username}</span>
+                <span className="block truncate text-[11px] text-slate-400">{u.fullName ?? u._id}</span>
+              </span>
             </button>
           ))}
-          {matches.length === 0 && <div className="px-3 py-2 text-xs text-slate-400">No matching player</div>}
+          {matches.length === 0 && <div className="px-3 py-2 text-sm text-slate-500">{users.length ? "No matching player" : "No players yet"}</div>}
         </div>
       )}
     </div>
@@ -626,19 +765,26 @@ function TierCard({
   const showForm = !locked && (autoOn || dateEditable);
 
   return (
-    <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Trophy size={18} className="text-amber-500" />
-          <span className="text-lg font-bold text-slate-800">{tier.label}</span>
+    <div className={`flex min-w-0 flex-col ${CARD}`}>
+      <div className={`rounded-t-[inherit] bg-gradient-to-r px-4 pb-3 pt-3 text-white ${TIER_GRAD[tier.key]}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/20 ring-1 ring-white/30">
+              <Trophy size={17} />
+            </span>
+            <span className="truncate text-lg font-extrabold tracking-tight">{tier.label}</span>
+          </div>
+          <span className="flex items-center gap-1 rounded-full bg-black/15 px-2 py-0.5 text-[11px] font-semibold ring-1 ring-white/25">
+            {autoOn && <Zap size={11} />}
+            {autoOn ? "Auto" : hit ? "Scheduled" : "Manual"}
+          </span>
         </div>
-        <span className={`rounded px-2 py-0.5 text-xs font-medium text-white ${status.tone}`}>{status.label}</span>
+        <div className="mt-2 text-3xl font-extrabold tabular-nums tracking-tight">{formatBalance(tier.balance)}</div>
+        <div className="text-xs text-white/85">collected from bets · max {formatBalance(tier.amount)}</div>
       </div>
 
-      <div className="mt-2 flex items-baseline gap-2">
-        <span className="text-2xl font-bold text-slate-800">{formatBalance(tier.balance)}</span>
-        <span className="text-xs text-slate-400">collected from bets · max {formatBalance(tier.amount)}</span>
-      </div>
+      <div className="flex flex-1 flex-col p-4">
+      <span className={`w-fit rounded-md px-2 py-0.5 text-xs font-semibold text-white ${status.tone}`}>{status.label}</span>
       {(tier.seed ?? 0) > 0 && (
         <div className="mt-0.5 text-xs text-slate-500">
           + {formatBalance(tier.seed)} house seed · the winner gets <b className="text-slate-700">{formatBalance(tier.total)}</b>
@@ -646,14 +792,14 @@ function TierCard({
       )}
 
       <div className="mt-3">
-        <div className="flex justify-between text-xs text-slate-500">
+        <div className="flex justify-between text-xs font-medium text-slate-600">
           <span>Filled toward max</span>
           <span className="font-semibold text-slate-700">{tier.fillPercent.toFixed(1)}%</span>
         </div>
         <div className="mt-1 h-3 overflow-hidden rounded-full bg-slate-200">
-          <div className={`h-full ${TIER_ACCENT[tier.key]} transition-all`} style={{ width: `${tier.fillPercent}%` }} />
+          <div className={`h-full rounded-full bg-gradient-to-r ${TIER_GRAD[tier.key]} transition-all`} style={{ width: `${tier.fillPercent}%` }} />
         </div>
-        <div className={`mt-1 text-xs ${lateWarning ? "font-medium text-amber-600" : "text-slate-400"}`}>
+        <div className={`mt-1 text-xs ${lateWarning ? "font-medium text-amber-600" : "text-slate-500"}`}>
           {eta}
           {lateWarning && " — won't be full by the hit time; it hits once bets have filled it"}
         </div>
@@ -662,13 +808,13 @@ function TierCard({
       {/* Countdown only for tiers with a date hit (Auto tiers hit when full, so there's no time). */}
       {hit?.trigger === "date" && <HitCountdown at={hit.scheduledAt} />}
 
-      <div className="mt-4 flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
+      <div className={`mt-4 flex items-center justify-between rounded-lg border px-3 py-2 ${autoOn ? "border-violet-200 bg-violet-50" : "border-slate-200 bg-slate-50/70"}`}>
         <div>
           <div className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
             <Zap size={14} className={autoOn ? "text-violet-500" : "text-slate-400"} />
             Auto
           </div>
-          <div className="text-[11px] text-slate-400">Hit every time it's full, until turned off</div>
+          <div className="text-[11px] text-slate-500">Hit every time it's full, until turned off</div>
         </div>
         <button
           role="switch"
@@ -719,7 +865,7 @@ function TierCard({
 
       {showForm && (
         <div className="mt-4 space-y-2">
-          <label className="block text-xs text-slate-500">
+          <label className="block text-xs font-semibold text-slate-700">
             Hit date & time
             {!autoOn && <NowClock compact />}
             <input
@@ -728,7 +874,7 @@ function TierCard({
               disabled={autoOn}
               min={toLocalInput(new Date(Date.now() + 3 * 60_000))}
               onChange={(e) => setWhen(e.target.value)}
-              className="mt-1 w-full rounded-lg border bg-white border-slate-300 px-3 py-2 text-sm text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
+              className="mt-1 h-10 w-full rounded-lg border border-slate-300/80 bg-white px-3 text-sm text-slate-800 shadow-sm outline-none [color-scheme:light] focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 disabled:bg-slate-100 disabled:text-slate-400"
             />
             {autoOn && <span className="mt-1 block text-[11px] text-violet-500">Auto is on — it hits as soon as the tier is full</span>}
             {!autoOn && when && !Number.isNaN(new Date(when).getTime()) && (
@@ -737,16 +883,20 @@ function TierCard({
               </span>
             )}
           </label>
-          <div className="flex gap-2 text-sm">
+          <div className="flex h-10 gap-1 rounded-lg border border-slate-300/80 bg-white p-1 text-sm shadow-sm" role="tablist" aria-label="Winner">
             {(["random", "player"] as const).map((mode) => (
               <button
                 key={mode}
+                type="button"
+                role="tab"
+                aria-selected={winnerMode === mode}
                 onClick={() => setWinnerMode(mode)}
-                className={`flex-1 rounded-lg border px-2 py-1.5 ${
-                  winnerMode === mode ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-300 text-slate-600"
+                className={`flex min-w-0 flex-1 basis-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] font-semibold leading-none transition sm:text-sm ${
+                  winnerMode === mode ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
-                {mode === "random" ? "Random player" : "Pick player"}
+                {mode === "random" ? <Shuffle size={14} className="flex-shrink-0" /> : <UserCheck size={14} className="flex-shrink-0" />}
+                <span className="truncate">{mode === "random" ? "Random" : "Pick player"}</span>
               </button>
             ))}
           </div>
@@ -755,7 +905,7 @@ function TierCard({
             <button
               onClick={autoOn ? saveAutoWinner : submitDate}
               disabled={busy}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-3 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50"
             >
               {autoOn ? <Zap size={16} /> : <CalendarClock size={16} />}
               {autoOn ? "Save winner" : hit ? "Update hit" : "Schedule hit"}
@@ -764,7 +914,7 @@ function TierCard({
               <button
                 onClick={cancel}
                 disabled={busy}
-                className="flex items-center gap-1 rounded-lg bg-rose-500 px-3 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-50"
+                className="flex h-10 items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 text-sm font-semibold text-rose-600 shadow-sm hover:bg-rose-50 disabled:opacity-50"
               >
                 <X size={16} />
                 Cancel
@@ -781,7 +931,8 @@ function TierCard({
           {!autoOn && hit && <div className="text-xs text-slate-400">Now set to {fullDateTime(hit.scheduledAt)} · locks 2 minutes before</div>}
         </div>
       )}
-      {error && <div className="mt-2 text-xs text-rose-600">{error}</div>}
+      {error && <div className="mt-2 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-600">{error}</div>}
+      </div>
     </div>
   );
 }

@@ -1,12 +1,12 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
-import { ArrowRightLeft, ChevronDown, Flame, Gamepad2, KeyRound, Power, RotateCcw, Search, ShieldCheck, Store, Trash2, UserPen, UserPlus, Wallet, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Flame, Gamepad2, KeyRound, Power, RotateCcw, ShieldCheck, Store, Trash2, UserPen, UserPlus, Wallet } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { MoveModal } from "./MoveModal";
 import { VendorGamesModal } from "./VendorGamesModal";
 import { VendorBalanceModal } from "./vendorBalance";
 import { formatBalance } from "./format";
-import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, SkeletonRows, useFitHeight } from "./tableUi";
+import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, SkeletonRows, useFitHeight, SuggestSearch } from "./tableUi";
 import { adminApi, Partner, Vendor, VendorStatusFilter } from "./adminApi";
 import {
   EMPTY,
@@ -379,23 +379,7 @@ export function AdminAddVendorPage() {
 
       {/* Filters: one row on desktop (xl), a tidy grid below it */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-3 xl:min-w-0 xl:flex-[1.3] ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={vendorSearch}
-            onChange={(e) => setVendorSearch(e.target.value)}
-            placeholder="Search vendor..."
-            aria-label="Search vendors by username or name"
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {vendorSearch && (
-            <button type="button" onClick={() => setVendorSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <SuggestSearch value={vendorSearch} onChange={setVendorSearch} options={vendors.map((v) => ({ id: v.username, label: v.username, sub: v.fullName }))} placeholder="Search vendor..." ariaLabel="Search vendors by username or name" noun="vendors" className="col-span-2 md:col-span-3 xl:min-w-0 xl:flex-[1.3]" />
 
         {/* Super Admin / distributor: one sub-distributor's vendors */}
         {showTreeColumns && (

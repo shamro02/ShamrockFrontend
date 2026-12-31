@@ -66,7 +66,7 @@ const ACCENTS = {
 /** The cards' soft shadow. */
 const CARD = "rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]";
 /** A card's title bar: dark gray (the sidebar and the top bar stay navy). */
-const NAVY_HEAD = "bg-gradient-to-r from-zinc-800 to-zinc-700 text-white";
+const NAVY_HEAD = "bg-gradient-to-r from-[#0b1f3c] via-[#132f58] to-[#1c4078] text-white";
 /** An icon tile on a navy title bar. */
 const NAVY_ICON = "bg-white/10 text-sky-300 ring-1 ring-white/10";
 

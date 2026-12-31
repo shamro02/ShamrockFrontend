@@ -7,16 +7,14 @@ import {
   Network,
   PlusSquare,
   RefreshCw,
-  Search,
   Store,
   TriangleAlert,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { adminApi, StaffTree, TreeNode } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
 import { MoveModal } from "./MoveModal";
-import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, useFitHeight } from "./tableUi";
+import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, useFitHeight, SuggestSearch, type Suggestion } from "./tableUi";
 
 /**
  * Network → Tree: the staff tree the viewer can see, top-down
@@ -80,6 +78,9 @@ function filterTree(nodes: TreeNode[], match: ((n: TreeNode) => boolean) | null,
 
 const countNodes = (nodes: TreeNode[]): number => nodes.reduce((sum, n) => sum + 1 + countNodes(n.children), 0);
 
+/** The small role tag beside each name in the search list. */
+const ROLE_TAG: Record<TreeNode["role"], string> = { distributor: "Distributor", sub_distributor: "Sub-distributor", vendor: "Vendor" };
+
 export function AdminTreePage() {
   const { isAdmin } = useDashboard();
   const [data, setData] = useState<StaffTree | null>(null);
@@ -118,6 +119,16 @@ export function AdminTreePage() {
     });
 
   const q = search.trim().toLowerCase();
+  // every name in the network for the search box's list (only the type picked, when one is)
+  const treeNames = useMemo(() => {
+    const out: Suggestion[] = [];
+    const walk = (n: TreeNode) => {
+      if (type === "all" || n.role === type) out.push({ id: n.id, label: n.username, sub: n.fullName, tag: ROLE_TAG[n.role] });
+      n.children.forEach(walk);
+    };
+    [...(data?.tree ?? []), ...(data?.unassigned ?? [])].forEach(walk);
+    return out.sort((a, b) => a.label.localeCompare(b.label));
+  }, [data, type]);
   const filtering = q !== "" || type !== "all";
   const { tree, unassigned, forcedOpen } = useMemo(() => {
     const match = filtering
@@ -156,23 +167,7 @@ export function AdminTreePage() {
     <div className="space-y-2 sm:space-y-3">
       {/* Filters: one row on desktop */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-4 xl:min-w-0 xl:flex-1 ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search network..."
-            aria-label="Search the network by username or name"
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <SuggestSearch value={search} onChange={setSearch} options={treeNames} placeholder="Search network..." ariaLabel="Search the network by username or name" noun="accounts" className="col-span-2 md:col-span-4 xl:min-w-0 xl:flex-1" />
         <LabelSelect label="Type" labelShown="never" value={type} options={TYPES} onChange={setType} className="col-span-2 md:col-span-2 xl:w-[220px] xl:flex-none" />
         <span className="hidden w-px self-stretch bg-slate-300 xl:block" aria-hidden />
         <button

@@ -136,10 +136,10 @@ function VendorSearch({
   const box = useRef<HTMLDivElement>(null);
   const q = query.trim().toLowerCase();
   const matches = useMemo(
-    () => (q ? vendors.filter((v) => v.label.toLowerCase().includes(q) || (v.sub ?? "").toLowerCase().includes(q)).slice(0, 8) : []),
+    () => (q ? vendors.filter((v) => v.label.toLowerCase().includes(q) || (v.sub ?? "").toLowerCase().includes(q)) : vendors),
     [vendors, q]
   );
-  const show = open && q !== "" && !(matches.length === 1 && matches[0].id === selected && matches[0].label.toLowerCase() === q);
+  const show = open && !(matches.length === 1 && matches[0].id === selected && matches[0].label.toLowerCase() === q);
 
   useEffect(() => {
     if (!open) return;

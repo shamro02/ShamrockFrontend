@@ -8,20 +8,18 @@ import {
   Network,
   Power,
   RotateCcw,
-  Search,
   ShieldCheck,
   Trash2,
   UserPen,
   UserPlus,
   Wallet,
-  X,
 } from "lucide-react";
 import { VendorBalanceModal } from "./vendorBalance";
 import { useStaffBalanceLive } from "./liveEvents";
 import { formatBalance } from "./format";
 import { adminApi, Partner, PartnerKind, VendorStatusFilter } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
-import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, SkeletonRows, useFitHeight } from "./tableUi";
+import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, SkeletonRows, useFitHeight, SuggestSearch } from "./tableUi";
 import { MoveModal } from "./MoveModal";
 import { DEFAULT_PARTNER_PERMISSIONS, VENDOR_PERMISSION_LABELS, permissionGroupsFor } from "./vendorPermissions";
 import {
@@ -332,23 +330,7 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
 
       {/* Filters: one row on desktop (xl), a tidy grid below it */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-3 xl:min-w-0 xl:flex-[1.3] ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Search ${t.one}...`}
-            aria-label={`Search ${t.many} by username or name`}
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <SuggestSearch value={search} onChange={setSearch} options={accounts.map((a) => ({ id: a.username, label: a.username, sub: a.fullName }))} placeholder={`Search ${t.one}...`} ariaLabel={`Search ${t.many} by username or name`} noun={t.many} className="col-span-2 md:col-span-3 xl:min-w-0 xl:flex-[1.3]" />
 
         <div
           role="tablist"

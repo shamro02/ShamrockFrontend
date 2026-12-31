@@ -1,10 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useLiveRefresh } from "./liveEvents";
 import Swal from "sweetalert2";
-import { ChevronRight, Info, Plus, Save, Search, Store, Trash2, TriangleAlert, X } from "lucide-react";
-import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel } from "./tableUi";
+import { ChevronRight, Info, Plus, Save, Settings, Store, Trash2, TriangleAlert, X } from "lucide-react";
+import { CARD, CONTROL, LabelSelect, Skel, SuggestSearch } from "./tableUi";
 import { Modal } from "./accountUi";
-import { AdminPageHeader } from "./AdminPageHeader";
 import { adminApi, type GameHoldData, type GameHoldSettingValues, type VendorHoldRow } from "./adminApi";
 import { formatBalance } from "./format";
 
@@ -19,6 +18,30 @@ import { formatBalance } from "./format";
  */
 
 type StageDraft = { collect: string; release: string; collectRtp: string; releaseRtp: string; percent: string };
+/** The curved blue band in the right corner of a vendor card's navy header. */
+function Swoosh() {
+  return (
+    <svg aria-hidden viewBox="0 0 200 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-y-0 right-0 h-full w-[46%]">
+      <defs>
+        <linearGradient id="gh-swoosh-a" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#22d3ee" stopOpacity="0.75" />
+          <stop offset="0.55" stopColor="#0284c7" stopOpacity="0.6" />
+          <stop offset="1" stopColor="#4f46e5" stopOpacity="0.9" />
+        </linearGradient>
+        <linearGradient id="gh-swoosh-b" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#1d4ed8" stopOpacity="0.35" />
+          <stop offset="1" stopColor="#6366f1" stopOpacity="0.95" />
+        </linearGradient>
+      </defs>
+      <path d="M200 0 H150 C120 40 80 80 20 100 H200 Z" fill="url(#gh-swoosh-a)" opacity="0.55" />
+      <path d="M200 0 H178 C150 45 115 80 70 100 H200 Z" fill="url(#gh-swoosh-b)" />
+      <path d="M150 0 C120 40 80 80 20 100" fill="none" stroke="#67e8f9" strokeOpacity="0.35" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** The navy header of the vendor cards. */
+const CARD_NAVY = "bg-gradient-to-r from-[#0b1f3c] via-[#132f58] to-[#1c4078]";
 /** The standard segments (always there); the ones added after them can be deleted. */
 const BASE_SEGMENTS = 7;
 /** A new segment: its amounts are left for the admin to fill in. */
@@ -203,21 +226,6 @@ export function AdminGameHoldPage() {
 
   return (
     <div>
-      <AdminPageHeader
-        title="Game Hold"
-        description="Each vendor has its own setting for its benchmark pool (all its games). Every game keeps its own RTP."
-        actions={
-          <button
-            type="button"
-            onClick={() => setShowInfo(true)}
-            aria-haspopup="dialog"
-            className="flex h-10 items-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-4 text-sm font-semibold text-white shadow-sm hover:brightness-110"
-          >
-            <Info size={17} />
-            Info
-          </button>
-        }
-      />
 
       {/* "How it works" — opened by the Info button */}
       {showInfo && (
@@ -281,46 +289,49 @@ export function AdminGameHoldPage() {
 
       {/* Filters */}
       <div className="mb-3 grid grid-cols-2 gap-2 md:flex md:items-stretch">
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:w-[320px] md:flex-none ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search vendor..."
-            aria-label="Search vendors"
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
-        <LabelSelect label="Mode" labelShown="never" value={modeFilter} options={MODES} onChange={setModeFilter} className="col-span-2 md:w-[200px] md:flex-none" />
+        <SuggestSearch value={search} onChange={setSearch} options={(data?.vendors ?? []).map((v) => ({ id: v.vendorKey, label: v.vendor }))} placeholder="Search vendor..." ariaLabel="Search vendors" noun="vendors" className="col-span-2 md:w-[320px] md:flex-none" />
+        <LabelSelect label="Mode" labelShown="never" value={modeFilter} options={MODES} onChange={setModeFilter} className="md:w-[200px] md:flex-none" />
+        <button
+          type="button"
+          onClick={() => setShowInfo(true)}
+          aria-haspopup="dialog"
+          className="flex h-10 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-4 text-sm font-semibold text-white shadow-sm hover:brightness-110 md:order-last md:ml-auto"
+        >
+          <Info size={17} />
+          Info
+        </button>
+        {data && (
+          <span className="col-span-2 flex items-center md:ml-1">
+            <span className="rounded-full bg-slate-200/80 px-3 py-1.5 text-sm font-semibold text-slate-700">
+              {shown.length} {shown.length === 1 ? "vendor" : "vendors"}
+            </span>
+          </span>
+        )}
       </div>
 
       {error && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
       {/* first load: grey cards in the same grid, the same size as the real ones */}
       {!data && !error && (
-        <div aria-hidden className="grid gap-3 lg:grid-cols-2">
-          {Array.from({ length: 8 }, (_, i) => (
-            <div key={i} className={`flex flex-col gap-2 px-3 py-3 sm:px-4 ${CARD}`}>
-              <span className="flex items-center gap-3">
-                <span className="h-9 w-9 flex-shrink-0 animate-pulse rounded-lg bg-slate-200/90" />
-                <Skel className={`text-base ${i % 2 ? "w-20" : "w-28"}`} />
-                <Skel className="hidden w-20 text-xs sm:inline-block" />
-                <Skel className="ml-auto w-24 text-sm" />
-              </span>
-              <span className="sm:hidden">
-                <Skel className="w-20 text-xs" />
-              </span>
-              <span className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-2 text-sm">
-                <Skel className="w-36" />
-                <Skel className="w-36" />
-                <Skel className="w-28" />
-              </span>
+        <div aria-hidden className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="overflow-hidden rounded-2xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+              <div className={`flex items-center gap-3 px-3 py-3 sm:px-4 ${CARD_NAVY}`}>
+                <span className="h-[26px] w-[26px] flex-shrink-0 animate-pulse rounded-md bg-white/15" />
+                <span className="h-8 w-px bg-white/25" />
+                <span className={`inline-block h-[1em] animate-pulse rounded bg-white/20 text-lg sm:text-xl ${i % 2 ? "w-20" : "w-28"}`} />
+                <span className="h-6 w-24 animate-pulse rounded-md bg-white/20" />
+              </div>
+              <div className="grid grid-cols-3 px-2 pt-3 sm:px-3">
+                {[0, 1, 2].map((k) => (
+                  <div key={k} className={`px-2 ${k > 0 ? "border-l border-slate-200" : ""}`}>
+                    <Skel className="w-20 text-xs sm:text-sm" />
+                    <Skel className="block w-16 text-lg sm:text-2xl" />
+                  </div>
+                ))}
+              </div>
+              <div className="p-3">
+                <div className="h-10 animate-pulse rounded-xl border border-slate-200 bg-slate-100" />
+              </div>
             </div>
           ))}
         </div>
@@ -334,7 +345,7 @@ export function AdminGameHoldPage() {
       )}
       {data && data.vendors.length > 0 && shown.length === 0 && <p className={`px-3 py-8 text-center text-sm text-slate-500 ${CARD}`}>No vendors match these filters.</p>}
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {shown.map((v) => {
           const d = drafts[v.vendorKey];
           if (!d) return null;
@@ -348,25 +359,23 @@ export function AdminGameHoldPage() {
           const savedCount = v.setting.savedSegments ?? d.stages.length;
           const isOpen = selected === v.vendorKey;
           const noVendor = v.vendorKey === "none";
-          const status = (dark: boolean) =>
+          // the badge on the card's navy header
+          const badge =
             v.setting.enabled && c ? (
               <span
-                className={`flex-shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${
-                  c.phase === "pay" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-                }`}
+                title={`Segment ${c.stage} · ${c.phase === "pay" ? "releasing" : "collecting"} ${formatBalance(c.done)} of ${formatBalance(c.amount)} · RTP ~${Math.round(c.targetRtp)}%`}
+                className={`block truncate rounded-md px-2 py-0.5 text-xs font-bold sm:text-sm ${c.phase === "pay" ? "bg-emerald-300 text-emerald-950" : "bg-amber-300 text-amber-950"}`}
               >
-                Segment {c.stage} · {c.phase === "pay" ? "releasing" : "collecting"} {formatBalance(c.done)} of {formatBalance(c.amount)} · RTP ~{Math.round(c.targetRtp)}%
+                Seg {c.stage} · {c.phase === "pay" ? "releasing" : "collecting"}
               </span>
             ) : (
-              <span className={`flex-shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${dark ? "bg-white/15 text-slate-100" : "bg-slate-100 text-slate-600"}`}>
-                Normal play
-              </span>
+              <span className="block whitespace-nowrap rounded-md bg-cyan-100 px-2 py-0.5 text-xs font-bold text-slate-900 sm:text-sm">Normal play</span>
             );
           const pools = (dark: boolean) => (
-            <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-sm ${dark ? "text-slate-300" : "text-slate-500"}`}>
+            <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:text-base ${dark ? "text-slate-200" : "text-slate-500"}`}>
               {[
                 { label: "Benchmark pool", value: v.hold, cls: v.hold < 0 ? "text-rose-400" : dark ? "text-white" : "text-slate-900" },
-                { label: "House hold pool", value: v.housePool, cls: dark ? "text-sky-300" : "text-indigo-700" },
+                { label: "House hold pool", value: v.housePool, cls: dark ? "text-cyan-300" : "text-indigo-700" },
                 { label: "Can still pay", value: v.payable, cls: v.payable < 0 ? "text-rose-400" : dark ? "text-white" : "text-slate-900" },
               ].map((x, i) => (
                 <span key={x.label} className={`whitespace-nowrap ${i > 0 ? (dark ? "sm:border-l sm:border-white/20 sm:pl-4" : "sm:border-l sm:border-slate-200 sm:pl-4") : ""}`}>
@@ -387,21 +396,35 @@ export function AdminGameHoldPage() {
                 type="button"
                 onClick={() => setSelected(v.vendorKey)}
                 aria-haspopup="dialog"
-                className={`flex w-full flex-col gap-2 px-3 py-3 text-left transition hover:border-sky-300 hover:bg-sky-50/40 sm:px-4 ${CARD}`}
+                className="group flex w-full flex-col overflow-hidden rounded-2xl border border-slate-300/70 bg-white text-left shadow-[0_6px_20px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.14)] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
-                <span className="flex w-full min-w-0 items-center gap-3">
-                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 ring-1 ring-sky-100">
-                    <Store size={18} />
-                  </span>
-                  <span className={`truncate pr-1 text-base font-bold ${noVendor ? "italic text-slate-500" : "text-slate-900"}`}>{v.vendor}</span>
-                  <span className="hidden min-w-0 sm:block">{status(false)}</span>
-                  <span className="ml-auto flex flex-shrink-0 items-center gap-1.5 text-sm font-medium text-slate-500">
-                    <span className="hidden sm:inline">View settings</span>
-                    <ChevronRight size={18} />
+                <span className={`relative flex w-full min-w-0 items-center gap-3 overflow-hidden px-3 py-3 text-white sm:px-4 ${CARD_NAVY}`}>
+                  {/* the blue swoosh in the right corner */}
+                  <Swoosh />
+                  <Store size={26} className={`relative flex-shrink-0 ${noVendor ? "text-slate-300" : "text-cyan-300"}`} />
+                  <span aria-hidden className="relative h-8 w-px flex-shrink-0 bg-white/25" />
+                  <span className={`relative min-w-0 truncate text-lg font-bold sm:text-xl ${noVendor ? "italic text-slate-200" : ""}`}>{v.vendor}</span>
+                  <span className="relative min-w-0">{badge}</span>
+                </span>
+                <span className="grid w-full grid-cols-3 px-2 pt-3 sm:px-3">
+                  {[
+                    { label: "Benchmark pool", value: v.hold, cls: v.hold < 0 ? "text-rose-600" : "text-slate-900" },
+                    { label: "House hold pool", value: v.housePool, cls: v.housePool < 0 ? "text-rose-600" : "text-violet-600" },
+                    { label: "Can still pay", value: v.payable, cls: v.payable < 0 ? "text-rose-600" : v.payable > 0 ? "text-emerald-600" : "text-slate-900" },
+                  ].map((x, i) => (
+                    <span key={x.label} className={`min-w-0 px-2 xl:px-1.5 2xl:px-2.5 ${i > 0 ? "border-l border-slate-200" : ""}`}>
+                      <span className="block whitespace-nowrap text-xs text-slate-600 sm:text-sm xl:text-xs 2xl:text-sm">{x.label}</span>
+                      <span className={`block truncate text-lg font-extrabold tabular-nums sm:text-2xl ${x.cls}`}>{formatBalance(x.value)}</span>
+                    </span>
+                  ))}
+                </span>
+                <span className="w-full p-3">
+                  <span className="relative flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50/80 px-9 text-sm font-semibold text-slate-900 transition group-hover:border-sky-400 group-hover:bg-sky-100 sm:text-base">
+                    <Settings size={19} className="text-sky-600" />
+                    View settings
+                    <ChevronRight size={18} className="absolute right-3 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </span>
-                <span className="sm:hidden">{status(false)}</span>
-                <span className="min-w-0 border-t border-slate-100 pt-2">{pools(false)}</span>
               </button>
 
               {isOpen && (
@@ -418,13 +441,11 @@ export function AdminGameHoldPage() {
                     className="flex max-h-[calc(100vh-1rem)] w-full max-w-[1400px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-2rem)]"
                   >
                     {/* the title bar: who, its state, its pools, close */}
-                    <div className={`flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3 sm:px-4 ${GRAY_HEAD}`}>
+                    <div className={`flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 text-white sm:px-5 sm:py-3 ${CARD_NAVY}`}>
                       <span className="flex min-w-0 items-center gap-3">
-                        <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${GRAY_ICON}`}>
-                          <Store size={17} />
-                        </span>
-                        <span className={`truncate pr-1 text-base font-bold sm:text-lg ${noVendor ? "italic text-slate-300" : "text-white"}`}>{v.vendor}</span>
-                        {status(true)}
+                        <Store size={26} className={`flex-shrink-0 ${noVendor ? "text-slate-300" : "text-cyan-300"}`} />
+                        <span className={`truncate pr-1 text-lg font-bold sm:text-xl ${noVendor ? "italic text-slate-200" : "text-white"}`}>{v.vendor}</span>
+                        <span className="min-w-0">{badge}</span>
                       </span>
                       <span className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:border-l lg:border-white/20 lg:pl-4">{pools(true)}</span>
                       <button
@@ -440,9 +461,9 @@ export function AdminGameHoldPage() {
                     <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="space-y-3 px-3 py-3 sm:px-4">
                 {/* Mode, House %, Default */}
-                <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+                <div className="flex flex-wrap items-end gap-x-5 gap-y-3 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2.5 sm:px-4">
                   <div>
-                    <p className="mb-1 text-xs font-semibold text-slate-700 sm:text-[13px]">Mode</p>
+                    <p className="mb-1 text-sm font-bold text-slate-900">Mode</p>
                     <div role="tablist" aria-label="Mode" className="flex h-10 w-fit items-center gap-1 rounded-lg border border-slate-300/80 bg-white p-1 shadow-sm">
                       {[false, true].map((on) => (
                         <button
@@ -451,8 +472,8 @@ export function AdminGameHoldPage() {
                           role="tab"
                           aria-selected={d.enabled === on}
                           onClick={() => change(v.vendorKey, { enabled: on })}
-                          className={`h-full rounded-md px-5 text-sm font-semibold transition ${
-                            d.enabled === on ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+                          className={`h-full rounded-md px-6 text-sm font-bold transition sm:text-base ${
+                            d.enabled === on ? "bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-sm" : "text-slate-700 hover:bg-slate-100"
                           }`}
                         >
                           {on ? "Hold" : "Normal"}
@@ -460,8 +481,8 @@ export function AdminGameHoldPage() {
                       ))}
                     </div>
                   </div>
-                  <div>
-                    <label htmlFor={`house-${v.vendorKey}`} className="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]">
+                  <div className="sm:border-l sm:border-sky-200 sm:pl-5">
+                    <label htmlFor={`house-${v.vendorKey}`} className="mb-1 block text-sm font-bold text-slate-900">
                       House %
                     </label>
                     <input
@@ -476,25 +497,29 @@ export function AdminGameHoldPage() {
                       className={`${INPUT} h-10 w-28`}
                     />
                   </div>
-                  <p className="pb-2.5 text-sm text-slate-600">
-                    Players get back <b className="text-slate-900">{Number.isFinite(Number(d.housePercent)) ? Math.round((100 - Number(d.housePercent)) * 10) / 10 : "—"}%</b> of each
-                    cycle: {money(totalCollect)} collected, {money(totalRelease)} released.
+                  <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 pb-2 text-sm text-slate-800 sm:text-base md:border-l md:border-sky-200 md:pl-5">
+                    <span>
+                      Players get back <b className="text-slate-900">{Number.isFinite(Number(d.housePercent)) ? Math.round((100 - Number(d.housePercent)) * 10) / 10 : "—"}%</b> of each cycle.
+                    </span>
+                    <span className="text-sm text-slate-500">
+                      {money(totalCollect)} collected · {money(totalRelease)} released
+                    </span>
                   </p>
                   <button
                     type="button"
                     disabled={!d.enabled}
                     onClick={() => data && change(v.vendorKey, { ...toDraft(data.defaults), enabled: d.enabled })}
-                    className={`mb-0 px-4 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${CONTROL}`}
+                    className={`mb-0 px-5 font-semibold disabled:cursor-not-allowed disabled:opacity-50 md:ml-auto ${CONTROL}`}
                   >
                     Default
                   </button>
                 </div>
 
                 {/* the segments */}
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="overflow-x-auto rounded-xl border border-sky-200 shadow-sm">
                   <table className="w-full min-w-[960px] border-separate border-spacing-0 text-left text-sm">
-                    <thead className="text-xs font-semibold uppercase tracking-wide text-slate-600 sm:text-[13px]">
-                      <tr className="[&>th]:align-bottom [&>th]:leading-tight [&>th]:bg-slate-100 [&>th]:px-2 [&>th]:py-2 [&>th]:shadow-[inset_0_-1px_0_#e2e8f0] [&>th:first-child]:whitespace-nowrap [&>th:first-child]:pl-4">
+                    <thead className="bg-[#132f58] text-xs font-bold uppercase tracking-wide text-white sm:text-[13px]">
+                      <tr className="[&>th]:align-bottom [&>th]:leading-tight [&>th]:bg-[#132f58] [&>th]:px-2 [&>th]:py-2.5 [&>th:first-child]:whitespace-nowrap [&>th:first-child]:pl-4">
                         {["Seg #", "Collect to ($)", "Collect RTP (%)", "Release ($)", "Release RTP (%)", "% to house", "Players lose in collect", "From house pool", "To house pool", "Carries on"].map((h) => (
                           <th key={h}>{h}</th>
                         ))}
@@ -521,7 +546,7 @@ export function AdminGameHoldPage() {
                           </td>
                         );
                         return (
-                          <tr key={i} className={`transition-colors hover:bg-sky-50/60 ${current ? "bg-amber-50" : i % 2 ? "bg-slate-50/80" : "bg-white"}`}>
+                          <tr key={i} className={`transition-colors hover:bg-sky-100/60 ${current ? "bg-amber-50" : i % 2 ? "bg-sky-50/70" : "bg-white"}`}>
                             <td className="whitespace-nowrap py-1 pl-4 pr-2.5 font-bold text-slate-900">
                               {i + 1}
                               {current && <span className="ml-1.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">now</span>}
@@ -546,7 +571,7 @@ export function AdminGameHoldPage() {
                               )}
                             </td>
                             {field("releaseRtp", 100, 300, "0.1")}
-                            <td className="px-2 py-1 tabular-nums text-slate-700">100</td>
+                            <td className="px-2 py-1 tabular-nums text-slate-800">100</td>
                             <td className="whitespace-nowrap px-2 py-1 tabular-nums text-slate-800">
                               {money(pv.lose)}
                               {pv.carried > 0 && <span className="block text-[11px] text-slate-400">({money(pv.carried)} carried in)</span>}
@@ -583,9 +608,9 @@ export function AdminGameHoldPage() {
                   disabled={!d.enabled || d.stages.length >= maxSegments}
                   onClick={() => addStage(v.vendorKey)}
                   title={d.stages.length >= maxSegments ? `Up to ${maxSegments} segments` : undefined}
-                  className={`flex items-center gap-1.5 px-4 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${CONTROL}`}
+                  className={`flex items-center gap-2 px-4 font-medium text-slate-700 disabled:cursor-not-allowed disabled:opacity-60 ${CONTROL}`}
                 >
-                  <Plus size={16} /> Add new Segment
+                  <Plus size={18} /> Add new Segment
                 </button>
                 {v.setting.enabled && savedCount < d.stages.length && (
                   <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
@@ -596,17 +621,17 @@ export function AdminGameHoldPage() {
                 )}
 
                 {/* what one pass would do, and Save */}
-                <div className="flex flex-col gap-2 rounded-lg border border-sky-100 bg-sky-50/70 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
                   <p
-                    className="flex min-w-0 items-start gap-2 text-sm text-slate-700"
+                    className="flex min-w-0 items-start gap-3 text-sm text-slate-800 sm:text-base"
                     title={`One pass from segment 1 with the pools as they are now (${formatBalance(v.hold)} in play, ${formatBalance(v.housePool)} in the house hold pool), each collect reaching just its amount.`}
                   >
-                    <Info size={18} className="mt-0.5 flex-shrink-0 text-sky-600" />
+                    <Info size={26} className="mt-0.5 flex-shrink-0 text-sky-600" />
                     <span>
                       After segment {d.stages.length}, house hold pool would have{" "}
-                      <b className={(rows[rows.length - 1]?.houseAfter ?? 0) < 0 ? "text-rose-600" : "text-indigo-700"}>{money(rows[rows.length - 1]?.houseAfter ?? 0)}</b> and
+                      <b className={(rows[rows.length - 1]?.houseAfter ?? 0) < 0 ? "text-rose-600" : "text-violet-700"}>{money(rows[rows.length - 1]?.houseAfter ?? 0)}</b> and
                       segment 1 starts again with <b className="text-slate-900">{money(rows[rows.length - 1]?.carriesOn ?? 0)}</b>.
-                      <span className="block text-xs text-slate-500">
+                      <span className="mt-0.5 block text-xs text-slate-600 sm:text-sm">
                         One pass from segment 1 with the pools as they are now ({formatBalance(v.hold)} in play, {formatBalance(v.housePool)} in the house hold pool).
                       </span>
                     </span>
@@ -617,9 +642,9 @@ export function AdminGameHoldPage() {
                       type="button"
                       disabled={saving === v.vendorKey}
                       onClick={() => void save(v)}
-                      className="flex h-10 items-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 px-6 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50"
+                      className="flex h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-8 text-base font-bold text-white shadow-md shadow-sky-500/20 hover:brightness-110 disabled:opacity-50"
                     >
-                      <Save size={16} /> {saving === v.vendorKey ? "Saving…" : "Save"}
+                      <Save size={19} /> {saving === v.vendorKey ? "Saving…" : "Save"}
                     </button>
                   </div>
                 </div>

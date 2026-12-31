@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Download, Info, Layers, Percent, RotateCcw, Search, Store, TrendingUp, Wallet, X } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Download, Info, Layers, Percent, RotateCcw, Store, TrendingUp, Wallet } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { adminApi, type PoolNumbers, type VendorPool, type VendorPools } from "./adminApi";
 import { formatBalance, formatCount } from "./format";
 import { useLiveRefresh } from "./liveEvents";
 import { gameName, vendorRtpLink } from "./VendorGamesModal";
-import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, KpiCard, LabelSelect, PERIODS, periodDays, SkeletonRows, SortIcon, useFitHeight, type Period } from "./tableUi";
+import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, KpiCard, LabelSelect, PERIODS, periodDays, SkeletonRows, SortIcon, useFitHeight, type Period, SuggestSearch } from "./tableUi";
 
 /**
  * Vendor → Vendor Pools (Super Admin only): each Vendor's own pool — what its players bet and won,
@@ -253,23 +253,7 @@ export function AdminVendorPoolsPage() {
             </button>
           ))}
         </div>
-        <label className={`col-span-2 flex items-center gap-2.5 px-3 md:col-span-3 xl:min-w-0 xl:flex-1 ${CONTROL}`}>
-          <Search size={17} className="flex-shrink-0 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search vendors..."
-            aria-label="Search vendors by username or name"
-            autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="text-slate-400 hover:text-slate-600">
-              <X size={16} />
-            </button>
-          )}
-        </label>
+        <SuggestSearch value={search} onChange={setSearch} options={(pools?.vendors ?? []).map((v) => ({ id: v.username, label: v.username, sub: v.fullName }))} placeholder="Search vendors..." ariaLabel="Search vendors by username or name" noun="vendors" className="col-span-2 md:col-span-3 xl:min-w-0 xl:flex-1" />
         <LabelSelect label="Vendor" labelShown="never" value={vendorId} options={vendorOptions} onChange={setVendorId} className="col-span-1 md:col-span-2 xl:min-w-0 xl:flex-1" />
         <DateRangePicker value={custom} onApply={setCustom} onClear={() => setCustom(null)} placeholder="Custom range" className="col-span-1 md:col-span-2 xl:min-w-0 xl:flex-1" />
         <button

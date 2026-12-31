@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-import { CalendarDays, Check, ChevronDown, Search, X, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Search, X, type LucideIcon } from "lucide-react";
 
 /**
  * Shared look for the dashboard's report tables (Vendor Earnings, Players): cards, the dark-gray
@@ -36,7 +36,7 @@ export function periodDays(p: Period): { from: string; to: string } {
 
 // the same card and title-bar look as the Overview page (AdminOverviewPage.tsx)
 export const CARD = "rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]";
-export const GRAY_HEAD = "bg-gradient-to-r from-zinc-800 to-zinc-700 text-white";
+export const GRAY_HEAD = "bg-gradient-to-r from-[#0b1f3c] via-[#132f58] to-[#1c4078] text-white";
 export const GRAY_ICON = "bg-white/10 text-sky-300 ring-1 ring-white/10";
 
 export const todayStr = () => dayStr(new Date());
@@ -585,6 +585,267 @@ export function SearchSelect({
               </li>
             );
           })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The card's footer: "1–10 of 42 jackpots" and up to 5 page numbers (gradient on the current one). */
+export function TablePager({
+  page,
+  pages,
+  total,
+  pageSize,
+  loading,
+  onPage,
+  noun,
+  footRef,
+  extra,
+}: {
+  page: number;
+  pages: number;
+  total: number | null;
+  pageSize: number;
+  loading?: boolean;
+  onPage: (n: number) => void;
+  noun: string;
+  footRef?: Ref<HTMLDivElement>;
+  /** More text after the count (e.g. a total). */
+  extra?: ReactNode;
+}) {
+  const first = total ? (page - 1) * pageSize + 1 : 0;
+  const last = total ? Math.min(page * pageSize, total) : 0;
+  const start = Math.max(1, Math.min(page - 2, pages - 4));
+  const nums = Array.from({ length: Math.min(5, pages) }, (_, i) => start + i);
+  const btn = "flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40";
+  return (
+    <div ref={footRef} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2 sm:px-4">
+      <p className="text-sm text-slate-600">
+        {total === null ? (
+          <Skel className="w-40" />
+        ) : (
+          <>
+            {total === 0 ? `0 ${noun}s` : `${first.toLocaleString()}–${last.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? noun : `${noun}s`}`}
+            {extra}
+          </>
+        )}
+      </p>
+      {pages > 1 && (
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => onPage(page - 1)} disabled={loading || page <= 1} aria-label="Previous page" className={btn}>
+            <ChevronLeft size={16} />
+          </button>
+          {nums.map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => onPage(n)}
+              disabled={loading && n !== page}
+              aria-current={n === page ? "page" : undefined}
+              className={`h-8 min-w-8 rounded-lg px-2 text-sm font-semibold ${
+                n === page ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm" : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+          <button type="button" onClick={() => onPage(page + 1)} disabled={loading || page >= pages} aria-label="Next page" className={btn}>
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One name in a SuggestSearch list: the username, the full name under it, and a small role tag. */
+export type Suggestion = { id: string; label: string; sub?: string | null; tag?: string };
+
+/**
+ * A free-text search box that also lists names: clicking it opens every name, typing narrows the
+ * list (the matched letters in bold), and picking one puts it in the box. ↑ / ↓ / Enter / Esc work.
+ * The names come from `options` (already loaded) or from `load(q)` (asked from the server as you type).
+ */
+export function SuggestSearch({
+  value,
+  onChange,
+  options,
+  load,
+  placeholder = "Search…",
+  ariaLabel,
+  noun = "names",
+  className = "",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options?: Suggestion[];
+  load?: (q: string) => Promise<Suggestion[]>;
+  placeholder?: string;
+  ariaLabel: string;
+  /** "vendors" → "No matching vendors". */
+  noun?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [remote, setRemote] = useState<Suggestion[]>([]);
+  const [loading, setLoading] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const q = value.trim().toLowerCase();
+
+  // names from the server, a moment after typing stops
+  useEffect(() => {
+    if (!load || !open) return;
+    let cancelled = false;
+    setLoading(true);
+    const t = window.setTimeout(() => {
+      load(value.trim())
+        .then((r) => !cancelled && setRemote(r))
+        .catch(() => !cancelled && setRemote([]))
+        .finally(() => !cancelled && setLoading(false));
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [load, open, value]);
+
+  const matches = useMemo(() => {
+    if (load) return remote;
+    const seen = new Set<string>();
+    const all = (options ?? []).filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)));
+    if (!q) return all;
+    const hit = all.filter((o) => o.label.toLowerCase().includes(q) || (o.sub ?? "").toLowerCase().includes(q));
+    // names that start with the typed letters first
+    return hit.sort((a, b) => Number(!a.label.toLowerCase().startsWith(q)) - Number(!b.label.toLowerCase().startsWith(q)));
+  }, [load, remote, options, q]);
+  const shown = matches.slice(0, 200);
+
+  // a click outside closes the list
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  // keep the highlighted name in view (the list only — never the page)
+  useEffect(() => {
+    const ul = list.current;
+    const li = active >= 0 ? (ul?.children[active] as HTMLElement | undefined) : undefined;
+    if (!open || !ul || !li) return;
+    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
+  }, [open, active]);
+
+  const pick = (o: Suggestion) => {
+    onChange(o.label);
+    setOpen(false);
+    setActive(-1);
+  };
+
+  const onKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) return setOpen(true);
+      if (shown.length) setActive((a) => (e.key === "ArrowDown" ? (a + 1) % shown.length : a <= 0 ? shown.length - 1 : a - 1));
+    } else if (e.key === "Enter") {
+      if (open && active >= 0 && shown[active]) {
+        e.preventDefault();
+        pick(shown[active]);
+      } else setOpen(false);
+    } else if (e.key === "Escape" || e.key === "Tab") {
+      setOpen(false);
+    }
+  };
+
+  /** "ali" in "Ali Khan" → Ali bold. */
+  const mark = (text: string) => {
+    const i = q ? text.toLowerCase().indexOf(q) : -1;
+    if (i < 0) return text;
+    return (
+      <>
+        {text.slice(0, i)}
+        <b className="font-bold text-slate-900">{text.slice(i, i + q.length)}</b>
+        {text.slice(i + q.length)}
+      </>
+    );
+  };
+
+  const listId = `sg-${ariaLabel.toLowerCase().replace(/\W+/g, "-")}-list`;
+  return (
+    <div ref={box} className={`relative min-w-0 ${className}`}>
+      <label className={`flex items-center gap-2.5 px-3 ${CONTROL} ${open ? "border-sky-400 ring-2 ring-sky-100" : ""}`}>
+        <Search size={17} className="flex-shrink-0 text-slate-500" />
+        <input
+          type="text"
+          role="combobox"
+          aria-label={ariaLabel}
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          autoComplete="off"
+          value={value}
+          placeholder={placeholder}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+            setActive(-1);
+          }}
+          onKeyDown={onKey}
+          className="h-full min-w-0 flex-1 bg-transparent placeholder:text-slate-400 focus:outline-none"
+        />
+        {value && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => {
+              onChange("");
+              setOpen(true);
+            }}
+            className="text-slate-400 hover:text-slate-600"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </label>
+      {open && (
+        <ul
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label={ariaLabel}
+          className="absolute left-0 right-0 top-full z-40 mt-1.5 max-h-72 min-w-[14rem] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
+        >
+          {shown.length === 0 && (
+            <li className="px-3 py-2 text-sm text-slate-500">{loading ? "Searching…" : q ? `No matching ${noun}` : `No ${noun} yet`}</li>
+          )}
+          {shown.map((o, i) => (
+            <li
+              key={o.id}
+              role="option"
+              aria-selected={o.label === value}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(o)}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm ${i === active ? "bg-sky-50" : ""}`}
+            >
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 text-[10px] font-bold uppercase text-white">
+                {o.label.slice(0, 2)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate ${o.label === value ? "font-semibold text-sky-700" : "text-slate-700"}`}>{mark(o.label)}</span>
+                {o.sub && <span className="block truncate text-xs text-slate-400">{mark(o.sub)}</span>}
+              </span>
+              {o.tag && <span className="flex-shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{o.tag}</span>}
+              {o.label === value && <Check size={16} className="flex-shrink-0 text-sky-600" />}
+            </li>
+          ))}
+          {matches.length > shown.length && <li className="px-3 py-1.5 text-xs text-slate-400">Type to narrow down {matches.length - shown.length} more…</li>}
         </ul>
       )}
     </div>
