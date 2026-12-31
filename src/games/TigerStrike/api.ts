@@ -7,7 +7,16 @@ export interface TigerStrikeConfigResponse {
   betLevels: number[];
   maxHitsPerBatch: number;
   sessionTimeoutMs: number;
-  species: { id: string; name: string; multiplier: number }[];
+  /** The part of its pay (0-1) each creature adds when the wheel catches it. */
+  clearedShare?: number;
+  /** `special`: goes off when caught, and `multiplier` is its average prize. */
+  species: { id: string; name: string; multiplier: number; special?: boolean; clearsScreen?: boolean }[];
+}
+
+/** The free laser shot: hits so far, and how many it needs. */
+export interface TigerStrikeLaser {
+  charge: number;
+  needed: number;
 }
 
 export interface TigerStrikeSessionSummary {
@@ -27,6 +36,8 @@ export interface TigerStrikeSessionSummary {
 export interface TigerStrikeHitInput {
   speciesId: string;
   betAmount: number;
+  /** Hits on the wheel: the other creatures on screen, which it pays too if it's caught. */
+  others?: string[];
 }
 
 /** Per hit, same order as sent. `rejected` = not charged (the balance couldn't cover it). */
@@ -35,6 +46,7 @@ export type TigerStrikeHitResult = { killed: boolean; winAmount: number } | { re
 export interface TigerStrikeBatchResponse {
   results: TigerStrikeHitResult[];
   balance: number;
+  laser?: TigerStrikeLaser;
 }
 
 export async function getTigerStrikeConfig(): Promise<TigerStrikeConfigResponse> {
@@ -42,7 +54,9 @@ export async function getTigerStrikeConfig(): Promise<TigerStrikeConfigResponse>
   return data;
 }
 
-export async function startTigerStrikeSession(): Promise<TigerStrikeSessionSummary & { balance: number }> {
+export async function startTigerStrikeSession(): Promise<
+  TigerStrikeSessionSummary & { balance: number; laser?: TigerStrikeLaser }
+> {
   const { data } = await apiClient.post(`${BASE}/session/start`);
   return data;
 }
@@ -50,6 +64,13 @@ export async function startTigerStrikeSession(): Promise<TigerStrikeSessionSumma
 /** Sends a batch of hits (empty = heartbeat). The server rolls every kill. */
 export async function sendTigerStrikeHits(sessionId: string, hits: TigerStrikeHitInput[]): Promise<TigerStrikeBatchResponse> {
   const { data } = await apiClient.post<TigerStrikeBatchResponse>(`${BASE}/session/${sessionId}/hits`, { hits });
+  return data;
+}
+
+export async function fireTigerStrikeLaser(
+  sessionId: string
+): Promise<{ winAmount: number; balance: number; laser: TigerStrikeLaser }> {
+  const { data } = await apiClient.post(`${BASE}/session/${sessionId}/laser`);
   return data;
 }
 

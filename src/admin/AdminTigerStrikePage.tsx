@@ -20,8 +20,8 @@ function inputClass(invalid = false): string {
 
 /**
  * Tiger Strike's own admin page, kept apart from the slot RTP tools. Each hit costs one bet and
- * kills with chance RTP ÷ multiplier, so every shot returns exactly the target RTP on average
- * whichever creature it hits. Changing a multiplier changes how big and how rare that catch is,
+ * kills with chance RTP ÷ multiplier, less the laser's share (paid back by the free laser shots), so
+ * every shot returns exactly the target RTP on average whichever creature it hits. Changing a multiplier changes how big and how rare that catch is,
  * not the game's RTP.
  */
 export function AdminTigerStrikePage() {
@@ -64,6 +64,7 @@ export function AdminTigerStrikePage() {
     const value = Number(raw);
     return raw !== "" && value >= limits.minMultiplier && value <= limits.maxMultiplier;
   };
+  const laserShare = config.laserShare ?? 0;
   const formValid = rtpValid && config.species.every((s) => multiplierValid(s.id));
   const statsBySpecies = new Map(stats?.species.map((s) => [s.speciesId, s]) ?? []);
 
@@ -152,7 +153,10 @@ export function AdminTigerStrikePage() {
         </label>
         <p className="max-w-md flex-1 text-xs text-slate-500">
           Allowed {limits.minRtpPercent}–{limits.maxRtpPercent}%. Each hit costs one bet and catches with chance
-          RTP ÷ ×multiplier, so the house edge is the same on every creature. Actual RTP only settles near the target
+          RTP ÷ ×multiplier, so the house edge is the same on every creature.{" "}
+          {laserShare > 0 &&
+            `${Math.round(laserShare * 100)}% of the RTP is kept for the free laser shots, so each creature's own RTP is a little lower. `}
+          Actual RTP only settles near the target
           after many thousands of hits.
         </p>
         <div className="flex items-center gap-2">
@@ -191,7 +195,8 @@ export function AdminTigerStrikePage() {
             {config.species.map((s) => {
               const multiplier = Number(multiplierInputs[s.id]);
               const valid = multiplierValid(s.id) && rtpValid;
-              const killChance = valid ? rtp / 100 / multiplier : null;
+              // the wheel's odds depend on what is on the screen with it
+              const killChance = valid && !s.clearsScreen ? ((rtp / 100) * (1 - laserShare)) / multiplier : null;
               const observed = statsBySpecies.get(s.id);
               return (
                 <tr key={s.id}>
@@ -210,7 +215,12 @@ export function AdminTigerStrikePage() {
                           <span className="text-xs text-sky-300/60">no image</span>
                         )}
                       </div>
-                      <div className="text-xs text-slate-400">default ×{s.defaultMultiplier}</div>
+                      <div className="text-xs text-slate-400">
+                        {s.special && <div className="font-semibold text-slate-600">{s.name}</div>}
+                        default ×{s.defaultMultiplier}
+                        {s.special && <div>average prize</div>}
+                        {s.clearsScreen && <div>plus a part of every creature on screen</div>}
+                      </div>
                     </div>
                   </td>
                   <td className="px-4 py-2">

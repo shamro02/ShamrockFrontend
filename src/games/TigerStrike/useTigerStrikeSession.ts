@@ -3,7 +3,9 @@ import type { TigerStrikeWallet } from "./pixi/TigerStrikeScene";
 import {
   endTigerStrikeSession,
   endTigerStrikeSessionOnUnload,
+  fireTigerStrikeLaser,
   TigerStrikeHitInput,
+  TigerStrikeLaser,
   TigerStrikeSessionSummary,
   sendTigerStrikeHits,
   startTigerStrikeSession,
@@ -22,7 +24,9 @@ const MAX_HITS_PER_BATCH = 100;
 
 export type TigerStrikeSessionPhase = "starting" | "playing" | "idle-warning" | "ending" | "ended" | "failed";
 
-interface QueuedHit extends TigerStrikeHitInput {
+interface QueuedHit extends Omit<TigerStrikeHitInput, "others"> {
+  /** Asked for when the hit is sent, so it's what is on screen then. */
+  others?: () => string[];
   resolve: (result: { killed: boolean; winAmount: number } | null) => void;
 }
 
@@ -41,6 +45,8 @@ export function useTigerStrikeSession(betRef: MutableRefObject<number>, onBalanc
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(IDLE_COUNTDOWN_SECONDS);
   const [summary, setSummary] = useState<TigerStrikeSessionSummary | null>(null);
+
+  const [laser, setLaser] = useState<TigerStrikeLaser | null>(null);
 
   const phaseRef = useRef<TigerStrikeSessionPhase>("starting");
   const sessionIdRef = useRef<string | null>(null);
@@ -103,9 +109,10 @@ export function useTigerStrikeSession(betRef: MutableRefObject<number>, onBalanc
     try {
       const response = await sendTigerStrikeHits(
         sessionId,
-        batch.map(({ speciesId, betAmount }) => ({ speciesId, betAmount }))
+        batch.map(({ speciesId, betAmount, others }) => ({ speciesId, betAmount, others: others?.() }))
       );
       balanceRef.current = response.balance;
+      if (response.laser) setLaser(response.laser);
       batch.forEach((hit, i) => {
         release(hit.betAmount);
         const result = response.results[i];
@@ -160,13 +167,33 @@ export function useTigerStrikeSession(betRef: MutableRefObject<number>, onBalanc
         release(bet);
         syncCredits();
       },
-      resolveHit(speciesId, bet) {
+      resolveHit(speciesId, bet, others) {
         if (!sessionIdRef.current || phaseRef.current === "ended") {
           release(bet);
           syncCredits();
           return Promise.resolve(null);
         }
-        return new Promise((resolve) => queueRef.current.push({ speciesId, betAmount: bet, resolve }));
+        return new Promise((resolve) => queueRef.current.push({ speciesId, betAmount: bet, others, resolve }));
+      },
+      async fireLaser() {
+        // one request at a time, like the batches: the newest answer has the right balance
+        while (sendingRef.current) await new Promise((r) => setTimeout(r, 50));
+        const sessionId = sessionIdRef.current;
+        if (!sessionId || phaseRef.current !== "playing") return null;
+        sendingRef.current = true;
+        try {
+          const shot = await fireTigerStrikeLaser(sessionId);
+          balanceRef.current = shot.balance;
+          onBalanceRef.current(shot.balance);
+          setLaser(shot.laser);
+          return { winAmount: shot.winAmount, bet: betRef.current };
+        } catch (err: any) {
+          setError(err?.response?.data?.error ?? "Connection problem — the laser didn't fire");
+          return null;
+        } finally {
+          sendingRef.current = false;
+          syncCredits();
+        }
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads only refs and stable setters
@@ -183,6 +210,7 @@ export function useTigerStrikeSession(betRef: MutableRefObject<number>, onBalanc
         if (isCancelled()) return;
         sessionIdRef.current = session.sessionId;
         balanceRef.current = session.balance;
+        setLaser(session.laser ?? null);
         reservedRef.current = 0;
         lastInputAtRef.current = Date.now();
         syncCredits();
@@ -268,6 +296,7 @@ export function useTigerStrikeSession(betRef: MutableRefObject<number>, onBalanc
     error,
     countdown,
     summary,
+    laser,
     continuePlaying,
     exit: useCallback(() => finish("exit"), [finish]),
     playAgain: useCallback(() => begin(), [begin]),

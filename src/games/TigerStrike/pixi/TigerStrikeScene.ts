@@ -13,13 +13,18 @@ import { Fish } from "./Fish";
 import { Gun, type AimDirection } from "./Gun";
 import { Bullet } from "./Bullet";
 import { HitEffect } from "./HitEffect";
-import { LockIndicator, RADIUS as LOCK_INDICATOR_RADIUS } from "./LockIndicator";
+import { GunRing, LockIndicator } from "./LockIndicator";
 import { WinPopup } from "./WinPopup";
-import { FireBurst } from "./FireBurst";
+import { WinSign } from "./WinSign";
+import { destroyFireFrames, FireBurst, makeFireFrames } from "./FireBurst";
 import { FlyingCoin } from "./FlyingCoin";
 import { TigerStrikeArt, type ArtSetName } from "./art";
 import { SPECIES, type SpeciesConfig } from "./species";
-import { FORMATIONS, FORMATIONS_MS, FORMATION_SPEED, type FormationFish } from "./formations";
+import { BlastTitle, ShockWave, Vortex, type BlastKind } from "./blastEffects";
+import { CurrentRing, destroyElectricArt, LightningBolt, makeElectricArt, ringArrives, StormLight } from "./electric";
+import { destroyLaserArt, Dusk, LaserBeam, LaserCharge, makeLaserArt } from "./laser";
+import { destroyMissileArt, GuidedMissile, makeMissileArt, MissileImpact, TargetLock } from "./missiles";
+import { bonusCrossings, CIRCLE, CREATURES_BACK_MS } from "./formations";
 
 // Catching a "freeze" creature (the ice crystal) stops every creature's movement for a random
 // time in this range. Hitting another one while frozen extends it (never shortens it).
@@ -31,22 +36,15 @@ const FREEZE_MAX_MS = 15_000;
 // the same creature instantly reappearing.
 const RESPAWN_MIN_MS = 3000;
 const RESPAWN_MAX_MS = 8000;
-/** Creatures come in one by one: at least this long between two of them, so they never crowd in together.
- * In a bonus round they all come from the same side and swim slower, so longer. */
+/** Creatures come in one by one: at least this long between two of them, so they never crowd in together. */
 const ENTRY_GAP_MS = 750;
-const BONUS_ENTRY_GAP_MS = 1500;
 /** The ones coming in from a side keep away from the heights the last few came in at. */
 const ENTRY_LANES_REMEMBERED = 3;
 const ENTRY_MARGIN_Y = 140;
 
-/** FOR TESTING: true = the bonus round comes after TEST_BONUS_SHOTS shots instead of after 5 minutes.
- * Only works on the dev server (npm run dev); a built site always waits the full time. */
-const TEST_BONUS = true;
-const TEST_BONUS_SHOTS = 5;
-
 /** Normal play and bonus rounds take turns, with a wave washing over the screen at every change. In a
- * bonus round, on another background, fish patterns (formations.ts) and then every creature swim from
- * right to left. It looks different, but each hit costs, catches and pays the same. */
+ * bonus round, on another background, a swarm and a circle of fish come first (formations.ts), then the usual
+ * creatures until its time is up. It looks different, but each hit costs, catches and pays the same. */
 const ROUND_MS = 5 * 60 * 1000;
 const BONUS_MS = 180 * 1000;
 /** The wave's and the next background's images are loaded this long before the round ends… */
@@ -70,6 +68,39 @@ const FREEZE_TEXT_STYLE = new TextStyle({
   stroke: { color: 0x0b4f7a, width: 10 },
   align: "center",
 });
+
+/** A catch that pays at least this many times the bet gets the big sign with the win counting up. */
+const BIG_CATCH_MULTIPLIER = 25;
+/** The sign stays this far from the edges, so all of it can be read. */
+const SIGN_MARGIN = { x: 230, y: 130 };
+
+/** Blasts (startBlast): how far each reaches, and the most creatures it takes. */
+const BLAST_REACH: Record<BlastKind, number> = { bomb: 620, missile: Infinity, lightning: 700, whirlwind: 760, current: 560, wheel: Infinity, laser: 130 };
+const BLAST_MAX_CREATURES = 14;
+/** The bomb crab: a few creatures around it, the small ones first. */
+const BOMB_MAX_CREATURES = 6;
+/** The jeweled crab's current: only a few creatures, and how its rings follow each other. */
+const CURRENT_MAX_CREATURES = 6;
+const CURRENT_RINGS = 4;
+const CURRENT_RING_EVERY_MS = 230;
+const CURRENT_RING_MS = 950;
+/** The missiles: the marks close in for this long, then one leaves after the other, and at least this many. */
+const MISSILE_AIM_MS = 380;
+const MISSILE_GAP_MS = 110;
+const MISSILES_LEAST = 3;
+const WHIRL_MS = 1900;
+const LASER_MS = 1700;
+/** The energy gathers for at least this long before the beam. */
+const LASER_CHARGE_MS = 650;
+/** How long a creature burns in the beam before it dies. */
+const LASER_BURN_MS = 330;
+const SHAKE_MS = 550;
+/** Lightning: ms between two jumps, and how long a struck creature shakes before it dies. */
+const STRIKE_GAP_MS = 150;
+const STRUCK_MS = 480;
+/** The wheel: ms its blast takes per px, and the most creatures it takes (the server's MAX_CLEARED). */
+const SWEEP_MS_PER_PX = 0.75;
+const SWEEP_MAX = 120;
 
 /** Any one-shot effect driven by update(deltaMS) and removed once isFinished(). */
 type TimedEffect = Container & { update(deltaMS: number): void; isFinished(): boolean };
@@ -106,7 +137,10 @@ export interface TigerStrikeWallet {
   releaseShot(bet: number): void;
   /** A bullet hit a creature — the server charges the bet and decides whether it's caught.
    * Resolves null if the request failed. */
-  resolveHit(speciesId: string, bet: number): Promise<{ killed: boolean; winAmount: number } | null>;
+  /** `others`: asked for when the hit is sent, the species of everything else on screen (the wheel). */
+  resolveHit(speciesId: string, bet: number, others?: () => string[]): Promise<{ killed: boolean; winAmount: number } | null>;
+  /** Fires the free laser shot: what the server says it wins, or null if it couldn't be fired. */
+  fireLaser(): Promise<{ winAmount: number; bet: number } | null>;
 }
 
 /** species.count if explicitly set, otherwise the auto-derived default — the one place both the
@@ -121,6 +155,12 @@ function resolvedCount(species: SpeciesConfig): number {
 // different source dimensions (GoldenFish's hand-drawn 500x500 frames vs. the trimmed
 // high-res turtle renders below).
 const HIT_RADIUS_FRACTION = 0.35;
+/** A locked bullet aims at the creature's middle, and hits there even if the art has a gap at that spot. */
+const LOCKED_HIT_RADIUS = 40;
+
+function isBlast(effect: SpeciesConfig["effect"]): effect is Exclude<BlastKind, "laser"> {
+  return effect !== undefined && effect !== "freeze";
+}
 
 function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
@@ -165,8 +205,6 @@ export class TigerStrikeScene {
   private backgroundName = NORMAL_BACKGROUND;
   private bonus = false;
   private bonusesPlayed = 0;
-  /** Shots fired since normal play began (for TEST_BONUS). */
-  private shotsFired = 0;
   /** What's still to come in at the start of a bonus round (waits while the pond is frozen). */
   private bonusPlan: { inMs: number; run: () => void }[] = [];
   private roundLeftMs = ROUND_MS;
@@ -176,6 +214,12 @@ export class TigerStrikeScene {
 
   private gun: Gun;
   private bulletTexture: Texture;
+  private fireFrames = makeFireFrames();
+  private electricArt = makeElectricArt();
+  private laserArt = makeLaserArt();
+  private missileArt = makeMissileArt(this.electricArt.glow);
+  /** Creatures held by lightning, until they die. */
+  private struck: Fish[] = [];
   private bulletsLayer: Container;
   private bullets: Bullet[] = [];
   private aimDirection: AimDirection = { x: 0, y: -1 };
@@ -185,10 +229,25 @@ export class TigerStrikeScene {
   private autoTarget = false;
   private lockedTarget: LiveFish | null = null;
   private lockIndicator: LockIndicator;
+  private gunRing: GunRing;
+  /** The creature the lock indicator is on. */
+  private indicated: LiveFish | null = null;
 
   private effectsLayer: Container;
   private effects: TimedEffect[] = [];
-  private winPopups: WinPopup[] = [];
+  private winPopups: (WinPopup | WinSign)[] = [];
+  /** Things a blast still has to do, in scene time. */
+  private steps: { inMs: number; run: () => void }[] = [];
+  private shakeLeftMs = 0;
+  private whirled: { entry: LiveFish; from: { x: number; y: number }; atMs: number; angle: number; far: number }[] = [];
+  /** What each creature pays (× the bet) and whether the server knows it: set by setPays. */
+  private pays = new Map<string, number>();
+  /** The part of it that a creature caught by the wheel adds. */
+  private clearedShare = 1;
+  private laserArmed = false;
+  private onLaserFired: (() => void) | null = null;
+  /** The gun stays where it is while the beam is on. */
+  private laserLeftMs = 0;
   private coins: FlyingCoin[] = [];
   private coinTarget: CoinTarget | null = null;
 
@@ -201,7 +260,8 @@ export class TigerStrikeScene {
   private onTick = (ticker: Ticker) => {
     this.gun.update(ticker.deltaMS);
 
-    if (this.autoTarget) this.updateAutoTarget();
+    this.updateBlasts(ticker.deltaMS);
+    if (this.autoTarget && this.laserLeftMs <= 0) this.updateAutoTarget();
     // Auto-target also fires on its own — locking onto a creature is pointless if nothing then
     // shoots at it — independent of whether the separate auto-fire toggle is on.
     if (this.autoFire || this.autoTarget) this.fire();
@@ -209,11 +269,15 @@ export class TigerStrikeScene {
     if (this.freezeRemainingMs > 0) this.updateFreeze(ticker.deltaMS);
 
     this.lockIndicator.update(ticker.deltaMS);
-    if (this.autoTarget && this.lockedTarget) {
+    const shown = this.autoTarget ? this.lockedTarget : null;
+    if (shown && shown !== this.indicated) this.lockIndicator.startZoom();
+    this.indicated = shown;
+    this.gunRing.visible = this.autoTarget || this.laserArmed;
+    this.gunRing.aim(this.aimDirection);
+    if (this.lockedTarget && shown) {
       this.lockIndicator.visible = true;
       this.lockIndicator.x = this.lockedTarget.fish.x;
       this.lockIndicator.y = this.lockedTarget.fish.y;
-      this.lockIndicator.scale.set(this.lockedTarget.hitRadius / LOCK_INDICATOR_RADIUS);
     } else {
       this.lockIndicator.visible = false;
     }
@@ -263,12 +327,10 @@ export class TigerStrikeScene {
 
       bullet.update(ticker.deltaMS, this.bounds);
 
-      const touches = (entry: LiveFish) =>
-        Math.hypot(entry.fish.x - bullet.x, entry.fish.y - bullet.y) < entry.hitRadius;
-      const hit = target ? (touches(target) ? target : null) : (this.liveFish.find(touches) ?? null);
+      const hit = this.findHit(bullet, target, ticker.deltaMS);
 
       if (hit) {
-        this.registerHit(hit, bullet.bet, bullet.x, bullet.y);
+        this.registerHit(hit.entry, bullet.bet, hit.x, hit.y);
         this.removeBullet(i);
         continue;
       }
@@ -312,18 +374,24 @@ export class TigerStrikeScene {
   };
 
   private onPointerMove = (e: FederatedPointerEvent) => {
+    if (this.laserLeftMs > 0) return;
     this.aimDirection = this.gun.aimAt(e.global.x, e.global.y);
   };
 
   private onPointerDown = (e: FederatedPointerEvent) => {
+    if (this.laserLeftMs > 0) return;
     this.aimDirection = this.gun.aimAt(e.global.x, e.global.y);
+    if (this.laserArmed) {
+      this.shootLaser();
+      return;
+    }
 
     // Clicking directly on a creature while auto-target is on locks onto that one specifically,
     // overriding whatever it would've auto-picked (nearest to the gun) — see updateAutoTarget.
     if (this.autoTarget) {
-      const clicked = this.liveFish.find(
-        (entry) => Math.hypot(entry.fish.x - e.global.x, entry.fish.y - e.global.y) < entry.hitRadius
-      );
+      const { x, y } = e.global;
+      const clicked =
+        this.fishAt(x, y) ?? this.liveFish.find(({ fish, hitRadius }) => Math.hypot(fish.x - x, fish.y - y) < hitRadius);
       if (clicked) this.lockedTarget = clicked;
     }
 
@@ -388,7 +456,10 @@ export class TigerStrikeScene {
     this.gun.x = CANVAS_WIDTH / 2.8;
     this.gun.y = CANVAS_HEIGHT - GUN_Y_OFFSET;
     this.gun.aimAt(this.gun.x, 0);
-    this.root.addChild(this.gun);
+    this.gunRing = new GunRing();
+    this.gunRing.x = this.gun.x;
+    this.gunRing.y = this.gun.y - 40;
+    this.root.addChild(this.gunRing, this.gun);
 
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
@@ -403,7 +474,7 @@ export class TigerStrikeScene {
     try {
       // species with a count of 0 are never spawned; on phones the rare groups load as they visit
       const species = SPECIES.filter((s) => resolvedCount(s) > 0 && !(art.oneVisitorAtATime && s.rareGroup));
-      await art.loadAll(["background", "bullet", "gunBase", "gunHead", ...species.map((s) => s.folder)]);
+      await art.loadAll(["background", "bullet", "gunBase", "gunHead", ...species.map((s) => s.art ?? s.folder)]);
       return new TigerStrikeScene(app, wallet, art);
     } catch (err) {
       art.destroy();
@@ -443,22 +514,19 @@ export class TigerStrikeScene {
 
   /** The creature that has been due longest comes in, once the one before it has had its time. */
   private letNextIn(): void {
-    if (this.sceneTimeMs - this.lastEntryAt < this.entryGapMs()) return;
+    if (this.sceneTimeMs - this.lastEntryAt < ENTRY_GAP_MS) return;
     const visitor = this.loadedVisitors.shift();
     if (visitor !== undefined) return this.spawnFish(visitor);
     let next: (typeof this.pendingRespawns)[number] | null = null;
     for (const p of this.pendingRespawns) {
       if (p.dueAt > this.sceneTimeMs || this.takesTurns(p.speciesIndex)) continue;
       if (this.bonus && SPECIES[p.speciesIndex].skipsBonus) continue;
+      if (isBlast(SPECIES[p.speciesIndex].effect) && !this.pays.has(SPECIES[p.speciesIndex].folder)) continue;
       if (!next || p.dueAt < next.dueAt) next = p;
     }
     if (!next) return;
     this.pendingRespawns.splice(this.pendingRespawns.indexOf(next), 1);
     this.spawnFish(next.speciesIndex, next.side);
-  }
-
-  private entryGapMs(): number {
-    return this.bonus ? BONUS_ENTRY_GAP_MS : ENTRY_GAP_MS;
   }
 
   /** A height to come in at, away from the last few creatures': the freest of some random ones. */
@@ -503,7 +571,6 @@ export class TigerStrikeScene {
     this.background.height = CANVAS_HEIGHT;
     this.art.unload(old);
     this.bonus = !this.bonus;
-    this.shotsFired = 0;
     if (this.bonus) this.bonusesPlayed += 1;
     this.roundLeftMs = this.bonus ? BONUS_MS : ROUND_MS;
     this.nextRound = "none";
@@ -524,8 +591,11 @@ export class TigerStrikeScene {
     this.pendingRespawns = this.pendingRespawns.filter((p) => SPECIES[p.speciesIndex].absentMs);
     this.bonusPlan = [];
     if (this.bonus) {
-      for (const { atMs, fish } of FORMATIONS) this.bonusPlan.push({ inMs: atMs, run: () => this.spawnFormation(fish) });
-      this.bonusPlan.push({ inMs: FORMATIONS_MS, run: () => this.sendInCreatures() });
+      for (const { atMs, folder, lane, speed, scale } of bonusCrossings()) {
+        this.bonusPlan.push({ inMs: atMs, run: () => this.addPatternFish(folder, (fish) => fish.crossRightToLeft(lane, speed), scale) });
+      }
+      this.bonusPlan.push({ inMs: CIRCLE.atMs, run: () => this.spawnCircle() });
+      this.bonusPlan.push({ inMs: CREATURES_BACK_MS, run: () => this.sendInCreatures() });
     } else {
       // whoever sat out the bonus round starts a new wait, instead of all being due at once now
       for (const { speciesIndex } of this.pendingRespawns.filter((p) => SPECIES[p.speciesIndex].skipsBonus)) {
@@ -536,10 +606,16 @@ export class TigerStrikeScene {
     }
   }
 
-  private spawnFormation(group: FormationFish[]): void {
-    for (const { folder, behind, y } of group) {
-      const speciesIndex = SPECIES.findIndex((s) => s.folder === folder);
-      this.addFish(speciesIndex, true, (fish) => fish.swimInFormation(behind, y, FORMATION_SPEED));
+  private addPatternFish(folder: string, enter: (fish: Fish) => void, scale = 1): void {
+    this.addFish(SPECIES.findIndex((s) => s.folder === folder), true, enter, scale);
+  }
+
+  private spawnCircle(): void {
+    const { folder, count, x, y, startRadius, speed } = CIRCLE;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const from = [x + Math.cos(angle) * startRadius, y + Math.sin(angle) * startRadius] as const;
+      this.addPatternFish(folder, (fish) => fish.swimOutFrom(...from, angle, speed));
     }
   }
 
@@ -597,16 +673,13 @@ export class TigerStrikeScene {
   }
 
   private fire(): void {
-    if (this.holdingFire || this.wave) return;
+    if (this.holdingFire || this.wave || this.laserLeftMs > 0) return;
     const now = performance.now();
     if (now - this.lastFiredAt < FIRE_COOLDOWN_MS) return;
 
     const bet = this.wallet.reserveShot();
     if (bet === null) return;
     this.lastFiredAt = now;
-
-    this.shotsFired += 1;
-    if (import.meta.env.DEV && TEST_BONUS && !this.bonus && this.shotsFired === TEST_BONUS_SHOTS) this.roundLeftMs = 0;
 
     const muzzle = this.gun.getMuzzlePosition(this.aimDirection);
     const bullet = new Bullet(this.bulletTexture, muzzle.x, muzzle.y, this.aimDirection, bet);
@@ -714,27 +787,25 @@ export class TigerStrikeScene {
       species.absentMs ? [] : Array.from({ length: resolvedCount(species) }, () => ({ speciesIndex, order: Math.random() }))
     ).sort((a, b) => a.order - b.order);
     arriving.forEach(({ speciesIndex }, i) => {
-      const dueAt = this.sceneTimeMs + i * this.entryGapMs();
+      const dueAt = this.sceneTimeMs + i * ENTRY_GAP_MS;
       this.pendingRespawns.push({ speciesIndex, dueAt, side: i % 2 === 0 ? "left" : "right" });
     });
   }
 
-  /** Swims in from `side`, or from just outside a random edge. In a bonus round: always from the right,
-   * straight across to the left. */
+  /** Swims in from `side`, or from just outside a random edge. */
   private spawnFish(speciesIndex: number, side?: "left" | "right"): void {
     this.lastEntryAt = this.sceneTimeMs;
     this.addFish(speciesIndex, false, (fish) => {
-      if (this.bonus) fish.crossRightToLeft(this.freeEntryY());
-      else if (side) fish.enterFromSide(side, this.freeEntryY());
+      if (side) fish.enterFromSide(side, this.freeEntryY());
       else fish.enterFromRandomEdge();
     });
   }
 
-  private addFish(speciesIndex: number, inFormation: boolean, enter: (fish: Fish) => void): void {
+  private addFish(speciesIndex: number, inFormation: boolean, enter: (fish: Fish) => void, scale = 1): void {
     const species = SPECIES[speciesIndex];
-    const { frames, speed, glow } = this.art.get(species.folder);
+    const { frames, speed, glow, solidAt } = this.art.get(species.art ?? species.folder);
     const fish = new Fish(frames, this.bounds, {
-      scale: species.size,
+      scale: species.size * scale,
       speed: randRange(species.speedMin, species.speedMax),
       fps: randRange(species.fpsMin, species.fpsMax) * speed,
       facesRight: species.facesRight,
@@ -744,8 +815,10 @@ export class TigerStrikeScene {
       xAxisOnly: species.xAxisOnly,
       glowColor: species.glowColor,
       glowFrames: glow,
+      solidAt,
       exitProbability: species.exitChance,
     });
+    if (species.electric) fish.electrify(this.electricArt, 1.5);
     enter(fish);
     if (this.freezeRemainingMs > 0) fish.setFrozen(true);
     this.fishLayer.addChild(fish);
@@ -755,9 +828,32 @@ export class TigerStrikeScene {
       fish,
       inFormation,
       speciesIndex,
-      hitRadius: (nativeSize / 2) * species.size * (species.hitRadiusFraction ?? HIT_RADIUS_FRACTION),
+      hitRadius: (nativeSize / 2) * species.size * scale * (species.hitRadiusFraction ?? HIT_RADIUS_FRACTION),
       caughtAt: null,
     });
+  }
+
+  /** The creature drawn at this spot — the front one where they overlap. */
+  private fishAt(x: number, y: number): LiveFish | undefined {
+    for (let i = this.liveFish.length - 1; i >= 0; i--) {
+      if (this.liveFish[i].fish.covers(x, y)) return this.liveFish[i];
+    }
+    return undefined;
+  }
+
+  /** The first creature the bullet's nose touched on the way it just flew, and where. A bullet locked onto
+   * `target` only touches that one. */
+  private findHit(bullet: Bullet, target: LiveFish | null, deltaMS: number): { entry: LiveFish; x: number; y: number } | null {
+    for (const { x, y } of bullet.touched(deltaMS)) {
+      if (x < 0 || y < 0 || x > CANVAS_WIDTH || y > CANVAS_HEIGHT) continue;
+      if (!target) {
+        const entry = this.fishAt(x, y);
+        if (entry) return { entry, x, y };
+      } else if (target.fish.covers(x, y) || Math.hypot(target.fish.x - x, target.fish.y - y) < LOCKED_HIT_RADIUS) {
+        return { entry: target, x, y };
+      }
+    }
+    return null;
   }
 
   /** A bullet touched this fish — flash it red and burst fire where the bullet struck right away,
@@ -765,15 +861,25 @@ export class TigerStrikeScene {
    * a server-confirmed kill catches the fish. */
   private registerHit(entry: LiveFish, bet: number, impactX: number, impactY: number): void {
     entry.fish.flashHit();
-    const burst = new FireBurst(impactX, impactY, 0.9);
+    const burst = new FireBurst(this.fireFrames, impactX, impactY);
     this.effectsLayer.addChild(burst);
     this.effects.push(burst);
 
-    const speciesId = SPECIES[entry.speciesIndex].folder;
+    const { folder: speciesId, effect } = SPECIES[entry.speciesIndex];
+    // the wheel takes everything along that is on screen when the hit is sent: the server adds up its prizes
+    let along: LiveFish[] = [];
+    const others = () => {
+      along = this.liveFish.filter((e) => e !== entry && this.isInView(e)).slice(0, SWEEP_MAX);
+      return along.map((e) => SPECIES[e.speciesIndex].folder);
+    };
     this.wallet
-      .resolveHit(speciesId, bet)
+      .resolveHit(speciesId, bet, effect === "wheel" ? others : undefined)
       .then((result) => {
         if (this.destroyed || !result?.killed) return;
+        if (effect === "wheel") {
+          this.sweep(entry, along, result.winAmount, bet);
+          return;
+        }
         this.catchFish(entry, result.winAmount, bet);
       })
       .catch((err) => console.error("[TigerStrike] failed to show catch", err));
@@ -785,6 +891,8 @@ export class TigerStrikeScene {
    * caught this same fish, the win is still real (already credited), so only the popup shows. */
   private catchFish(entry: LiveFish, winAmount: number, bet: number): void {
     const species = SPECIES[entry.speciesIndex];
+
+    const goesOff = !entry.caughtAt && isBlast(species.effect) ? species.effect : null;
 
     if (!entry.caughtAt) {
       entry.caughtAt = { x: entry.fish.x, y: entry.fish.y };
@@ -801,19 +909,352 @@ export class TigerStrikeScene {
       if (!entry.inFormation) this.scheduleRespawn(entry.speciesIndex);
     }
 
-    const popup = new WinPopup(entry.caughtAt.x, entry.caughtAt.y, winAmount);
+    const { x, y } = entry.caughtAt;
+    if (goesOff) {
+      this.startBlast(goesOff, { x, y }, winAmount, bet);
+      return;
+    }
+    this.showWin(x, y, winAmount, bet);
+  }
+
+  /** Whether a good part of it can be seen, also when its middle is just past the edge. */
+  private isInView({ fish, hitRadius }: LiveFish): boolean {
+    const over = hitRadius * 2; // about 2/3 of the way from its middle to its end
+    return fish.x > -over && fish.x < CANVAS_WIDTH + over && fish.y > -over && fish.y < CANVAS_HEIGHT + over;
+  }
+
+  /** The wheel was caught: it blows up and the blast runs over the whole pond, catching all of `along`. The
+   * wheel's own prize and their shares (clearedShare) are `total`. */
+  private sweep(wheel: LiveFish, along: LiveFish[], total: number, bet: number): void {
+    const from = wheel.caughtAt ?? { x: wheel.fish.x, y: wheel.fish.y };
+    if (!wheel.caughtAt) {
+      this.takeOut(wheel);
+      this.finishTaken(wheel, bet);
+    }
+    this.shakeLeftMs = SHAKE_MS * 1.6;
+    this.addEffect(new FireBurst(this.fireFrames, from.x, from.y, 5.2, 1100));
+    this.addEffect(new ShockWave(from.x, from.y, CANVAS_WIDTH * 1.1, 0xffd23f, 1700));
+    this.after(140, () => this.addEffect(new ShockWave(from.x, from.y, CANVAS_WIDTH * 1.1, 0xff8a1f, 1700)));
+
+    let doneMs = 700;
+    for (const entry of along) {
+      if (entry.caughtAt) continue; // gone since: its prize is in the total
+      this.takeOut(entry);
+      this.struck.push(entry.fish); // shakes until the blast gets there
+      const atMs = 120 + Math.hypot(entry.fish.x - from.x, entry.fish.y - from.y) * SWEEP_MS_PER_PX;
+      doneMs = Math.max(doneMs, atMs);
+      this.after(atMs, () => {
+        // of one at the edge, the amount still shows
+        const x = Math.min(CANVAS_WIDTH - 70, Math.max(70, entry.fish.x));
+        const y = Math.min(CANVAS_HEIGHT - 60, Math.max(60, entry.fish.y));
+        this.addEffect(new FireBurst(this.fireFrames, x, y, 1.2));
+        this.finishTaken(entry, bet, x, y, this.clearedShare);
+        this.sprayCoins(x, y, 0, 3);
+      });
+    }
+
+    const x = Math.min(CANVAS_WIDTH - 480, Math.max(480, from.x));
+    this.addEffect(new BlastTitle("wheel", x, Math.min(CANVAS_HEIGHT - 260, Math.max(130, from.y - 170))));
+    this.after(doneMs + 250, () => this.showWin(from.x, from.y, total, bet, true));
+  }
+
+  /** Out of the game from now on: can't be hit or locked. finishTaken ends it. */
+  private takeOut(entry: LiveFish): void {
+    this.liveFish.splice(this.liveFish.indexOf(entry), 1);
+    entry.caughtAt = { x: entry.fish.x, y: entry.fish.y };
+    if (!entry.inFormation) this.scheduleRespawn(entry.speciesIndex);
+  }
+
+  /** The amount where something was caught, and its coins. `big`: always the big sign. */
+  private showWin(x: number, y: number, winAmount: number, bet: number, big = false): void {
+    const multiplier = winAmount / bet;
+    let popup: WinPopup | WinSign;
+    if (big || multiplier >= BIG_CATCH_MULTIPLIER) {
+      const signX = Math.min(CANVAS_WIDTH - SIGN_MARGIN.x, Math.max(SIGN_MARGIN.x, x));
+      const signY = Math.min(CANVAS_HEIGHT - SIGN_MARGIN.y, Math.max(SIGN_MARGIN.y, y));
+      popup = new WinSign(signX, signY, winAmount, multiplier, () => this.sprayCoins(signX, signY, multiplier));
+    } else {
+      popup = new WinPopup(x, y, winAmount);
+      this.sprayCoins(x, y, multiplier);
+    }
     this.effectsLayer.addChild(popup);
     this.winPopups.push(popup);
+  }
 
-    this.sprayCoins(entry.caughtAt.x, entry.caughtAt.y, winAmount / bet);
+  /** What each creature pays, from the server. The ones that go off only come once this is known. */
+  setPays(species: { id: string; multiplier: number }[], clearedShare = 1): void {
+    this.clearedShare = clearedShare;
+    this.pays = new Map(species.map((s) => [s.id, s.multiplier]));
+  }
+
+  /** The next tap on the pond fires the laser there; `onFired` runs when it does. */
+  armLaser(armed: boolean, onFired: () => void): void {
+    this.laserArmed = armed;
+    this.onLaserFired = onFired;
+  }
+
+  private shootLaser(): void {
+    if (this.holdingFire || this.wave) return;
+    this.laserArmed = false;
+    this.laserLeftMs = Infinity; // until the server has answered
+    this.onLaserFired?.();
+    const muzzle = this.gun.getMuzzlePosition(this.aimDirection);
+    const dusk = new Dusk(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const charge = new LaserCharge(this.electricArt, muzzle, LASER_CHARGE_MS);
+    this.addEffect(dusk);
+    this.addEffect(charge);
+    const startedAt = this.sceneTimeMs;
+    this.wallet
+      .fireLaser()
+      .then((shot) => {
+        if (this.destroyed) return;
+        if (!shot) {
+          this.laserLeftMs = 0;
+          charge.release();
+          dusk.lift();
+          return;
+        }
+        this.after(Math.max(0, LASER_CHARGE_MS - (this.sceneTimeMs - startedAt)), () => {
+          this.laserLeftMs = LASER_MS;
+          charge.release();
+          this.after(LASER_MS - 250, () => dusk.lift());
+          this.startBlast("laser", muzzle, shot.winAmount, shot.bet);
+        });
+      })
+      .catch((err) => {
+        this.laserLeftMs = 0;
+        charge.release();
+        dusk.lift();
+        console.error("[TigerStrike] failed to fire the laser", err);
+      });
+  }
+
+  private after(inMs: number, run: () => void): void {
+    this.steps.push({ inMs, run });
+  }
+
+  private addEffect(effect: TimedEffect): void {
+    this.effectsLayer.addChild(effect);
+    this.effects.push(effect);
+  }
+
+  private updateBlasts(deltaMS: number): void {
+    this.laserLeftMs = Math.max(0, this.laserLeftMs - deltaMS);
+    if (this.steps.length > 0) {
+      for (const step of this.steps) step.inMs -= deltaMS;
+      const due = this.steps.filter((s) => s.inMs <= 0);
+      this.steps = this.steps.filter((s) => s.inMs > 0);
+      for (const step of due) step.run();
+    }
+    this.updateWhirled(deltaMS);
+    for (const fish of this.struck) fish.convulse(deltaMS);
+    if (this.shakeLeftMs > 0) {
+      this.shakeLeftMs = Math.max(0, this.shakeLeftMs - deltaMS);
+      const far = 16 * (this.shakeLeftMs / SHAKE_MS);
+      const grow = (2 * far) / CANVAS_HEIGHT; // a little bigger while it shakes, so no edge shows
+      this.root.scale.set(1 + grow);
+      this.root.position.set((Math.random() * 2 - 1) * far - (CANVAS_WIDTH * grow) / 2, (Math.random() * 2 - 1) * far - (CANVAS_HEIGHT * grow) / 2);
+    }
+  }
+
+  /**
+   * A special creature was caught, or the laser fired. The server has already decided and paid the prize
+   * (`total`); this shows it: creatures nearby are caught as long as their own pays fit in it, and the
+   * sign at the end counts up the whole prize (what the creatures don't add up to is the blast's own).
+   */
+  private startBlast(kind: BlastKind, from: { x: number; y: number }, total: number, bet: number): void {
+    const caught = this.takeCreatures(kind, from, total, bet);
+    let doneMs = 500;
+    const burst = (x: number, y: number, scale = 1, lifeMs?: number) => this.addEffect(new FireBurst(this.fireFrames, x, y, scale, lifeMs));
+    const finishOff = (entry: LiveFish, atMs: number, x?: number, y?: number) => {
+      doneMs = Math.max(doneMs, atMs);
+      this.after(atMs, () => this.finishTaken(entry, bet, x, y));
+    };
+
+    if (kind === "bomb") {
+      this.shakeLeftMs = SHAKE_MS;
+      burst(from.x, from.y, 4.6, 950);
+      this.addEffect(new ShockWave(from.x, from.y, BLAST_REACH.bomb, 0xffa030));
+      for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2 + Math.random();
+        const far = 160 + Math.random() * 190;
+        this.after(120 + i * 60, () => burst(from.x + Math.cos(angle) * far, from.y + Math.sin(angle) * far, 1.5));
+      }
+      for (const entry of caught) {
+        const atMs = 100 + Math.hypot(entry.fish.x - from.x, entry.fish.y - from.y) * 0.5;
+        this.after(atMs, () => burst(entry.fish.x, entry.fish.y, 1.3));
+        finishOff(entry, atMs);
+      }
+    } else if (kind === "missile") {
+      this.shakeLeftMs = SHAKE_MS * 0.7;
+      burst(from.x, from.y, 2.6, 800);
+      this.addEffect(new MissileImpact(this.missileArt, from, 1.5));
+      const dusk = new Dusk(CANVAS_WIDTH, CANVAS_HEIGHT, 0.42);
+      this.addEffect(dusk);
+      const { frames } = this.art.get("missile");
+      const strikes: { to: { x: number; y: number }; entry?: LiveFish }[] = caught.map((entry) => ({ entry, to: { x: entry.fish.x, y: entry.fish.y } }));
+      // a small prize takes few creatures along, or none: the rest of the volley hits the water
+      while (strikes.length < MISSILES_LEAST) {
+        strikes.push({ to: { x: randRange(260, CANVAS_WIDTH - 260), y: randRange(170, CANVAS_HEIGHT - 260) } });
+      }
+      let overMs = 0;
+      strikes.forEach(({ to, entry }, i) => {
+        const launch = MISSILE_AIM_MS + i * MISSILE_GAP_MS;
+        const far = Math.hypot(to.x - from.x, to.y - from.y);
+        const flight = 720 + far * 0.24;
+        // out to the left and the right of the straight way, in turns
+        const kick = Math.atan2(to.y - from.y, to.x - from.x) + (i % 2 ? 1 : -1) * randRange(0.7, 1.35);
+        if (entry) this.after(i * 45, () => this.addEffect(new TargetLock(to, launch + flight - i * 45)));
+        this.after(launch, () => this.addEffect(new GuidedMissile(this.missileArt, frames, from, to, kick, flight)));
+        this.after(launch + flight, () => {
+          burst(to.x, to.y, 2.1, 720);
+          this.addEffect(new MissileImpact(this.missileArt, to));
+          this.addEffect(new ShockWave(to.x, to.y, 210, 0xffa030, 420));
+          this.shakeLeftMs = Math.max(this.shakeLeftMs, SHAKE_MS * 0.5);
+        });
+        if (entry) finishOff(entry, launch + flight + 30);
+        overMs = Math.max(overMs, launch + flight);
+      });
+      doneMs = Math.max(doneMs, overMs);
+      this.after(overMs, () => dusk.lift());
+    } else if (kind === "lightning") {
+      this.shakeLeftMs = SHAKE_MS / 2;
+      this.addEffect(new StormLight(this.electricArt, from.x, from.y, CANVAS_WIDTH, CANVAS_HEIGHT, 900 + caught.length * STRIKE_GAP_MS));
+      let last = from;
+      caught.forEach((entry, i) => {
+        const start = last;
+        const to = { x: entry.fish.x, y: entry.fish.y };
+        last = to;
+        const atMs = 60 + i * STRIKE_GAP_MS;
+        this.after(atMs, () => {
+          this.addEffect(new LightningBolt(this.electricArt, start, to));
+          entry.fish.electrify(this.electricArt, 1.8);
+          this.struck.push(entry.fish);
+        });
+        finishOff(entry, atMs + STRUCK_MS);
+      });
+    } else if (kind === "current") {
+      this.shakeLeftMs = SHAKE_MS;
+      const reach = BLAST_REACH.current * 1.15;
+      const allMs = CURRENT_RINGS * CURRENT_RING_EVERY_MS + CURRENT_RING_MS;
+      this.addEffect(new StormLight(this.electricArt, from.x, from.y, CANVAS_WIDTH, CANVAS_HEIGHT, allMs));
+      for (let i = 0; i < CURRENT_RINGS; i++) {
+        this.after(i * CURRENT_RING_EVERY_MS, () => this.addEffect(new CurrentRing(this.electricArt, from.x, from.y, reach, CURRENT_RING_MS, 1 - i * 0.12)));
+      }
+      for (const entry of caught) {
+        const far = Math.hypot(entry.fish.x - from.x, entry.fish.y - from.y);
+        const atMs = ringArrives(far / reach) * CURRENT_RING_MS; // the first ring shocks it, the next ones keep it shaking
+        this.after(atMs, () => {
+          this.addEffect(new LightningBolt(this.electricArt, from, { x: entry.fish.x, y: entry.fish.y }));
+          entry.fish.electrify(this.electricArt, 1.8);
+          this.struck.push(entry.fish);
+        });
+        finishOff(entry, atMs + STRUCK_MS * 1.3);
+      }
+      doneMs = Math.max(doneMs, allMs - 500);
+    } else if (kind === "whirlwind") {
+      this.addEffect(new Vortex(this.art.get("whirlwind").frames, from.x, from.y, WHIRL_MS + 250));
+      for (const entry of caught) {
+        this.whirled.push({ entry, from, atMs: 0, angle: Math.atan2(entry.fish.y - from.y, entry.fish.x - from.x), far: Math.hypot(entry.fish.x - from.x, entry.fish.y - from.y) });
+        // the amounts would all be in one spot otherwise
+        const angle = Math.random() * Math.PI * 2;
+        finishOff(entry, WHIRL_MS, from.x + Math.cos(angle) * 190, from.y + Math.sin(angle) * 130);
+      }
+      this.after(WHIRL_MS, () => burst(from.x, from.y, 2.4, 800));
+      doneMs = WHIRL_MS;
+    } else {
+      this.shakeLeftMs = SHAKE_MS;
+      for (let ms = 220; ms < LASER_MS - 300; ms += 160) this.after(ms, () => (this.shakeLeftMs = Math.max(this.shakeLeftMs, SHAKE_MS * 0.4)));
+      this.addEffect(new LaserBeam(this.laserArt, this.electricArt, from, this.aimDirection, { width: CANVAS_WIDTH, height: CANVAS_HEIGHT }, LASER_MS));
+      for (const entry of caught) {
+        const atMs = 60 + Math.hypot(entry.fish.x - from.x, entry.fish.y - from.y) * 0.4;
+        this.after(atMs, () => {
+          entry.fish.electrify(this.electricArt, 1.8, 0xd06bff);
+          this.struck.push(entry.fish);
+        });
+        this.after(atMs + LASER_BURN_MS, () => burst(entry.fish.x, entry.fish.y, 0.95));
+        finishOff(entry, atMs + LASER_BURN_MS + 40);
+      }
+      doneMs = LASER_MS * 0.7;
+    }
+
+    const at = kind === "laser" ? { x: from.x + this.aimDirection.x * 420, y: from.y + this.aimDirection.y * 420 } : from;
+    const titleX = Math.min(CANVAS_WIDTH - 340, Math.max(340, at.x));
+    const titleY = Math.min(CANVAS_HEIGHT - 260, Math.max(130, at.y - 150));
+    this.addEffect(new BlastTitle(kind, titleX, titleY));
+    if (total > 0) this.after(doneMs + 250, () => this.showWin(at.x, at.y, total, bet, true));
+  }
+
+  /** The creatures a blast catches: in its reach, and together worth no more than `total`. They're out of
+   * the game from now on; finishTaken ends them. */
+  private takeCreatures(kind: BlastKind, from: { x: number; y: number }, total: number, bet: number): LiveFish[] {
+    const value = (entry: LiveFish) => this.creatureValue(entry, bet);
+    const far = (entry: LiveFish, p: { x: number; y: number }) => Math.hypot(entry.fish.x - p.x, entry.fish.y - p.y);
+    const { x: dx, y: dy } = this.aimDirection;
+    let near = this.liveFish.filter((e) => e.fish.isOnScreen() && !SPECIES[e.speciesIndex].effect && value(e) > 0);
+
+    if (kind === "laser") {
+      const along = (e: LiveFish) => (e.fish.x - from.x) * dx + (e.fish.y - from.y) * dy;
+      const beside = (e: LiveFish) => Math.abs((e.fish.x - from.x) * dy - (e.fish.y - from.y) * dx);
+      near = near.filter((e) => along(e) > 0 && beside(e) < BLAST_REACH.laser).sort((a, b) => along(a) - along(b));
+    } else if (kind === "missile") {
+      near.sort((a, b) => value(b) - value(a));
+    } else {
+      near = near.filter((e) => kind === "lightning" || far(e, from) < BLAST_REACH[kind]).sort((a, b) => far(a, from) - far(b, from));
+    }
+
+    const taken: LiveFish[] = [];
+    if (kind === "bomb") near.sort((a, b) => a.hitRadius - b.hitRadius); // the small ones first
+    const most = kind === "current" ? CURRENT_MAX_CREATURES : kind === "bomb" ? BOMB_MAX_CREATURES : BLAST_MAX_CREATURES;
+    let left = total + 0.001;
+    let last = from;
+    while (near.length > 0 && taken.length < most) {
+      if (kind === "lightning") near.sort((a, b) => far(a, last) - far(b, last)); // it jumps to the closest one
+      const entry = near.shift()!;
+      if (kind === "lightning" && far(entry, last) > BLAST_REACH.lightning) break;
+      if (value(entry) > left) continue;
+      left -= value(entry);
+      last = { x: entry.fish.x, y: entry.fish.y };
+      taken.push(entry);
+      this.takeOut(entry);
+    }
+    return taken;
+  }
+
+  private creatureValue(entry: LiveFish, bet: number, share = 1): number {
+    return Math.round((this.pays.get(SPECIES[entry.speciesIndex].folder) ?? 0) * bet * share * 100) / 100;
+  }
+
+  /** A creature taken by a blast dies, with its amount shown there (or at x, y). */
+  private finishTaken(entry: LiveFish, bet: number, x = entry.fish.x, y = entry.fish.y, share = 1): void {
+    this.whirled = this.whirled.filter((w) => w.entry !== entry);
+    this.struck = this.struck.filter((fish) => fish !== entry.fish);
+    entry.caughtAt = { x, y };
+    entry.fish.die();
+    this.dyingFish.push({ fish: entry.fish, speciesIndex: entry.speciesIndex });
+    const popup = new WinPopup(x, y, this.creatureValue(entry, bet, share));
+    this.effectsLayer.addChild(popup);
+    this.winPopups.push(popup);
+  }
+
+  /** Creatures caught in a whirlwind circle in closer and closer. */
+  private updateWhirled(deltaMS: number): void {
+    for (const w of this.whirled) {
+      w.atMs += deltaMS;
+      const t = Math.min(1, w.atMs / WHIRL_MS);
+      w.angle += deltaMS * (0.0025 + 0.011 * t);
+      const far = w.far * (1 - t * t);
+      w.entry.fish.position.set(w.from.x + Math.cos(w.angle) * far, w.from.y + Math.sin(w.angle) * far * 0.85);
+      w.entry.fish.rotation = w.angle + Math.PI / 2;
+    }
   }
 
   /** Gold coins that burst out of the catch and stream into the credits box — more coins for
    * bigger multipliers (4 for a small fish up to 16 for the top prizes). */
-  private sprayCoins(x: number, y: number, multiplier: number): void {
+  private sprayCoins(x: number, y: number, multiplier: number, least = 4): void {
     const target = this.coinTarget?.getPosition();
     if (!target) return;
-    const count = Math.round(Math.min(16, Math.max(4, 3 + multiplier / 10)));
+    const count = Math.round(Math.min(16, Math.max(least, 3 + multiplier / 10)));
     for (let i = 0; i < count; i++) {
       const coin = new FlyingCoin(x, y, target, i * 45);
       this.effectsLayer.addChild(coin);
@@ -836,5 +1277,9 @@ export class TigerStrikeScene {
     this.app.stage.off("pointerdown", this.onPointerDown);
     this.root.destroy({ children: true });
     this.art.destroy();
+    destroyFireFrames(this.fireFrames);
+    destroyElectricArt(this.electricArt);
+    destroyLaserArt(this.laserArt);
+    destroyMissileArt(this.missileArt);
   }
 }

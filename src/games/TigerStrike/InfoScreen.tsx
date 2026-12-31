@@ -37,6 +37,31 @@ const SPECIALS: { ids: string[]; name: string; lines: string[] }[] = [
     ],
   },
   {
+    ids: ["crab3"],
+    name: "BOMB CRAB",
+    lines: ["Catch it and the bombs on its back explode, and a few creatures around it are caught too, the small ones first."],
+  },
+  {
+    ids: ["crab1"],
+    name: "JEWELED CRAB",
+    lines: ["Catch it and waves of electric current open out from it and shock a few creatures around it."],
+  },
+  {
+    ids: ["lightning"],
+    name: "ELECTRIC FISH",
+    lines: ["Catch it and lightning jumps from one creature to the next."],
+  },
+  {
+    ids: ["whirlwind"],
+    name: "WHIRLWIND",
+    lines: ["Catch it and it pulls creatures in from all around."],
+  },
+  {
+    ids: ["missile"],
+    name: "MISSILE",
+    lines: ["Catch it and small missiles fly to the most valuable creatures."],
+  },
+  {
     ids: ["pot"],
     name: "TREASURE CHEST",
     lines: ["The rarest visitor. It crosses the water and leaves, so shoot it while it is there. It doesn't come in the bonus round."],
@@ -47,14 +72,14 @@ const SPECIALS: { ids: string[]; name: string; lines: string[] }[] = [
     lines: ["Rare visitors with a glow around them. They are fast and don't stay long."],
   },
   {
-    ids: ["crab3", "crab2", "crab1"],
-    name: "CRABS",
-    lines: ["They visit more often than the tigers, then leave again."],
+    ids: ["crab2"],
+    name: "DRILL CRAB",
+    lines: ["It visits more often than the tigers, then leaves again."],
   },
   {
     ids: ["wheel"],
     name: "TREASURE WHEEL",
-    lines: ["A spinning wheel that swims with the fish. Catch it for its prize."],
+    lines: ["Catch it and it blows up, and every creature on the screen is caught with it. You win its own prize plus a part of the prize of each one.", "The more there is on the screen, the bigger the prize and the harder it is to catch."],
   },
 ];
 
@@ -78,14 +103,16 @@ export function InfoScreen({
         <>
           <InfoLead>
             A catch pays its <InfoAccent>multiplier × your bet</InfoAccent>. Amounts are for your bet of{" "}
-            <InfoMoney>{bet.toFixed(2)}</InfoMoney>.
+            <InfoMoney>{bet.toFixed(2)}</InfoMoney>. Where it says "about", every catch pays a different prize: that is the average.
           </InfoLead>
           {creatures.length === 0 && <InfoLead>The pays couldn't be loaded. Please open the game again.</InfoLead>}
           <div className="grid grid-cols-2 gap-2 min-[560px]:grid-cols-4 sm:gap-3 lg:grid-cols-5">
             {creatures.map((s) => (
               <InfoCard key={s.id} className="flex flex-col items-center text-center">
                 <InfoSymbol src={PICTURES.get(s.id)!} size={96} />
-                <InfoGradient className="mt-1 text-[20px]">×{s.multiplier}</InfoGradient>
+                <InfoGradient className="mt-1 text-[20px]">
+                  {s.special && "about "}×{s.multiplier}
+                </InfoGradient>
                 <InfoMoney>{(s.multiplier * bet).toFixed(2)}</InfoMoney>
               </InfoCard>
             ))}
@@ -107,7 +134,9 @@ export function InfoScreen({
                   {shown.map((c) => (
                     <div key={c.id} className="flex flex-col items-center">
                       <InfoSymbol src={PICTURES.get(c.id)!} size={76} />
-                      <InfoAccent>×{c.multiplier}</InfoAccent>
+                      <InfoAccent>
+                        {c.special && "about "}×{c.multiplier}
+                      </InfoAccent>
                     </div>
                   ))}
                 </div>
@@ -136,9 +165,9 @@ export function InfoScreen({
             <>Every hit has a chance to catch the creature. It doesn't get weaker with each hit.</>,
             <>Creatures with a bigger multiplier are harder to catch.</>,
             <>
-              About every 5 minutes a <InfoAccent>big wave</InfoAccent> washes over the screen and the bonus round starts: fish come in
-              patterns, then the other creatures one by one, all swimming from right to left. Every catch pays the same as always. Another
-              wave ends it and normal play goes on. Shots still flying when a wave comes are given back.
+              About every 5 minutes a <InfoAccent>big wave</InfoAccent> washes over the screen and the bonus round starts: lots of
+              little fish and one big fish at a time cross the water, then a circle of fish bursts out, and then all the creatures come
+              back. Every catch pays the same as always. After 3 minutes another wave ends it and normal play goes on. Shots still flying when a wave comes are given back.
             </>,
           ]}
         />
@@ -153,8 +182,11 @@ export function InfoScreen({
             ["− / +", "Lower or raise your bet per shot."],
             ["Auto", "The gun keeps firing by itself where you aim."],
             ["Lock", "The gun locks onto a creature and keeps firing at it. Tap another creature to switch to it."],
-            ["Home", "Saves your game and goes back to the lobby."],
-            ["Info", "Opens this page. The gun doesn't fire while it is open."],
+            ["Laser", "Every hit charges it. When it's full, tap it, then tap where it should shoot. The shot is free, and the charge is kept for your next visit."],
+            ["Arrow", "Shows or hides the Exit, Sound and Help buttons."],
+            ["Exit", "Saves your game and goes back to the lobby."],
+            ["Sound", "Turns the sound off or on."],
+            ["Help (?)", "Opens this page. The gun doesn't fire while it is open."],
           ]}
         />
       ),

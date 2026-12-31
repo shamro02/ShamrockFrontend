@@ -224,6 +224,19 @@ export const MILKY_MOOLAH_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Luck Shamrock — the reel frame's forest green with gold trim, gold / rainbow-blue / clover faces. */
+export const LUCK_SHAMROCK_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(31,110,46,0.97) 0%, rgba(14,66,28,0.97) 50%, rgba(4,28,12,0.98) 100%)",
+  panelBorder: "rgba(255,210,80,0.9)",
+  faceBorder: "rgba(246,255,214,0.9)",
+  iconShadow: "rgba(4,28,12,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fff1b0 0%, #ffc93c 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #dff1ff 0%, #4fb0f5 30%, #1c74cf 65%, #0b3563 100%)",
+    info: "radial-gradient(circle at 50% 28%, #e9ffc4 0%, #7ddb3a 30%, #2b9422 65%, #0b430f 100%)",
+  },
+};
+
 /** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
 export const SHAMROCK_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",

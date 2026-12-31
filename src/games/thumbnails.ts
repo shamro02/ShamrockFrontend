@@ -37,6 +37,7 @@ import gemTempleThumbnail from "/symbols/gemTemple/thumbnail.webp";
 import goldenDragonThumbnail from "/symbols/goldenDragon/thumbnail.webp";
 import hot7Thumbnail from "/symbols/hot7/thumbnail.webp";
 import milkyMoolahThumbnail from "/symbols/milkyMoolah/thumbnail.webp";
+import luckShamrockThumbnail from "/symbols/luckShamrock/thumbnail.webp";
 // "coming soon" cards (locked) — the art on a tall card, see public/symbols/comingSoon/
 import luckyShamrockThumbnail from "/symbols/comingSoon/lucky-shamrock.webp";
 import luckyIrishThumbnail from "/symbols/comingSoon/lucky-irish.webp";
@@ -77,6 +78,7 @@ export const GAME_THUMBNAILS: Record<string, string> = {
   "golden-dragon": goldenDragonThumbnail,
   "hot-7": hot7Thumbnail,
   "milky-moolah": milkyMoolahThumbnail,
+  "luck-shamrock": luckShamrockThumbnail,
 
   "lucky-shamrock": luckyShamrockThumbnail,
   "lucky-irish": luckyIrishThumbnail,

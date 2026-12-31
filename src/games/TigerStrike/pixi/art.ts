@@ -33,7 +33,14 @@ export interface Art {
   fps?: number;
   /** The same frames blurred, for the glow behind it (species.ts glowColor). */
   glow?: Texture[];
+  /** Whether frame `i` is drawn at (x, y), in px of the full frame — false where it's see-through. */
+  solidAt(i: number, x: number, y: number): boolean;
 }
+
+/** solidAt looks at a small copy of the sheet: one cell for this many stored px. */
+const MASK_CELL = 4;
+/** Alpha (0–255) from which a spot counts as part of the picture. */
+const MASK_ALPHA = 70;
 
 /** px drawn per design px (1920×1080) on phones: a 1280×720 canvas. */
 const PHONE_RESOLUTION = 2 / 3;
@@ -117,7 +124,15 @@ export class TigerStrikeArt {
           trim: new Rectangle(left, top, w * k, h * k),
         })
     );
-    const art: Art = { frames, speed: info.speed, fps: info.fps, glow };
+    const mask = readMask(image, info.sheet);
+    const solidAt = (i: number, px: number, py: number) => {
+      const [x, y, w, h, left, top] = info.frames[i];
+      const sx = (px - left) * info.scale;
+      const sy = (py - top) * info.scale;
+      if (sx < 0 || sy < 0 || sx >= w || sy >= h) return false;
+      return mask.solid[Math.floor((y + sy) / MASK_CELL) * mask.width + Math.floor((x + sx) / MASK_CELL)] === 1;
+    };
+    const art: Art = { frames, speed: info.speed, fps: info.fps, glow, solidAt };
     this.loaded.set(name, { art, source, bitmap });
     this.app.renderer.texture.initSource(source);
     return art;
@@ -145,6 +160,22 @@ export class TigerStrikeArt {
     this.destroyed = true;
     for (const name of [...this.loaded.keys()]) this.unload(name);
   }
+}
+
+/** Which cells of a sheet have something drawn in them. */
+function readMask(image: ImageBitmap | HTMLImageElement, sheet: [number, number]): { solid: Uint8Array; width: number } {
+  const width = Math.ceil(sheet[0] / MASK_CELL);
+  const height = Math.ceil(sheet[1] / MASK_CELL);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(image, 0, 0, sheet[0] / MASK_CELL, sheet[1] / MASK_CELL);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  canvas.width = canvas.height = 0; // iPhones free its memory right away then
+  const solid = new Uint8Array(width * height);
+  for (let i = 0; i < solid.length; i++) solid[i] = data[i * 4 + 3] >= MASK_ALPHA ? 1 : 0;
+  return { solid, width };
 }
 
 async function fetchImage(url: string): Promise<ImageBitmap | HTMLImageElement> {

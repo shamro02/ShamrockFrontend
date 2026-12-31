@@ -2615,7 +2615,10 @@ export interface TigerStrikeAdminConfig {
   /** Editing a Vendor: true when it has its own Tiger Strike settings. */
   custom?: boolean;
   rtpPercent: number;
-  species: { id: string; name: string; multiplier: number; defaultMultiplier: number }[];
+  /** special: a blast creature, its multiplier is the average prize. */
+  species: { id: string; name: string; multiplier: number; defaultMultiplier: number; special?: boolean; clearsScreen?: boolean }[];
+  /** The part of the RTP (0-1) paid by the free laser shots instead of by catches. */
+  laserShare?: number;
   limits: { minRtpPercent: number; maxRtpPercent: number; minMultiplier: number; maxMultiplier: number };
 }
 
