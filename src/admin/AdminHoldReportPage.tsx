@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Dices, Gauge, Info, type LucideIcon, Repeat2, RefreshCw, ScrollText, TriangleAlert, Users } from "lucide-react";
+import { useDashboard } from "./dashboardContext";
 import { adminApi, type HoldReportData } from "./adminApi";
 import { formatBalance, formatCount, formatDateTime } from "./format";
 import { CARD, CONTROL, GRAY_HEAD, GRAY_ICON, LabelSelect, PERIODS, periodDays, Skel, type Period } from "./tableUi";
 
 /**
- * Hold Report (Super Admin only): everything from the real records for one vendor — its house hold
+ * Hold Report (the Super Admin, or an account given "hold_report.view" — only its own vendor(s)): everything from the real records for one vendor — its house hold
  * and Game Hold cycle now, every finished collect / release phase, its players' spins, and each
  * player's money in vs. their balance (who got above what they put in). backEnd routes/admin/holdReport.ts.
  */
@@ -103,6 +104,7 @@ function Empty({ icon: Icon, title, text }: { icon: LucideIcon; title: string; t
 }
 
 export function AdminHoldReportPage() {
+  const { isAdmin, isVendor } = useDashboard();
   const [vendor, setVendor] = useState<string | null>(null);
   const [range, setRange] = useState<Period>("today");
   const [data, setData] = useState<HoldReportData | null>(null);
@@ -117,7 +119,7 @@ export function AdminHoldReportPage() {
         setData(d);
         setError(null);
       })
-      .catch(() => setError("Couldn't load the report."))
+      .catch((err) => setError(err?.response?.status === 404 && err.response.data?.error ? err.response.data.error : "Couldn't load the report."))
       .finally(() => setLoading(false));
   }, [vendor, range]);
   useEffect(load, [load]);
@@ -132,14 +134,17 @@ export function AdminHoldReportPage() {
     <div className="space-y-2 sm:space-y-3">
       {/* Filters */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <LabelSelect
-          label="Vendor"
-          value={selected}
-          options={vendorOptions.length ? vendorOptions : [{ id: "", label: "…" }]}
-          onChange={setVendor}
-          disabled={!vendorOptions.length}
-          className="col-span-2 md:col-span-2 xl:w-[260px] xl:flex-none"
-        />
+        {/* a vendor only ever sees its own report: nothing to choose */}
+        {!isVendor && (
+          <LabelSelect
+            label="Vendor"
+            value={selected}
+            options={vendorOptions.length ? vendorOptions : [{ id: "", label: "…" }]}
+            onChange={setVendor}
+            disabled={!vendorOptions.length}
+            className="col-span-2 md:col-span-2 xl:w-[260px] xl:flex-none"
+          />
+        )}
         <div role="tablist" aria-label="Range" className="col-span-2 flex h-10 items-center gap-1 rounded-lg border border-slate-300/80 bg-white p-1 shadow-sm md:col-span-3 xl:flex-none">
           {PERIODS.map((r) => (
             <button
@@ -229,7 +234,7 @@ export function AdminHoldReportPage() {
                 {
                   label: "Now",
                   value: c ? `Segment ${c.stage} · ${c.phase === "pay" ? "releasing" : "collecting"}` : "—",
-                  sub: c ? `${money(c.done)} of ${money(c.amount)} · RTP ~${num(c.targetRtp) ? Math.round(c.targetRtp) : "—"}%` : "turn Game Hold on to start the segments",
+                  sub: c ? `${money(c.done)} of ${money(c.amount)} · RTP ~${num(c.targetRtp) ? Math.round(c.targetRtp) : "—"}%` : isAdmin ? "turn Game Hold on to start the segments" : "Game Hold is off",
                   valueClass: c?.phase === "pay" ? "text-emerald-700" : c ? "text-amber-700" : "text-slate-400",
                 },
               ]}
@@ -298,7 +303,7 @@ export function AdminHoldReportPage() {
                   })}
                 </tbody>
               </table>
-              {data.perStage.length === 0 && <Empty icon={Repeat2} title="No segments yet" text="Save the Game Hold stages to see them here." />}
+              {data.perStage.length === 0 && <Empty icon={Repeat2} title="No segments yet" text={isAdmin ? "Save the Game Hold stages to see them here." : undefined} />}
             </div>
           </Card>
 
@@ -417,7 +422,7 @@ export function AdminHoldReportPage() {
                 (h.mode === "hold" ? (
                   <Empty icon={ScrollText} title="No phase has finished yet" text="Finished collect / release phases in this range appear here." />
                 ) : (
-                  <Empty icon={ScrollText} title="Game Hold is off for this vendor" text="Turn it on (Game Hold page) to start the stages." />
+                  <Empty icon={ScrollText} title="Game Hold is off for this vendor" text={isAdmin ? "Turn it on (Game Hold page) to start the stages." : undefined} />
                 ))}
             </div>
           </Card>

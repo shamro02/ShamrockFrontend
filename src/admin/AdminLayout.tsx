@@ -92,8 +92,9 @@ const NAV: NavItem[] = [
   { path: "game-hold", label: "Game Hold", icon: Vault, perm: "super_admin.only" },
   // every vendor's real house %, and a −60…+60 slider to test another (display only) — Super Admin only
   { path: "house-tester", label: "Vendor Share Tester", icon: SlidersHorizontal, perm: "super_admin.only" },
-  // one vendor: hold, stages held / released, players vs. their deposit — Super Admin only
-  { path: "hold-report", label: "Hold Report", icon: ChartColumn, perm: "super_admin.only" },
+  // one vendor: hold, stages held / released, players vs. their deposit — the Super Admin, or an
+  // account the Super Admin gave it (only its own vendor(s); the server checks the same)
+  { path: "hold-report", label: "Hold Report", icon: ChartColumn, perm: "hold_report.view" },
   // what the house earned through each Vendor, and each Vendor's house hold per game — Super Admin only
   { path: "vendor-earnings", label: "Vendor Earnings", icon: Wallet, perm: "super_admin.only" },
   { path: "users", label: "Players", icon: Users, perm: "players.view" },
@@ -146,6 +147,7 @@ const NAV: NavItem[] = [
   { path: "hot-7-rtp", label: "Hot 7 RTP", icon: Gauge, games: ["hot-7"], group: "slots", perm: "game_rtp.manage" },
   { path: "milky-moolah-rtp", label: "Milky Moolah RTP", icon: Gauge, games: ["milky-moolah"], group: "slots", perm: "game_rtp.manage" },
   { path: "luck-shamrock-rtp", label: "Luck Shamrock RTP", icon: Gauge, games: ["luck-shamrock"], group: "slots", perm: "game_rtp.manage" },
+  { path: "lucky-777-rtp", label: "Lucky 777 RTP", icon: Gauge, games: ["lucky-777"], group: "slots", perm: "game_rtp.manage" },
   ...KENO_RTP_PAGES.map(({ id, name, path }): NavItem => ({ path, label: `${name} RTP`, icon: Gauge, games: [id], group: "keno", perm: "game_rtp.manage" })),
   { path: "ultimate-keno-rtp", label: "Ultimate Keno RTP", icon: Gauge, games: ["ultimate-keno"], group: "keno", perm: "game_rtp.manage" },
   // neither a slot nor a Keno game: its own entry

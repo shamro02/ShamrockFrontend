@@ -1,22 +1,16 @@
 """
-Draws the frames of Tiger Strike's special creatures (missile, whirlwind) into
+Draws the frames of Tiger Strike's special creatures (missile, whirlwind), and the fire whirl the last one turns into, into
 public/symbols/tigerStrike/<name>/frame_0000.webp ... Then run scripts/build-tiger-strike-sets.py.
 
 Usage, from frontEnd/ (needs Python with Pillow and numpy):  python scripts/draw-tiger-strike-specials.py [name ...]
 """
 import functools, math, os, random, sys
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 OUT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "symbols", "tigerStrike"))
 K = 3  # drawn this much bigger, then shrunk: smooth edges
-
-
-def glow(image, color, blur, strength=1.0):
-    a = image.getchannel("A").filter(ImageFilter.GaussianBlur(blur * K)).point(lambda v: min(255, round(v * strength)))
-    under = Image.new("RGBA", image.size, color + (0,))
-    under.putalpha(a)
-    return Image.alpha_composite(under, image)
 
 
 def hills(rnd, columns, rows):
@@ -139,33 +133,84 @@ def missile_body():
     return rgb, alpha
 
 
-def whirlwind(i, n):
-    size = 320
-    s = size * K
-    yy, xx = np.mgrid[0:s, 0:s] / (s / 2) - 1
-    r, a = np.hypot(xx, yy), np.arctan2(yy, xx)
-    turn = i / n * 2 * math.pi / 3  # three arms: a third of a turn looks the same again
-    arms = 0.5 + 0.5 * np.sin(3 * (a - turn) - 9 * r)
-    fine = 0.5 + 0.5 * np.sin(6 * (a - turn) - 21 * r + 1.3)
-    heat = np.clip(0.72 * arms + 0.38 * fine, 0, 1)
-    body = np.clip((0.93 - r) / 0.2, 0, 1) * np.clip((r - 0.16) / 0.14, 0, 1)
-    stops = [0, 0.35, 0.62, 0.85, 1]
-    colors = [(120, 6, 6), (225, 40, 10), (255, 120, 20), (255, 215, 70), (255, 255, 215)]
-    rgb = np.dstack([np.interp(heat, stops, [c[k] for c in colors]) for k in range(3)])
-    alpha = body * np.clip(0.35 + 1.1 * heat, 0, 1)
-    hole = np.clip((0.3 - r) / 0.1, 0, 1)  # the dark eye it pulls everything into
-    rgb = rgb * (1 - hole[..., None]) + np.array([26, 2, 8]) * hole[..., None]
-    alpha = np.maximum(alpha, hole * 0.95)
-    im = Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype("uint8"), "RGBA")
-    return glow(im, (255, 70, 10), 6, 0.6)
+def fire_whirl(i, n):
+    """A fire tornado, seen from the side: light gathered through a turning funnel of flames, front to back,
+    so the far side shows through the near one. Turning a third of a round and rising one whole step of its
+    noise, the last frame runs into the first."""
+    w, h, tall, foot = 360, 400, 368, 382
+    f32 = lambda a: np.asarray(a, dtype=np.float32)
+    py, px = np.mgrid[0:h, 0:w]
+    up = f32((foot - py) / tall)  # 0 at its foot, 1 at the top
+    t = i / n
+    rise = np.clip(up, 0, 1.1)
+    sway = 20 * np.sin(rise * 5 + 2 * math.pi * t) * rise**0.6 * (1 - 0.4 * rise) + 7 * np.sin(rise * 9 - 2 * math.pi * t) * rise
+    x = f32(px - w / 2) - f32(sway)
+    wide = f32(13 + 118 * rise**1.45 + 44 * np.exp(-np.clip(up, 0, 2) * 26))
+    # columns around a third of a round, rows before the noise repeats, rows from foot to top, strength. A third
+    # of a round further the noise is one whole repeat higher: that makes the flames climb in spirals.
+    octaves = [(hills(random.Random(seed), columns, rows), columns, rows, cells, strength) for seed, columns, rows, cells, strength in ((21, 2, 3, 9.0, 0.5), (22, 5, 7, 22.0, 0.3), (23, 11, 15, 48.0, 0.2))]
+    stops = [0, 0.18, 0.4, 0.62, 0.84, 1.1]
+    colors = [(70, 8, 0), (190, 30, 2), (255, 92, 8), (255, 168, 36), (255, 226, 96), (255, 250, 205)]
+    light, clear = np.zeros((h, w, 3), np.float32), np.ones((h, w), np.float32)
+    steps = 22
+    for k in range(steps):
+        z = ((k + 0.5) / steps * 2 - 1) * wide * 1.25  # nearest first
+        r = np.hypot(x, z) / wide
+        around = np.arctan2(z, x) / (2 * math.pi) + 1.5 * rise**0.6 - t / 3
+        n1 = sum(strength * noise((around * 3 + 50) * columns, up * cells + (around * 3 + 50) * rows) for noise, columns, rows, cells, strength in octaves)
+        r = r + (n1 - 0.5) * 1.5 * (0.5 + rise)
+        wall = np.exp(-(((r - 0.68) / 0.24) ** 2)) + 0.5 * np.exp(-((r / 0.4) ** 2)) * (1 - 0.7 * rise)
+        flame = wall * smooth(0.3 + 0.1 * rise, 0.68 + 0.08 * rise, n1) * smooth(-0.045, 0.02, up) * (1 - smooth(0.62, 1.0, up - (n1 - 0.5) * 0.9))
+        heat = np.clip(flame * (1.22 - 0.42 * rise) + 0.18 * (1 - rise) * flame, 0, 1.1)
+        cover = np.clip(flame * 7.5 / steps * (1 + heat), 0, 1)
+        shade = 1 - 0.35 * k / steps  # the far side is a little darker
+        for c in range(3):
+            light[..., c] += clear * cover * np.interp(heat, stops, [v[c] for v in colors]) * shade
+        clear *= 1 - cover
+    alpha = 1 - clear
+    rgb = light / np.maximum(alpha, 1e-4)[..., None]
+    rgb = np.clip(rgb * np.array([1.18, 1.0, 0.66]), 0, 255)  # fire has little blue
+    im = Image.fromarray(np.dstack([rgb, smooth(0.02, 0.85, alpha) * 255]).clip(0, 255).astype("uint8"), "RGBA")
+    a = im.getchannel("A").filter(ImageFilter.GaussianBlur(13)).point(lambda v: round(v * 0.5))
+    under = Image.new("RGBA", im.size, (255, 74, 8, 0))
+    under.putalpha(a)
+    return Image.alpha_composite(under, im)
 
 
-for name, draw_one, count in (("missile", missile, 8), ("whirlwind", whirlwind, 12)):
+def fire_ring(i, n):
+    """A burning ring seen from above: hundreds of fine slanted flames, yellow along its middle and fraying into
+    red on both sides, with nothing inside. It turns a third of a round, which looks the same again."""
+    size = 300
+    yy, xx = (np.mgrid[0:size, 0:size] + 0.5) / (size / 2) - 1
+    r, around = np.hypot(xx, yy), np.arctan2(yy, xx) / (2 * math.pi)
+    # the further out, the further ahead: each flame leans the way the ring turns
+    turned = (around - i / n / 3 - 0.06 * (r - 0.66) / 0.3 + 50) * 3
+    octaves = ((41, 9, 1.5, 0.22), (42, 24, 2.5, 0.4), (43, 47, 4.0, 0.38))
+    streak = sum(w * hills(random.Random(seed), cols, 64)(turned * cols, r * rows) for seed, cols, rows, w in octaves)
+    k = np.clip((streak - 0.5) * 2.3 + 0.5, 0, 1)
+    off = (r - 0.655) / np.where(r < 0.655, 0.135 + 0.035 * k, 0.15 + 0.085 * k)  # some flames reach further
+    heat = np.exp(-(off**2)) * (0.56 + 0.48 * k) * smooth(0, 0.14, 1 - r)
+    stops = [0, 0.2, 0.44, 0.63, 0.82, 1.02]
+    colors = [(170, 14, 0), (232, 40, 0), (255, 88, 0), (255, 160, 0), (255, 234, 24), (255, 254, 170)]
+    rgb = np.dstack([np.interp(heat, stops, [c[j] for c in colors]) for j in range(3)])
+    im = Image.fromarray(np.dstack([rgb, smooth(0.0, 0.5, heat) * 255]).clip(0, 255).astype("uint8"), "RGBA")
+    under = Image.new("RGBA", im.size, (255, 48, 0, 0))
+    under.putalpha(im.getchannel("A").filter(ImageFilter.GaussianBlur(8)).point(lambda v: round(v * 0.5)))
+    return Image.alpha_composite(under, im)
+
+
+for name, draw_one, count in (("missile", missile, 8), ("whirlwind", fire_ring, 18), ("fireWhirl", fire_whirl, 18)):
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue
     os.makedirs(os.path.join(OUT, name), exist_ok=True)
-    for i in range(count):
+
+    def save(i):
         im = draw_one(i, count)
-        im = im.convert("RGBa").resize((im.width // K, im.height // K), Image.LANCZOS).convert("RGBA")
+        if name == "missile":
+            im = im.convert("RGBa").resize((im.width // K, im.height // K), Image.LANCZOS).convert("RGBA")
         im.save(os.path.join(OUT, name, f"frame_{i:04d}.webp"), quality=90, alpha_quality=95, method=5)
+        return im
+
+    with ThreadPoolExecutor(4) as pool:
+        im = list(pool.map(save, range(count)))[0]
     print(name, count, "frames", im.size)

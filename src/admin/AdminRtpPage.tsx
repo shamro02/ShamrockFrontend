@@ -432,6 +432,7 @@ const OFFLINE_GAME_SLUGS = new Set([
   "hot-7",
   "milky-moolah",
   "luck-shamrock",
+  "lucky-777",
   "tiger-strike",
 ]);
 const RTP_CONTROLLED_GAMES = gameRegistry.filter((g) => g.status !== "coming-soon" && !OFFLINE_GAME_SLUGS.has(g.slug));

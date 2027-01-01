@@ -58,6 +58,8 @@ export interface SpeciesConfig {
   /** Overrides HIT_RADIUS_FRACTION (see TigerStrikeScene) — for art that fills most of its canvas,
    * where the default fraction would make the hit area much smaller than what you see. */
   hitRadiusFraction?: number;
+  /** A ring: shots at the hole in its middle hit it too. */
+  hollow?: boolean;
   /** Special power when caught. "freeze": every creature on screen stops moving for a while. The others go
    * off and catch more creatures (TigerStrikeScene.startBlast). */
   effect?: "freeze" | Exclude<BlastKind, "laser">;
@@ -613,21 +615,22 @@ export const SPECIES: SpeciesConfig[] = [
     effect: "lightning",
   },
   {
-    // Special: pulls the creatures around it in. Drawn by scripts/draw-tiger-strike-specials.py.
+    // Special: a burning ring. Caught, it turns into a fire whirl (pixi/fireWhirl.ts) that pulls in the
+    // creatures around it. Drawn by scripts/draw-tiger-strike-specials.py.
     folder: "whirlwind",
     ...RARITY.whirlwind,
     count: 1,
     payoutMultiplier: 60, // on average
-    frameCount: 12,
+    frameCount: 18,
     frameFile: paddedFrames("frame_", 4, "webp", 0),
-    size: 0.72,
+    size: 0.78,
     speedMin: 70,
     speedMax: 100,
-    fpsMin: 20,
-    fpsMax: 20,
+    fpsMin: 30,
+    fpsMax: 30,
     loop: "forward",
-    preventUpsideDown: true,
-    hitRadiusFraction: 0.6,
+    hitRadiusFraction: 0.75,
+    hollow: true,
     effect: "whirlwind",
   },
 ];

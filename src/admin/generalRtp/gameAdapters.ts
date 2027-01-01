@@ -28,6 +28,7 @@ import { getGoldenDragonRtpConfig, getGoldenDragonDefaultConfig, solveGoldenDrag
 import { HOT7_RTP_STORAGE_KEY, getHot7RtpConfig, getHot7DefaultConfig, solveHot7Target } from "../../games/Hot7/api";
 import { MILKY_MOOLAH_RTP_STORAGE_KEY, getMilkyMoolahRtpConfig, getMilkyMoolahDefaultConfig, solveMilkyMoolahTarget } from "../../games/MilkyMoolah/api";
 import { LUCK_SHAMROCK_RTP_STORAGE_KEY, getLuckShamrockRtpConfig, getLuckShamrockDefaultConfig, solveLuckShamrockTarget } from "../../games/LuckShamrock/api";
+import { LUCKY_777_RTP_STORAGE_KEY, getLucky777RtpConfig, getLucky777DefaultConfig, solveLucky777Target } from "../../games/Lucky777/api";
 import { getLifeOfLuxuryRtpConfig, getLifeOfLuxuryDefaultConfig, solveLifeOfLuxuryWeights } from "../../games/LifeOfLuxury/api";
 import { getTheFinerThingRtpConfig, getTheFinerThingDefaultConfig, solveTheFinerThingWeights } from "../../games/TheFinerThing/api";
 import { getSizzlingRtpConfig, getSizzlingDefaultConfig, solveSizzlingWeights } from "../../games/SizzlingSevens/api";
@@ -120,6 +121,7 @@ export const GAME_ADAPTERS: GameAdapter[] = [
   solve("hot-7", "Hot 7", "/admin/hot-7-rtp", HOT7_RTP_STORAGE_KEY, getHot7RtpConfig, getHot7DefaultConfig, solveHot7Target),
   solve("milky-moolah", "Milky Moolah", "/admin/milky-moolah-rtp", MILKY_MOOLAH_RTP_STORAGE_KEY, getMilkyMoolahRtpConfig, getMilkyMoolahDefaultConfig, solveMilkyMoolahTarget),
   solve("luck-shamrock", "Luck Shamrock", "/admin/luck-shamrock-rtp", LUCK_SHAMROCK_RTP_STORAGE_KEY, getLuckShamrockRtpConfig, getLuckShamrockDefaultConfig, solveLuckShamrockTarget),
+  solve("lucky-777", "Lucky 777", "/admin/lucky-777-rtp", LUCKY_777_RTP_STORAGE_KEY, getLucky777RtpConfig, getLucky777DefaultConfig, solveLucky777Target),
   { gameId: "keno", name: "Hexa Keno + Super Keno Balls + SuperNova Keno", kind: "own", spinIds: KENO_RTP_PAGES.map((k) => k.id), page: `/admin/${KENO_RTP_PAGES[0].path}`, pages: KENO_RTP_PAGES.map((k) => ({ name: k.name, page: `/admin/${k.path}` })) },
   { gameId: "ultimate-keno", name: "Ultimate Keno", kind: "own", spinIds: ["ultimate-keno"], page: "/admin/ultimate-keno-rtp" },
   { gameId: "zeus-vs-hades", name: "Zeus vs Hades", kind: "own", spinIds: ["zeus-vs-hades"], page: "/admin/zeus-vs-hades-rtp" },

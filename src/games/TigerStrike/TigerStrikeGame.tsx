@@ -7,6 +7,7 @@ import { artSetForDevice, canvasResolution } from "./pixi/art";
 import { TigerStrikeScene, CANVAS_WIDTH, CANVAS_HEIGHT } from "./pixi/TigerStrikeScene";
 import { useFitScale } from "../shared/useFitScale";
 import { useAuth } from "../../context/AuthContext";
+import { playClockFor } from "./playClock";
 import { getTigerStrikeConfig, type TigerStrikeConfigResponse, type TigerStrikeSessionSummary } from "./api";
 import { InfoScreen } from "./InfoScreen";
 import { SideMenu } from "./SideMenu";
@@ -40,7 +41,7 @@ export function TigerStrikeGame() {
   const gameCardRef = useRef<HTMLDivElement | null>(null);
   const fitScale = useFitScale([gameCardRef], { fillViewport: true });
 
-  const { setBalance } = useAuth();
+  const { user, setBalance } = useAuth();
   const navigate = useNavigate();
 
   const [ready, setReady] = useState(false);
@@ -193,7 +194,7 @@ export function TigerStrikeGame() {
         appRef.current = app;
         canvasHostRef.current.appendChild(app.canvas);
         try {
-          const scene = await TigerStrikeScene.create(app, wallet, artSet);
+          const scene = await TigerStrikeScene.create(app, wallet, artSet, playClockFor(user?.id));
           if (cancelled) {
             scene.destroy();
             return;
