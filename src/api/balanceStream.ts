@@ -18,15 +18,26 @@ export function usePlayerBalanceStream(): void {
   useEffect(() => {
     if (!playerId) return;
     let stopped = false;
-    const sync = () =>
-      getBalanceRequest()
-        .then((b) => !stopped && setBalance(b))
+    // Counts the live "balance" pushes: a fetch that was already on its way when a push arrived
+    // carries an older figure, so its answer is dropped instead of undoing the push (that was the
+    // "counts up to the deposit, then falls back to 0.00" bug).
+    let pushes = 0;
+    const sync = () => {
+      const seenPushes = pushes;
+      return getBalanceRequest()
+        .then((b) => {
+          if (!stopped && seenPushes === pushes) setBalance(b);
+        })
         .catch(() => {
           /* keep what's shown */
         });
+    };
     const offBalance = onLive<{ newBalance?: unknown }>("balance", (e) => {
       const b = e?.newBalance;
-      if (typeof b === "number" && Number.isFinite(b)) setBalance(b);
+      if (typeof b === "number" && Number.isFinite(b)) {
+        pushes += 1;
+        setBalance(b);
+      }
     });
     // fetched once now if already connected, else when it connects — and after every reconnect
     const offConnect = onLiveConnect(() => void sync());

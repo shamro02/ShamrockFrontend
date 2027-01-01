@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Flame,
   KeyRound,
+  LogIn,
   Network,
   Power,
   RotateCcw,
@@ -15,12 +16,13 @@ import {
   Wallet,
 } from "lucide-react";
 import { VendorBalanceModal } from "./vendorBalance";
-import { useStaffBalanceLive } from "./liveEvents";
+import { useLiveEvent, useStaffBalanceLive } from "./liveEvents";
 import { formatBalance } from "./format";
 import { adminApi, Partner, PartnerKind, VendorStatusFilter } from "./adminApi";
 import { useDashboard } from "./dashboardContext";
 import { CARD, CONTROL, DateRangePicker, GRAY_HEAD, GRAY_ICON, LabelSelect, Skel, SkeletonRows, useFitHeight, SuggestSearch } from "./tableUi";
 import { MoveModal } from "./MoveModal";
+import { LoginDetailsModal, type LoginDetails } from "./LoginDetailsModal";
 import { DEFAULT_PARTNER_PERMISSIONS, VENDOR_PERMISSION_LABELS, permissionGroupsFor } from "./vendorPermissions";
 import {
   EMPTY,
@@ -112,6 +114,8 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editAccess, setEditAccess] = useState<{ account: Partner; selected: Set<string>; saving: boolean; error: string | null } | null>(null);
   const [editProfile, setEditProfile] = useState<Partner | null>(null);
+  // the login link, username and password popup (a row's icon, or just after adding one)
+  const [loginDetails, setLoginDetails] = useState<LoginDetails | null>(null);
   const [moving, setMoving] = useState<Partner | null>(null);
   /** "Balance": give to / take back from it — its own parent (the admin for a distributor); the
    * admin can also look at a sub-distributor's (the server decides who may change it). */
@@ -136,6 +140,15 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
       .finally(() => setLoading(false));
   }, [kind, status, distFilter, t.many]);
   useEffect(load, [load]);
+  // live: one of these accounts' passwords changed or was saved at its login (the Super Admin / its
+  // distributor hears it) → re-fetch quietly, so the Password column and Login details show it
+  useLiveEvent((e) => {
+    if (e.type !== "staffAccount" || e.data.role !== (isSubKind ? "sub_distributor" : "distributor")) return;
+    adminApi
+      .listPartners(kind, status, distFilter || undefined)
+      .then(setAccounts)
+      .catch(() => {});
+  });
 
   // switching between the two pages: start clean
   useEffect(() => {
@@ -183,6 +196,8 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
       setParentId("");
       setPermissions(defaultPerms());
       setSuccess(`${t.one[0].toUpperCase()}${t.one.slice(1)} "${account.username}" added.`);
+      // its login details straight away — the password just typed
+      setLoginDetails({ role: isSubKind ? "sub_distributor" : "distributor", username: account.username, password: form.password, fresh: true });
       load();
     } catch (err) {
       setAccessError(apiError(err, `Couldn't add the ${t.one}.`));
@@ -497,6 +512,19 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
                               )
                             ) : (
                               <>
+                                <IconAction
+                                  label="Login details"
+                                  onClick={() =>
+                                    setLoginDetails({
+                                      role: a.role === "sub_distributor" ? "sub_distributor" : "distributor",
+                                      username: a.username,
+                                      password: a.password ?? null,
+                                      canView: showPasswords,
+                                    })
+                                  }
+                                >
+                                  <LogIn size={14} />
+                                </IconAction>
                                 {manage("accounts.edit") && (
                                   <IconAction label="Edit access" onClick={() => setEditAccess({ account: a, selected: new Set(a.permissions), saving: false, error: null })}>
                                     <ShieldCheck size={14} />
@@ -696,6 +724,7 @@ export function AdminPartnersPage({ kind }: { kind: PartnerKind }) {
           }}
         />
       )}
+      {loginDetails && <LoginDetailsModal details={loginDetails} onClose={() => setLoginDetails(null)} />}
       {editProfile && (
         <ProfileModal<Partner>
           vendor={editProfile}

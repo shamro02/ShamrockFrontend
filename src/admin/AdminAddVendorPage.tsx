@@ -1,8 +1,9 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
-import { ArrowRightLeft, ChevronDown, Flame, Gamepad2, KeyRound, Power, RotateCcw, ShieldCheck, Store, Trash2, UserPen, UserPlus, Wallet } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Flame, Gamepad2, KeyRound, LogIn, Power, RotateCcw, ShieldCheck, Store, Trash2, UserPen, UserPlus, Wallet } from "lucide-react";
 import { useDashboard } from "./dashboardContext";
 import { MoveModal } from "./MoveModal";
+import { LoginDetailsModal, type LoginDetails } from "./LoginDetailsModal";
 import { VendorGamesModal } from "./VendorGamesModal";
 import { VendorBalanceModal } from "./vendorBalance";
 import { formatBalance } from "./format";
@@ -115,6 +116,8 @@ export function AdminAddVendorPage() {
   const [editAccess, setEditAccess] = useState<{ vendor: Vendor; selected: Set<string>; saving: boolean; error: string | null } | null>(null);
   /** "Edit profile" on an existing vendor. */
   const [editProfile, setEditProfile] = useState<Vendor | null>(null);
+  // the login link, username and password popup (a row's icon, or just after adding one)
+  const [loginDetails, setLoginDetails] = useState<LoginDetails | null>(null);
   /** "Games & RTP" on an existing vendor. */
   const [editGames, setEditGames] = useState<Vendor | null>(null);
   /** "Balance" on an existing vendor: add / take back the money it can give its players. */
@@ -154,6 +157,16 @@ export function AdminAddVendorPage() {
           timer: 2600,
         });
       })
+      .catch(() => {});
+  });
+
+  // live: a vendor's password changed or was saved at its login (the Super Admin / its sub-distributor
+  // hears it) → re-fetch quietly, so the Password column and Login details show it
+  useLiveEvent((e) => {
+    if (e.type !== "staffAccount" || e.data.role !== "vendor") return;
+    adminApi
+      .listVendors(status, subFilter ? { subDistributorId: subFilter } : {})
+      .then(setVendors)
       .catch(() => {});
   });
 
@@ -210,6 +223,8 @@ export function AdminAddVendorPage() {
       setAccessOpen(false);
       setShowForm(false);
       setSuccess(`Vendor "${vendor.username}" added with ${vendor.permissions.length} permission${vendor.permissions.length === 1 ? "" : "s"}.`);
+      // its login details straight away — the password just typed
+      setLoginDetails({ role: "vendor", username: vendor.username, password: form.password, fresh: true });
     } catch (err) {
       setAccessError(apiError(err, "Couldn't add the vendor."));
     } finally {
@@ -549,6 +564,9 @@ export function AdminAddVendorPage() {
                               )
                             ) : (
                               <>
+                                <IconAction label="Login details" onClick={() => setLoginDetails({ role: "vendor", username: v.username, password: v.password ?? null, canView: showPasswords })}>
+                                  <LogIn size={14} />
+                                </IconAction>
                                 {manage("accounts.edit") && (
                                   <IconAction label="Edit access" onClick={() => setEditAccess({ vendor: v, selected: new Set(v.permissions), saving: false, error: null })}>
                                     <ShieldCheck size={14} />
@@ -775,6 +793,7 @@ export function AdminAddVendorPage() {
           onClose={() => setEditBalance(null)}
         />
       )}
+      {loginDetails && <LoginDetailsModal details={loginDetails} onClose={() => setLoginDetails(null)} />}
       {editProfile && (
         <ProfileModal<Vendor>
           vendor={editProfile}

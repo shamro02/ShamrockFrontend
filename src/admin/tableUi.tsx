@@ -70,6 +70,7 @@ export function LabelSelect<T extends string>({
   up = false,
   align = "auto",
   disabled = false,
+  icon: Icon,
 }: {
   label: string;
   value: T;
@@ -84,6 +85,8 @@ export function LabelSelect<T extends string>({
   align?: "auto" | "left" | "right";
   /** Greyed out and can't be opened. */
   disabled?: boolean;
+  /** Optional icon before the value. */
+  icon?: LucideIcon;
 }) {
   const [open, setOpen] = useState(false);
   const [toRight, setToRight] = useState(align === "right");
@@ -163,6 +166,7 @@ export function LabelSelect<T extends string>({
         {labelShown !== "never" && (
           <span className={`whitespace-nowrap text-slate-500 ${labelShown === "responsive" ? "xl:hidden 2xl:inline" : ""}`}>{label}:</span>
         )}
+        {Icon && <Icon size={18} className="flex-shrink-0 text-slate-600" aria-hidden />}
         <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{current}</span>
         <ChevronDown size={18} className={`flex-shrink-0 text-slate-500 transition ${open ? "rotate-180 text-sky-600" : ""}`} />
       </button>
@@ -676,9 +680,12 @@ export function SuggestSearch({
   ariaLabel,
   noun = "names",
   className = "",
+  onPick,
 }: {
   value: string;
   onChange: (v: string) => void;
+  /** Handles a picked name itself (return true); otherwise the name is put in the box. */
+  onPick?: (o: Suggestion) => boolean | void;
   options?: Suggestion[];
   load?: (q: string) => Promise<Suggestion[]>;
   placeholder?: string;
@@ -741,7 +748,7 @@ export function SuggestSearch({
   }, [open, active]);
 
   const pick = (o: Suggestion) => {
-    onChange(o.label);
+    if (!onPick?.(o)) onChange(o.label);
     setOpen(false);
     setActive(-1);
   };

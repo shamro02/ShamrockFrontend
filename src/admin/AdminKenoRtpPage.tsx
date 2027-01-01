@@ -26,7 +26,7 @@ const PICK_COUNTS = Array.from({ length: MAX_PICKS }, (_, i) => i + 1);
 const MATCH_COLUMNS = Array.from({ length: MAX_PICKS + 1 }, (_, i) => i);
 
 function inputClass(invalid = false, width = "w-24"): string {
-  return `${width} rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
+  return `${width} rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${
     invalid ? "border-rose-500" : "border-slate-300"
   }`;
 }
@@ -162,13 +162,14 @@ function KenoRtpEditor({ id }: { id: KenoGameId }) {
   return (
     <div>
       <AdminPageHeader
+        compact
         title={`${name} RTP`}
         gameSlugs={[id]}
         description={`Set ${name}'s target RTP, pays${s.bonusMultiplier !== null ? ", bonus" : ""} and bet levels. Saved to the server — every player's game loads it each time it opens.`}
       />
 
-      <div className="max-w-6xl space-y-6">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="space-y-3">
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <div className="flex flex-wrap items-end gap-5">
             <div>
               <label className="block text-xs text-slate-500">Target RTP %</label>
@@ -210,7 +211,7 @@ function KenoRtpEditor({ id }: { id: KenoGameId }) {
             <button
               onClick={() => update((prev) => ({ ...prev, paytable: balanceAllRows(prev) }))}
               disabled={!(s.targetRtpPercent > 0)}
-              className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+              className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
             >
               Balance all rows to target
             </button>
@@ -229,9 +230,9 @@ function KenoRtpEditor({ id }: { id: KenoGameId }) {
             <p className="mt-3 text-sm font-medium text-emerald-600">Every pick count pays back the target RTP ✓</p>
           )}
 
-          <div className="mt-4 overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+          <div className="mt-4 admin-scroll overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
+              <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white sm:text-[13px]">
                 <tr>
                   <th className="px-2 py-2">Picks</th>
                   {MATCH_COLUMNS.map((m) => (
@@ -307,13 +308,13 @@ function KenoRtpEditor({ id }: { id: KenoGameId }) {
           <button
             onClick={() => void save()}
             disabled={!allValid || saving || loadingServer}
-            className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
           >
             {saving ? "Saving…" : loadingServer ? "Loading…" : `Save ${name}`}
           </button>
           <button
             onClick={resetToDefault}
-            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
+            className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-400 hover:bg-sky-50"
           >
             Reset to defaults ({DEFAULT_KENO_TARGET_RTP_PERCENT}%)
           </button>

@@ -15,7 +15,7 @@ import { EXTRA_BET_X, MULTIPLIERS, NUDGES, cleanNudgeWeights, effectiveMultiplie
 import { SYMBOL_LABEL, symbolImageUrl } from "../games/GemTemple/pixi/symbols";
 
 function inputClass(invalid = false): string {
-  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${invalid ? "border-rose-500" : "border-slate-300"}`;
+  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${invalid ? "border-rose-500" : "border-slate-300"}`;
 }
 
 const symbolName = (s: keyof typeof SYMBOL_LABEL) => SYMBOL_LABEL[s];
@@ -114,13 +114,14 @@ export function AdminGemTempleRtpPage() {
   return (
     <div>
       <AdminPageHeader
+        compact
         title="Gem Temple RTP"
         gameSlugs={["gem-temple"]}
         description="Saved to the server. Every Gem Temple spin (normal play and hold mode) is decided on the server with this config, normal and Extra Bet each fitted to the target RTP."
       />
 
-      <div className="max-w-4xl space-y-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="rtp-body">
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
             <input
@@ -139,12 +140,12 @@ export function AdminGemTempleRtpPage() {
             )}
             <span className={`text-sm font-medium ${rtpValid ? "text-emerald-600" : "text-rose-600"}`}>Table RTP: {tableRtp.toFixed(2)}%</span>
           </div>
-          <div className="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
-            <div className="rounded-lg bg-slate-50 p-3">
+          <div className="mt-2.5 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+            <div className="rounded-lg bg-sky-50/70 px-3 py-2 ring-1 ring-sky-100">
               <b>Normal</b> plays at {normal.rtp.toFixed(2)}% · {normal.loss.toFixed(1)}% of spins lose · average multiplier{" "}
               {effectiveMultiplier(config.multiplierWeights.normal, [], "normal").toFixed(2)}x
             </div>
-            <div className="rounded-lg bg-slate-50 p-3">
+            <div className="rounded-lg bg-sky-50/70 px-3 py-2 ring-1 ring-sky-100">
               <b>Extra Bet</b> (costs {EXTRA_BET_X}x) plays at {extra.rtp.toFixed(2)}% · {extra.loss.toFixed(1)}% of spins lose · worth{" "}
               {effectiveMultiplier(config.multiplierWeights.extra, nudgeWeights, "extra").toFixed(2)}x a grid win, Nudge Spins included
             </div>
@@ -158,12 +159,13 @@ export function AdminGemTempleRtpPage() {
           {loadingServer && <p className="mt-3 text-xs text-slate-500">Loading the saved config from the server…</p>}
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-1 font-semibold text-slate-800">Outcomes (normal play)</h2>
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+          <h2 className="mb-1 flex items-center gap-2 text-[15px] font-bold text-slate-900 before:h-4 before:w-1 before:rounded-full before:bg-sky-500">Outcomes (normal play)</h2>
           <p className="mb-3 text-xs text-slate-500">The pay is x the bet, before the multiplier reel. Extra Bet uses the same shape, re-fitted to the target.</p>
+          <div className="admin-scroll overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full text-sm text-slate-800">
-            <thead>
-              <tr className="text-left text-slate-500">
+            <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <tr className="[&>th]:px-2 [&>th]:py-2">
                 <th className="py-1">Outcome</th>
                 <th>Pay (x bet)</th>
                 <th>Frequency %</th>
@@ -171,7 +173,7 @@ export function AdminGemTempleRtpPage() {
             </thead>
             <tbody>
               {config.tiers.map((t, i) => (
-                <tr key={t.key} className="border-t border-slate-100">
+                <tr key={t.key} className="border-t border-slate-100 even:bg-slate-50 hover:bg-sky-50/60 [&>td]:px-2">
                   <td className="flex items-center gap-2 py-1.5">
                     {t.symbol ? <img src={pictures[t.symbol]} alt="" className="h-8 w-10 object-contain" /> : <span className="h-8 w-10" />}
                     {t.symbol ? `3 × ${symbolName(t.symbol)} on ${t.lines} line${t.lines > 1 ? "s" : ""}` : "Loss"}
@@ -188,14 +190,16 @@ export function AdminGemTempleRtpPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-1 font-semibold text-slate-800">Multiplier reel weights</h2>
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+          <h2 className="mb-1 flex items-center gap-2 text-[15px] font-bold text-slate-900 before:h-4 before:w-1 before:rounded-full before:bg-sky-500">Multiplier reel weights</h2>
           <p className="mb-3 text-xs text-slate-500">How often the reel lands on each value. Extra Bet never lands on 1x. Ex Nudge (Extra Bet only) pays the grid at 1x and gives that many Nudge Spins: free spins at the same bet, without Ex Nudge on the reel.</p>
+          <div className="admin-scroll overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full text-sm text-slate-800">
-            <thead>
-              <tr className="text-left text-slate-500">
+            <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white">
+              <tr className="[&>th]:px-2 [&>th]:py-2">
                 <th className="py-1">Multiplier</th>
                 <th>Normal</th>
                 <th>Extra Bet</th>
@@ -203,7 +207,7 @@ export function AdminGemTempleRtpPage() {
             </thead>
             <tbody>
               {MULTIPLIERS.map((m, i) => (
-                <tr key={m} className="border-t border-slate-100">
+                <tr key={m} className="border-t border-slate-100 even:bg-slate-50 hover:bg-sky-50/60 [&>td]:px-2">
                   <td className="py-1.5 font-semibold">x{m}</td>
                   {(["normal", "extra"] as Mode[]).map((mode) => {
                     const w = config.multiplierWeights[mode];
@@ -225,7 +229,7 @@ export function AdminGemTempleRtpPage() {
                 </tr>
               ))}
               {NUDGES.map((n, i) => (
-                <tr key={`nudge${n}`} className="border-t border-slate-100">
+                <tr key={`nudge${n}`} className="border-t border-slate-100 even:bg-slate-50 hover:bg-sky-50/60 [&>td]:px-2">
                   <td className="py-1.5 font-semibold">Ex Nudge {n}</td>
                   <td>
                     <span className="text-slate-400">off</span>
@@ -240,13 +244,14 @@ export function AdminGemTempleRtpPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button onClick={() => void save()} disabled={!isValid || saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={() => void save()} disabled={!isValid || saving} className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40">
             {saving ? "Saving…" : "Save"}
           </button>
-          <button onClick={() => change(getGemTempleDefaultConfig())} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">
+          <button onClick={() => change(getGemTempleDefaultConfig())} className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-400 hover:bg-sky-50">
             Reset to default
           </button>
           {savedOk && <span className="text-sm text-emerald-600">Saved ✓</span>}

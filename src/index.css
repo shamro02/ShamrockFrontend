@@ -586,3 +586,20 @@ body {
 .admin-scroll aside ::-webkit-scrollbar-thumb:hover {
   background-color: rgba(125, 211, 252, 0.55);
 }
+
+/* Game RTP pages (dashboard): the sections one under another with small gaps; on wide screens they
+   flow into two columns (same order: top to bottom, then the next column) to use the whole width. */
+.rtp-body > * + * {
+  margin-top: 0.75rem;
+}
+@media (min-width: 1536px) {
+  .rtp-body {
+    column-count: 2;
+    column-gap: 0.75rem;
+  }
+  .rtp-body > * {
+    break-inside: avoid;
+    margin-top: 0 !important;
+    margin-bottom: 0.75rem;
+  }
+}

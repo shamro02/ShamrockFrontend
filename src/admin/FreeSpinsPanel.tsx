@@ -102,14 +102,18 @@ export function FreeSpinsPanel({
       aria-label={aria}
       onChange={(e) => set(e.target.value)}
       disabled={disabled}
-      className={`w-20 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 [color-scheme:light] ${valid ? "border-slate-300" : "border-rose-500"}`}
+      className={`w-20 rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm [color-scheme:light] focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${valid ? "border-slate-300" : "border-rose-500"}`}
     />
   );
 
   return (
-    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-5">
-      <div className="text-sm font-semibold text-slate-800">{label}</div>
-      <div className="mt-3 flex flex-wrap items-end gap-6">
+    <div className="overflow-hidden rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+      <div className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-sm font-bold text-white">
+        <span className="h-2 w-2 rounded-full bg-white/80" />
+        {label}
+      </div>
+      <div className="p-4 pt-3">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div>
           <div className="text-xs text-slate-500">Free spins start (% of spins)</div>
           {onFrequencyApply ? (
@@ -123,7 +127,7 @@ export function FreeSpinsPanel({
                 aria-label="Free spins chance percent"
                 onChange={(e) => setFreqText(e.target.value)}
                 disabled={disabled || frequencyPercent === null}
-                className={`w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 [color-scheme:light] ${
+                className={`w-24 rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm [color-scheme:light] focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${
                   freqText === "" || freqValid ? "border-slate-300" : "border-rose-500"
                 }`}
               />
@@ -133,7 +137,7 @@ export function FreeSpinsPanel({
                 type="button"
                 onClick={() => onFrequencyApply(freq)}
                 disabled={disabled || !freqChanged}
-                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                className="rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
               >
                 Apply
               </button>
@@ -158,7 +162,7 @@ export function FreeSpinsPanel({
               type="button"
               onClick={() => onApply({ minX: min, maxX: max })}
               disabled={disabled || !changed}
-              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+              className="rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
             >
               Apply
             </button>
@@ -166,7 +170,7 @@ export function FreeSpinsPanel({
         </div>
       </div>
       {sharePercent !== undefined && (
-        <div className="mt-4 rounded-lg border border-emerald-200 bg-white p-3">
+        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
           <div className="text-xs text-slate-500">Free spins share of the RTP</div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
             {onShareApply ? (
@@ -180,7 +184,7 @@ export function FreeSpinsPanel({
                   aria-label="Free spins share of RTP percent"
                   onChange={(e) => setShareText(e.target.value)}
                   disabled={disabled || sharePercent === null}
-                  className={`w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 [color-scheme:light] ${
+                  className={`w-24 rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm [color-scheme:light] focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${
                     shareText === "" || shareValid ? "border-slate-300" : "border-rose-500"
                   }`}
                 />
@@ -189,7 +193,7 @@ export function FreeSpinsPanel({
                   type="button"
                   onClick={applyShare}
                   disabled={disabled || shareBusy || !shareChanged}
-                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                  className="rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
                 >
                   {shareBusy ? "Working…" : "Apply"}
                 </button>
@@ -217,7 +221,7 @@ export function FreeSpinsPanel({
         </div>
       )}
       {!valid && <p className="mt-2 text-sm text-rose-600">Whole numbers from 1 to {MAX_MIN_RANGE_X}, min not above max.</p>}
-      <p className="mt-3 text-xs text-slate-500">
+      <p className="mt-2 text-xs leading-snug text-slate-500">
         Every free spins round pays at least a random {current.minX}x–{current.maxX}x of its bet (lower amounts more often{isDefault ? `, the standard ${defaultRange.minX}x–${defaultRange.maxX}x` : ""}).
         Applying a new range or free spins chance keeps the target RTP: only the losing spins go up (or down) to pay for it — the symbol
         frequencies and pays stay as they are.{frequencyNote ? ` The free spins chance is set through ${frequencyNote}.` : ""}
@@ -229,6 +233,7 @@ export function FreeSpinsPanel({
         </p>
       )}
       {note && <div className="mt-2 text-xs text-slate-600">{note}</div>}
+      </div>
     </div>
   );
 }

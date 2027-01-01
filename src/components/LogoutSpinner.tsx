@@ -10,7 +10,7 @@ import { GooeySpinner } from "./GooeySpinner";
 /**
  * "Log out" pressed on a dashboard or any other page: the spinner over it until they're logged out.
  * The home page shows its own, on its background in place of the cards (Home2Page).
- * Staff always end up on their own login page (/dashboard), also when they log out from the lobby.
+ * Staff always end up on their own login page (/admin, /distributors-hub, /vendor), also when they log out from the lobby.
  */
 export function LogoutSpinner() {
   const { user, loggingOut } = useAuth();

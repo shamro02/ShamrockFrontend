@@ -733,7 +733,7 @@ export function AdminUsersPage() {
 
       {/* Filters: one row on desktop (xl), a tidy grid below it */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6 xl:flex xl:items-stretch">
-        <SuggestSearch value={search} onChange={setSearch} load={suggestPlayers} placeholder="Search player username..." ariaLabel="Search players by username" noun="players" className="col-span-2 md:col-span-3 xl:min-w-0 xl:flex-[1.4]" />
+        <SuggestSearch value={search} onChange={setSearch} load={suggestPlayers} placeholder="Search username or nickname..." ariaLabel="Search players by username or nickname" noun="players" className="col-span-2 md:col-span-3 xl:min-w-0 xl:flex-[1.4]" />
 
         {/* on (the default): active players only · off: active and disabled players (never deleted ones) */}
         <button

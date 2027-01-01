@@ -3,7 +3,7 @@ import { Navigate } from "react-router-dom";
 import axios from "axios";
 import { CircleAlert, Eye, EyeOff, Info, RefreshCw } from "lucide-react";
 import { getCaptchaRequest } from "../api/authApi";
-import { vendorBase } from "../admin/vendorPath";
+import { vendorBase, type StaffPortal } from "../admin/vendorPath";
 import { isStaffRole } from "../auth/roles";
 import { GooeySpinner } from "../components/GooeySpinner";
 import { useAuth } from "../context/AuthContext";
@@ -11,9 +11,10 @@ import { useLoginModal } from "../context/LoginModalContext";
 import { IS_NATIVE } from "../platform";
 
 /**
- * /dashboard — the login for staff: the Super Admin, distributors, sub-distributors and vendors. This
- * is the link they're given. Players log in on the home page (components/LoginModal.tsx); the server
- * refuses a player here and staff there (backEnd controllers/authController.ts, `portal`).
+ * The staff logins — one form at three addresses (admin/vendorPath.ts), each for its own accounts:
+ * /admin (the Super Admin), /distributors-hub (distributors, sub-distributors), /vendor (vendors).
+ * The server refuses any other account on each, and staff on the players' form (home page,
+ * components/LoginModal.tsx) — backEnd controllers/authController.ts, `portal`.
  *
  * Logged in, they go to their own dashboard (admin/vendorPath.ts), or back to the page they were on.
  * An ordinary page: no full screen, no turning to landscape, any screen size, scrolls if it must.
@@ -42,7 +43,14 @@ const INPUT =
   "h-12 w-full rounded-lg border border-[#3b5f80] bg-[#0b1b2a] px-3.5 text-base text-white outline-none transition-colors placeholder:text-slate-400 hover:border-[#5580a6] focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30";
 const LABEL = "mb-1.5 block text-sm font-medium text-slate-200";
 
-export function StaffLoginPage() {
+/** Each login page's title (the form is the same). */
+const PORTAL_TITLE: Record<StaffPortal, string> = {
+  admin: "Super Admin login",
+  distributors: "Distributors Hub login",
+  vendor: "Vendor login",
+};
+
+export function StaffLoginPage({ portal }: { portal: StaffPortal }) {
   const { user, loading: checking, loggingIn, login } = useAuth();
   const { staffLogin, onStaffLoggedIn } = useLoginModal();
   const [identifier, setIdentifier] = useState(rememberedAccount);
@@ -59,11 +67,11 @@ export function StaffLoginPage() {
 
   useEffect(() => {
     const before = document.title;
-    document.title = "Dashboard login – Shamrock Spin";
+    document.title = `${PORTAL_TITLE[portal]} – Shamrock Spin`;
     return () => {
       document.title = before;
     };
-  }, []);
+  }, [portal]);
 
   const newCaptcha = useCallback(() => {
     setNeedCaptcha(true);
@@ -83,7 +91,7 @@ export function StaffLoginPage() {
     (document.activeElement as HTMLElement | null)?.blur(); // puts a phone's keyboard away
     try {
       const answer = needCaptcha && captcha ? { id: captcha.id, code: captchaCode.trim() } : undefined;
-      const loggedIn = await login(identifier.trim(), password, "staff", answer);
+      const loggedIn = await login(identifier.trim(), password, portal, answer);
       saveRememberedAccount(remember ? identifier.trim() : null);
       onStaffLoggedIn(loggedIn);
     } catch (err) {
@@ -125,7 +133,7 @@ export function StaffLoginPage() {
         />
 
         <div className="rounded-2xl border border-[#2d4d6b] bg-[#163049] p-5 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.6)] sm:p-8">
-          <h1 className="text-2xl font-bold text-white">Dashboard login</h1>
+          <h1 className="text-2xl font-bold text-white">{PORTAL_TITLE[portal]}</h1>
           <p className="mt-1 text-sm text-slate-300">Log in to manage your account.</p>
 
           {staffLogin.notice && (

@@ -56,7 +56,7 @@ function saveRememberedAccount(account: string | null) {
 interface Props {
   onClose: () => void;
   onLoggedIn: (user: AuthUser) => void;
-  /** whose login this is — players' unless it's a Vendor logging in again (staff log in on /dashboard) */
+  /** whose login this is — players' unless it's a Vendor logging in again (staff log in on /admin, /distributors-hub, /vendor) */
   portal?: LoginPortal;
   /** a short note above the form, e.g. why the player has to log in again */
   notice?: string;

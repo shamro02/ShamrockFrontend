@@ -153,8 +153,14 @@ export const PARTNER_ALLOWED_KEYS: string[] = [
   "accounts.delete",
 ];
 
+/** Super-Admin-only keys still ON for a new distributor / sub-distributor (backend PARTNER_ON_BY_DEFAULT_KEYS):
+ * View passwords — of the accounts directly under it only. Only the Super Admin can untick it. */
+export const PARTNER_ON_BY_DEFAULT_KEYS: string[] = ["accounts.view_password"];
+
 /** What a distributor / sub-distributor starts with (backend DEFAULT_PARTNER_PERMISSIONS). */
-export const DEFAULT_PARTNER_PERMISSIONS: string[] = PARTNER_ALLOWED_KEYS.filter((k) => !ADMIN_GRANT_ONLY_KEYS.includes(k));
+export const DEFAULT_PARTNER_PERMISSIONS: string[] = PARTNER_ALLOWED_KEYS.filter(
+  (k) => !ADMIN_GRANT_ONLY_KEYS.includes(k) || PARTNER_ON_BY_DEFAULT_KEYS.includes(k)
+);
 
 /**
  * The permission groups to show when giving access to an account of `target`:

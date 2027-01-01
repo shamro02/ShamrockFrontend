@@ -13,7 +13,7 @@ import { resolveApiBaseUrl } from "../api/client";
  * connection are needed — connect() retries until it's back.
  */
 
-export type LiveEventType = "spin" | "balance" | "presence" | "vendor" | "visit";
+export type LiveEventType = "spin" | "balance" | "presence" | "vendor" | "staffAccount" | "visit";
 
 export interface LiveSpinPayload {
   userId: string;
@@ -74,11 +74,21 @@ export interface LiveVendorPayload {
   change: "password" | "reward";
 }
 
+/** A distributor's / sub-distributor's / vendor's password changed or was saved (backEnd StaffAccountEvent)
+ * — the Super Admin's stream and the stream of the account directly above it; no password in it. */
+export interface LiveStaffAccountPayload {
+  accountId: string;
+  parentId: string | null;
+  role: "distributor" | "sub_distributor" | "vendor";
+  change: "password";
+}
+
 export type LiveEvent =
   | { type: "spin"; data: LiveSpinPayload }
   | { type: "balance"; data: LiveBalancePayload }
   | { type: "presence"; data: LivePresencePayload }
   | { type: "vendor"; data: LiveVendorPayload }
+  | { type: "staffAccount"; data: LiveStaffAccountPayload }
   | { type: "visit"; data: LiveVisitPayload };
 
 /**
@@ -117,7 +127,7 @@ interface LiveEventsValue {
 const LiveEventsContext = createContext<LiveEventsValue>({ connected: false, subscribe: () => () => {} });
 
 const RECONNECT_DELAY_MS = 2000;
-const TYPES: LiveEventType[] = ["spin", "balance", "presence", "vendor", "visit"];
+const TYPES: LiveEventType[] = ["spin", "balance", "presence", "vendor", "staffAccount", "visit"];
 
 export function LiveEventsProvider({ children }: { children: ReactNode }) {
   const [connected, setConnected] = useState(false);
@@ -197,7 +207,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
  * player is online), a money change sets the new balance, presence sets online / offline.
  */
 export function patchPlayers<T extends { _id: string; balance: number; online?: boolean; inGame?: string | null }>(list: T[], event: LiveEvent): T[] {
-  if (event.type === "vendor" || event.type === "visit") return list; // not a balance / presence change
+  if (event.type === "vendor" || event.type === "staffAccount" || event.type === "visit") return list; // not a balance / presence change
   let changed = false;
   const next = list.map((p) => {
     if (p._id !== event.data.userId) return p;

@@ -3,12 +3,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { LoginModal } from "../components/LoginModal";
 import type { AuthUser } from "../api/authApi";
-import { STAFF_LOGIN_PATH, firstSegment, isStaffPage, vendorBase, vendorSlug } from "../admin/vendorPath";
+import { STAFF_LOGIN_PATHS, firstSegment, isStaffPage, lastStaffPortal, portalForRole, rememberStaffPortal, vendorBase, vendorSlug, type StaffPortal } from "../admin/vendorPath";
 import { isStaffRole } from "../auth/roles";
 
 /**
- * The players' login popup. (Staff — Super Admin, distributors, sub-distributors, vendors — log in on
- * their own page, /dashboard: pages/StaffLoginPage.tsx; its note and "what next" are kept here too.)
+ * The players' login popup. (Staff log in on their own pages — /admin, /distributors-hub, /vendor:
+ * pages/StaffLoginPage.tsx; its note and "what next" are kept here too.)
  * Anything that needs a signed-in player
  * calls openLogin(); a page that needs one (a game) is sent through <LoginRedirect next=…>,
  * which goes to the lobby and, once logged in, continues to that page.
@@ -30,9 +30,10 @@ interface LoginModalValue {
    * being left, not even while the lobby loads */
   openLogin: (next?: string, notice?: string, toLobby?: boolean) => void;
   closeLogin: () => void;
-  /** Goes to the staff login page. next: the dashboard page to return to; notice: why they have to log
-   * in again. One given before stays (logging out and the page being left both call this). */
-  openStaffLogin: (next?: string, notice?: string) => void;
+  /** Goes to the staff login page (this browser's last one, or `portal`). next: the dashboard page to
+   * return to; notice: why they have to log in again. One given before stays (logging out and the page
+   * being left both call this). */
+  openStaffLogin: (next?: string, notice?: string, portal?: StaffPortal) => void;
   /** what the staff login page shows and does next */
   staffLogin: { next?: string; notice?: string };
   /** logged in on the staff page: on to their dashboard */
@@ -71,12 +72,17 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
     if (!loggingInRef.current) setState({ open: false });
   }, []);
 
+  // a staff account signed in: its login page is the one this browser goes back to after a logout
+  useEffect(() => {
+    if (user && isStaffRole(user.role)) rememberStaffPortal(portalForRole(user.role));
+  }, [user]);
+
   const [staffLogin, setStaffLogin] = useState<{ next?: string; notice?: string }>({});
   const openStaffLogin = useCallback(
-    (next?: string, notice?: string) => {
+    (next?: string, notice?: string, portal?: StaffPortal) => {
       setStaffLogin((s) => ({ next: next ?? s.next, notice: notice ?? s.notice }));
       setState({ open: false });
-      navigate(STAFF_LOGIN_PATH, { replace: true });
+      navigate(STAFF_LOGIN_PATHS[portal ?? lastStaffPortal()], { replace: true });
     },
     [navigate]
   );
@@ -166,7 +172,7 @@ export function LoginModalProvider({ children }: { children: ReactNode }) {
         <>
           {/* black overlay over the page the Vendor was on (still there underneath, untouched) */}
           <div className="fixed inset-0 z-[10040] bg-black/90" aria-hidden />
-          <LoginModal onClose={() => {}} onLoggedIn={onRelogged} notice={relogin.notice} portal="staff" requireCaptcha locked />
+          <LoginModal onClose={() => {}} onLoggedIn={onRelogged} notice={relogin.notice} portal={lastStaffPortal()} requireCaptcha locked />
         </>
       )}
     </LoginModalContext.Provider>
@@ -183,7 +189,8 @@ export function useLoginModal(): LoginModalValue {
 export function StaffLoginRedirect({ next }: { next?: string }) {
   const { openStaffLogin } = useLoginModal();
   useEffect(() => {
-    openStaffLogin(next);
+    // the Super Admin's old /admin/… addresses: the Super Admin's login
+    openStaffLogin(next, undefined, next && firstSegment(next) === "admin" ? "admin" : undefined);
     // once, on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

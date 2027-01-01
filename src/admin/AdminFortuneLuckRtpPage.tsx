@@ -29,7 +29,7 @@ const RTP_TOLERANCE = 1.5;
 type Run = { kind: "solve" | "measure"; fraction: number };
 
 function inputClass(invalid = false): string {
-  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${invalid ? "border-rose-500" : "border-slate-300"}`;
+  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${invalid ? "border-rose-500" : "border-slate-300"}`;
 }
 
 /**
@@ -177,7 +177,7 @@ export function AdminFortuneLuckRtpPage() {
   const valuesEditor = (title: string, values: CoinValue[], onChange: (v: CoinValue[]) => void) => (
     <div className="mt-4">
       <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</div>
-      <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div className="mt-2 grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 sm:grid-cols-3">
         {values.map((v, i) => (
           <div key={i} className="flex items-end gap-2 rounded-lg border border-slate-200 p-2">
             {numberField("Value x bet", v.value, (value) => onChange(values.map((x, j) => (j === i ? { ...x, value: Math.max(0.01, value) } : x))), "0.01")}
@@ -189,7 +189,7 @@ export function AdminFortuneLuckRtpPage() {
   );
 
   const section = (icon: string | null, title: string, children: ReactNode) => (
-    <div className="rounded-xl border border-slate-200 bg-white p-5">
+    <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
       <div className="flex items-center gap-3 text-sm font-semibold text-slate-800">
         {icon && <img src={icon} alt="" className="h-9 w-9 rounded object-contain" />}
         {title}
@@ -201,13 +201,14 @@ export function AdminFortuneLuckRtpPage() {
   return (
     <div>
       <AdminPageHeader
+        compact
         title="Fortune Luck RTP"
         gameSlugs={["fortune-luck"]}
         description="Saved to the server — every player's Fortune Luck loads this config each time the game opens. Spins still resolve in the player's browser."
       />
 
-      <div className="max-w-3xl space-y-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="rtp-body">
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
             <input
@@ -231,7 +232,7 @@ export function AdminFortuneLuckRtpPage() {
             <button
               onClick={() => void solve()}
               disabled={run !== null || !frequencyValid || !(config.targetRtpPercent > 0)}
-              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+              className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
             >
               Solve for target
             </button>
@@ -290,9 +291,9 @@ export function AdminFortuneLuckRtpPage() {
           {!frequencyValid && <p className="mt-3 text-sm text-rose-600">Weights must sum to 100% — currently {frequencySum.toFixed(2)}%.</p>}
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+        <div className="admin-scroll overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <table className="w-full text-sm">
-            <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
+            <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white sm:text-[13px]">
               <tr>
                 <th className="px-3 py-2">Symbol</th>
                 <th className="px-3 py-2">Weight %</th>
@@ -306,13 +307,13 @@ export function AdminFortuneLuckRtpPage() {
                 const tier = config.tiers.find((t) => t.key === key)!;
                 return (
                   <tr key={key} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-800">
+                    <td className="px-3 py-1.5 font-medium text-slate-800">
                       <div className="flex items-center gap-2">
                         <img src={symbolUrl(key)} alt="" className="h-8 w-8 rounded object-contain" />
                         {key}
                       </div>
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-1.5">
                       <input
                         type="number"
                         step="0.01"
@@ -322,7 +323,7 @@ export function AdminFortuneLuckRtpPage() {
                       />
                     </td>
                     {(["x3", "x4", "x5"] as const).map((field) => (
-                      <td key={field} className="px-3 py-2">
+                      <td key={field} className="px-3 py-1.5">
                         <input
                           type="number"
                           step="1"
@@ -337,13 +338,13 @@ export function AdminFortuneLuckRtpPage() {
                 );
               })}
               <tr className="border-t border-slate-200 bg-amber-50/60">
-                <td className="px-3 py-2 font-medium text-slate-800">
+                <td className="px-3 py-1.5 font-medium text-slate-800">
                   <div className="flex items-center gap-2">
                     <img src={symbolUrl("WILD")} alt="" className="h-8 w-8 rounded object-contain" />
                     Wild
                   </div>
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-1.5">
                   <input
                     type="number"
                     step="0.01"
@@ -452,14 +453,14 @@ export function AdminFortuneLuckRtpPage() {
           <button
             onClick={() => void save()}
             disabled={!isValid || saving || loadingServer}
-            className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
           >
             {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
             disabled={run !== null}
-            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-400 hover:bg-sky-50 disabled:opacity-40"
           >
             Reset to default ({DEFAULT_CV_TARGET_RTP_PERCENT}%)
           </button>

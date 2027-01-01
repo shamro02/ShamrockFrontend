@@ -111,7 +111,7 @@ export function IdleLogout() {
       // a game or dashboard page: logging in again returns there (the lobby itself needs no return)
       returnTo.current = pathRef.current === "/" ? undefined : pathRef.current;
       logout();
-      // staff: their own login page (/dashboard), then back to where they were
+      // staff: their own login page (/admin, /distributors-hub or /vendor), then back to where they were
       if (isStaff) return openStaffLogin(returnTo.current, idleNotice(noticeMinutes.current));
       setIdleLoggedOut(true);
       navigate("/", { replace: true });

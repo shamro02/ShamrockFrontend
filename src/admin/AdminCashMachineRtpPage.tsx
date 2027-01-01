@@ -50,7 +50,7 @@ const TIER_IMAGES: Record<TierKey, string[]> = {
 };
 
 function inputClass(invalid = false): string {
-  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
+  return `w-24 rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${
     invalid ? "border-rose-500" : "border-slate-300"
   }`;
 }
@@ -152,13 +152,14 @@ export function AdminCashMachineRtpPage() {
   return (
     <div>
       <AdminPageHeader
+        compact
         title="Cash Machine RTP"
         gameSlugs={["cash-machine"]}
-        description="Saved to the server — every player\'s Cash Machine loads this config each time the game opens. Spins still resolve in the player\'s browser."
+        description="Saved to the server — every player's Cash Machine loads this config each time the game opens. Spins still resolve in the player's browser."
       />
 
-      <div className="max-w-4xl space-y-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="rtp-body">
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
             <input
@@ -202,9 +203,9 @@ export function AdminCashMachineRtpPage() {
           )}
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+        <div className="admin-scroll overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <table className="w-full text-sm">
-            <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
+            <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white sm:text-[13px]">
               <tr>
                 <th className="px-3 py-2">Outcome</th>
                 <th className="px-3 py-2">Frequency %</th>
@@ -214,8 +215,8 @@ export function AdminCashMachineRtpPage() {
             <tbody className="bg-white">
               {config.tiers.map((tier) => (
                 <tr key={tier.key} className="border-t border-slate-200 even:bg-slate-50">
-                  <td className="px-3 py-2 font-medium text-slate-800"><SymbolLabel images={TIER_IMAGES[tier.key]}>{tierLabel(tier.key, config.amountThresholds)}</SymbolLabel></td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-1.5 font-medium text-slate-800"><SymbolLabel images={TIER_IMAGES[tier.key]}>{tierLabel(tier.key, config.amountThresholds)}</SymbolLabel></td>
+                  <td className="px-3 py-1.5">
                     <input
                       type="number"
                       step="0.0001"
@@ -224,7 +225,7 @@ export function AdminCashMachineRtpPage() {
                       className={inputClass(!frequencyValid)}
                     />
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-1.5">
                     {tier.payoutMultiplier === null ? (
                       <span className="text-slate-400">—</span>
                     ) : (
@@ -243,7 +244,7 @@ export function AdminCashMachineRtpPage() {
           </table>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <div className="text-sm font-semibold text-slate-800">Amount thresholds</div>
           <p className="mt-1 text-xs text-slate-500">
             The value range for each tier — this is the real payout control: whatever number the reels land on
@@ -278,13 +279,13 @@ export function AdminCashMachineRtpPage() {
           <button
             onClick={() => void save()}
             disabled={!isValid || saving || loadingServer}
-            className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
           >
             {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
-            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
+            className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-400 hover:bg-sky-50"
           >
             Reset to default ({DEFAULT_CASH_TARGET_RTP_PERCENT}%)
           </button>

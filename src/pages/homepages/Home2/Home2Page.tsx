@@ -31,6 +31,7 @@ import { resumeAudio } from "../../../games/shared/sound/soundEngine";
 const HOME_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
 import { useAnnouncements } from "../../../api/announcementsApi";
 import { AnnouncementsModal } from "../../../components/AnnouncementsModal";
+import { SweepstakesRulesModal, rulesAgreementLeft } from "../../../components/SweepstakesRulesModal";
 import { LeaderboardModal } from "../../../components/LeaderboardModal";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { LoginModal } from "../../../components/LoginModal";
@@ -802,6 +803,21 @@ export function Home2Page() {
   const { setBalance, logoutWithSpinner, loggingOut, loading: authLoading, authError, retryAuthCheck } = useAuth();
   // the header balance follows changes made outside a spin (Vendor add / redeem, withdrawals…) live
   usePlayerBalanceStream();
+  // the sweepstakes rules: a player agrees before playing, and again every 7 days (per device);
+  // "No, thanks" signs out. `rulesCheck` re-reads the saved agreement: after "I agree", and when it
+  // runs out while the lobby is still open.
+  const [rulesCheck, setRulesCheck] = useState(0);
+  const rulesLeft = useMemo(
+    () => (user && user.role === "user" ? rulesAgreementLeft(user.id) : -1),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user?.id, user?.role, rulesCheck]
+  );
+  const showRules = rulesLeft === 0;
+  useEffect(() => {
+    if (rulesLeft <= 0) return;
+    const t = window.setTimeout(() => setRulesCheck((n) => n + 1), rulesLeft + 1000);
+    return () => window.clearTimeout(t);
+  }, [rulesLeft]);
   // the profile popup (tap your picture in the header)
   const [profileOpen, setProfileOpen] = useState(false);
   // the gear icon's sound settings popup (shared with the games)
@@ -1329,6 +1345,9 @@ export function Home2Page() {
             onClose={closeAnnouncements}
             onClear={clearAnnouncements}
           />
+        )}
+        {showRules && user && !loggingOut && (
+          <SweepstakesRulesModal userId={user.id} onAgree={() => setRulesCheck((n) => n + 1)} onDecline={logoutWithSpinner} />
         )}
         {/* REDEEM popup hidden for now: {withdrawOpen && user && <WithdrawModal onClose={closeWithdraw} onBalance={setBalance} />} */}
         {profileOpen && user && (

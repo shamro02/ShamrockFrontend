@@ -1,7 +1,8 @@
 import { apiClient } from "./client";
 
 export async function getBalanceRequest() {
-  const { data } = await apiClient.get<{ balance: number }>("/api/users/balance");
+  // Never an old stored copy (a browser, proxy or CDN cache): always the server's figure now.
+  const { data } = await apiClient.get<{ balance: number }>("/api/users/balance", { params: { _: Date.now() } });
   return data.balance;
 }
 

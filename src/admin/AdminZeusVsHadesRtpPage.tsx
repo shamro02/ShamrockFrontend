@@ -70,7 +70,7 @@ const toleranceFor = (key: string) => (key.startsWith("buy") ? BUY_RTP_TOLERANCE
 const isTableMode = (key: string) => key.startsWith("buyStandard");
 
 function inputClass(invalid = false, width = "w-24"): string {
-  return `${width} rounded-lg border bg-white px-2 py-1.5 text-sm text-slate-800 ${
+  return `${width} rounded-lg border bg-white px-2 py-1.5 text-sm tabular-nums text-slate-800 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${
     invalid ? "border-rose-500" : "border-slate-300"
   }`;
 }
@@ -88,7 +88,7 @@ type Run = { kind: "solve" | "measure"; fractions: Record<JobKey, number>; label
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5">
+    <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
       <div className="mb-3 text-sm font-semibold text-slate-800">{title}</div>
       {children}
     </div>
@@ -302,14 +302,15 @@ export function AdminZeusVsHadesRtpPage() {
   return (
     <div>
       <AdminPageHeader
+        compact
         title="Zeus vs Hades RTP"
         gameSlugs={["zeus-vs-hades"]}
         description="Set one target RTP and every price and pay — Solve tunes every paid feature (normal spin, special bets, bought free spins) to pay back that RTP. Saved to the server — every player's game loads it each time it opens."
       />
 
-      <div className="max-w-5xl space-y-5">
+      <div className="rtp-body">
         {/* Target RTP + solve */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-xl border border-slate-300/70 bg-white p-4 shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm font-semibold text-slate-800">Target RTP %</label>
             <input
@@ -333,7 +334,7 @@ export function AdminZeusVsHadesRtpPage() {
             <button
               onClick={() => start("solve")}
               disabled={running || !inputsValid}
-              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+              className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
             >
               Solve for target
             </button>
@@ -518,9 +519,9 @@ export function AdminZeusVsHadesRtpPage() {
               </button>
             ))}
           </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+          <div className="admin-scroll overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
+              <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white sm:text-[13px]">
                 <tr>
                   <th className="px-3 py-2">Symbol</th>
                   <th className="px-3 py-2">3 of a kind</th>
@@ -531,7 +532,7 @@ export function AdminZeusVsHadesRtpPage() {
               <tbody className="bg-white">
                 {PAYING_SYMBOLS.map((sym) => (
                   <tr key={sym} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-1.5">
                       <div className="flex items-center gap-3">
                         <img src={symbolUrl(sym, paysProfile)} alt="" className="h-10 w-12 rounded bg-slate-800 object-contain p-0.5" />
                         <span className="font-medium text-slate-800">{SYMBOL_NAMES[paysProfile][sym]}</span>
@@ -540,7 +541,7 @@ export function AdminZeusVsHadesRtpPage() {
                     {[0, 1, 2].map((i) => {
                       const v = t.paysX[paysProfile][sym][i];
                       return (
-                        <td key={i} className="px-3 py-2">
+                        <td key={i} className="px-3 py-1.5">
                           <input
                             type="number"
                             step="0.1"
@@ -557,7 +558,7 @@ export function AdminZeusVsHadesRtpPage() {
                 ))}
                 {SPECIAL_SYMBOLS.map(({ id, note }) => (
                   <tr key={id} className="border-t border-slate-200 even:bg-slate-50">
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-1.5">
                       <div className="flex items-center gap-3">
                         <img src={symbolUrl(id, paysProfile)} alt="" className="h-10 w-12 rounded bg-slate-800 object-contain p-0.5" />
                         <span className="font-medium text-slate-800">{SYMBOL_NAMES[paysProfile][id]}</span>
@@ -577,9 +578,9 @@ export function AdminZeusVsHadesRtpPage() {
         </Card>
 
         <Card title="RTP per feature">
-          <div className="overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
+          <div className="admin-scroll overflow-x-auto rounded-xl border border-slate-300/70 bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]">
             <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 shadow-[inset_0_-1px_0_#e2e8f0] sm:text-[13px]">
+              <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white sm:text-[13px]">
                 <tr>
                   <th className="px-3 py-2">Feature</th>
                   <th className="px-3 py-2">Price (x bet)</th>
@@ -594,9 +595,9 @@ export function AdminZeusVsHadesRtpPage() {
                     measured !== undefined && (isTableMode(key) || Math.abs(measured - config.targetRtpPercent) <= toleranceFor(key));
                   return (
                     <tr key={key} className="border-t border-slate-200 even:bg-slate-50">
-                      <td className="px-3 py-2 font-medium text-slate-800">{MODE_LABELS[key]}</td>
-                      <td className="px-3 py-2 text-slate-600">{modePriceX(t, key)}x</td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-1.5 font-medium text-slate-800">{MODE_LABELS[key]}</td>
+                      <td className="px-3 py-1.5 text-slate-600">{modePriceX(t, key)}x</td>
+                      <td className="px-3 py-1.5">
                         {measured === undefined ? (
                           <span className="text-slate-400">—</span>
                         ) : (
@@ -605,7 +606,7 @@ export function AdminZeusVsHadesRtpPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-slate-500">{isTableMode(key) ? "payback table" : getDial(t, key).toFixed(4)}</td>
+                      <td className="px-3 py-1.5 text-slate-500">{isTableMode(key) ? "payback table" : getDial(t, key).toFixed(4)}</td>
                     </tr>
                   );
                 })}
@@ -624,14 +625,14 @@ export function AdminZeusVsHadesRtpPage() {
           <button
             onClick={() => void save()}
             disabled={!inputsValid || running || config.measured === null || saving || loadingServer}
-            className="rounded-lg bg-indigo-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-40"
+            className="rounded-lg bg-gradient-to-r from-sky-500 to-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-40"
           >
             {saving ? "Saving…" : loadingServer ? "Loading…" : "Save"}
           </button>
           <button
             onClick={resetToDefault}
             disabled={running}
-            className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-sky-400 hover:bg-sky-50 disabled:opacity-40"
           >
             Reset to default ({DEFAULT_ZEUS_TARGET_RTP_PERCENT}%)
           </button>
@@ -687,9 +688,10 @@ function BuyBandsCard({
         <b>{pctOf(Math.min(...bands.map((b) => b.lowX)))}</b> of its price. Set how often a buy lands in each payback band — the
         game plays a real free spins round paying inside the band drawn. The 4x–10x minimum above does not apply to buys.
       </p>
+      <div className="admin-scroll overflow-x-auto rounded-lg border border-slate-200">
       <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs text-slate-500">
+        <thead className="bg-[#132f58] text-left text-xs font-semibold uppercase tracking-wide text-white">
+          <tr className="[&>th]:py-2">
             <th className="px-2 py-1">Pays back</th>
             <th className="px-2 py-1">On a ${example} buy</th>
             <th className="px-2 py-1">Weight</th>
@@ -698,7 +700,7 @@ function BuyBandsCard({
         </thead>
         <tbody>
           {bands.map((b, k) => (
-            <tr key={`${b.lowX}-${b.highX}`} className="border-t border-slate-200">
+            <tr key={`${b.lowX}-${b.highX}`} className="border-t border-slate-100 even:bg-slate-50 hover:bg-sky-50/60">
               <td className="px-2 py-1.5 font-medium text-slate-800">
                 {pctOf(b.lowX)} – {pctOf(b.highX)} of the price
               </td>
@@ -722,6 +724,7 @@ function BuyBandsCard({
           ))}
         </tbody>
       </table>
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
         <span className="text-slate-700">
           Buy RTP ≈ <b>{valid ? `${rtp.toFixed(1)}%` : "—"}</b>

@@ -37,9 +37,9 @@ export interface CaptchaAnswer {
   code: string;
 }
 
-/** Which login form: the players' (home page) or the staff one (/dashboard). The server refuses an
- * account on the other one. */
-export type LoginPortal = "player" | "staff";
+/** Which login form: the players' (home page) or a staff one — /admin (Super Admin), /distributors-hub
+ * (distributors, sub-distributors), /vendor (vendors). The server refuses an account on any other. */
+export type LoginPortal = "player" | "admin" | "distributors" | "vendor";
 
 /** identifier: the account's username or email. */
 export async function loginRequest(identifier: string, password: string, portal: LoginPortal, captcha?: CaptchaAnswer) {

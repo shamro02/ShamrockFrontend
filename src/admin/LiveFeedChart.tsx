@@ -69,7 +69,10 @@ export function LiveFeedChart({
   vendorId = "all",
   from,
   to,
+  live,
 }: {
+  /** The live stream's state, shown as a small pill before the period tabs. */
+  live?: { connected: boolean; searching: boolean };
   gameId: string;
   username: string;
   /** Super Admin: a Vendor's id, "none" or "all". */
@@ -165,8 +168,7 @@ export function LiveFeedChart({
     const markers: SeriesMarker<Time>[] = [];
     if (hi >= 0 && pts.length > 1) {
       markers.push({ time: pos(hi), position: "aboveBar", color: UP, shape: "arrowDown", text: `Highest ${formatBalance(pts[hi].value)}` });
-      if (lo !== hi)
-        markers.push({ time: pos(lo), position: "belowBar", color: DOWN, shape: "arrowUp", text: `Lowest ${formatBalance(pts[lo].value)}` });
+      if (lo !== hi) markers.push({ time: pos(lo), position: "belowBar", color: DOWN, shape: "arrowUp", text: `Lowest ${formatBalance(pts[lo].value)}` });
       markers.sort((a, b) => (a.time as number) - (b.time as number));
     }
     line.setMarkers(markers);
@@ -270,69 +272,111 @@ export function LiveFeedChart({
   const isPlayer = data?.mode === "player";
   const movement = first && last ? Math.round((last.value - (isPlayer ? first.value - first.change : 0)) * 100) / 100 : 0;
 
+  const stats = [
+    {
+      label: isPlayer ? "Balance now" : "Result now",
+      value: last ? formatBalance(last.value) : "—",
+      sub: null as string | null,
+      cls: "text-slate-900",
+      tile: "bg-slate-50 ring-slate-200",
+    },
+    {
+      label: "Highest",
+      value: highest ? formatBalance(highest.value) : "—",
+      sub: highest ? fmtTime(highest.at, true) : null,
+      cls: "text-emerald-700",
+      tile: "bg-emerald-50 ring-emerald-100",
+    },
+    {
+      label: "Lowest",
+      value: lowest ? formatBalance(lowest.value) : "—",
+      sub: lowest ? fmtTime(lowest.at, true) : null,
+      cls: "text-rose-700",
+      tile: "bg-rose-50 ring-rose-100",
+    },
+    {
+      label: `Change · ${pts.length} spin${pts.length === 1 ? "" : "s"}`,
+      value: signed(movement),
+      sub: `bet ${formatBalance(data?.totals.bet ?? 0)} · won ${formatBalance(data?.totals.paid ?? 0)}`,
+      cls: movement > 0 ? "text-emerald-600" : movement < 0 ? "text-rose-600" : "text-slate-900",
+      tile: "bg-sky-50 ring-sky-100",
+    },
+  ];
+
   return (
-    <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-800">
+    <section className="rounded-xl border border-slate-300/70 bg-white p-3 shadow-[0_6px_20px_rgba(15,23,42,0.08)] sm:p-4">
+      {/* title + period */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="truncate text-[15px] font-bold text-slate-900">
             {isPlayer ? `${data?.player?.username ?? "Player"}'s balance` : "Players' result (all players together)"}
           </h2>
-          <p className="text-xs text-slate-500">
-            {isPlayer
-              ? "Balance after every spin — up when the player wins, down when they lose."
-              : "Wins − bets of all players at every spin, from 0 at the start of the period — up when players win, down when they lose."}{" "}
-            Search a player to see their own balance.
+          <p className="hidden truncate text-xs text-slate-500 lg:block">
+            {isPlayer ? "Balance after every spin." : "Wins − bets of all players at every spin, from 0 at the start of the period."} Search a player to see
+            their own balance.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {custom && <span className="text-xs text-slate-500">Using the From / To dates</span>}
-          <div className={`flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 ${custom ? "opacity-50" : ""}`}>
-            {RANGES.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                disabled={custom}
-                onClick={() => setRange(r.id)}
-                className={`rounded-md px-3 py-1 text-xs font-semibold ${!custom && range === r.id ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-white"}`}
-              >
-                {r.label}
-              </button>
-            ))}
+          {custom && <span className="text-xs font-medium text-sky-700">Using the picked dates</span>}
+          {live && (
+            <span
+              className={`flex h-8 items-center gap-2 rounded-full px-3 text-[13px] font-bold ring-1 ${
+                live.connected ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-50 text-slate-500 ring-slate-200"
+              }`}
+              title={live.connected ? "New spins appear as they happen" : "Connecting to the live stream"}
+            >
+              <span className="relative flex h-2.5 w-2.5">
+                {live.connected && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />}
+                <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${live.connected ? "bg-emerald-500" : "bg-slate-400"}`} />
+              </span>
+              {live.connected ? (live.searching ? "Searching…" : "Live") : "Connecting…"}
+            </span>
+          )}
+          <div
+            role="tablist"
+            aria-label="Period"
+            className={`flex h-8 items-center rounded-full border border-slate-300 bg-white shadow-sm ${custom ? "opacity-50" : ""}`}
+          >
+            {RANGES.map((r, i) => {
+              const active = !custom && range === r.id;
+              const divider = i > 0 && !active && (custom || RANGES[i - 1].id !== range);
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  disabled={custom}
+                  onClick={() => setRange(r.id)}
+                  className={`relative flex h-8 items-center rounded-full px-3 text-[13px] font-bold transition disabled:cursor-not-allowed ${
+                    active
+                      ? "-my-px h-[34px] bg-gradient-to-r from-sky-400 via-sky-500 to-indigo-600 text-white shadow-md shadow-indigo-500/30"
+                      : "text-slate-700 hover:bg-sky-50"
+                  } ${divider ? "before:absolute before:inset-y-1.5 before:left-0 before:w-px before:bg-slate-300" : ""}`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      {/* Summary: now, highest, lowest, movement over the period. */}
-      <div className="mb-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-        <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <div className="text-slate-500">{isPlayer ? "Balance now" : "Result now"}</div>
-          <div className="text-base font-semibold text-slate-800">{last ? formatBalance(last.value) : "—"}</div>
-        </div>
-        <div className="rounded-lg bg-emerald-50 px-3 py-2">
-          <div className="text-emerald-700">Highest</div>
-          <div className="text-base font-semibold text-emerald-700">{highest ? formatBalance(highest.value) : "—"}</div>
-          {highest && <div className="text-[11px] text-emerald-700/70">{fmtTime(highest.at, true)}</div>}
-        </div>
-        <div className="rounded-lg bg-rose-50 px-3 py-2">
-          <div className="text-rose-700">Lowest</div>
-          <div className="text-base font-semibold text-rose-700">{lowest ? formatBalance(lowest.value) : "—"}</div>
-          {lowest && <div className="text-[11px] text-rose-700/70">{fmtTime(lowest.at, true)}</div>}
-        </div>
-        <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <div className="text-slate-500">
-            Change in period · {pts.length} spin{pts.length === 1 ? "" : "s"}
+      {/* Summary: now, highest, lowest, change over the period. */}
+      <div className="mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {stats.map((st) => (
+          <div key={st.label} className={`min-w-0 rounded-lg px-3 py-1.5 ring-1 ${st.tile}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="truncate text-xs text-slate-500">{st.label}</span>
+              <span className={`whitespace-nowrap text-[15px] font-bold tabular-nums ${st.cls}`}>{st.value}</span>
+            </div>
+            {st.sub && <div className="truncate text-[11px] text-slate-400">{st.sub}</div>}
           </div>
-          <div className={`text-base font-semibold ${movement > 0 ? "text-emerald-600" : movement < 0 ? "text-rose-600" : "text-slate-800"}`}>
-            {signed(movement)}
-          </div>
-          <div className="text-[11px] text-slate-500">
-            bet {formatBalance(data?.totals.bet ?? 0)} · won {formatBalance(data?.totals.paid ?? 0)}
-          </div>
-        </div>
+        ))}
       </div>
 
       {/* The point under the mouse (or the latest one). */}
-      <div className="mb-1 h-5 text-xs text-slate-600">
+      <div className="mb-1 h-4 truncate text-xs text-slate-600">
         {shown && (
           <>
             <b>{hover ? "Spin" : "Last spin"}</b> {fmtTime(shown.at, true)} · {gameName(shown.gameId)} · bet {formatBalance(shown.bet)} · won{" "}
@@ -344,12 +388,12 @@ export function LiveFeedChart({
       </div>
 
       <div className="relative">
-        <div ref={boxRef} className="h-[340px] w-full" />
+        <div ref={boxRef} className="h-[150px] w-full sm:h-[160px] xl:h-[170px]" />
         <LoadingCover show={loading} label="Loading chart..." />
       </div>
       {!error && data && pts.length === 0 && <p className="mt-2 text-xs text-slate-500">No spins in this period yet.</p>}
       {data?.truncated && <p className="mt-2 text-xs text-slate-500">Showing the latest 5,000 spins of this period.</p>}
       {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
-    </div>
+    </section>
   );
 }

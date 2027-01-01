@@ -13,7 +13,7 @@ import { NativeAppBridge } from "./native/NativeAppBridge";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequireVendor } from "./components/RequireAdmin";
 import { KENO_RTP_PAGES } from "./admin/kenoPages";
-import { STAFF_LOGIN_PATH, firstSegment, isStaffPage, looksLikeVendorSlug, vendorBase } from "./admin/vendorPath";
+import { STAFF_LOGIN_PATHS, firstSegment, isStaffPage, looksLikeVendorSlug, staffPortalAt, vendorBase, type StaffPortal } from "./admin/vendorPath";
 // import { HomePage } from "./pages/HomePage"; // "/" now renders Home2Page
 import { LoginModalProvider, LoginRedirect } from "./context/LoginModalContext";
 import { UserPanelPage } from "./pages/UserPanelPage";
@@ -200,7 +200,7 @@ const Home2Page = lazy(() => import("./pages/homepages/Home2/Home2Page").then((m
 //   import("./pages/homepages/NilePlay/NilePlayHome").then((m) => ({ default: m.NilePlayHome }))
 // );
 
-// the staff login (/dashboard): Super Admin, distributors, sub-distributors, vendors
+// the staff logins: /admin (Super Admin), /distributors-hub (distributors, sub-distributors), /vendor (vendors)
 const StaffLoginPage = lazy(() => import("./pages/StaffLoginPage").then((m) => ({ default: m.StaffLoginPage })));
 
 function AdminFallback() {
@@ -239,7 +239,7 @@ function AppShell() {
     location.pathname === "/" ||
     location.pathname.startsWith("/games/") ||
     location.pathname === "/home2" ||
-    segment === STAFF_LOGIN_PATH.slice(1) ||
+    staffPortalAt(location.pathname) !== null ||
     // a staff dashboard (/<username start>-<id end>): AdminLayout has its own top bar
     looksLikeVendorSlug(segment);
 
@@ -879,16 +879,20 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          {/* the staff login — the link for the Super Admin, distributors, sub-distributors, vendors */}
-          <Route
-            path={STAFF_LOGIN_PATH}
-            element={
-              <Suspense fallback={<div className="min-h-[100dvh] bg-[#0d1f30]" />}>
-                <StaffLoginPage />
-              </Suspense>
-            }
-          />
-          {/* the Super Admin's old address: on to the same page of their own dashboard */}
+          {/* the staff logins: one form, each address only for its own accounts — /admin (Super Admin),
+              /distributors-hub (distributors, sub-distributors), /vendor (vendors) */}
+          {(Object.keys(STAFF_LOGIN_PATHS) as StaffPortal[]).map((portal) => (
+            <Route
+              key={portal}
+              path={STAFF_LOGIN_PATHS[portal]}
+              element={
+                <Suspense fallback={<div className="min-h-[100dvh] bg-[#0d1f30]" />}>
+                  <StaffLoginPage portal={portal} />
+                </Suspense>
+              }
+            />
+          ))}
+          {/* the Super Admin's old addresses (/admin/users …): on to the same page of their own dashboard */}
           <Route path="/admin/*" element={<RequireVendor />} />
           {/* every staff account's own dashboard, at /<first 4 of its username>-<last 4 of its id> (e.g.
               /jhon-6dd9): the same pages, only what it may see (AdminLayout). Fixed routes above

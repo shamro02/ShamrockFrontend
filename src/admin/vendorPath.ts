@@ -7,9 +7,54 @@
  */
 type VendorLike = { id: string; username: string };
 
-/** The staff login page — the link given to the Super Admin, distributors, sub-distributors and
- * vendors (pages/StaffLoginPage.tsx). Players log in on the home page. */
-export const STAFF_LOGIN_PATH = "/dashboard";
+/**
+ * The staff login pages (pages/StaffLoginPage.tsx) — one form, one address per kind of account, and
+ * each lets only its own accounts in (the server checks it: backEnd controllers/authController.ts):
+ *   /admin             the Super Admin
+ *   /distributors-hub  distributors and sub-distributors
+ *   /vendor            vendors
+ * Players log in on the home page.
+ */
+export type StaffPortal = "admin" | "distributors" | "vendor";
+
+export const STAFF_LOGIN_PATHS: Record<StaffPortal, string> = {
+  admin: "/admin",
+  distributors: "/distributors-hub",
+  vendor: "/vendor",
+};
+
+/** The login page of an account's role. */
+export function portalForRole(role: string | undefined | null): StaffPortal {
+  if (role === "admin") return "admin";
+  if (role === "distributor" || role === "sub_distributor") return "distributors";
+  return "vendor";
+}
+
+/** The staff login page at this address, if it is one ("/vendor" → "vendor"). */
+export function staffPortalAt(pathname: string): StaffPortal | null {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  const hit = (Object.keys(STAFF_LOGIN_PATHS) as StaffPortal[]).find((p) => STAFF_LOGIN_PATHS[p] === path);
+  return hit ?? null;
+}
+
+/** This browser's last staff login page — where a logout or an expired login sends it back to. */
+const LAST_PORTAL_KEY = "texas-slots-staff-portal";
+export function lastStaffPortal(): StaffPortal {
+  try {
+    const p = localStorage.getItem(LAST_PORTAL_KEY);
+    if (p === "admin" || p === "distributors" || p === "vendor") return p;
+  } catch {
+    /* private mode */
+  }
+  return "vendor";
+}
+export function rememberStaffPortal(portal: StaffPortal) {
+  try {
+    localStorage.setItem(LAST_PORTAL_KEY, portal);
+  } catch {
+    /* private mode — the vendor page is used */
+  }
+}
 
 export function vendorSlug(user: VendorLike): string {
   // (usernames are letters, numbers, dot, dash and underscore — backEnd utils/usernames.ts)
@@ -35,9 +80,9 @@ export function firstSegment(pathname: string): string {
   }
 }
 
-/** A page for staff: their login page or any dashboard address — never full screen, never turned to
+/** A page for staff: their login pages or any dashboard address — never full screen, never turned to
  * landscape, and open during maintenance. */
 export function isStaffPage(pathname: string): boolean {
   const first = firstSegment(pathname);
-  return `/${first}` === STAFF_LOGIN_PATH || first === "admin" || looksLikeVendorSlug(first);
+  return Object.values(STAFF_LOGIN_PATHS).includes(`/${first}`) || looksLikeVendorSlug(first);
 }
