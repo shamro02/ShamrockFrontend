@@ -36,6 +36,7 @@ import { goldenDragonMeta } from "./GoldenDragon/meta";
 import { hot7Meta } from "./Hot7/meta";
 import { milkyMoolahMeta } from "./MilkyMoolah/meta";
 import { luckShamrockMeta } from "./LuckShamrock/meta";
+import { lucky777Meta } from "./Lucky777/meta";
 
 export type GameCategory = "slots" | "keno" | "table" | "live" | "jackpots" | "fishing";
 /** Lobby card badges. Admin picks one per game on the "Lobby Games" page; keep in sync with
@@ -183,6 +184,14 @@ export const gameRegistry: GameRegistryEntry[] = [
     category: "slots",
     tag: "NEW",
     component: lazy(() => import("./LuckShamrock/LuckShamrockGame").then((m) => ({ default: m.LuckShamrockGame }))),
+  },
+  {
+    slug: lucky777Meta.slug,
+    name: lucky777Meta.name,
+    description: lucky777Meta.description,
+    category: "slots",
+    tag: "NEW",
+    component: lazy(() => import("./Lucky777/Lucky777Game").then((m) => ({ default: m.Lucky777Game }))),
   },
   {
     slug: vegasHitsMeta.slug,

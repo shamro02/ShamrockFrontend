@@ -165,9 +165,9 @@ export function InfoScreen({
             <>Every hit has a chance to catch the creature. It doesn't get weaker with each hit.</>,
             <>Creatures with a bigger multiplier are harder to catch.</>,
             <>
-              About every 5 minutes a <InfoAccent>big wave</InfoAccent> washes over the screen and the bonus round starts: lots of
+              After every <InfoAccent>10 minutes of shooting</InfoAccent> a big wave washes over the screen and the bonus round starts: lots of
               little fish and one big fish at a time cross the water, then a circle of fish bursts out, and then all the creatures come
-              back. Every catch pays the same as always. After 3 minutes another wave ends it and normal play goes on. Shots still flying when a wave comes are given back.
+              back. Time when you don't shoot doesn't count, and your time is kept on this device when you leave. Every catch pays the same as always. After 3 minutes another wave ends it and normal play goes on. Shots still flying when a wave comes are given back.
             </>,
           ]}
         />

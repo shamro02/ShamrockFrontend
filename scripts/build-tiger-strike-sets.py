@@ -13,7 +13,7 @@ The source frames (public/symbols/tigerStrike/<folder>/frame_0000.webp ...) are 
 Usage, from frontEnd/ (needs Python with Pillow and numpy), after changing any creature's art, `size` or frame count:
   python scripts/build-tiger-strike-sets.py            builds both sets
   python scripts/build-tiger-strike-sets.py report     only prints the sizes
-  python scripts/build-tiger-strike-sets.py only=wave,background2   builds just these, keeps the rest
+  python scripts/build-tiger-strike-sets.py only=wave,bonusBackground   builds just these, keeps the rest
 """
 import hashlib, io, json, os, random, re, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -34,6 +34,8 @@ SETS = {
     "phone": dict(canvas=2 / 3, sharp=0.78, cap=290, visitor_cap=430, bg=(1200, 675), gun_step=3),
     "desktop": dict(canvas=1, sharp=0.73, cap=400, visitor_cap=560, bg=None, gun_step=2),
 }
+# The fire whirl that a caught whirlwind turns into, almost as tall as the screen: stored px per source px.
+FIRE_WHIRL = {"phone": 0.725, "desktop": 1}
 GUN_HEAD_FRAMES = 36
 GUN_HEAD_SCALE = 0.6 * 1.1  # GUN_SCALE x HEAD_SCALE
 GUN_BASE_SCALE = 0.6 * 1.5  # GUN_SCALE x BASE_SCALE
@@ -43,27 +45,10 @@ BULLET_SCALE = 0.05
 GLOW_SIGMA = 19.4
 GLOW_GROW = 1.01  # drawn this much bigger than the creature
 GLOW_DETAIL = 0.13  # stored px per design px: a blur has no fine detail
-# The backgrounds of the rounds after the first: bg2.png / bg3.png when there is one, else bg.png turned
-# around with its colours moved (hue in degrees, saturation, brightness).
-ROUND_BACKGROUNDS = {
-    "background2": ("bg2.png", Image.Transpose.FLIP_LEFT_RIGHT, 48, 1.05, 0.95),
-    "background3": ("bg3.png", Image.Transpose.ROTATE_180, 112, 0.8, 0.95),
-}
 # The wave that washes over the screen between rounds, moving left. In design px: wider than the screen
 # (1920), so for a moment it hides everything while the background changes.
 WAVE_SIZE = (2800, 1080)
 WAVE_SCALE = {"phone": 0.4, "desktop": 0.6}
-
-
-def round_background(file, turn, hue, saturation, brightness):
-    if os.path.exists(os.path.join(ART, file)):
-        return Image.open(os.path.join(ART, file)).convert("RGB")
-    image = Image.open(os.path.join(ART, "bg.png")).convert("RGB").transpose(turn)
-    h, s, v = image.convert("HSV").split()
-    h = h.point(lambda x: (x + round(hue * 256 / 360)) % 256)
-    s = s.point(lambda x: min(255, round(x * saturation)))
-    v = v.point(lambda x: round(x * brightness))
-    return Image.merge("HSV", (h, s, v)).convert("RGB")
 
 
 def wave_picture():
@@ -257,8 +242,8 @@ def build(name, write, only=None):
         data, info = sheet([image], BULLET_SCALE * 1.5)
         return data, dict(info, speed=1), False
 
-    def background(image=None):
-        image = image or Image.open(os.path.join(ART, "bg.png")).convert("RGB")
+    def background(file):
+        image = Image.open(os.path.join(ART, file)).convert("RGB")
         full = image.size
         if s["bg"]:
             image = image.resize(s["bg"], Image.LANCZOS)
@@ -267,13 +252,18 @@ def build(name, write, only=None):
         frame = [0, 0, image.width, image.height, 0, 0]
         return data.getvalue(), dict(scale=image.width / full[0], size=list(full), sheet=list(image.size), frames=[frame], speed=1), False
 
+    def fire_whirl():
+        count = len([f for f in os.listdir(os.path.join(ART, "fireWhirl")) if f.startswith("frame_")])
+        data, info = sheet([load("fireWhirl", i) for i in range(count)], FIRE_WHIRL[name])
+        return data, dict(info, speed=1), False
+
     def wave():
         data, info = sheet([wave_picture()], WAVE_SCALE[name] / WAVE_SCALE["desktop"], quality=80)
         return data, dict(info, speed=1), False
 
-    jobs.update({"gunHead": head, "gunBase": base, "bullet": bullet, "background": background, "wave": wave})
-    for key, look in ROUND_BACKGROUNDS.items():
-        jobs[key] = lambda look=look: background(round_background(*look))
+    jobs.update({"gunHead": head, "gunBase": base, "bullet": bullet, "wave": wave, "fireWhirl": fire_whirl})
+    jobs["background"] = lambda: background("bg.png")
+    jobs["bonusBackground"] = lambda: background("bonusBg.webp")
     if only:
         jobs = {key: job for key, job in jobs.items() if key in only}
     with ThreadPoolExecutor(4) as pool:

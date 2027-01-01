@@ -56,6 +56,7 @@ export const VENDOR_PERMISSION_GROUPS: VendorPermissionGroup[] = [
       { key: "transactions.view", label: "Transactions Report", description: "Every Add balance / Redeem with date and time (only their own), with export" },
       { key: "live_feed.view", label: "Live Feed", description: "Spins as they happen" },
       { key: "jackpot_records.view", label: "Jackpot Record", description: "Which of their players won which jackpot (view only — not the Jackpot settings)" },
+      { key: "hold_report.view", label: "Hold Report", description: "Game Hold pools, segments, RTP and players vs. their deposit (view only — not the Game Hold settings)" },
     ],
   },
   {
@@ -125,12 +126,13 @@ export const VENDOR_PERMISSION_LABELS: Record<string, string> = Object.fromEntri
   ALL_VENDOR_PERMISSIONS.map((p) => [p.key, p.label])
 );
 
-/** Only the Super Admin may tick these: viewing passwords, Earnings, Announcements and the site-wide settings
+/** Only the Super Admin may tick these: viewing passwords, Earnings, the Hold Report, Announcements and the site-wide settings
  * (backend ADMIN_GRANT_ONLY_KEYS). A distributor / sub-distributor never sees them in the picker. */
 export const ADMIN_GRANT_ONLY_KEYS: string[] = [
   "players.view_password",
   "accounts.view_password",
   "earnings.view",
+  "hold_report.view",
   "announcements.manage",
   "player_rewards.manage",
   ...VENDOR_PERMISSION_GROUPS.filter((g) => g.id === "site").flatMap((g) => g.permissions.map((p) => p.key)),
@@ -145,6 +147,7 @@ export const PARTNER_ALLOWED_KEYS: string[] = [
   "transactions.view",
   "live_feed.view",
   "jackpot_records.view",
+  "hold_report.view",
   "accounts.create",
   "accounts.edit",
   "accounts.reset_password",

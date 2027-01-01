@@ -20,10 +20,12 @@ import { destroyFireFrames, FireBurst, makeFireFrames } from "./FireBurst";
 import { FlyingCoin } from "./FlyingCoin";
 import { TigerStrikeArt, type ArtSetName } from "./art";
 import { SPECIES, type SpeciesConfig } from "./species";
-import { BlastTitle, ShockWave, Vortex, type BlastKind } from "./blastEffects";
+import { BlastTitle, ShockWave, type BlastKind } from "./blastEffects";
+import { FireWhirl, WHIRL_TALL, WHIRL_TILT, whirlRadius } from "./fireWhirl";
 import { CurrentRing, destroyElectricArt, LightningBolt, makeElectricArt, ringArrives, StormLight } from "./electric";
 import { destroyLaserArt, Dusk, LaserBeam, LaserCharge, makeLaserArt } from "./laser";
 import { destroyMissileArt, GuidedMissile, makeMissileArt, MissileImpact, TargetLock } from "./missiles";
+import type { PlayClock } from "../playClock";
 import { bonusCrossings, CIRCLE, CREATURES_BACK_MS } from "./formations";
 
 // Catching a "freeze" creature (the ice crystal) stops every creature's movement for a random
@@ -45,15 +47,17 @@ const ENTRY_MARGIN_Y = 140;
 /** Normal play and bonus rounds take turns, with a wave washing over the screen at every change. In a
  * bonus round, on another background, a swarm and a circle of fish come first (formations.ts), then the usual
  * creatures until its time is up. It looks different, but each hit costs, catches and pays the same. */
-const ROUND_MS = 5 * 60 * 1000;
+const ROUND_MS = 10 * 60 * 1000;
+/** Normal play only counts while the player is shooting: for this long after each shot. */
+const PLAYING_MS = 10_000;
+const PLAYED_SAVE_MS = 5_000;
 const BONUS_MS = 180 * 1000;
 /** The wave's and the next background's images are loaded this long before the round ends… */
 const ROUND_PRELOAD_MS = 15_000;
 /** …and if that fails, the round goes on for this long before the next try. */
 const ROUND_RETRY_MS = 30_000;
 const NORMAL_BACKGROUND = "background";
-/** Bonus rounds use these in turn. */
-const BONUS_BACKGROUNDS = ["background2", "background3"];
+const BONUS_BACKGROUND = "bonusBackground";
 /** The wave picture (scripts/build-tiger-strike-sets.py WAVE_SIZE), in canvas px. */
 const WAVE_WIDTH = 2800;
 const WAVE_SPEED = 1150; // px/sec, right to left
@@ -88,7 +92,9 @@ const CURRENT_RING_MS = 950;
 const MISSILE_AIM_MS = 380;
 const MISSILE_GAP_MS = 110;
 const MISSILES_LEAST = 3;
-const WHIRL_MS = 1900;
+/** The fire whirl turns this long in all; at the end it bursts and throws its creatures out. */
+const WHIRL_MS = 2900;
+const WHIRL_FLING_MS = 300;
 const LASER_MS = 1700;
 /** The energy gathers for at least this long before the beam. */
 const LASER_CHARGE_MS = 650;
@@ -204,10 +210,11 @@ export class TigerStrikeScene {
   private background: Sprite;
   private backgroundName = NORMAL_BACKGROUND;
   private bonus = false;
-  private bonusesPlayed = 0;
   /** What's still to come in at the start of a bonus round (waits while the pond is frozen). */
   private bonusPlan: { inMs: number; run: () => void }[] = [];
-  private roundLeftMs = ROUND_MS;
+  private roundLeftMs: number;
+  private lastShotMs = -Infinity; // in sceneTimeMs
+  private playedSavedMs = 0; // in sceneTimeMs
   /** The next round's images: "ready" once they are on the graphics card. */
   private nextRound: "none" | "loading" | "ready" = "none";
   private wave: Sprite | null = null;
@@ -234,12 +241,28 @@ export class TigerStrikeScene {
   private indicated: LiveFish | null = null;
 
   private effectsLayer: Container;
+  /** Above the creatures: a fire whirl and what it has caught, the nearer in front. */
+  private whirlLayer = new Container({ sortableChildren: true });
   private effects: TimedEffect[] = [];
   private winPopups: (WinPopup | WinSign)[] = [];
   /** Things a blast still has to do, in scene time. */
   private steps: { inMs: number; run: () => void }[] = [];
   private shakeLeftMs = 0;
-  private whirled: { entry: LiveFish; from: { x: number; y: number }; atMs: number; angle: number; far: number }[] = [];
+  private whirled: {
+    entry: LiveFish;
+    foot: { x: number; y: number };
+    /** Where it's thrown in the end. */
+    out: { x: number; y: number };
+    atMs: number;
+    angle: number;
+    /** Turned this much further by the end, so they're all around it and not in one clump. */
+    spread: number;
+    far: number;
+    scale: { x: number; y: number };
+    /** How high it's carried, 0-1 of the whirl. */
+    high: number;
+    flungFrom: { x: number; y: number } | null;
+  }[] = [];
   /** What each creature pays (× the bet) and whether the server knows it: set by setPays. */
   private pays = new Map<string, number>();
   /** The part of it that a creature caught by the wheel adds. */
@@ -304,7 +327,7 @@ export class TigerStrikeScene {
       const { fish, speciesIndex } = this.dyingFish[i];
       fish.update(ticker.deltaMS);
       if (fish.isDeathFinished()) {
-        this.fishLayer.removeChild(fish);
+        fish.removeFromParent();
         fish.destroy();
         this.dyingFish.splice(i, 1);
         this.visitorGone(speciesIndex);
@@ -345,7 +368,7 @@ export class TigerStrikeScene {
       const effect = this.effects[i];
       effect.update(ticker.deltaMS);
       if (effect.isFinished()) {
-        this.effectsLayer.removeChild(effect);
+        effect.removeFromParent();
         effect.destroy();
         this.effects.splice(i, 1);
       }
@@ -401,8 +424,10 @@ export class TigerStrikeScene {
   private constructor(
     app: Application,
     wallet: TigerStrikeWallet,
-    art: TigerStrikeArt
+    art: TigerStrikeArt,
+    private readonly playClock: PlayClock
   ) {
+    this.roundLeftMs = Math.max(0, ROUND_MS - playClock.load());
     this.app = app;
     this.wallet = wallet;
     this.root = new Container();
@@ -417,7 +442,7 @@ export class TigerStrikeScene {
     this.root.addChild(bg);
 
     this.fishLayer = new Container();
-    this.root.addChild(this.fishLayer);
+    this.root.addChild(this.fishLayer, this.whirlLayer);
 
     // Frosty wash over the pond while a freeze is active — above the creatures, below bullets,
     // effects and the gun so those still read clearly.
@@ -469,20 +494,20 @@ export class TigerStrikeScene {
     app.ticker.add(this.onTick);
   }
 
-  static async create(app: Application, wallet: TigerStrikeWallet, set: ArtSetName): Promise<TigerStrikeScene> {
+  static async create(app: Application, wallet: TigerStrikeWallet, set: ArtSetName, playClock: PlayClock): Promise<TigerStrikeScene> {
     const art = await TigerStrikeArt.open(app, set);
     try {
       // species with a count of 0 are never spawned; on phones the rare groups load as they visit
       const species = SPECIES.filter((s) => resolvedCount(s) > 0 && !(art.oneVisitorAtATime && s.rareGroup));
-      await art.loadAll(["background", "bullet", "gunBase", "gunHead", ...species.map((s) => s.art ?? s.folder)]);
-      return new TigerStrikeScene(app, wallet, art);
+      await art.loadAll(["background", "bullet", "gunBase", "gunHead", "fireWhirl", ...species.map((s) => s.art ?? s.folder)]);
+      return new TigerStrikeScene(app, wallet, art, playClock);
     } catch (err) {
       art.destroy();
       throw err;
     }
   }
 
-  /** Counts the round down; when it's over, runs the wave that brings the next one. */
+  /** Counts the round down (normal play: only while the player is shooting); when it's over, runs the wave that brings the next one. */
   private updateRound(deltaMS: number): void {
     if (this.freezeRemainingMs <= 0) {
       for (const step of this.bonusPlan) step.inMs -= deltaMS;
@@ -500,7 +525,12 @@ export class TigerStrikeScene {
       return;
     }
 
-    this.roundLeftMs -= deltaMS;
+    if (this.bonus) {
+      this.roundLeftMs -= deltaMS;
+    } else if (this.sceneTimeMs - this.lastShotMs < PLAYING_MS) {
+      this.roundLeftMs -= deltaMS;
+      if (this.sceneTimeMs - this.playedSavedMs >= PLAYED_SAVE_MS) this.savePlayed();
+    }
     if (this.roundLeftMs <= ROUND_PRELOAD_MS && this.nextRound === "none") this.loadNextRound();
     // a freeze the player won isn't cut short
     if (this.roundLeftMs > 0 || this.nextRound !== "ready" || this.freezeRemainingMs > 0) return;
@@ -542,8 +572,13 @@ export class TigerStrikeScene {
     return best;
   }
 
+  private savePlayed(): void {
+    this.playedSavedMs = this.sceneTimeMs;
+    this.playClock.save(this.bonus ? 0 : ROUND_MS - Math.max(0, this.roundLeftMs));
+  }
+
   private nextBackground(): string {
-    return this.bonus ? NORMAL_BACKGROUND : BONUS_BACKGROUNDS[this.bonusesPlayed % BONUS_BACKGROUNDS.length];
+    return this.bonus ? NORMAL_BACKGROUND : BONUS_BACKGROUND;
   }
 
   private loadNextRound(): void {
@@ -571,8 +606,8 @@ export class TigerStrikeScene {
     this.background.height = CANVAS_HEIGHT;
     this.art.unload(old);
     this.bonus = !this.bonus;
-    if (this.bonus) this.bonusesPlayed += 1;
     this.roundLeftMs = this.bonus ? BONUS_MS : ROUND_MS;
+    this.savePlayed();
     this.nextRound = "none";
 
     // shots still flying hit nothing any more: their bets are given back
@@ -680,6 +715,7 @@ export class TigerStrikeScene {
     const bet = this.wallet.reserveShot();
     if (bet === null) return;
     this.lastFiredAt = now;
+    this.lastShotMs = this.sceneTimeMs;
 
     const muzzle = this.gun.getMuzzlePosition(this.aimDirection);
     const bullet = new Bullet(this.bulletTexture, muzzle.x, muzzle.y, this.aimDirection, bet);
@@ -833,10 +869,14 @@ export class TigerStrikeScene {
     });
   }
 
+  private isAt({ fish, speciesIndex, hitRadius }: LiveFish, x: number, y: number): boolean {
+    return fish.covers(x, y) || (!!SPECIES[speciesIndex].hollow && Math.hypot(fish.x - x, fish.y - y) < hitRadius);
+  }
+
   /** The creature drawn at this spot — the front one where they overlap. */
   private fishAt(x: number, y: number): LiveFish | undefined {
     for (let i = this.liveFish.length - 1; i >= 0; i--) {
-      if (this.liveFish[i].fish.covers(x, y)) return this.liveFish[i];
+      if (this.isAt(this.liveFish[i], x, y)) return this.liveFish[i];
     }
     return undefined;
   }
@@ -849,7 +889,7 @@ export class TigerStrikeScene {
       if (!target) {
         const entry = this.fishAt(x, y);
         if (entry) return { entry, x, y };
-      } else if (target.fish.covers(x, y) || Math.hypot(target.fish.x - x, target.fish.y - y) < LOCKED_HIT_RADIUS) {
+      } else if (this.isAt(target, x, y) || Math.hypot(target.fish.x - x, target.fish.y - y) < LOCKED_HIT_RADIUS) {
         return { entry: target, x, y };
       }
     }
@@ -1033,8 +1073,8 @@ export class TigerStrikeScene {
     this.steps.push({ inMs, run });
   }
 
-  private addEffect(effect: TimedEffect): void {
-    this.effectsLayer.addChild(effect);
+  private addEffect(effect: TimedEffect, layer = this.effectsLayer): void {
+    layer.addChild(effect);
     this.effects.push(effect);
   }
 
@@ -1153,14 +1193,39 @@ export class TigerStrikeScene {
       }
       doneMs = Math.max(doneMs, allMs - 500);
     } else if (kind === "whirlwind") {
-      this.addEffect(new Vortex(this.art.get("whirlwind").frames, from.x, from.y, WHIRL_MS + 250));
-      for (const entry of caught) {
-        this.whirled.push({ entry, from, atMs: 0, angle: Math.atan2(entry.fish.y - from.y, entry.fish.x - from.x), far: Math.hypot(entry.fish.x - from.x, entry.fish.y - from.y) });
-        // the amounts would all be in one spot otherwise
-        const angle = Math.random() * Math.PI * 2;
-        finishOff(entry, WHIRL_MS, from.x + Math.cos(angle) * 190, from.y + Math.sin(angle) * 130);
-      }
-      this.after(WHIRL_MS, () => burst(from.x, from.y, 2.4, 800));
+      // it stands low enough that all of it can be seen
+      const foot = { x: Math.min(CANVAS_WIDTH - 220, Math.max(220, from.x)), y: Math.min(CANVAS_HEIGHT - 130, Math.max(WHIRL_TALL + 110, from.y + 300)) };
+      const middle = { x: foot.x, y: foot.y - WHIRL_TALL * 0.45 };
+      const burstAt = WHIRL_MS - WHIRL_FLING_MS;
+      const dusk = new Dusk(CANVAS_WIDTH, CANVAS_HEIGHT, 0.55);
+      dusk.zIndex = -1;
+      this.addEffect(dusk, this.whirlLayer);
+      const whirl = new FireWhirl(this.missileArt, this.art.get("fireWhirl").frames, this.art.get("whirlwind").frames, from, foot, burstAt);
+      whirl.zIndex = 1;
+      this.addEffect(whirl, this.whirlLayer);
+      for (let ms = 200; ms < burstAt; ms += 180) this.after(ms, () => (this.shakeLeftMs = Math.max(this.shakeLeftMs, SHAKE_MS * (0.12 + (0.25 * ms) / burstAt))));
+      const turn = Math.random() * Math.PI * 2;
+      caught.forEach((entry, i) => {
+        const { x, y } = entry.fish;
+        // thrown out all around, so the amounts can be read
+        const angle = turn + (i / caught.length) * Math.PI * 2;
+        const far = i % 2 ? 430 : 290;
+        const out = {
+          x: Math.min(CANVAS_WIDTH - 90, Math.max(90, middle.x + Math.cos(angle) * far)),
+          y: Math.min(CANVAS_HEIGHT - 120, Math.max(80, middle.y + Math.sin(angle) * far * 0.75)),
+        };
+        this.whirlLayer.addChild(entry.fish);
+        const start = Math.atan2(y - foot.y, x - foot.x);
+        this.whirled.push({ entry, foot, out, atMs: 0, angle: start, spread: (((angle - start) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2), far: Math.hypot(x - foot.x, y - foot.y), scale: { x: entry.fish.scale.x, y: entry.fish.scale.y }, high: randRange(0.3, 0.72), flungFrom: null });
+        finishOff(entry, WHIRL_MS, out.x, out.y);
+      });
+      this.after(burstAt, () => {
+        burst(middle.x, middle.y, 4.4, 950);
+        this.addEffect(new MissileImpact(this.missileArt, middle, 2));
+        this.addEffect(new ShockWave(middle.x, middle.y, 760, 0xff8a1f, 650));
+        this.shakeLeftMs = SHAKE_MS * 1.3;
+        dusk.lift();
+      });
       doneMs = WHIRL_MS;
     } else {
       this.shakeLeftMs = SHAKE_MS;
@@ -1179,7 +1244,9 @@ export class TigerStrikeScene {
     }
 
     const at = kind === "laser" ? { x: from.x + this.aimDirection.x * 420, y: from.y + this.aimDirection.y * 420 } : from;
-    const titleX = Math.min(CANVAS_WIDTH - 340, Math.max(340, at.x));
+    // beside the fire whirl, on the side with more room
+    const aside = kind === "whirlwind" ? (at.x < CANVAS_WIDTH / 2 ? 560 : -560) : 0;
+    const titleX = Math.min(CANVAS_WIDTH - 340, Math.max(340, at.x + aside));
     const titleY = Math.min(CANVAS_HEIGHT - 260, Math.max(130, at.y - 150));
     this.addEffect(new BlastTitle(kind, titleX, titleY));
     if (total > 0) this.after(doneMs + 250, () => this.showWin(at.x, at.y, total, bet, true));
@@ -1237,15 +1304,35 @@ export class TigerStrikeScene {
     this.winPopups.push(popup);
   }
 
-  /** Creatures caught in a whirlwind circle in closer and closer. */
+  /** Creatures caught in the fire whirl circle in closer and faster while it carries them up, passing in front
+   * of it and behind it, until it bursts and throws them out. */
   private updateWhirled(deltaMS: number): void {
+    const pullMs = WHIRL_MS - WHIRL_FLING_MS;
     for (const w of this.whirled) {
+      const { fish } = w.entry;
       w.atMs += deltaMS;
-      const t = Math.min(1, w.atMs / WHIRL_MS);
-      w.angle += deltaMS * (0.0025 + 0.011 * t);
-      const far = w.far * (1 - t * t);
-      w.entry.fish.position.set(w.from.x + Math.cos(w.angle) * far, w.from.y + Math.sin(w.angle) * far * 0.85);
-      w.entry.fish.rotation = w.angle + Math.PI / 2;
+      if (w.atMs >= pullMs) {
+        w.flungFrom ??= { x: fish.x, y: fish.y };
+        const k = 1 - (1 - Math.min(1, (w.atMs - pullMs) / WHIRL_FLING_MS)) ** 2;
+        fish.position.set(w.flungFrom.x + (w.out.x - w.flungFrom.x) * k, w.flungFrom.y + (w.out.y - w.flungFrom.y) * k);
+        fish.rotation += deltaMS * 0.016;
+        fish.scale.set(w.scale.x, w.scale.y);
+        fish.zIndex = 2;
+        continue;
+      }
+      const t = w.atMs / pullMs;
+      const near = t * t * (3 - 2 * t);
+      w.angle += deltaMS * (0.0022 + 0.0105 * t);
+      const up = w.high * t ** 1.5;
+      const far = w.far + (whirlRadius(up) * 1.15 + 70 - w.far) * near;
+      const tilt = 1 + (WHIRL_TILT - 1) * Math.min(1, near * 1.6);
+      const angle = w.angle + w.spread * Math.min(1, near * 1.5);
+      const front = Math.sin(angle);
+      fish.position.set(w.foot.x + Math.cos(angle) * far, w.foot.y + front * far * tilt - up * WHIRL_TALL);
+      fish.rotation = Math.atan2(Math.cos(angle) * tilt - 0.3 * t, -front);
+      const size = (1 - 0.25 * near) * (1 + 0.2 * front * near); // smaller at the far side
+      fish.scale.set(w.scale.x * size, w.scale.y * size);
+      fish.zIndex = front > 0 ? 2 : 0;
     }
   }
 
@@ -1271,6 +1358,7 @@ export class TigerStrikeScene {
   }
 
   destroy(): void {
+    this.savePlayed();
     this.destroyed = true;
     this.app.ticker.remove(this.onTick);
     this.app.stage.off("pointermove", this.onPointerMove);

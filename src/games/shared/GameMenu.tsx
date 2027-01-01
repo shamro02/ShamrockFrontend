@@ -237,6 +237,19 @@ export const LUCK_SHAMROCK_MENU_THEME: GameMenuTheme = {
   },
 };
 
+/** Lucky 777 — the reel frame's royal blue with gold trim, gold / blue / red-seven faces. */
+export const LUCKY_777_MENU_THEME: GameMenuTheme = {
+  panel: "linear-gradient(180deg, rgba(28,74,156,0.97) 0%, rgba(16,31,99,0.97) 50%, rgba(7,10,36,0.98) 100%)",
+  panelBorder: "rgba(255,210,80,0.9)",
+  faceBorder: "rgba(220,238,255,0.9)",
+  iconShadow: "rgba(7,10,36,0.9)",
+  faces: {
+    home: "radial-gradient(circle at 50% 28%, #fffce0 0%, #ffd23f 30%, #e08a00 65%, #8a4b00 100%)",
+    sound: "radial-gradient(circle at 50% 28%, #d9efff 0%, #4fb0ff 30%, #1a5be0 65%, #0a1c6c 100%)",
+    info: "radial-gradient(circle at 50% 28%, #ffd0c4 0%, #ff4a2e 30%, #c40a14 65%, #5c0008 100%)",
+  },
+};
+
 /** Shamrock Spin — the cabinet's shamrock green with its gold trim (same as its info screen). */
 export const SHAMROCK_MENU_THEME: GameMenuTheme = {
   panel: "linear-gradient(180deg, rgba(19,107,63,0.97) 0%, rgba(11,61,36,0.97) 50%, rgba(4,23,13,0.98) 100%)",

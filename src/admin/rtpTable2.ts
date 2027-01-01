@@ -15,6 +15,7 @@ import { getGoldenDragonTable2 } from "../games/GoldenDragon/api";
 import { getHot7Table2 } from "../games/Hot7/api";
 import { getMilkyMoolahTable2 } from "../games/MilkyMoolah/api";
 import { getLuckShamrockTable2 } from "../games/LuckShamrock/api";
+import { getLucky777Table2 } from "../games/Lucky777/api";
 import { TABLE2_PRESETS } from "./rtpTable2Presets";
 
 /**
@@ -288,6 +289,7 @@ TABLE2_PRESETS["golden-dragon"] = () => ({ ...getGoldenDragonTable2() });
 TABLE2_PRESETS["hot-7"] = () => ({ ...getHot7Table2() });
 TABLE2_PRESETS["milky-moolah"] = () => ({ ...getMilkyMoolahTable2() });
 TABLE2_PRESETS["luck-shamrock"] = () => ({ ...getLuckShamrockTable2() });
+TABLE2_PRESETS["lucky-777"] = () => ({ ...getLucky777Table2() });
 
 /** Games that have a table 2. */
 export const TABLE2_GAMES = new Set([...Object.keys(SPECS), ...Object.keys(TABLE2_PRESETS)]);
