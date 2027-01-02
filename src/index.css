@@ -516,6 +516,72 @@ body {
     drop-shadow(0 0 5px rgb(255 215 0 / 0.35));
 }
 
+/* the sweepstakes rules tab (RulesTab in SweepstakesRulesModal): a navy "D" on the right screen
+   edge, in the gap beside the footer — a thin gold rim, fixed gold chevrons (« in the lobby, » while
+   the rules are open, drawn by the popup in the very same spot) */
+.rules-tab {
+  transition: transform 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+/* the tab's body: a little see-through, so it doesn't compete with the footer (the red "i"
+   badge sits outside it, faded the same way); fully there on hover / focus */
+.rules-tab-face {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.12) 0%, rgb(255 255 255 / 0.02) 45%, transparent 50%),
+    linear-gradient(180deg, #1b2d63 0%, #0f1c44 55%, #070f2b 100%);
+  border-color: #e9b949;
+  box-shadow:
+    0 0 8px rgb(233 185 73 / 0.22),
+    inset 0 1px 0 rgb(255 241 184 / 0.3),
+    inset 0 0 10px rgb(0 0 0 / 0.45);
+  opacity: 0.7;
+  transition: box-shadow 0.2s ease, filter 0.2s ease, opacity 0.2s ease;
+}
+/* the red "i" badge: faded like the body, full on hover / focus */
+.rules-tab-badge { opacity: 0.7; transition: opacity 0.2s ease; }
+.rules-tab:hover .rules-tab-badge, .rules-tab:focus-visible .rules-tab-badge { opacity: 1; }
+.rules-tab-face svg { filter: drop-shadow(0 0 2px rgb(250 204 21 / 0.4)); }
+.rules-tab:hover .rules-tab-face, .rules-tab:focus-visible .rules-tab-face {
+  opacity: 1;
+  filter: brightness(1.12);
+  box-shadow:
+    0 0 16px rgb(250 204 21 / 0.5),
+    inset 0 1px 0 rgb(255 241 184 / 0.4),
+    inset 0 0 10px rgb(0 0 0 / 0.4);
+}
+.rules-tab:active { transform: scale(0.94); }
+.rules-tab-tip { opacity: 0; transform: translateY(4px); transition: opacity 0.15s ease, transform 0.15s ease; }
+@media (hover: hover) {
+  .rules-tab:hover .rules-tab-tip { opacity: 1; transform: none; }
+}
+.rules-tab:focus-visible .rules-tab-tip { opacity: 1; transform: none; }
+.rules-tab:focus-visible { outline: 2px solid rgb(255 255 255 / 0.85); outline-offset: 2px; }
+/* comes in with the footer */
+.lobby-enter > .rules-tab { animation: home-slide-left 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.4s backwards; }
+.lobby-return > .rules-tab { animation: home-slide-left 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.3s backwards; }
+@keyframes home-slide-left { from { opacity: 0; transform: translateX(100%); } }
+
+/* SweepstakesRulesModal opened from the rules tab: the panel is drawn just past the right screen
+   edge (50cqw + half its own width = fully off screen), then — one frame later, .rules-view-in —
+   glides to the middle; closing (.rules-view-out) glides it back out to the right. Only the backdrop
+   fades (the » tab stays put, never fades). Transitions on transform / opacity only, each on its own
+   layer: smooth, and a close pressed mid-slide simply turns it around from where it is */
+.rules-view-panel {
+  transform: translateX(calc(50cqw + 50% + 24px));
+  transition: transform 0.55s cubic-bezier(0.33, 1, 0.68, 1);
+  will-change: transform;
+}
+.rules-view-backdrop { opacity: 0; transition: opacity 0.4s ease-out; will-change: opacity; }
+.rules-view-in .rules-view-panel { transform: translateX(0); }
+.rules-view-in .rules-view-backdrop { opacity: 1; }
+.rules-view-out { pointer-events: none; }
+.rules-view-out .rules-view-panel { transition: transform 0.38s cubic-bezier(0.32, 0, 0.67, 0); }
+.rules-view-out .rules-view-backdrop { transition: opacity 0.38s ease-in; }
+@media (prefers-reduced-motion: reduce) {
+  .lobby-enter > .rules-tab, .lobby-return > .rules-tab { animation: none; }
+  .rules-view-panel, .rules-view-backdrop { transition: none; }
+}
+
 /* Home2Page: the game card the player just came back from — two soft golden pulses of its glow, once
    the lobby has come in, so the eye lands on where they left off (a box-shadow: cheap to animate) */
 @keyframes card-recent-pulse {

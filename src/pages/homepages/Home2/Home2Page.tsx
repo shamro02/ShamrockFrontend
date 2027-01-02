@@ -31,7 +31,7 @@ import { resumeAudio } from "../../../games/shared/sound/soundEngine";
 const HOME_MUSIC_URL = "/Sound/casino-vip-music-edm-casino-lounge-96-bitrate.mp3";
 import { useAnnouncements } from "../../../api/announcementsApi";
 import { AnnouncementsModal } from "../../../components/AnnouncementsModal";
-import { SweepstakesRulesModal, rulesAgreementLeft } from "../../../components/SweepstakesRulesModal";
+import { RulesTab, SweepstakesRulesModal, rulesAgreementLeft } from "../../../components/SweepstakesRulesModal";
 import { LeaderboardModal } from "../../../components/LeaderboardModal";
 import { SlotFrame } from "../../../components/SlotFrame";
 import { LoginModal } from "../../../components/LoginModal";
@@ -813,6 +813,8 @@ export function Home2Page() {
     [user?.id, user?.role, rulesCheck]
   );
   const showRules = rulesLeft === 0;
+  // the rules opened from the footer's rules button, just to read
+  const [rulesViewOpen, setRulesViewOpen] = useState(false);
   useEffect(() => {
     if (rulesLeft <= 0) return;
     const t = window.setTimeout(() => setRulesCheck((n) => n + 1), rulesLeft + 1000);
@@ -1332,6 +1334,10 @@ export function Home2Page() {
               })}
             </nav>
           </footer>
+
+          {/* the rules tab «, in the gap right of the footer (hidden while the rules are open: the popup
+              draws it as » in the same spot) */}
+          <RulesTab direction="open" hidden={rulesViewOpen && !showRules} onClick={() => setRulesViewOpen(true)} />
         </div>
         )}
 
@@ -1349,6 +1355,7 @@ export function Home2Page() {
         {showRules && user && !loggingOut && (
           <SweepstakesRulesModal userId={user.id} onAgree={() => setRulesCheck((n) => n + 1)} onDecline={logoutWithSpinner} />
         )}
+        {rulesViewOpen && !showRules && <SweepstakesRulesModal view onClose={() => setRulesViewOpen(false)} />}
         {/* REDEEM popup hidden for now: {withdrawOpen && user && <WithdrawModal onClose={closeWithdraw} onBalance={setBalance} />} */}
         {profileOpen && user && (
           <PlayerProfileModal
